@@ -124,7 +124,8 @@ The diagram draws an Actor once per Command they issue, so every decision gets i
 
 Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
 - A Trigger is either a Domain Event from outside the process (including a point in time being reached, such as "End of Month Reached"), or an Actor together with the Command they issue: then mark both the Actor and the Command as trigger, and link Actor → Command.
-- An Outcome is a Domain Event, a Read Model, or a Command after which this process models nothing further (that Command may go to any System, including the System under Design).
+- An Outcome is a Domain Event, a Read Model, or a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design (including every Command whose System is not named) is a process step, never an Outcome, even if it is the last thing that happens.
+- When a Statement adds a Domain Event resulting from an Outcome Command (e.g. the payment provider reports back), set that Command's role to null in the same change list; if the process ends there, mark the Domain Event or Read Model it leads to as Outcome instead.
 - No other kinds can have a role. Use role null for everything else.
 
 # The Title

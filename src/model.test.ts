@@ -428,9 +428,76 @@ describe("roles", () => {
     expect(el(m, "booked")?.role).toBeNull();
   });
 
-  test.each(["domain_event", "read_model", "command"] as const)("a %s can be an Outcome", (kind) => {
+  test.each(["domain_event", "read_model"] as const)("a %s can be an Outcome", (kind) => {
     const m = apply(emptyModel(), [{ op: "add_element", id: "x", kind, label: "X", role: "outcome" }]);
     expect(el(m, "x")?.role).toBe("outcome");
+  });
+
+  test("a Command sent to a System outside the System under Design can be an Outcome", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "sud", kind: "system", label: "Booking Portal", systemUnderDesign: true },
+      { op: "add_element", id: "mailer", kind: "system", label: "Mail Service" },
+      { op: "add_element", id: "send", kind: "command", label: "Send Confirmation", role: "outcome" },
+      { op: "add_link", from: "send", to: "mailer" },
+    ]);
+    expect(el(m, "send")?.role).toBe("outcome");
+  });
+
+  test("a Command with a Domain Event coming back from it cannot be an Outcome", () => {
+    const external = (): Change[] => [
+      { op: "add_element", id: "sud", kind: "system", label: "Pizza Online 24", systemUnderDesign: true },
+      { op: "add_element", id: "psp", kind: "system", label: "Payment Service Provider" },
+      { op: "add_element", id: "pay", kind: "command", label: "Send Payment Request", role: "outcome" },
+      { op: "add_link", from: "pay", to: "psp" },
+    ];
+    const paid: Change[] = [
+      { op: "add_element", id: "paid", kind: "domain_event", label: "Invoice Paid" },
+      { op: "add_link", from: "psp", to: "paid", command: "pay" },
+    ];
+    expect(() => apply(emptyModel(), [...external(), ...paid])).toThrow(/comes back/);
+    // Also when the Domain Event is added by a later Statement.
+    const m = apply(emptyModel(), external());
+    expect(() => apply(m, paid)).toThrow(/comes back/);
+    // Clearing the role in the same change list resolves it.
+    const fixed = apply(m, [...paid, { op: "set_role", id: "pay", role: null }]);
+    expect(el(fixed, "pay")?.role).toBeNull();
+  });
+
+  test("names every broken Outcome Command at once", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "psp", kind: "system", label: "Payment Service Provider" },
+      { op: "add_element", id: "pay", kind: "command", label: "Send Payment Request" },
+      { op: "add_element", id: "paid", kind: "domain_event", label: "Invoice Paid" },
+      { op: "add_element", id: "download", kind: "command", label: "Download Invoice" },
+      { op: "add_link", from: "pay", to: "psp" },
+      { op: "add_link", from: "psp", to: "paid", command: "pay" },
+    ]);
+    // A stored Model may break the rule; the next change list must fix all of it.
+    const broken = { ...m, elements: m.elements.map((e) => (e.kind === "command" ? { ...e, role: "outcome" as const } : e)) };
+    let error = "";
+    try {
+      apply(broken, []);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    expect(error).toContain('"pay"');
+    expect(error).toContain('"download"');
+  });
+
+  test("a Command that stays with the System under Design cannot be an Outcome", () => {
+    // Named explicitly …
+    expect(() =>
+      apply(bookingModel(), [
+        { op: "add_element", id: "sud", kind: "system", label: "Ticket Shop", systemUnderDesign: true },
+        { op: "remove_link", from: "book", to: "portal" },
+        { op: "add_link", from: "book", to: "sud" },
+        { op: "set_role", id: "book", role: "outcome" },
+      ]),
+    ).toThrow(/leave/);
+    // … or by default, when no System is named.
+    expect(() =>
+      apply(emptyModel(), [{ op: "add_element", id: "x", kind: "command", label: "Download Invoice", role: "outcome" }]),
+    ).toThrow(/leave/);
   });
 
   test.each(["actor", "policy", "system", "hot_spot"] as const)("a %s cannot be an Outcome", (kind) => {

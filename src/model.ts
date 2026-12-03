@@ -129,6 +129,7 @@ export function applyChanges(model: Model, changes: Change[], options: ApplyOpti
   checkRoles(m);
   checkReadModelCommands(m);
   ensureSystemUnderDesign(m, options.language ?? "en");
+  checkOutcomeCommands(m);
   return m;
 }
 
@@ -320,6 +321,33 @@ function checkRoles(m: Model): void {
       }
     }
   }
+}
+
+/**
+ * An Outcome Command leaves the process: it goes to a System other than the System
+ * under Design, and nothing comes back from it (no Domain Event results from it).
+ */
+function checkOutcomeCommands(m: Model): void {
+  // Report every broken Outcome Command at once, so one retry can fix them all.
+  const problems: string[] = [];
+  for (const e of m.elements) {
+    if (e.kind !== "command" || e.role !== "outcome") continue;
+    const system = m.elements.find((s) => s.id === e.system);
+    if (system?.systemUnderDesign) {
+      problems.push(
+        `Outcome Command "${e.id}" goes to the System under Design "${system.id}", so it does not leave the process; ` +
+          "only a Command sent to another System can be an Outcome. Set its role to null, or send it to another System",
+      );
+    }
+    const back = m.elements.find((x) => x.kind === "domain_event" && x.resultsFrom === e.id);
+    if (back) {
+      problems.push(
+        `Outcome Command "${e.id}" does not leave the process: Domain Event "${back.id}" comes back from it. ` +
+          "Set the Command's role to null; if the process ends with that Domain Event, mark the Domain Event as Outcome instead",
+      );
+    }
+  }
+  if (problems.length > 0) throw new ValidationError(problems.join("\n"));
 }
 
 /** A Read Model → Actor Link may only name a Command that Actor issues. */

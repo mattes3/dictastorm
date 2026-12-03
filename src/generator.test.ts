@@ -36,7 +36,6 @@ const ticketBooking: Change[] = [
   { op: "add_element", id: "policy", kind: "policy", label: "Confirm Booking" },
   { op: "add_element", id: "send", kind: "command", label: "Send Confirmation", role: "outcome" },
   { op: "add_element", id: "mailer", kind: "system", label: "Mail Service" },
-  { op: "add_element", id: "sent", kind: "domain_event", label: "Confirmation Sent" },
   { op: "add_element", id: "overview", kind: "read_model", label: "Booking Overview", role: "outcome" },
   { op: "add_link", from: "customer", to: "book" },
   { op: "add_link", from: "book", to: "portal" },
@@ -44,7 +43,6 @@ const ticketBooking: Change[] = [
   { op: "add_link", from: "booked", to: "policy" },
   { op: "add_link", from: "policy", to: "send" },
   { op: "add_link", from: "send", to: "mailer" },
-  { op: "add_link", from: "mailer", to: "sent", command: "send" },
   { op: "add_link", from: "booked", to: "overview" },
 ];
 
