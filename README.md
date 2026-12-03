@@ -27,7 +27,7 @@ bun run typecheck
 ## Code map
 
 - `src/model.ts`: the Model, the change operations and their validation against the domain rules.
-- `src/generator.ts`: Model → self-contained `.puml` (boxes, System copies, colors).
+- `src/generator.ts`: Model → self-contained `.puml` (boxes, System and Actor copies, colors).
 - `src/claude.ts`: the instructions and the Claude call (structured outputs, prompt caching, refusal fallbacks).
 - `src/state.ts`: Statements, queue order, Undo snapshots (pure functions).
 - `src/app.ts`: the queue worker: Claude → validate (one retry) → apply → render.

@@ -30,7 +30,7 @@ Only these Links are allowed:
 - Domain Event → Policy
 - Policy → Command
 - Domain Event → Read Model
-- Read Model → Actor
+- Read Model → Actor (optionally naming the Command the Actor issues based on that information, see §7.3)
 
 A Hot Spot is **not** linked. It is either attached to one Element (drawn with a dashed line) or free-floating when it concerns the whole Model.
 
@@ -83,7 +83,7 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 ### 5.3 How a Statement becomes a diagram (ADR 0001)
 
 1. The backend sends Claude the instructions, the current Model as JSON (with Element IDs), all earlier Statements, and the new Statement.
-2. Claude returns **only a list of changes** plus a one-line summary. It never returns the whole Model and never returns PlantUML.
+2. Claude returns **only a list of changes** plus a one-line summary, written after the changes and describing exactly them. It never returns the whole Model and never returns PlantUML.
 3. The backend validates the changes and applies them to the Model. It stores a snapshot of the Model as it was before, for Undo.
 4. Our own TypeScript **generator** turns the whole Model into `.puml`. It must produce the same output every time for the same Model.
 5. The PlantUML server renders the `.puml` as SVG, and the page shows it.
@@ -95,6 +95,7 @@ The names below are a suggestion. The invariants are not optional.
 - The Model has a Title, Elements and Links.
 - Each Element has: a stable ID, a kind, a label, a role (`trigger`, `outcome` or none), and for a Hot Spot an optional ID of the Element it is attached to.
 - Each Command records its System. Each Domain Event that comes from a Command records that Command. This is needed so §7.3 can draw the right System copy between a Command and its Domain Events.
+- A Read Model → Actor Link may record the Command the Actor issues based on that information; the Actor must issue that Command. One Read Model can inform several Commands of the same Actor (one Link each). Removing the Command, or the Actor → Command Link, removes the Read Model → Actor Links naming it. This is needed so §7.3 can draw the right Actor copy.
 - Claude assigns IDs for new Elements within a change list, so later changes in the same list can refer to them. The backend rejects duplicate IDs.
 - Change operations: add Element, rename Element, remove Element, add Link, remove Link, set role (`trigger`, `outcome` or none), set Title.
   - **(default)** Removing an Element also removes its Links and any Hot Spots attached to it.
@@ -194,13 +195,20 @@ The names below are a suggestion. The invariants are not optional.
 - Each copy sits between its Command and the Domain Events that result from that Command.
 - The System copy for an **Outcome Command** goes inside the **Outcomes box**, next to that Command.
 - **(default)** The System copy for a Trigger Command sits in the process area, as the first step after the Triggers box.
-- Apart from the System copies, **every Element appears exactly once**.
+- Apart from the System and Actor copies, **every Element appears exactly once**.
+
+### 7.4 Drawing Actors
+
+- **An Actor is drawn once per Command they issue**, right before it, so each decision gets its own sticky and the time line reads left to right instead of every Read Model looping back to one Actor. In the Model it is still **one** Element.
+- The copy issuing a Trigger Command goes in the Triggers box; all other copies sit in the process area.
+- A Read Model → Actor Link that names a Command points to the copy issuing that Command. One that names none points to the Actor's only copy if there is just one; otherwise the Read Model gets an Actor copy of its own that issues nothing yet, rather than arrows to every copy.
+- An Actor who issues no Command is drawn once. A Hot Spot attached to an Actor is drawn to their first copy.
 
 ## 8. Tests
 
 - Write unit tests with `bun test`, test-first, for our own logic:
   1. **Applying changes:** every operation, validation against the grammar and the role rules, rejecting duplicate IDs, removal cascading to Links and Hot Spots, the System under Design placeholder and its rename, and Undo snapshots.
-  2. **The generator:** the boxes, a System drawn once per Command (copies placed correctly, including inside the Outcomes box), colors and styling, Hot Spot attachment, the Title, Statements as comments, and identical output for the same Model.
+  2. **The generator:** the boxes, a System and an Actor drawn once per Command (copies placed correctly, including inside the Outcomes box), colors and styling, Hot Spot attachment, the Title, Statements as comments, and identical output for the same Model.
 - Claude calls are **not** tested automatically; they are checked by trying the app by hand.
 
 ## 9. Out of scope for v1

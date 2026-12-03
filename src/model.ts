@@ -40,6 +40,12 @@ export interface Element {
 export interface Link {
   from: string;
   to: string;
+  /**
+   * Read Model → Actor only, optional: the Command the Actor issues based on that
+   * information. The generator draws an Actor once per Command they issue, and
+   * this says which copy the Read Model feeds.
+   */
+  command?: string;
 }
 
 export interface Model {
@@ -61,7 +67,7 @@ export type Change =
   | { op: "rename_element"; id: string; label: string }
   | { op: "remove_element"; id: string }
   | { op: "add_link"; from: string; to: string; command?: string | null }
-  | { op: "remove_link"; from: string; to: string }
+  | { op: "remove_link"; from: string; to: string; command?: string | null }
   | { op: "set_role"; id: string; role: Role }
   | { op: "set_title"; title: string | null };
 
@@ -121,6 +127,7 @@ export function applyChanges(model: Model, changes: Change[], options: ApplyOpti
     }
   });
   checkRoles(m);
+  checkReadModelCommands(m);
   ensureSystemUnderDesign(m, options.language ?? "en");
   return m;
 }
@@ -138,7 +145,7 @@ function applyChange(m: Model, change: Change): void {
     case "add_link":
       return addLink(m, change.from, change.to, change.command ?? null);
     case "remove_link":
-      return removeLink(m, change.from, change.to);
+      return removeLink(m, change.from, change.to, change.command ?? null);
     case "set_role": {
       const e = find(m, change.id);
       checkRoleKind(e.kind, change.role);
@@ -189,7 +196,9 @@ function removeElement(m: Model, id: string): void {
   const removed = new Set([id]);
   for (const e of m.elements) if (e.kind === "hot_spot" && e.attachedTo === id) removed.add(e.id);
   m.elements = m.elements.filter((e) => !removed.has(e.id));
-  m.links = m.links.filter((l) => !removed.has(l.from) && !removed.has(l.to));
+  m.links = m.links.filter(
+    (l) => !removed.has(l.from) && !removed.has(l.to) && !(l.command && removed.has(l.command)),
+  );
   for (const e of m.elements) {
     if (e.system === id) e.system = null;
     if (e.resultsFrom === id) e.resultsFrom = null;
@@ -238,13 +247,23 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
         "Hot Spots are attached, not linked",
     );
   }
-  if (m.links.some((l) => l.from === fromId && l.to === toId)) {
-    throw new ValidationError(`the Link "${fromId}" → "${toId}" already exists`);
+  if (commandId) {
+    if (from.kind !== "read_model" || to.kind !== "actor") {
+      throw new ValidationError(
+        "only Links System → Domain Event and Read Model → Actor name a Command; use command null for this one",
+      );
+    }
+    if (find(m, commandId).kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
   }
-  m.links.push({ from: fromId, to: toId });
+  const link: Link = commandId ? { from: fromId, to: toId, command: commandId } : { from: fromId, to: toId };
+  if (m.links.some((l) => l.from === fromId && l.to === toId && (l.command ?? null) === commandId)) {
+    const forCommand = commandId ? ` for Command "${commandId}"` : "";
+    throw new ValidationError(`the Link "${fromId}" → "${toId}"${forCommand} already exists`);
+  }
+  m.links.push(link);
 }
 
-function removeLink(m: Model, fromId: string, toId: string): void {
+function removeLink(m: Model, fromId: string, toId: string, commandId: string | null): void {
   const from = find(m, fromId);
   const to = find(m, toId);
 
@@ -262,8 +281,14 @@ function removeLink(m: Model, fromId: string, toId: string): void {
     return;
   }
   const before = m.links.length;
-  m.links = m.links.filter((l) => !(l.from === fromId && l.to === toId));
+  m.links = m.links.filter(
+    (l) => !(l.from === fromId && l.to === toId && (commandId === null || l.command === commandId)),
+  );
   if (m.links.length === before) throw new ValidationError(`there is no Link "${fromId}" → "${toId}"`);
+  // An Actor who no longer issues a Command decides nothing on it any more.
+  if (from.kind === "actor" && to.kind === "command") {
+    m.links = m.links.filter((l) => !(l.to === fromId && l.command === toId));
+  }
 }
 
 function checkRoleKind(kind: ElementKind, role: Role): void {
@@ -293,6 +318,19 @@ function checkRoles(m: Model): void {
       if (!hasCommand) {
         throw new ValidationError(`Trigger Actor "${e.id}" needs a linked Command they issue, also marked as Trigger`);
       }
+    }
+  }
+}
+
+/** A Read Model → Actor Link may only name a Command that Actor issues. */
+function checkReadModelCommands(m: Model): void {
+  for (const l of m.links) {
+    if (!l.command) continue;
+    if (!m.links.some((x) => x.from === l.to && x.to === l.command)) {
+      throw new ValidationError(
+        `Read Model → Actor Link "${l.from}" → "${l.to}" names Command "${l.command}", ` +
+          `but Actor "${l.to}" does not issue it; add the Link "${l.to}" → "${l.command}" or use another Command`,
+      );
     }
   }
 }

@@ -21,10 +21,10 @@ function aliasOf(puml: string, label: string): string {
   return m[1]!;
 }
 
-function aliasesOf(puml: string, label: string): string[] {
-  return [...puml.matchAll(new RegExp(`rectangle "[\\\\n ]*${label}[\\\\n ]*" <<system>> as (\\w+)`, "g"))].map(
-    (m) => m[1]!,
-  );
+function aliasesOf(puml: string, label: string, stereotype = "system"): string[] {
+  return [
+    ...puml.matchAll(new RegExp(`rectangle "[\\\\n ]*${label}[\\\\n ]*" <<${stereotype}>> as (\\w+)`, "g")),
+  ].map((m) => m[1]!);
 }
 
 const ticketBooking: Change[] = [
@@ -128,7 +128,7 @@ describe("generator", () => {
     expect(puml).not.toContain(`${s1} --> ${aliasOf(puml, "Ticket Cancelled")}`);
   });
 
-  test("every Element other than a System appears exactly once", () => {
+  test("every Element other than a System or an Actor appears exactly once", () => {
     const puml = generatePuml(build(ticketBooking), []);
     for (const label of ["Customer", "Book Ticket", "Ticket Booked", "Confirm Booking", "Send Confirmation"]) {
       expect(puml.split(`"${label}"`).length - 1).toBe(1);
@@ -163,6 +163,84 @@ describe("generator", () => {
     const puml = generatePuml(model, []);
     expect(aliasesOf(puml, "Ticket Shop")).toHaveLength(2);
     expect(puml).not.toContain("Booking Portal");
+  });
+
+  describe("Actors", () => {
+    /** Customer books and cancels; the Booking Overview informs the cancelling. */
+    const decisions: Change[] = [
+      ...ticketBooking,
+      { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+      { op: "add_link", from: "customer", to: "cancel" },
+    ];
+
+    test("an Actor is drawn once per Command they issue, each copy issuing its Command", () => {
+      const puml = generatePuml(build(decisions), []);
+      const copies = aliasesOf(puml, "Customer", "actor");
+      expect(copies).toHaveLength(2);
+      const [a1, a2] = copies;
+      expect(puml).toContain(`${a1} --> ${aliasOf(puml, "Book Ticket")}`);
+      expect(puml).toContain(`${a2} --> ${aliasOf(puml, "Cancel Ticket")}`);
+      expect(puml).not.toContain(`${a1} --> ${aliasOf(puml, "Cancel Ticket")}`);
+    });
+
+    test("a Read Model feeds the Actor copy for the Command it names", () => {
+      const puml = generatePuml(
+        build([...decisions, { op: "add_link", from: "overview", to: "customer", command: "cancel" }]),
+        [],
+      );
+      const [book, cancel] = aliasesOf(puml, "Customer", "actor");
+      const overview = aliasOf(puml, "Booking Overview");
+      expect(puml).toContain(`${overview} --> ${cancel}`);
+      expect(puml).not.toContain(`${overview} --> ${book}`);
+    });
+
+    test("a Read Model that names no Command feeds the Actor's only copy", () => {
+      const puml = generatePuml(build([...ticketBooking, { op: "add_link", from: "overview", to: "customer" }]), []);
+      const copies = aliasesOf(puml, "Customer", "actor");
+      expect(copies).toHaveLength(1);
+      expect(puml).toContain(`${aliasOf(puml, "Booking Overview")} --> ${copies[0]}`);
+    });
+
+    test("with several copies, a Read Model that names no Command feeds an Actor copy of its own", () => {
+      const puml = generatePuml(build([...decisions, { op: "add_link", from: "overview", to: "customer" }]), []);
+      const copies = aliasesOf(puml, "Customer", "actor");
+      expect(copies).toHaveLength(3);
+      const [book, cancel, own] = copies;
+      const overview = aliasOf(puml, "Booking Overview");
+      expect(puml).toContain(`${overview} --> ${own}`);
+      expect(puml).not.toContain(`${overview} --> ${book}`);
+      expect(puml).not.toContain(`${overview} --> ${cancel}`);
+      expect(puml).not.toMatch(new RegExp(`\\b${own} -->`));
+    });
+
+    test("an Actor who issues no Command is drawn once", () => {
+      const puml = generatePuml(
+        build([
+          { op: "add_element", id: "r", kind: "read_model", label: "Booking Overview" },
+          { op: "add_element", id: "a", kind: "actor", label: "Clerk" },
+          { op: "add_link", from: "r", to: "a" },
+        ]),
+        [],
+      );
+      const copies = aliasesOf(puml, "Clerk", "actor");
+      expect(copies).toHaveLength(1);
+      expect(puml).toContain(`${aliasOf(puml, "Booking Overview")} --> ${copies[0]}`);
+    });
+
+    test("the copy for a Trigger Command sits in the Triggers box, the others in the process area", () => {
+      const puml = generatePuml(build(decisions), []);
+      expect(boxBody(puml, "Triggers")!.filter((l) => l.includes('"Customer"'))).toHaveLength(1);
+      expect(puml.split("\n").filter((l) => l.startsWith('rectangle "Customer"'))).toHaveLength(1);
+    });
+
+    test("a Hot Spot attached to an Actor is drawn to their first copy", () => {
+      const model = applyChanges(build(decisions), [
+        { op: "add_element", id: "hs", kind: "hot_spot", label: "Registered customers only?", attachedTo: "customer" },
+      ]);
+      const puml = generatePuml(model, []);
+      const [first] = aliasesOf(puml, "Customer", "actor");
+      expect(puml).toContain(`${aliasOf(puml, "Registered customers only?")} .. ${first}`);
+    });
   });
 
   test("draws the plain Links as arrows", () => {

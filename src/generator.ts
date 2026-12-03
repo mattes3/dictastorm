@@ -2,7 +2,7 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
-import type { Element, ElementKind, Model } from "./model";
+import type { Element, ElementKind, Link, Model } from "./model";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
@@ -72,9 +72,28 @@ export function generatePuml(model: Model, statements: string[]): string {
   const systemCopyFor = new Map<string, string>();
   /** The first drawn node per System ID, for attaching Hot Spots. */
   const firstSystemNode = new Map<string, string>();
+  /** Actor copy alias per Actor ID and Command ID. */
+  const actorCopyFor = new Map<string, string>();
+  const actorKey = (actorId: string, commandId: string) => `${actorId}\u0000${commandId}`;
+  /** All drawn nodes per Actor ID, in order. */
+  const actorNodes = new Map<string, string[]>();
 
   for (const e of elements) {
-    if (e.kind === "system") continue;
+    if (e.kind === "system" || e.kind === "actor") continue;
+    if (e.kind === "command") {
+      // An Actor is drawn once per Command they issue, right before it, as on a real
+      // event storming wall: each decision gets its own sticky.
+      for (const l of model.links) {
+        const actor = byId.get(l.from);
+        if (l.to !== e.id || actor?.kind !== "actor") continue;
+        const copy = `${alias(actor)}_${alias(e)}`;
+        actorCopyFor.set(actorKey(actor.id, e.id), copy);
+        actorNodes.set(actor.id, [...(actorNodes.get(actor.id) ?? []), copy]);
+        // Only the copy issuing a Trigger Command is part of the Trigger.
+        const area = actor.role === "trigger" && e.role === "trigger" ? "triggers" : "process";
+        nodes.push({ alias: copy, element: actor, area });
+      }
+    }
     nodes.push({ alias: alias(e), element: e, area: areaOf(e) });
     if (e.kind === "command" && e.system && byId.has(e.system)) {
       const system = byId.get(e.system)!;
@@ -89,6 +108,30 @@ export function generatePuml(model: Model, statements: string[]): string {
     if (e.kind === "system" && !firstSystemNode.has(e.id)) {
       firstSystemNode.set(e.id, alias(e));
       nodes.push({ alias: alias(e), element: e, area: "process" });
+    }
+    if (e.kind === "actor" && !actorNodes.has(e.id)) {
+      actorNodes.set(e.id, [alias(e)]);
+      nodes.push({ alias: alias(e), element: e, area: "process" });
+    }
+  }
+  /** The Actor node each Read Model → Actor Link points to, by Link. */
+  const readModelTarget = new Map<Link, string>();
+  for (const l of model.links) {
+    const from = byId.get(l.from);
+    const actor = byId.get(l.to);
+    if (!from || actor?.kind !== "actor") continue;
+    const named = l.command ? actorCopyFor.get(actorKey(actor.id, l.command)) : undefined;
+    const drawn = actorNodes.get(actor.id)!;
+    if (named) {
+      readModelTarget.set(l, named);
+    } else if (drawn.length === 1) {
+      readModelTarget.set(l, drawn[0]!);
+    } else {
+      // Unknown which decision the information is for: the Actor gets a sticky of their
+      // own after it, issuing nothing yet, instead of arrows to every decision.
+      const own = `${alias(actor)}_${alias(from)}`;
+      if (!nodes.some((n) => n.alias === own)) nodes.push({ alias: own, element: actor, area: "process" });
+      readModelTarget.set(l, own);
     }
   }
 
@@ -114,25 +157,40 @@ export function generatePuml(model: Model, statements: string[]): string {
   }
 
   out.push("");
+  const arrows = new Set<string>();
+  const arrow = (from: string, to: string) => arrows.add(`${from} --> ${to}`);
   for (const e of elements) {
     if (e.kind !== "command") continue;
     const copy = systemCopyFor.get(e.id);
     if (!copy) continue;
-    out.push(`${alias(e)} --> ${copy}`);
+    arrow(alias(e), copy);
     for (const ev of elements) {
-      if (ev.kind === "domain_event" && ev.resultsFrom === e.id) out.push(`${copy} --> ${alias(ev)}`);
+      if (ev.kind === "domain_event" && ev.resultsFrom === e.id) arrow(copy, alias(ev));
     }
   }
   for (const l of model.links) {
     const from = byId.get(l.from);
     const to = byId.get(l.to);
-    if (from && to) out.push(`${alias(from)} --> ${alias(to)}`);
+    if (!from || !to) continue;
+    if (from.kind === "actor") {
+      arrow(actorCopyFor.get(actorKey(from.id, to.id)) ?? alias(from), alias(to));
+    } else if (to.kind === "actor") {
+      arrow(alias(from), readModelTarget.get(l)!);
+    } else {
+      arrow(alias(from), alias(to));
+    }
   }
+  out.push(...arrows);
   for (const e of elements) {
     if (e.kind !== "hot_spot" || !e.attachedTo) continue;
     const target = byId.get(e.attachedTo);
     if (!target) continue;
-    const targetAlias = target.kind === "system" ? firstSystemNode.get(target.id)! : alias(target);
+    const targetAlias =
+      target.kind === "system"
+        ? firstSystemNode.get(target.id)!
+        : target.kind === "actor"
+          ? actorNodes.get(target.id)![0]!
+          : alias(target);
     out.push(`${alias(e)} .. ${targetAlias}`);
   }
 

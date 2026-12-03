@@ -50,7 +50,7 @@ const RESPONSE_SCHEMA = {
           variant("rename_element", { id: str, label: str }),
           variant("remove_element", { id: str }),
           variant("add_link", { from: str, to: str, command: nullable(str) }),
-          variant("remove_link", { from: str, to: str }),
+          variant("remove_link", { from: str, to: str, command: nullable(str) }),
           variant("set_role", { id: str, role }),
           variant("set_title", { title: nullable(str) }),
         ],
@@ -89,7 +89,7 @@ Only these Links are allowed:
 - Domain Event → Policy
 - Policy → Command
 - Domain Event → Read Model
-- Read Model → Actor
+- Read Model → Actor (optionally naming the Command the Actor issues based on that information)
 
 A Hot Spot is never linked. It is either attached to one Element (field attachedTo) or free-floating (attachedTo null) when it concerns the whole Model.
 
@@ -114,6 +114,12 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 - To say that a Domain Event results from a Command, add a Link from the Command's System to the Domain Event and put the Command's ID in the field command. For a Command that goes to the System under Design, link from the System under Design's ID. If no System under Design Element exists yet, first add one yourself: a System with label "System under Design" and systemUnderDesign: true (the backend attaches the Hot Spot asking its name).
 - To move a Command to another System, first remove_link Command → old System, then add_link Command → new System.
 
+# Read Models and the decisions they inform
+
+The diagram draws an Actor once per Command they issue, so every decision gets its own Actor sticky. A Read Model → Actor Link should say which decision the information is for: put the ID of the Command the Actor issues based on it in the field command. That Actor must issue that Command (a Link Actor → Command, possibly added later in the same change list).
+- When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
+- Use command null only when the Statement doesn't say what the Actor does with the information yet; when a later Statement says it, remove that Link and add the Links naming the Commands.
+
 # Triggers and Outcomes
 
 Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
@@ -133,13 +139,13 @@ Return JSON with:
   - add_element {id, kind, label, role, attachedTo, systemUnderDesign}: you choose the ID of a new Element: short, unique, lowercase with dashes (e.g. "book-ticket"); it must not exist yet in the Model. Later changes in the same list can refer to it. attachedTo is only for Hot Spots, otherwise null.
   - rename_element {id, label}
   - remove_element {id}: also removes its Links and any Hot Spots attached to it.
-  - add_link {from, to, command}: command is the ID of the Command for System → Domain Event Links, otherwise null.
-  - remove_link {from, to}
+  - add_link {from, to, command}: command is the ID of a Command for System → Domain Event Links (required) and Read Model → Actor Links (optional), otherwise null.
+  - remove_link {from, to, command}: command is null, except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or null.
   - set_title {title}
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "system" is its Command → System Link, a Domain Event's field "resultsFrom" is the Command it results from (so its System → Domain Event Link comes from that Command's System), and "links" holds all other Links.
+In the current Model, a Command's field "system" is its Command → System Link, a Domain Event's field "resultsFrom" is the Command it results from (so its System → Domain Event Link comes from that Command's System), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 

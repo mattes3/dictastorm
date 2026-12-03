@@ -222,6 +222,89 @@ describe("Link grammar", () => {
   });
 });
 
+describe("Read Model → Actor names the Command the Actor decides on", () => {
+  /** Customer issues Book Ticket and Cancel Ticket; Booking Overview informs them. */
+  const decisions = (): Model =>
+    apply(bookingModel(), [
+      { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+      { op: "add_element", id: "overview", kind: "read_model", label: "Booking Overview" },
+      { op: "add_link", from: "customer", to: "cancel" },
+    ]);
+
+  test("stores the Command with the Link", () => {
+    const m = apply(decisions(), [{ op: "add_link", from: "overview", to: "customer", command: "cancel" }]);
+    expect(m.links).toContainEqual({ from: "overview", to: "customer", command: "cancel" });
+  });
+
+  test("the Command is optional", () => {
+    const m = apply(decisions(), [{ op: "add_link", from: "overview", to: "customer", command: null }]);
+    expect(m.links).toContainEqual({ from: "overview", to: "customer" });
+    expect(m.links.find((l) => l.from === "overview")).not.toHaveProperty("command");
+  });
+
+  test("one Read Model can inform several Commands of the same Actor", () => {
+    const m = apply(decisions(), [
+      { op: "add_link", from: "overview", to: "customer", command: "book" },
+      { op: "add_link", from: "overview", to: "customer", command: "cancel" },
+    ]);
+    expect(m.links.filter((l) => l.from === "overview")).toHaveLength(2);
+  });
+
+  test("rejects the same Link with the same Command twice", () => {
+    expect(() =>
+      apply(decisions(), [
+        { op: "add_link", from: "overview", to: "customer", command: "book" },
+        { op: "add_link", from: "overview", to: "customer", command: "book" },
+      ]),
+    ).toThrow(/already exists/);
+  });
+
+  test("the Command must be one the Actor issues, possibly linked later in the same list", () => {
+    expect(() =>
+      apply(decisions(), [
+        { op: "add_element", id: "clerk", kind: "actor", label: "Clerk" },
+        { op: "add_link", from: "overview", to: "clerk", command: "book" },
+      ]),
+    ).toThrow(/does not issue/);
+    expect(() => apply(decisions(), [{ op: "add_link", from: "overview", to: "customer", command: "booked" }])).toThrow(
+      /not a Command/,
+    );
+    const m = apply(decisions(), [
+      { op: "add_element", id: "clerk", kind: "actor", label: "Clerk" },
+      { op: "add_link", from: "overview", to: "clerk", command: "book" },
+      { op: "add_link", from: "clerk", to: "book" },
+    ]);
+    expect(m.links).toContainEqual({ from: "overview", to: "clerk", command: "book" });
+  });
+
+  test("other Links reject a Command", () => {
+    expect(() => apply(decisions(), [{ op: "add_link", from: "booked", to: "overview", command: "book" }])).toThrow(
+      ValidationError,
+    );
+  });
+
+  test("remove link with a Command removes only that Link; without one, all of them", () => {
+    const both = apply(decisions(), [
+      { op: "add_link", from: "overview", to: "customer", command: "book" },
+      { op: "add_link", from: "overview", to: "customer", command: "cancel" },
+    ]);
+    const one = apply(both, [{ op: "remove_link", from: "overview", to: "customer", command: "book" }]);
+    expect(one.links.filter((l) => l.from === "overview")).toEqual([
+      { from: "overview", to: "customer", command: "cancel" },
+    ]);
+    const none = apply(both, [{ op: "remove_link", from: "overview", to: "customer" }]);
+    expect(none.links.filter((l) => l.from === "overview")).toEqual([]);
+  });
+
+  test("removing the Command, or the Actor → Command Link, removes the Links naming it", () => {
+    const m = apply(decisions(), [{ op: "add_link", from: "overview", to: "customer", command: "cancel" }]);
+    expect(apply(m, [{ op: "remove_element", id: "cancel" }]).links.filter((l) => l.from === "overview")).toEqual([]);
+    expect(
+      apply(m, [{ op: "remove_link", from: "customer", to: "cancel" }]).links.filter((l) => l.from === "overview"),
+    ).toEqual([]);
+  });
+});
+
 describe("a single System per Command", () => {
   test("rejects a second System for a Command", () => {
     expect(() =>
