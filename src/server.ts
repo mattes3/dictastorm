@@ -1,0 +1,170 @@
+// Serves the page and its HTMX fragments (SPEC §5.1, §6).
+
+import * as app from "./app";
+import { pumlFileName } from "./generator";
+import { renderSvg } from "./plantuml";
+import { canUndo, hasWork, type Statement } from "./state";
+// Imported as text so that `bun run build` puts it into the bundle.
+import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
+
+const PORT = Number(process.env.PORT || 3000);
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const html = (body: string) => new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+const STYLE = `
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #fafafa; }
+header { position: sticky; top: 0; z-index: 1; background: #fafafa; padding: 12px 16px 8px; border-bottom: 1px solid #ddd; }
+#statement { width: 100%; font-size: 1.25rem; padding: 10px 12px; border: 2px solid #A7C7E7; border-radius: 6px; }
+#statement:focus { outline: none; border-color: #5B8DB8; }
+#toolbar { display: flex; gap: 8px; margin-top: 8px; }
+#toolbar a, #toolbar button { font: inherit; font-size: .9rem; padding: 3px 12px; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: #222; text-decoration: none; cursor: pointer; }
+#toolbar button:disabled { color: #aaa; cursor: default; }
+#diagram { margin: 12px 16px; overflow: auto; max-height: calc(100vh - 130px); background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+#diagram svg { display: block; max-width: none; }
+#diagram .hint, #diagram .error { padding: 24px; color: #777; }
+#diagram .error { color: #b00020; }
+#statements { margin: 0 16px 24px; padding: 0; list-style: none; }
+#statements li { padding: 8px 10px; border-bottom: 1px solid #e5e5e5; display: grid; grid-template-columns: 6.5rem 1fr; gap: 2px 10px; }
+#statements .status { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: #666; }
+#statements .failed .status { color: #b00020; font-weight: bold; }
+#statements .pending .status, #statements .processing .status { color: #5B8DB8; }
+#statements .detail { grid-column: 2; font-size: .9rem; color: #555; }
+#statements .failed .detail { color: #b00020; }
+#statements .actions { grid-column: 2; display: flex; gap: 6px; }
+#statements .actions button { font-size: .85rem; }
+`;
+
+function page(main: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice-Based Process Modeler</title>
+<script src="/htmx.min.js"></script>
+<style>${STYLE}</style>
+</head>
+<body>
+<header>
+  <form hx-post="/statements" hx-target="#main" hx-swap="outerHTML" hx-on::before-request="this.reset()">
+    <input id="statement" name="text" autocomplete="off" autofocus
+      placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”">
+  </form>
+  ${toolbar(false)}
+</header>
+${main}
+</body>
+</html>`;
+}
+
+function toolbar(oob: boolean): string {
+  const state = app.getState();
+  return `<div id="toolbar"${oob ? ' hx-swap-oob="true"' : ""}>
+    <a href="/download" download>Download</a>
+    <button hx-post="/undo" hx-target="#main" hx-swap="outerHTML"${canUndo(state) ? "" : " disabled"}>Undo</button>
+    <button hx-post="/new" hx-target="#main" hx-swap="outerHTML"
+      hx-confirm="Clear the Model and all Statements?">New</button>
+  </div>`;
+}
+
+async function main(withToolbar: boolean): Promise<string> {
+  const state = app.getState();
+  const polling = hasWork(state) ? ' hx-get="/main" hx-trigger="every 1s" hx-swap="outerHTML"' : "";
+  return `<main id="main"${polling}>
+  <div id="diagram">${await diagram()}</div>
+  <ol id="statements">${state.statements.map(statementItem).join("")}</ol>
+</main>${withToolbar ? toolbar(true) : ""}`;
+}
+
+async function diagram(): Promise<string> {
+  const state = app.getState();
+  if (state.model.elements.length === 0 && !state.model.title) {
+    return `<p class="hint">The Model is empty. Dictate a first Statement.</p>`;
+  }
+  try {
+    return await renderSvg(app.currentPuml());
+  } catch (e) {
+    return `<p class="error">${esc(e instanceof Error ? e.message : String(e))}</p>`;
+  }
+}
+
+const STATUS_TEXT: Record<Statement["status"], string> = {
+  pending: "queued",
+  processing: "processing…",
+  done: "done",
+  failed: "failed",
+};
+
+function statementItem(s: Statement): string {
+  const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
+  const actions =
+    s.status === "failed"
+      ? `<div class="actions">
+          <button hx-post="/statements/${s.id}/retry" hx-target="#main" hx-swap="outerHTML">Retry</button>
+          <button hx-post="/statements/${s.id}/remove" hx-target="#main" hx-swap="outerHTML">Remove</button>
+        </div>`
+      : "";
+  return `<li class="${s.status}">
+    <span class="status">${STATUS_TEXT[s.status]}</span>
+    <span class="text">${esc(s.text)}</span>
+    ${detail ? `<span class="detail">${esc(detail)}</span>` : ""}
+    ${actions}
+  </li>`;
+}
+
+const fragment = async () => html(await main(true));
+
+Bun.serve({
+  port: PORT,
+  hostname: process.env.HOST || "127.0.0.1",
+  idleTimeout: 60,
+  routes: {
+    "/": async () => html(page(await main(false))),
+    "/main": fragment,
+    "/htmx.min.js": () => new Response(HTMX, { headers: { "Content-Type": "text/javascript" } }),
+    "/statements": {
+      POST: async (req) => {
+        const text = (await req.formData()).get("text");
+        if (typeof text === "string") app.submitStatement(text);
+        return fragment();
+      },
+    },
+    "/statements/:id/retry": {
+      POST: (req) => {
+        app.retryStatement(req.params.id);
+        return fragment();
+      },
+    },
+    "/statements/:id/remove": {
+      POST: (req) => {
+        app.removeStatement(req.params.id);
+        return fragment();
+      },
+    },
+    "/undo": {
+      POST: () => {
+        app.undoLast();
+        return fragment();
+      },
+    },
+    "/new": {
+      POST: () => {
+        app.startNew();
+        return fragment();
+      },
+    },
+    "/download": () =>
+      new Response(app.currentPuml(), {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${pumlFileName(app.getState().model.title)}"`,
+        },
+      }),
+  },
+  fetch: () => new Response("Not found", { status: 404 }),
+});
+
+console.log(`Voice-Based Process Modeler on http://localhost:${PORT}`);

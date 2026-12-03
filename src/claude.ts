@@ -1,0 +1,211 @@
+// Asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001).
+// Claude returns a change list and a one-line summary, never PlantUML.
+
+import Anthropic from "@anthropic-ai/sdk";
+import glossary from "../GLOSSARY.md" with { type: "text" };
+import { ELEMENT_KINDS, type Change, type Model } from "./model";
+
+export interface Proposal {
+  summary: string;
+  /** Language of the dictation, as an ISO 639-1 code. */
+  language: string;
+  changes: Change[];
+}
+
+export class ClaudeError extends Error {
+  override name = "ClaudeError";
+}
+
+const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+
+const client = new Anthropic({ timeout: 120_000 });
+
+const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const str = { type: "string" };
+const role = nullable({ type: "string", enum: ["trigger", "outcome"] });
+
+const variant = (op: string, properties: Record<string, object>) => ({
+  type: "object",
+  properties: { op: { type: "string", const: op }, ...properties },
+  required: ["op", ...Object.keys(properties)],
+  additionalProperties: false,
+});
+
+const RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
+    summary: { type: "string", description: "One line, in the dictation language" },
+    changes: {
+      type: "array",
+      items: {
+        anyOf: [
+          variant("add_element", {
+            id: str,
+            kind: { type: "string", enum: [...ELEMENT_KINDS] },
+            label: str,
+            role,
+            attachedTo: nullable(str),
+            systemUnderDesign: { type: "boolean" },
+          }),
+          variant("rename_element", { id: str, label: str }),
+          variant("remove_element", { id: str }),
+          variant("add_link", { from: str, to: str, command: nullable(str) }),
+          variant("remove_link", { from: str, to: str }),
+          variant("set_role", { id: str, role }),
+          variant("set_title", { title: nullable(str) }),
+        ],
+      },
+    },
+  },
+  required: ["language", "summary", "changes"],
+  additionalProperties: false,
+};
+
+export const INSTRUCTIONS = `You help a domain modeler build a process-level event storming Model by dictation.
+The modeler dictates one Statement at a time. For each Statement you return the changes to the current Model that the Statement implies, plus a one-line summary. You never return the whole Model and never write PlantUML: the backend applies your changes and draws the diagram.
+
+# Vocabulary
+
+Use these terms exactly. This is the project glossary:
+
+<glossary>
+${glossary}
+</glossary>
+
+Element kinds in the change format: domain_event, command, actor, policy, read_model, system, hot_spot.
+Aggregates are not part of process-level Models: never model them.
+
+# Link grammar
+
+Only these Links are allowed:
+- Actor → Command
+- Command → System
+- System → Domain Event (the Domain Event results from a Command that System handled)
+- Domain Event → Policy
+- Policy → Command
+- Domain Event → Read Model
+- Read Model → Actor
+
+A Hot Spot is never linked. It is either attached to one Element (field attachedTo) or free-floating (attachedTo null) when it concerns the whole Model.
+
+# What you infer from a Statement
+
+- Infer the event storming chain a Statement implies. For example, "the customer books a ticket" gives Actor "Customer" → Command "Book Ticket" → System → Domain Event "Ticket Booked".
+- Never invent business facts the modeler didn't say. Infer only what the Statement clearly implies (the Command that produced a stated Domain Event, the Domain Event a stated Command results in, and so on); do not add Actors, Policies, Read Models, Systems, rules or steps nobody mentioned.
+- Add a Hot Spot for every real ambiguity, and for every contradiction with the existing Model. Attach it to the Element it concerns. Remove a Hot Spot once a later Statement resolves it.
+- Corrections are Statements too, e.g. "rename Seat Reserved to Seat Held" or "remove the refund policy". Apply them with rename_element, remove_element, remove_link and so on.
+- Labels follow the language of the dictation (German, English or mixed) and are never translated. Phrase Domain Events in the past tense ("Ticket Booked", "Ticket gebucht") and Commands as an intention ("Book Ticket", "Ticket buchen").
+- The summary and every Hot Spot text also follow the dictation language.
+- Reuse existing Elements (by their ID) when the Statement refers to them; don't add duplicates.
+- If the Statement changes nothing (filler like "uhm, wait…", or something already modeled), return an empty change list.
+
+# Systems and the System under Design
+
+- Every Command goes to exactly one System. When the modeler names the System that handles a Command, add a Link Command → System.
+- When the modeler names no System, add no Command → System Link: the backend sends the Command to the System under Design automatically. Until the System under Design is named, the backend shows it as a System Element labelled "System under Design" (flag systemUnderDesign: true in the Model) with an attached Hot Spot asking what it is called. Never add the Hot Spot asking its name yourself.
+- When a Statement names the System under Design ("we're designing the Booking Portal"), rename the existing System under Design Element with rename_element; the backend then removes the Hot Spot asking its name. If there is no System under Design Element yet, add a System with systemUnderDesign: true. There is only ever one System under Design; set systemUnderDesign: false on every other System you add.
+- The System under Design is separate from the Title: the Title names the process, the System under Design names the software.
+- A System can be a piece of software or an organisation (including a department), inside or outside the modeled process. The same System handles many Commands but is one Element: reuse it.
+- To say that a Domain Event results from a Command, add a Link from the Command's System to the Domain Event and put the Command's ID in the field command. For a Command that goes to the System under Design, link from the System under Design's ID. If no System under Design Element exists yet, first add one yourself: a System with label "System under Design" and systemUnderDesign: true (the backend attaches the Hot Spot asking its name).
+- To move a Command to another System, first remove_link Command → old System, then add_link Command → new System.
+
+# Triggers and Outcomes
+
+Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
+- A Trigger is either a Domain Event from outside the process (including a point in time being reached, such as "End of Month Reached"), or an Actor together with the Command they issue: then mark both the Actor and the Command as trigger, and link Actor → Command.
+- An Outcome is a Domain Event, a Read Model, or a Command after which this process models nothing further (that Command may go to any System, including the System under Design).
+- No other kinds can have a role. Use role null for everything else.
+
+# The Title
+
+Set the Title (set_title) from the Statements once the process is clear, as a short name of the process, in the dictation language. The modeler can change it by dictation.
+
+# The change format
+
+Return JSON with:
+- language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
+- summary: one line describing what changed, in the dictation language, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". For an empty change list, "no change".
+- changes: the list of operations, applied in order:
+  - add_element {id, kind, label, role, attachedTo, systemUnderDesign}: you choose the ID of a new Element: short, unique, lowercase with dashes (e.g. "book-ticket"); it must not exist yet in the Model. Later changes in the same list can refer to it. attachedTo is only for Hot Spots, otherwise null.
+  - rename_element {id, label}
+  - remove_element {id}: also removes its Links and any Hot Spots attached to it.
+  - add_link {from, to, command}: command is the ID of the Command for System → Domain Event Links, otherwise null.
+  - remove_link {from, to}
+  - set_role {id, role}: role is "trigger", "outcome" or null.
+  - set_title {title}
+
+In the current Model, a Command's field "system" is its Command → System Link, a Domain Event's field "resultsFrom" is the Command it results from (so its System → Domain Event Link comes from that Command's System), and "links" holds all other Links.
+
+The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
+
+export interface ProposeInput {
+  model: Model;
+  earlierStatements: string[];
+  statement: string;
+  /** The rejected attempt and why, for the one retry after a validation error. */
+  rejected?: { changes: unknown; error: string };
+}
+
+export async function proposeChanges(input: ProposeInput): Promise<Proposal> {
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (input.earlierStatements.length > 0) {
+    content.push({
+      type: "text",
+      text: `Earlier Statements, oldest first:\n${input.earlierStatements.map((s, i) => `${i + 1}. ${s}`).join("\n")}`,
+      cache_control: { type: "ephemeral" },
+    });
+  }
+  content.push({ type: "text", text: `Current Model:\n${JSON.stringify(input.model, null, 2)}` });
+  content.push({ type: "text", text: `New Statement:\n${input.statement}` });
+  if (input.rejected) {
+    content.push({
+      type: "text",
+      text:
+        `Your previous change list for this Statement was rejected:\n${JSON.stringify(input.rejected.changes)}\n\n` +
+        `Error: ${input.rejected.error}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
+    });
+  }
+
+  let response: Anthropic.Beta.BetaMessage;
+  try {
+    response = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
+      system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content }],
+    });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new ClaudeError("Claude: invalid API key");
+    if (e instanceof Anthropic.RateLimitError) throw new ClaudeError("Claude: rate limited, try again later");
+    if (e instanceof Anthropic.APIConnectionTimeoutError) throw new ClaudeError("Claude: timeout");
+    if (e instanceof Anthropic.APIError) throw new ClaudeError(`Claude: ${e.status ?? "error"} ${e.message}`);
+    throw e;
+  }
+
+  if (response.stop_reason === "refusal") {
+    const category = response.stop_details?.category;
+    throw new ClaudeError(`Claude declined this Statement${category ? ` (${category})` : ""}`);
+  }
+  if (response.stop_reason === "max_tokens") throw new ClaudeError("Claude's answer was cut off");
+
+  const text = response.content.findLast((b) => b.type === "text");
+  if (!text || text.type !== "text") throw new ClaudeError("Claude returned no answer");
+  let parsed: Proposal;
+  try {
+    parsed = JSON.parse(text.text);
+  } catch {
+    throw new ClaudeError("Claude returned invalid JSON");
+  }
+  if (!parsed || typeof parsed.summary !== "string" || !Array.isArray(parsed.changes)) {
+    throw new ClaudeError("Claude's answer has the wrong shape");
+  }
+  console.log(
+    `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
+      `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
+  );
+  return { summary: parsed.summary, language: parsed.language || "en", changes: parsed.changes };
+}
