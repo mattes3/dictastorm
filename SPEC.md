@@ -58,9 +58,10 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
   - a Domain Event from outside the process, including a point in time being reached, or
   - an Actor together with the Command they issue (both go in the Triggers box).
 - **An Outcome is** one of:
-  - a Domain Event,
-  - a Read Model, or
+  - a Domain Event with which the process ends: the Outcome for other Systems,
+  - a Read Model with which the process ends: the Outcome for the user, or
   - a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design, or one that a Domain Event results from, is a process step, never an Outcome; the backend rejects it.
+- A Domain Event and the Read Model it turns into are both Outcomes when the process ends there. A Domain Event that leads only to Outcome Read Models must itself be an Outcome; the backend rejects it otherwise.
 
 ## 5. Architecture
 

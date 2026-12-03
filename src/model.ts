@@ -130,6 +130,7 @@ export function applyChanges(model: Model, changes: Change[], options: ApplyOpti
   checkReadModelCommands(m);
   ensureSystemUnderDesign(m, options.language ?? "en");
   checkOutcomeCommands(m);
+  checkOutcomeDomainEvents(m);
   return m;
 }
 
@@ -364,6 +365,27 @@ function checkOutcomeCommands(m: Model): void {
           "Set the Command's role to null; if the process ends with that Domain Event, mark the Domain Event as Outcome instead",
       );
     }
+  }
+  if (problems.length > 0) throw new ValidationError(problems.join("\n"));
+}
+
+/**
+ * A Domain Event that leads only to Outcome Read Models ends the process, so it is an
+ * Outcome too: the Read Models are the Outcome for the user, the Domain Event is the
+ * Outcome for other Systems.
+ */
+function checkOutcomeDomainEvents(m: Model): void {
+  const byId = new Map(m.elements.map((e) => [e.id, e]));
+  const problems: string[] = [];
+  for (const e of m.elements) {
+    if (e.kind !== "domain_event" || e.role === "outcome") continue;
+    const next = m.links.filter((l) => l.from === e.id).map((l) => byId.get(l.to));
+    if (next.length === 0 || !next.every((x) => x?.kind === "read_model" && x.role === "outcome")) continue;
+    problems.push(
+      `Domain Event "${e.id}" ends the process: it leads only to Outcome Read Model(s) ` +
+        `${next.map((x) => `"${x!.id}"`).join(", ")}. Mark it as Outcome too (set_role "${e.id}" outcome): ` +
+        "the Read Model is the Outcome for the user, the Domain Event the Outcome for other Systems",
+    );
   }
   if (problems.length > 0) throw new ValidationError(problems.join("\n"));
 }

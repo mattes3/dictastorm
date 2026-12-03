@@ -543,6 +543,27 @@ describe("roles", () => {
     ).toThrow(/leave/);
   });
 
+  test("a Domain Event leading only to Outcome Read Models must be an Outcome too", () => {
+    // Ticket Booked ends the process: other Systems need it, the Customer needs the Ticket.
+    const withTicket = (role: "outcome" | null): Change[] => [
+      { op: "add_element", id: "ticket", kind: "read_model", label: "Ticket", role: "outcome" },
+      { op: "add_link", from: "booked", to: "ticket" },
+      { op: "set_role", id: "booked", role },
+    ];
+    expect(() => apply(bookingModel(), withTicket(null))).toThrow(/"booked".*Outcome/);
+    expect(el(apply(bookingModel(), withTicket("outcome")), "booked")?.role).toBe("outcome");
+  });
+
+  test("a Domain Event that also leads into the process need not be an Outcome", () => {
+    const m = apply(bookingModel(), [
+      { op: "add_element", id: "ticket", kind: "read_model", label: "Ticket", role: "outcome" },
+      { op: "add_element", id: "seats", kind: "read_model", label: "Free Seats" },
+      { op: "add_link", from: "booked", to: "ticket" },
+      { op: "add_link", from: "booked", to: "seats" },
+    ]);
+    expect(el(m, "booked")?.role).toBeNull();
+  });
+
   test.each(["actor", "policy", "system", "hot_spot"] as const)("a %s cannot be an Outcome", (kind) => {
     expect(() => apply(emptyModel(), [{ op: "add_element", id: "x", kind, label: "X", role: "outcome" }])).toThrow(
       ValidationError,

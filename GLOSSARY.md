@@ -29,7 +29,7 @@ An Element that starts the process: a Domain Event from outside it (including a 
 _Avoid_: Start, input, entry point
 
 **Outcome**:
-An Element with which the process ends: a Domain Event, a Read Model, or a Command that leaves the process, i.e. one sent to a System other than the System under Design, with no Domain Event coming back from it.
+An Element with which the process ends: a Domain Event (the Outcome for other Systems), a Read Model (the Outcome for the user), or a Command that leaves the process, i.e. one sent to a System other than the System under Design, with no Domain Event coming back from it.
 _Avoid_: Result, end state, output
 
 ### Element kinds
