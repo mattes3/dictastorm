@@ -15,7 +15,7 @@ Open <http://localhost:3000>. The port is bound to `127.0.0.1` only. State lives
 
 There is no Dockerfile: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary and htmx included), so the container needs no `bun install`. After changing the code, run `bun run build` and `docker compose restart`.
 
-Without Docker: `bun install`, then `ANTHROPIC_API_KEY=… bun start` (state goes to `./data`).
+Without Docker: `bun install`, then `ANTHROPIC_API_KEY=… bun start` (state goes to `./data`). For development, `bun run dev` serves on port 3001, next to the container on 3000, and restarts on every code change.
 
 ## Develop
 
