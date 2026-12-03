@@ -1,0 +1,19 @@
+services:
+  app:
+    image: oven/bun:1.4
+    # Runs the self-contained bundle from `bun run build`: no Dockerfile, no `bun install`.
+    command: ["bun", "run", "/app/server.js"]
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./dist:/app:ro
+      - data:/data
+    restart: unless-stopped
+
+volumes:
+  data:
