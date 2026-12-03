@@ -287,6 +287,8 @@ describe("generator", () => {
     const fontSize = (st: string) => Number(puml.match(new RegExp(`<<${st}>> \\{[^}]*FontSize (\\d+)`))![1]);
     expect(fontSize("system")).toBeGreaterThan(fontSize("command"));
     expect(fontSize("actor")).toBeLessThan(fontSize("command"));
+    // Small, but still readable next to the other stickies.
+    expect(fontSize("actor")).toBeGreaterThanOrEqual(12);
   });
 
   test("escapes quotes and line breaks in labels", () => {

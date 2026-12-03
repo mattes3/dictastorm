@@ -18,7 +18,7 @@ export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, colo
 const FONT_SIZE: Record<ElementKind, number> = {
   domain_event: 13,
   command: 13,
-  actor: 10,
+  actor: 12,
   policy: 13,
   read_model: 13,
   system: 16,
