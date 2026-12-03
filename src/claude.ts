@@ -100,6 +100,8 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 - Add a Hot Spot for every real ambiguity, and for every contradiction with the existing Model. Attach it to the Element it concerns. Remove a Hot Spot once a later Statement resolves it.
 - Corrections are Statements too, e.g. "rename Seat Reserved to Seat Held" or "remove the refund policy". Apply them with rename_element, remove_element, remove_link and so on.
 - Labels follow the language of the dictation (German, English or mixed) and are never translated. Phrase Domain Events in the past tense ("Ticket Booked", "Ticket gebucht") and Commands as an intention ("Book Ticket", "Ticket buchen").
+- Name a Domain Event the way a domain expert would say what happened, not as the past tense of the Command's words. "Proceed to Checkout" results in "Checkout Started", not "Checkout Proceeded"; "Put Pizza into Shopping Cart" results in "Pizza Added to Cart", not "Pizza Put into Shopping Cart". When the modeler names the Domain Event themselves ("an invoice paid event"), use their words.
+- Don't drop anything the modeler said without a trace. When you fold two things they said into one Element (e.g. "chooses a pizza and puts it into the cart" as the one Command "Put Pizza into Cart", because choosing is the decision behind it, not a separate step the System sees), say so in the summary. When you are unsure whether something is a separate step, add a Hot Spot asking.
 - The summary and every Hot Spot text also follow the dictation language.
 - Reuse existing Elements (by their ID) when the Statement refers to them; don't add duplicates.
 - If the Statement changes nothing (filler like "uhm, wait…", or something already modeled), return an empty change list.

@@ -37,7 +37,8 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 ### 4.2 What Claude infers from a Statement
 
 - Claude infers the event storming chain a Statement implies. For example, "the customer books a ticket" gives Actor *Customer* → Command *Book Ticket* → System → Domain Event *Ticket Booked*.
-- Claude **never invents business facts** the user didn't say.
+- Claude **never invents business facts** the user didn't say, and never drops what they said without a trace: when it folds two things into one Element, the summary says so.
+- Claude names a Domain Event the way a domain expert would say what happened ("Checkout Started"), not as the mechanical past tense of the Command ("Checkout Proceeded"), unless the user names the Domain Event themselves.
 - Claude adds **Hot Spots** for ambiguities, and for contradictions with the existing Model. It removes a Hot Spot once a later Statement resolves it.
 - **Corrections are Statements too**, e.g. "rename Seat Reserved to Seat Held" or "remove the refund policy".
 - **Labels follow the language of the dictation** (German, English or mixed) and are never translated. **(default)** The per-Statement summaries (§6.3) and Hot Spot texts follow the dictation language as well.
