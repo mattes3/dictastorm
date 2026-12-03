@@ -1,0 +1,73 @@
+# Voice-Based Process Modeler
+
+Turns dictated sentences, one at a time, into a growing process-level event storming model that can be downloaded as PlantUML source.
+
+## Language
+
+**Statement**:
+One dictated line the modeler submits; it either adds to the Model or corrects it.
+_Avoid_: Prompt, input, command (Command is an Element kind)
+
+**Model**:
+The process-level event storming model built up from all Statements so far, shown as a diagram and downloadable as PlantUML source.
+_Avoid_: Diagram, board
+
+**Title**:
+The Model's name, set by Claude from the Statements and changeable by dictation.
+_Avoid_: Name, heading
+
+**Element**:
+One sticky note in the Model, of exactly one kind: Domain Event, Command, Actor, Policy, Read Model, System or Hot Spot.
+_Avoid_: Sticky, node, shape
+
+**Link**:
+A directed connection between two Elements that follows the event storming grammar (Actor → Command → System → Domain Event → Policy → Command; Domain Event → Read Model → Actor).
+_Avoid_: Arrow, edge, relation
+
+**Trigger**:
+An Element that starts the process: a Domain Event from outside it (including a point in time being reached, such as "End of Month Reached"), or a Command issued by an Actor.
+_Avoid_: Start, input, entry point
+
+**Outcome**:
+An Element with which the process ends: a Domain Event, a Read Model, or a Command after which this process models nothing further (it may go to any System, including the System under Design).
+_Avoid_: Result, end state, output
+
+### Element kinds
+
+**Domain Event**:
+Something that happened in the domain that a domain expert cares about, phrased in the past tense (orange). Points in time are Domain Events too, not a separate kind.
+_Avoid_: Event (alone), fact, timer, time trigger
+
+**Command**:
+A decision or intention to do something, always addressed to a System (blue).
+_Avoid_: Action, request
+
+**Actor**:
+A person or role who issues a Command (small yellow).
+_Avoid_: User, persona
+
+**Policy**:
+A reaction rule of the form "whenever this Domain Event, then this Command" (lilac).
+_Avoid_: Rule, process manager
+
+**Read Model**:
+The information an Actor needs to make a decision (green).
+_Avoid_: View, query, projection
+
+**System**:
+What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink).
+_Avoid_: External System, third party, Aggregate
+
+**System under Design**:
+The one System the Model is about; every Command whose System is not named goes to it.
+_Avoid_: Our system, main system, the app
+
+**Hot Spot**:
+An open question, conflict or problem attached to the Model (red/magenta).
+_Avoid_: Issue, problem, todo
+
+### Not used in process-level Models
+
+**Aggregate**:
+The thing that accepts or rejects a Command and produces Domain Events; it belongs to design-level Models, which come later.
+_Avoid_: Entity, object
