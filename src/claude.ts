@@ -35,7 +35,6 @@ const RESPONSE_SCHEMA = {
   type: "object",
   properties: {
     language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
-    summary: { type: "string", description: "One line, in the dictation language" },
     changes: {
       type: "array",
       items: {
@@ -57,8 +56,13 @@ const RESPONSE_SCHEMA = {
         ],
       },
     },
+    // After the changes, so the summary describes the change list Claude actually wrote.
+    summary: {
+      type: "string",
+      description: "One line, in the dictation language, describing exactly the changes above",
+    },
   },
-  required: ["language", "summary", "changes"],
+  required: ["language", "changes", "summary"],
   additionalProperties: false,
 };
 
@@ -125,7 +129,6 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
-- summary: one line describing what changed, in the dictation language, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". For an empty change list, "no change".
 - changes: the list of operations, applied in order:
   - add_element {id, kind, label, role, attachedTo, systemUnderDesign}: you choose the ID of a new Element: short, unique, lowercase with dashes (e.g. "book-ticket"); it must not exist yet in the Model. Later changes in the same list can refer to it. attachedTo is only for Hot Spots, otherwise null.
   - rename_element {id, label}
@@ -134,6 +137,7 @@ Return JSON with:
   - remove_link {from, to}
   - set_role {id, role}: role is "trigger", "outcome" or null.
   - set_title {title}
+- summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
 In the current Model, a Command's field "system" is its Command → System Link, a Domain Event's field "resultsFrom" is the Command it results from (so its System → Domain Event Link comes from that Command's System), and "links" holds all other Links.
 
