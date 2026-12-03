@@ -49,6 +49,7 @@ const CHAR_WIDTH = 0.55;
 
 const STYLE = [
   "skinparam shadowing false",
+  "skinparam defaultTextAlignment center",
   "skinparam defaultFontName Helvetica",
   "skinparam ArrowColor #444444",
   "skinparam rectangle {",

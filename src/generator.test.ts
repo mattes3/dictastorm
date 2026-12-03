@@ -353,6 +353,10 @@ describe("generator", () => {
       for (const l of lines) expect(l.length * 13 * 0.55).toBeLessThanOrEqual(width("command"));
     });
 
+    test("the text on a sticky is centered", () => {
+      expect(puml).toContain("skinparam defaultTextAlignment center");
+    });
+
     test("a label too long for its sticky is kept whole and makes it taller", () => {
       const label = "Send the Booking Confirmation and the Invoice to the Customer by Mail";
       const raw = generatePuml(build([{ op: "add_element", id: "c", kind: "command", label }]), []);
