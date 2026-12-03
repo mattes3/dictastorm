@@ -1,0 +1,243 @@
+import { describe, expect, test } from "bun:test";
+import { generatePuml, KIND_COLORS, pumlFileName } from "./generator";
+import { applyChanges, emptyModel, type Change, type Model } from "./model";
+
+const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
+
+/** The lines between `rectangle "<title>" <<box>> ... {` and the matching `}`. */
+function boxBody(puml: string, title: string): string[] | null {
+  const lines = puml.split("\n");
+  const start = lines.findIndex((l) => l.startsWith(`rectangle "${title}" <<box>>`));
+  if (start < 0) return null;
+  const end = lines.findIndex((l, i) => i > start && l === "}");
+  return lines.slice(start + 1, end);
+}
+
+/** The alias of the node whose label is `label`. */
+function aliasOf(puml: string, label: string): string {
+  const escaped = label.replace(/[?()]/g, "\\$&");
+  const m = puml.match(new RegExp(`rectangle "${escaped}" <<\\w+>> as (\\w+)`));
+  if (!m) throw new Error(`no node labelled ${label}`);
+  return m[1]!;
+}
+
+function aliasesOf(puml: string, label: string): string[] {
+  return [...puml.matchAll(new RegExp(`rectangle "[\\\\n ]*${label}[\\\\n ]*" <<system>> as (\\w+)`, "g"))].map(
+    (m) => m[1]!,
+  );
+}
+
+const ticketBooking: Change[] = [
+  { op: "set_title", title: "Ticket Booking" },
+  { op: "add_element", id: "customer", kind: "actor", label: "Customer", role: "trigger" },
+  { op: "add_element", id: "book", kind: "command", label: "Book Ticket", role: "trigger" },
+  { op: "add_element", id: "portal", kind: "system", label: "Booking Portal", systemUnderDesign: true },
+  { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
+  { op: "add_element", id: "policy", kind: "policy", label: "Confirm Booking" },
+  { op: "add_element", id: "send", kind: "command", label: "Send Confirmation", role: "outcome" },
+  { op: "add_element", id: "mailer", kind: "system", label: "Mail Service" },
+  { op: "add_element", id: "sent", kind: "domain_event", label: "Confirmation Sent" },
+  { op: "add_element", id: "overview", kind: "read_model", label: "Booking Overview", role: "outcome" },
+  { op: "add_link", from: "customer", to: "book" },
+  { op: "add_link", from: "book", to: "portal" },
+  { op: "add_link", from: "portal", to: "booked", command: "book" },
+  { op: "add_link", from: "booked", to: "policy" },
+  { op: "add_link", from: "policy", to: "send" },
+  { op: "add_link", from: "send", to: "mailer" },
+  { op: "add_link", from: "mailer", to: "sent", command: "send" },
+  { op: "add_link", from: "booked", to: "overview" },
+];
+
+describe("generator", () => {
+  test("is a complete PlantUML document reading left to right", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    const lines = puml.split("\n");
+    expect(lines[0]).toBe("@startuml");
+    expect(lines.at(-1)).toBe("@enduml");
+    expect(lines).toContain("left to right direction");
+  });
+
+  test("shows the Title", () => {
+    expect(generatePuml(build(ticketBooking), [])).toContain("\ntitle Ticket Booking\n");
+    expect(generatePuml(build([]), [])).not.toContain("\ntitle");
+  });
+
+  test("puts all Statements as comments directly after @startuml, in order", () => {
+    const puml = generatePuml(build(ticketBooking), ["the customer books a ticket", "then\nwe send a mail"]);
+    const lines = puml.split("\n");
+    expect(lines.slice(0, 3)).toEqual(["@startuml", "' the customer books a ticket", "' then we send a mail"]);
+  });
+
+  test("Triggers box holds the Trigger Elements, Outcomes box the Outcome Elements", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    const triggers = boxBody(puml, "Triggers")!.join("\n");
+    const outcomes = boxBody(puml, "Outcomes")!.join("\n");
+    expect(triggers).toContain('"Customer"');
+    expect(triggers).toContain('"Book Ticket"');
+    expect(triggers).not.toContain("Booking Portal");
+    expect(outcomes).toContain('"Send Confirmation"');
+    expect(outcomes).toContain('"Booking Overview"');
+    expect(outcomes).not.toContain('"Ticket Booked"');
+  });
+
+  test("the Triggers box comes before the process and the Outcomes box after it", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    const t = puml.indexOf('rectangle "Triggers"');
+    const p = puml.indexOf('"Ticket Booked"');
+    const o = puml.indexOf('rectangle "Outcomes"');
+    expect(t).toBeLessThan(p);
+    expect(p).toBeLessThan(o);
+  });
+
+  test("leaves out a box that has no Elements", () => {
+    const puml = generatePuml(
+      build([{ op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" }]),
+      [],
+    );
+    expect(puml).not.toContain('"Triggers"');
+    expect(puml).not.toContain('"Outcomes"');
+  });
+
+  test("draws a System once per Command that goes to it, between the Command and its Domain Events", () => {
+    const puml = generatePuml(
+      build([
+        { op: "add_element", id: "s", kind: "system", label: "Booking Portal" },
+        { op: "add_element", id: "c1", kind: "command", label: "Book Ticket" },
+        { op: "add_element", id: "c2", kind: "command", label: "Cancel Ticket" },
+        { op: "add_element", id: "e1", kind: "domain_event", label: "Ticket Booked" },
+        { op: "add_element", id: "e2", kind: "domain_event", label: "Ticket Cancelled" },
+        { op: "add_element", id: "e3", kind: "domain_event", label: "Refund Requested" },
+        { op: "add_link", from: "c1", to: "s" },
+        { op: "add_link", from: "c2", to: "s" },
+        { op: "add_link", from: "s", to: "e1", command: "c1" },
+        { op: "add_link", from: "s", to: "e2", command: "c2" },
+        { op: "add_link", from: "s", to: "e3", command: "c2" },
+      ]),
+      [],
+    );
+    const copies = aliasesOf(puml, "Booking Portal");
+    expect(copies).toHaveLength(2);
+    const [s1, s2] = copies;
+    const c1 = aliasOf(puml, "Book Ticket");
+    const c2 = aliasOf(puml, "Cancel Ticket");
+    expect(puml).toContain(`${c1} --> ${s1}`);
+    expect(puml).toContain(`${s1} --> ${aliasOf(puml, "Ticket Booked")}`);
+    expect(puml).toContain(`${c2} --> ${s2}`);
+    expect(puml).toContain(`${s2} --> ${aliasOf(puml, "Ticket Cancelled")}`);
+    expect(puml).toContain(`${s2} --> ${aliasOf(puml, "Refund Requested")}`);
+    expect(puml).not.toContain(`${s1} --> ${aliasOf(puml, "Ticket Cancelled")}`);
+  });
+
+  test("every Element other than a System appears exactly once", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    for (const label of ["Customer", "Book Ticket", "Ticket Booked", "Confirm Booking", "Send Confirmation"]) {
+      expect(puml.split(`"${label}"`).length - 1).toBe(1);
+    }
+  });
+
+  test("the System copy for an Outcome Command sits inside the Outcomes box", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    const outcomes = boxBody(puml, "Outcomes")!.join("\n");
+    expect(outcomes).toContain("Mail Service");
+  });
+
+  test("the System copy for a Trigger Command sits in the process area", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    expect(boxBody(puml, "Triggers")!.join("\n")).not.toContain("Booking Portal");
+    expect(boxBody(puml, "Outcomes")!.join("\n")).not.toContain("Booking Portal");
+    expect(aliasesOf(puml, "Booking Portal")).toHaveLength(1);
+  });
+
+  test("a System without Commands is drawn once", () => {
+    const puml = generatePuml(build([{ op: "add_element", id: "s", kind: "system", label: "Payment Provider" }]), []);
+    expect(aliasesOf(puml, "Payment Provider")).toHaveLength(1);
+  });
+
+  test("renaming a System updates every copy", () => {
+    let model = build(ticketBooking);
+    model = applyChanges(model, [
+      { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+      { op: "add_link", from: "cancel", to: "portal" },
+      { op: "rename_element", id: "portal", label: "Ticket Shop" },
+    ]);
+    const puml = generatePuml(model, []);
+    expect(aliasesOf(puml, "Ticket Shop")).toHaveLength(2);
+    expect(puml).not.toContain("Booking Portal");
+  });
+
+  test("draws the plain Links as arrows", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    expect(puml).toContain(`${aliasOf(puml, "Customer")} --> ${aliasOf(puml, "Book Ticket")}`);
+    expect(puml).toContain(`${aliasOf(puml, "Ticket Booked")} --> ${aliasOf(puml, "Confirm Booking")}`);
+    expect(puml).toContain(`${aliasOf(puml, "Confirm Booking")} --> ${aliasOf(puml, "Send Confirmation")}`);
+    expect(puml).toContain(`${aliasOf(puml, "Ticket Booked")} --> ${aliasOf(puml, "Booking Overview")}`);
+  });
+
+  test("attaches a Hot Spot with a dashed line, or leaves it free", () => {
+    const model = applyChanges(build(ticketBooking), [
+      { op: "add_element", id: "hs1", kind: "hot_spot", label: "Who can cancel?", attachedTo: "booked" },
+      { op: "add_element", id: "hs2", kind: "hot_spot", label: "One process or two?" },
+    ]);
+    const puml = generatePuml(model, []);
+    const hs1 = aliasOf(puml, "Who can cancel?");
+    const hs2 = aliasOf(puml, "One process or two?");
+    expect(puml).toContain(`${hs1} .. ${aliasOf(puml, "Ticket Booked")}`);
+    expect(puml).not.toMatch(new RegExp(`\\b${hs2} (\\.\\.|-->)`));
+  });
+
+  test("a Hot Spot attached to a System is drawn to its first copy", () => {
+    const model = build([
+      { op: "add_element", id: "c", kind: "command", label: "Book Ticket" },
+    ]);
+    const puml = generatePuml(model, []);
+    const [sud] = aliasesOf(puml, "System under Design");
+    expect(puml).toContain(`${aliasOf(puml, "What is the System under Design called?")} .. ${sud}`);
+  });
+
+  test("every Element kind gets its color and the styling is self-contained", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    for (const [stereotype, color] of Object.values(KIND_COLORS)) {
+      expect(puml).toContain(`skinparam rectangle<<${stereotype}>> {`);
+      expect(puml).toContain(`BackgroundColor ${color}`);
+    }
+    expect(puml).toContain('<<command>> as');
+    expect(puml).toContain('<<event>> as');
+    expect(puml).toContain('<<actor>> as');
+    expect(puml).not.toMatch(/!include|!theme/);
+  });
+
+  test("a System sticky is large and an Actor sticky is small", () => {
+    const puml = generatePuml(build(ticketBooking), []);
+    const fontSize = (st: string) => Number(puml.match(new RegExp(`<<${st}>> \\{[^}]*FontSize (\\d+)`))![1]);
+    expect(fontSize("system")).toBeGreaterThan(fontSize("command"));
+    expect(fontSize("actor")).toBeLessThan(fontSize("command"));
+  });
+
+  test("escapes quotes and line breaks in labels", () => {
+    const puml = generatePuml(
+      build([{ op: "add_element", id: "e", kind: "domain_event", label: 'Order "Placed"\nnow' }]),
+      [],
+    );
+    expect(puml).toContain(`rectangle "Order 'Placed' now" <<event>>`);
+  });
+
+  test("produces identical output for the same Model", () => {
+    const a = generatePuml(build(ticketBooking), ["x"]);
+    const b = generatePuml(build(ticketBooking), ["x"]);
+    const c = generatePuml(structuredClone(build(ticketBooking)), ["x"]);
+    expect(a).toBe(b);
+    expect(a).toBe(c);
+  });
+});
+
+describe("download file name", () => {
+  test("is named after the Title", () => {
+    expect(pumlFileName("Ticket Booking")).toBe("ticket-booking.puml");
+    expect(pumlFileName("Rückerstattung für Großkunden")).toBe("ruckerstattung-fur-grosskunden.puml");
+  });
+
+  test("is event-storming.puml without a Title", () => {
+    expect(pumlFileName(null)).toBe("event-storming.puml");
+    expect(pumlFileName("!!!")).toBe("event-storming.puml");
+  });
+});
