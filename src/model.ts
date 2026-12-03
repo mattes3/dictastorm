@@ -1,0 +1,364 @@
+// The process-level event storming Model and the changes Claude proposes to it.
+// Terms follow GLOSSARY.md.
+
+export const ELEMENT_KINDS = [
+  "domain_event",
+  "command",
+  "actor",
+  "policy",
+  "read_model",
+  "system",
+  "hot_spot",
+] as const;
+export type ElementKind = (typeof ELEMENT_KINDS)[number];
+
+export type Role = "trigger" | "outcome" | null;
+
+export interface Element {
+  id: string;
+  kind: ElementKind;
+  label: string;
+  role: Role;
+  /** Hot Spot only: the Element it is attached to; absent or null when free-floating. */
+  attachedTo?: string | null;
+  /** Command only: the one System that handles it. */
+  system?: string | null;
+  /** Domain Event only: the Command it results from. */
+  resultsFrom?: string | null;
+  /** System only: marks the System under Design. */
+  systemUnderDesign?: boolean;
+  /** Hot Spot only: the question asking what the System under Design is called. */
+  asksSystemUnderDesignName?: boolean;
+}
+
+/**
+ * A Link that is stored as such. The Links Command → System and System → Domain Event
+ * are not stored here: they are recorded on the Command (`system`) and the Domain
+ * Event (`resultsFrom`), because the generator needs to know which Command a
+ * Domain Event results from (SPEC §5.4, §7.3).
+ */
+export interface Link {
+  from: string;
+  to: string;
+}
+
+export interface Model {
+  title: string | null;
+  elements: Element[];
+  links: Link[];
+}
+
+export type Change =
+  | {
+      op: "add_element";
+      id: string;
+      kind: ElementKind;
+      label: string;
+      role?: Role;
+      attachedTo?: string | null;
+      systemUnderDesign?: boolean;
+    }
+  | { op: "rename_element"; id: string; label: string }
+  | { op: "remove_element"; id: string }
+  | { op: "add_link"; from: string; to: string; command?: string | null }
+  | { op: "remove_link"; from: string; to: string }
+  | { op: "set_role"; id: string; role: Role }
+  | { op: "set_title"; title: string | null };
+
+export class ValidationError extends Error {
+  override name = "ValidationError";
+}
+
+export const SYSTEM_UNDER_DESIGN_LABEL = "System under Design";
+
+const SYSTEM_UNDER_DESIGN_QUESTION: Record<string, string> = {
+  en: "What is the System under Design called?",
+  de: "Wie heißt das System under Design?",
+};
+
+/** Links stored in `Model.links`, as [from kind, to kind]. */
+const PLAIN_LINKS: ReadonlyArray<readonly [ElementKind, ElementKind]> = [
+  ["actor", "command"],
+  ["domain_event", "policy"],
+  ["policy", "command"],
+  ["domain_event", "read_model"],
+  ["read_model", "actor"],
+];
+
+const ALLOWED_LINKS_TEXT =
+  "Actor → Command, Command → System, System → Domain Event, Domain Event → Policy, " +
+  "Policy → Command, Domain Event → Read Model, Read Model → Actor";
+
+const ROLE_KINDS: Record<"trigger" | "outcome", ReadonlyArray<ElementKind>> = {
+  trigger: ["domain_event", "actor", "command"],
+  outcome: ["domain_event", "read_model", "command"],
+};
+
+export function emptyModel(): Model {
+  return { title: null, elements: [], links: [] };
+}
+
+export interface ApplyOptions {
+  /** Language of the dictation (e.g. "en", "de"), for texts the backend writes itself. */
+  language?: string;
+}
+
+/**
+ * Applies a change list to a copy of the Model and returns the new Model.
+ * Throws a ValidationError, naming the failing change, if any change breaks the
+ * domain rules (SPEC §4). The given Model is never modified.
+ */
+export function applyChanges(model: Model, changes: Change[], options: ApplyOptions = {}): Model {
+  const m = structuredClone(model);
+  changes.forEach((change, i) => {
+    try {
+      applyChange(m, change);
+    } catch (e) {
+      if (e instanceof ValidationError) {
+        throw new ValidationError(`change ${i + 1} (${JSON.stringify(change)}): ${e.message}`);
+      }
+      throw e;
+    }
+  });
+  checkRoles(m);
+  ensureSystemUnderDesign(m, options.language ?? "en");
+  return m;
+}
+
+function applyChange(m: Model, change: Change): void {
+  switch (change.op) {
+    case "add_element":
+      return addElement(m, change);
+    case "rename_element": {
+      find(m, change.id).label = requireLabel(change.label);
+      return;
+    }
+    case "remove_element":
+      return removeElement(m, change.id);
+    case "add_link":
+      return addLink(m, change.from, change.to, change.command ?? null);
+    case "remove_link":
+      return removeLink(m, change.from, change.to);
+    case "set_role": {
+      const e = find(m, change.id);
+      checkRoleKind(e.kind, change.role);
+      e.role = change.role;
+      return;
+    }
+    case "set_title": {
+      const title = change.title?.trim();
+      m.title = title ? title : null;
+      return;
+    }
+    default:
+      throw new ValidationError(`unknown operation ${JSON.stringify((change as { op: unknown }).op)}`);
+  }
+}
+
+function addElement(m: Model, c: Extract<Change, { op: "add_element" }>): void {
+  if (typeof c.id !== "string" || c.id.trim() === "") throw new ValidationError("an Element needs an ID");
+  if (m.elements.some((e) => e.id === c.id)) throw new ValidationError(`an Element with ID "${c.id}" already exists`);
+  if (!ELEMENT_KINDS.includes(c.kind)) {
+    throw new ValidationError(`unknown Element kind "${c.kind}"; allowed: ${ELEMENT_KINDS.join(", ")}`);
+  }
+  const role = c.role ?? null;
+  checkRoleKind(c.kind, role);
+  const element: Element = { id: c.id, kind: c.kind, label: requireLabel(c.label), role };
+
+  if (c.attachedTo != null) {
+    if (c.kind !== "hot_spot") throw new ValidationError("only a Hot Spot can be attached to an Element");
+    const target = find(m, c.attachedTo);
+    if (target.kind === "hot_spot") throw new ValidationError("a Hot Spot cannot be attached to another Hot Spot");
+    element.attachedTo = c.attachedTo;
+  }
+  if (c.systemUnderDesign) {
+    if (c.kind !== "system") throw new ValidationError("only a System can be the System under Design");
+    const existing = m.elements.find((e) => e.systemUnderDesign);
+    if (existing) {
+      throw new ValidationError(
+        `there already is a System under Design ("${existing.id}"); rename it instead of adding another`,
+      );
+    }
+    element.systemUnderDesign = true;
+  }
+  m.elements.push(element);
+}
+
+function removeElement(m: Model, id: string): void {
+  find(m, id);
+  const removed = new Set([id]);
+  for (const e of m.elements) if (e.kind === "hot_spot" && e.attachedTo === id) removed.add(e.id);
+  m.elements = m.elements.filter((e) => !removed.has(e.id));
+  m.links = m.links.filter((l) => !removed.has(l.from) && !removed.has(l.to));
+  for (const e of m.elements) {
+    if (e.system === id) e.system = null;
+    if (e.resultsFrom === id) e.resultsFrom = null;
+  }
+}
+
+function addLink(m: Model, fromId: string, toId: string, commandId: string | null): void {
+  const from = find(m, fromId);
+  const to = find(m, toId);
+
+  if (from.kind === "command" && to.kind === "system") {
+    if (from.system && from.system !== to.id) {
+      throw new ValidationError(
+        `Command "${from.id}" already goes to System "${from.system}"; every Command goes to exactly one System, ` +
+          "so remove that Link first",
+      );
+    }
+    from.system = to.id;
+    return;
+  }
+
+  if (from.kind === "system" && to.kind === "domain_event") {
+    if (!commandId) {
+      throw new ValidationError(
+        "a Link System → Domain Event must name the Command (field `command`) that the System handled",
+      );
+    }
+    const command = find(m, commandId);
+    if (command.kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
+    if (command.system && command.system !== from.id) {
+      throw new ValidationError(`Command "${commandId}" goes to System "${command.system}", not to "${from.id}"`);
+    }
+    if (to.resultsFrom && to.resultsFrom !== command.id) {
+      throw new ValidationError(
+        `Domain Event "${to.id}" already results from Command "${to.resultsFrom}"; remove that Link first`,
+      );
+    }
+    command.system = from.id;
+    to.resultsFrom = command.id;
+    return;
+  }
+
+  if (!PLAIN_LINKS.some(([f, t]) => f === from.kind && t === to.kind)) {
+    throw new ValidationError(
+      `a Link ${kindName(from.kind)} → ${kindName(to.kind)} is not allowed; allowed Links: ${ALLOWED_LINKS_TEXT}. ` +
+        "Hot Spots are attached, not linked",
+    );
+  }
+  if (m.links.some((l) => l.from === fromId && l.to === toId)) {
+    throw new ValidationError(`the Link "${fromId}" → "${toId}" already exists`);
+  }
+  m.links.push({ from: fromId, to: toId });
+}
+
+function removeLink(m: Model, fromId: string, toId: string): void {
+  const from = find(m, fromId);
+  const to = find(m, toId);
+
+  if (from.kind === "command" && to.kind === "system") {
+    if (from.system !== to.id) throw new ValidationError(`Command "${fromId}" does not go to System "${toId}"`);
+    from.system = null;
+    return;
+  }
+  if (from.kind === "system" && to.kind === "domain_event") {
+    const command = to.resultsFrom ? m.elements.find((e) => e.id === to.resultsFrom) : undefined;
+    if (!command || command.system !== from.id) {
+      throw new ValidationError(`Domain Event "${toId}" does not result from a Command handled by "${fromId}"`);
+    }
+    to.resultsFrom = null;
+    return;
+  }
+  const before = m.links.length;
+  m.links = m.links.filter((l) => !(l.from === fromId && l.to === toId));
+  if (m.links.length === before) throw new ValidationError(`there is no Link "${fromId}" → "${toId}"`);
+}
+
+function checkRoleKind(kind: ElementKind, role: Role): void {
+  if (role === null) return;
+  if (role !== "trigger" && role !== "outcome") throw new ValidationError(`unknown role "${role}"`);
+  if (!ROLE_KINDS[role].includes(kind)) {
+    const allowed = ROLE_KINDS[role].map(kindName).join(", ");
+    throw new ValidationError(`a ${kindName(kind)} cannot be a ${capitalize(role)}; allowed: ${allowed}`);
+  }
+}
+
+/** A Trigger Actor and the Command they issue form a Trigger together (SPEC §4.4). */
+function checkRoles(m: Model): void {
+  const byId = new Map(m.elements.map((e) => [e.id, e]));
+  for (const e of m.elements) {
+    if (e.role !== "trigger") continue;
+    if (e.kind === "command") {
+      const hasActor = m.links.some((l) => l.to === e.id && byId.get(l.from)?.kind === "actor" && byId.get(l.from)?.role === "trigger");
+      if (!hasActor) {
+        throw new ValidationError(
+          `Trigger Command "${e.id}" needs a linked Actor who issues it, also marked as Trigger`,
+        );
+      }
+    }
+    if (e.kind === "actor") {
+      const hasCommand = m.links.some((l) => l.from === e.id && byId.get(l.to)?.kind === "command" && byId.get(l.to)?.role === "trigger");
+      if (!hasCommand) {
+        throw new ValidationError(`Trigger Actor "${e.id}" needs a linked Command they issue, also marked as Trigger`);
+      }
+    }
+  }
+}
+
+/**
+ * Every Command goes to exactly one System; a Command without one goes to the
+ * System under Design, which is created as a placeholder when first needed.
+ * While it carries the placeholder label, a Hot Spot attached to it asks what it
+ * is called; once it has a real name, that Hot Spot goes away.
+ */
+function ensureSystemUnderDesign(m: Model, language: string): void {
+  const orphans = m.elements.filter((e) => e.kind === "command" && !e.system);
+  let sud = m.elements.find((e) => e.systemUnderDesign);
+  if (orphans.length > 0 && !sud) {
+    sud = {
+      id: freeId(m, "system-under-design"),
+      kind: "system",
+      label: SYSTEM_UNDER_DESIGN_LABEL,
+      role: null,
+      systemUnderDesign: true,
+    };
+    m.elements.push(sud);
+  }
+  for (const c of orphans) c.system = sud!.id;
+  if (!sud) return;
+
+  const isPlaceholder = sud.label === SYSTEM_UNDER_DESIGN_LABEL;
+  if (!isPlaceholder) {
+    m.elements = m.elements.filter((e) => !e.asksSystemUnderDesignName);
+  } else if (!m.elements.some((e) => e.asksSystemUnderDesignName)) {
+    m.elements.push({
+      id: freeId(m, "system-under-design-name"),
+      kind: "hot_spot",
+      label: SYSTEM_UNDER_DESIGN_QUESTION[language] ?? SYSTEM_UNDER_DESIGN_QUESTION.en!,
+      role: null,
+      attachedTo: sud.id,
+      asksSystemUnderDesignName: true,
+    });
+  }
+}
+
+function freeId(m: Model, base: string): string {
+  let id = base;
+  for (let n = 2; m.elements.some((e) => e.id === id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function find(m: Model, id: string): Element {
+  const e = m.elements.find((x) => x.id === id);
+  if (!e) throw new ValidationError(`there is no Element with ID "${id}"`);
+  return e;
+}
+
+function requireLabel(label: string): string {
+  const trimmed = typeof label === "string" ? label.trim() : "";
+  if (!trimmed) throw new ValidationError("an Element needs a non-empty label");
+  return trimmed;
+}
+
+export function kindName(kind: ElementKind): string {
+  return kind
+    .split("_")
+    .map(capitalize)
+    .join(" ");
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

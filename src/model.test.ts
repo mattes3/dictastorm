@@ -1,0 +1,423 @@
+import { describe, expect, test } from "bun:test";
+import {
+  applyChanges,
+  emptyModel,
+  SYSTEM_UNDER_DESIGN_LABEL,
+  ValidationError,
+  type Change,
+  type Model,
+} from "./model";
+
+const apply = (model: Model, changes: Change[], language = "en") =>
+  applyChanges(model, changes, { language });
+
+const el = (model: Model, id: string) => model.elements.find((e) => e.id === id);
+
+/** Customer → Book Ticket → Booking Portal → Ticket Booked */
+function bookingModel(): Model {
+  return apply(emptyModel(), [
+    { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+    { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+    { op: "add_element", id: "portal", kind: "system", label: "Booking Portal" },
+    { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
+    { op: "add_link", from: "customer", to: "book" },
+    { op: "add_link", from: "book", to: "portal" },
+    { op: "add_link", from: "portal", to: "booked", command: "book" },
+  ]);
+}
+
+describe("add element", () => {
+  test("adds an Element with its kind, label and no role", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
+    ]);
+    expect(m.elements).toEqual([
+      { id: "booked", kind: "domain_event", label: "Ticket Booked", role: null },
+    ]);
+  });
+
+  test("can set a role when adding", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "eom", kind: "domain_event", label: "End of Month Reached", role: "trigger" },
+    ]);
+    expect(el(m, "eom")?.role).toBe("trigger");
+  });
+
+  test("rejects a duplicate ID within one change list", () => {
+    expect(() =>
+      apply(emptyModel(), [
+        { op: "add_element", id: "x", kind: "actor", label: "Customer" },
+        { op: "add_element", id: "x", kind: "policy", label: "Refund Policy" },
+      ]),
+    ).toThrow(ValidationError);
+  });
+
+  test("rejects an ID that already exists in the Model", () => {
+    const m = bookingModel();
+    expect(() => apply(m, [{ op: "add_element", id: "book", kind: "actor", label: "Clerk" }])).toThrow(
+      /already exists/,
+    );
+  });
+
+  test("rejects an empty label and an unknown kind", () => {
+    expect(() => apply(emptyModel(), [{ op: "add_element", id: "a", kind: "actor", label: "  " }])).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      apply(emptyModel(), [{ op: "add_element", id: "a", kind: "aggregate" as never, label: "Order" }]),
+    ).toThrow(ValidationError);
+  });
+
+  test("later changes in the same list can refer to new IDs", () => {
+    const m = bookingModel();
+    expect(m.links).toEqual([{ from: "customer", to: "book" }]);
+    expect(el(m, "book")?.system).toBe("portal");
+    expect(el(m, "booked")?.resultsFrom).toBe("book");
+  });
+
+  test("a Hot Spot can be attached to an Element or free-floating", () => {
+    const m = apply(bookingModel(), [
+      { op: "add_element", id: "hs1", kind: "hot_spot", label: "Who can cancel?", attachedTo: "booked" },
+      { op: "add_element", id: "hs2", kind: "hot_spot", label: "Is this one process?" },
+    ]);
+    expect(el(m, "hs1")?.attachedTo).toBe("booked");
+    expect(el(m, "hs2")?.attachedTo ?? null).toBeNull();
+  });
+
+  test("only a Hot Spot can be attached, and only to an existing non-Hot-Spot Element", () => {
+    expect(() =>
+      apply(bookingModel(), [{ op: "add_element", id: "x", kind: "policy", label: "P", attachedTo: "booked" }]),
+    ).toThrow(ValidationError);
+    expect(() =>
+      apply(bookingModel(), [{ op: "add_element", id: "x", kind: "hot_spot", label: "?", attachedTo: "nope" }]),
+    ).toThrow(ValidationError);
+    expect(() =>
+      apply(bookingModel(), [
+        { op: "add_element", id: "h1", kind: "hot_spot", label: "?" },
+        { op: "add_element", id: "h2", kind: "hot_spot", label: "??", attachedTo: "h1" },
+      ]),
+    ).toThrow(ValidationError);
+  });
+});
+
+describe("rename element", () => {
+  test("changes the label", () => {
+    const m = apply(bookingModel(), [{ op: "rename_element", id: "booked", label: "Ticket Reserved" }]);
+    expect(el(m, "booked")?.label).toBe("Ticket Reserved");
+  });
+
+  test("rejects an unknown ID", () => {
+    expect(() => apply(bookingModel(), [{ op: "rename_element", id: "nope", label: "X" }])).toThrow(
+      ValidationError,
+    );
+  });
+});
+
+describe("remove element", () => {
+  test("removes the Element, its Links and the Hot Spots attached to it", () => {
+    const m = apply(bookingModel(), [
+      { op: "add_element", id: "hs", kind: "hot_spot", label: "Which customer?", attachedTo: "customer" },
+      { op: "add_element", id: "free", kind: "hot_spot", label: "Scope?" },
+      { op: "remove_element", id: "customer" },
+    ]);
+    expect(el(m, "customer")).toBeUndefined();
+    expect(el(m, "hs")).toBeUndefined();
+    expect(el(m, "free")).toBeDefined();
+    expect(m.links).toEqual([]);
+  });
+
+  test("removing a Command clears the Domain Events' reference to it", () => {
+    const m = apply(bookingModel(), [{ op: "remove_element", id: "book" }]);
+    expect(el(m, "booked")?.resultsFrom ?? null).toBeNull();
+  });
+
+  test("removing a System sends its Commands to the System under Design", () => {
+    const m = apply(bookingModel(), [{ op: "remove_element", id: "portal" }]);
+    const sud = m.elements.find((e) => e.systemUnderDesign);
+    expect(sud?.label).toBe(SYSTEM_UNDER_DESIGN_LABEL);
+    expect(el(m, "book")?.system).toBe(sud!.id);
+  });
+
+  test("rejects an unknown ID", () => {
+    expect(() => apply(bookingModel(), [{ op: "remove_element", id: "nope" }])).toThrow(ValidationError);
+  });
+});
+
+describe("Link grammar", () => {
+  const all = (): Model =>
+    apply(emptyModel(), [
+      { op: "add_element", id: "a", kind: "actor", label: "Customer" },
+      { op: "add_element", id: "c", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "c2", kind: "command", label: "Send Confirmation" },
+      { op: "add_element", id: "s", kind: "system", label: "Booking Portal" },
+      { op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" },
+      { op: "add_element", id: "p", kind: "policy", label: "Confirm Booking" },
+      { op: "add_element", id: "r", kind: "read_model", label: "Booking Overview" },
+      { op: "add_element", id: "h", kind: "hot_spot", label: "?" },
+      { op: "add_link", from: "c", to: "s" },
+    ]);
+
+  test.each([
+    ["a", "c"],
+    ["e", "p"],
+    ["p", "c2"],
+    ["e", "r"],
+    ["r", "a"],
+  ])("allows %s → %s", (from, to) => {
+    const m = apply(all(), [{ op: "add_link", from, to }]);
+    expect(m.links).toContainEqual({ from, to });
+  });
+
+  test.each([
+    ["c", "e"],
+    ["a", "s"],
+    ["e", "c"],
+    ["p", "e"],
+    ["r", "c"],
+    ["a", "r"],
+    ["h", "e"],
+    ["e", "h"],
+    ["s", "c"],
+  ])("rejects %s → %s", (from, to) => {
+    expect(() => apply(all(), [{ op: "add_link", from, to }])).toThrow(ValidationError);
+  });
+
+  test("rejects a Link to an unknown Element and a duplicate Link", () => {
+    expect(() => apply(all(), [{ op: "add_link", from: "a", to: "nope" }])).toThrow(ValidationError);
+    expect(() =>
+      apply(all(), [
+        { op: "add_link", from: "a", to: "c" },
+        { op: "add_link", from: "a", to: "c" },
+      ]),
+    ).toThrow(ValidationError);
+  });
+
+  test("System → Domain Event names the Command the System handled", () => {
+    expect(() => apply(all(), [{ op: "add_link", from: "s", to: "e" }])).toThrow(/command/i);
+    const m = apply(all(), [{ op: "add_link", from: "s", to: "e", command: "c" }]);
+    expect(el(m, "e")?.resultsFrom).toBe("c");
+  });
+
+  test("System → Domain Event rejects a Command that goes to another System", () => {
+    expect(() =>
+      apply(all(), [
+        { op: "add_element", id: "s2", kind: "system", label: "Payment Provider" },
+        { op: "add_link", from: "s2", to: "e", command: "c" },
+      ]),
+    ).toThrow(ValidationError);
+  });
+
+  test("remove link removes a plain Link", () => {
+    const m = apply(all(), [
+      { op: "add_link", from: "a", to: "c" },
+      { op: "remove_link", from: "a", to: "c" },
+    ]);
+    expect(m.links).toEqual([]);
+    expect(() => apply(all(), [{ op: "remove_link", from: "a", to: "c" }])).toThrow(ValidationError);
+  });
+
+  test("remove link System → Domain Event clears where the Domain Event comes from", () => {
+    const m = apply(bookingModel(), [{ op: "remove_link", from: "portal", to: "booked" }]);
+    expect(el(m, "booked")?.resultsFrom ?? null).toBeNull();
+  });
+});
+
+describe("a single System per Command", () => {
+  test("rejects a second System for a Command", () => {
+    expect(() =>
+      apply(bookingModel(), [
+        { op: "add_element", id: "pay", kind: "system", label: "Payment Provider" },
+        { op: "add_link", from: "book", to: "pay" },
+      ]),
+    ).toThrow(/already goes to/);
+  });
+
+  test("allows moving a Command to another System after removing the old Link", () => {
+    const m = apply(bookingModel(), [
+      { op: "add_element", id: "pay", kind: "system", label: "Payment Provider" },
+      { op: "remove_link", from: "book", to: "portal" },
+      { op: "add_link", from: "book", to: "pay" },
+    ]);
+    expect(el(m, "book")?.system).toBe("pay");
+  });
+});
+
+describe("System under Design", () => {
+  test("is not created up front", () => {
+    const m = apply(emptyModel(), [{ op: "add_element", id: "a", kind: "actor", label: "Customer" }]);
+    expect(m.elements.some((e) => e.kind === "system")).toBe(false);
+  });
+
+  test("a Command without a System goes to a placeholder with a Hot Spot asking its name", () => {
+    const m = apply(emptyModel(), [{ op: "add_element", id: "c", kind: "command", label: "Book Ticket" }]);
+    const sud = m.elements.find((e) => e.systemUnderDesign)!;
+    expect(sud.kind).toBe("system");
+    expect(sud.label).toBe("System under Design");
+    expect(el(m, "c")?.system).toBe(sud.id);
+    const question = m.elements.find((e) => e.kind === "hot_spot")!;
+    expect(question.attachedTo).toBe(sud.id);
+    expect(question.label).toMatch(/called/);
+  });
+
+  test("the placeholder's Hot Spot follows the dictation language", () => {
+    const m = apply(emptyModel(), [{ op: "add_element", id: "c", kind: "command", label: "Ticket buchen" }], "de");
+    expect(m.elements.find((e) => e.kind === "hot_spot")!.label).toMatch(/heißt/);
+  });
+
+  test("a second Command goes to the same placeholder", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "c1", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "c2", kind: "command", label: "Cancel Ticket" },
+    ]);
+    expect(m.elements.filter((e) => e.kind === "system")).toHaveLength(1);
+    expect(el(m, "c1")?.system).toBe(el(m, "c2")!.system!);
+  });
+
+  test("Domain Events can result from a Command going to the placeholder", () => {
+    const first = apply(emptyModel(), [{ op: "add_element", id: "c", kind: "command", label: "Book Ticket" }]);
+    const sudId = first.elements.find((e) => e.systemUnderDesign)!.id;
+    const m = apply(first, [
+      { op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" },
+      { op: "add_link", from: sudId, to: "e", command: "c" },
+    ]);
+    expect(el(m, "e")?.resultsFrom).toBe("c");
+  });
+
+  test("renaming it removes the Hot Spot asking its name", () => {
+    const first = apply(emptyModel(), [{ op: "add_element", id: "c", kind: "command", label: "Book Ticket" }]);
+    const sudId = first.elements.find((e) => e.systemUnderDesign)!.id;
+    const m = apply(first, [{ op: "rename_element", id: sudId, label: "Booking Portal" }]);
+    expect(el(m, sudId)?.label).toBe("Booking Portal");
+    expect(el(m, sudId)?.systemUnderDesign).toBe(true);
+    expect(m.elements.some((e) => e.kind === "hot_spot")).toBe(false);
+  });
+
+  test("renaming it tolerates Claude removing the Hot Spot itself", () => {
+    const first = apply(emptyModel(), [{ op: "add_element", id: "c", kind: "command", label: "Book Ticket" }]);
+    const sudId = first.elements.find((e) => e.systemUnderDesign)!.id;
+    const hsId = first.elements.find((e) => e.kind === "hot_spot")!.id;
+    const m = apply(first, [
+      { op: "rename_element", id: sudId, label: "Booking Portal" },
+      { op: "remove_element", id: hsId },
+    ]);
+    expect(m.elements.some((e) => e.kind === "hot_spot")).toBe(false);
+  });
+
+  test("can be named before any Command, and then takes Commands without a System", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "bp", kind: "system", label: "Booking Portal", systemUnderDesign: true },
+      { op: "add_element", id: "c", kind: "command", label: "Book Ticket" },
+    ]);
+    expect(el(m, "c")?.system).toBe("bp");
+    expect(m.elements.some((e) => e.kind === "hot_spot")).toBe(false);
+  });
+
+  test("the placeholder added by Claude also gets the Hot Spot asking its name", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "sud", kind: "system", label: "System under Design", systemUnderDesign: true },
+      { op: "add_element", id: "c", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" },
+      { op: "add_link", from: "sud", to: "e", command: "c" },
+    ]);
+    expect(el(m, "c")?.system).toBe("sud");
+    expect(m.elements.filter((e) => e.kind === "hot_spot").map((e) => e.attachedTo)).toEqual(["sud"]);
+  });
+
+  test("there is only one System under Design", () => {
+    const first = apply(emptyModel(), [{ op: "add_element", id: "c", kind: "command", label: "Book Ticket" }]);
+    expect(() =>
+      apply(first, [{ op: "add_element", id: "bp", kind: "system", label: "Booking Portal", systemUnderDesign: true }]),
+    ).toThrow(ValidationError);
+  });
+
+  test("only a System can be the System under Design", () => {
+    expect(() =>
+      apply(emptyModel(), [{ op: "add_element", id: "a", kind: "actor", label: "Customer", systemUnderDesign: true }]),
+    ).toThrow(ValidationError);
+  });
+});
+
+describe("roles", () => {
+  test("set role sets and clears Trigger and Outcome", () => {
+    let m = apply(bookingModel(), [{ op: "set_role", id: "booked", role: "outcome" }]);
+    expect(el(m, "booked")?.role).toBe("outcome");
+    m = apply(m, [{ op: "set_role", id: "booked", role: null }]);
+    expect(el(m, "booked")?.role).toBeNull();
+  });
+
+  test.each(["domain_event", "read_model", "command"] as const)("a %s can be an Outcome", (kind) => {
+    const m = apply(emptyModel(), [{ op: "add_element", id: "x", kind, label: "X", role: "outcome" }]);
+    expect(el(m, "x")?.role).toBe("outcome");
+  });
+
+  test.each(["actor", "policy", "system", "hot_spot"] as const)("a %s cannot be an Outcome", (kind) => {
+    expect(() => apply(emptyModel(), [{ op: "add_element", id: "x", kind, label: "X", role: "outcome" }])).toThrow(
+      ValidationError,
+    );
+  });
+
+  test("a Domain Event can be a Trigger", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "x", kind: "domain_event", label: "End of Month Reached", role: "trigger" },
+    ]);
+    expect(el(m, "x")?.role).toBe("trigger");
+  });
+
+  test.each(["policy", "read_model", "system", "hot_spot"] as const)("a %s cannot be a Trigger", (kind) => {
+    expect(() => apply(emptyModel(), [{ op: "add_element", id: "x", kind, label: "X", role: "trigger" }])).toThrow(
+      ValidationError,
+    );
+  });
+
+  test("an Actor and the Command they issue are a Trigger together", () => {
+    const m = apply(bookingModel(), [
+      { op: "set_role", id: "customer", role: "trigger" },
+      { op: "set_role", id: "book", role: "trigger" },
+    ]);
+    expect(el(m, "customer")?.role).toBe("trigger");
+    expect(el(m, "book")?.role).toBe("trigger");
+  });
+
+  test("a Trigger Command needs a Trigger Actor, and the other way round", () => {
+    expect(() => apply(bookingModel(), [{ op: "set_role", id: "book", role: "trigger" }])).toThrow(/Actor/);
+    expect(() => apply(bookingModel(), [{ op: "set_role", id: "customer", role: "trigger" }])).toThrow(/Command/);
+  });
+});
+
+describe("set title", () => {
+  test("sets and clears the Title", () => {
+    let m = apply(emptyModel(), [{ op: "set_title", title: "Ticket Booking" }]);
+    expect(m.title).toBe("Ticket Booking");
+    m = apply(m, [{ op: "set_title", title: "  " }]);
+    expect(m.title).toBeNull();
+  });
+});
+
+describe("applying changes", () => {
+  test("never mutates the Model it was given, so it can serve as an Undo snapshot", () => {
+    const before = bookingModel();
+    const snapshot = structuredClone(before);
+    apply(before, [
+      { op: "rename_element", id: "booked", label: "Ticket Reserved" },
+      { op: "remove_element", id: "customer" },
+      { op: "set_title", title: "Ticket Booking" },
+    ]);
+    expect(before).toEqual(snapshot);
+  });
+
+  test("a failing change list leaves the Model unchanged", () => {
+    const before = bookingModel();
+    const snapshot = structuredClone(before);
+    expect(() =>
+      apply(before, [
+        { op: "rename_element", id: "booked", label: "Ticket Reserved" },
+        { op: "remove_element", id: "nope" },
+      ]),
+    ).toThrow(ValidationError);
+    expect(before).toEqual(snapshot);
+  });
+
+  test("the error names the failing change", () => {
+    expect(() => apply(bookingModel(), [{ op: "remove_element", id: "nope" }])).toThrow(/change 1/);
+  });
+});
