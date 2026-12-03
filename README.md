@@ -20,7 +20,7 @@ Without Docker: `bun install`, then `ANTHROPIC_API_KEY=… bun start` (state goe
 ## Develop
 
 ```sh
-bun test          # unit tests: applying changes, the generator, the State
+bun test          # unit tests: applying changes, the generator, the State, the summary check
 bun run typecheck
 ```
 
@@ -29,6 +29,7 @@ bun run typecheck
 - `src/model.ts`: the Model, the change operations and their validation against the domain rules.
 - `src/generator.ts`: Model → self-contained `.puml` (boxes, System and Actor copies, colors).
 - `src/claude.ts`: the instructions and the Claude call (structured outputs, prompt caching, refusal fallbacks).
+- `src/summary.ts`: the check on Claude's one-line summary.
 - `src/state.ts`: Statements, queue order, Undo snapshots (pure functions).
 - `src/app.ts`: the queue worker: Claude → validate (one retry) → apply → render.
 - `src/plantuml.ts`, `src/store.ts`, `src/server.ts`: PlantUML server, JSON persistence, HTTP + HTMX page.

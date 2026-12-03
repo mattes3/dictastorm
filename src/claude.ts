@@ -146,7 +146,7 @@ Return JSON with:
   - remove_link {from, to, command}: command is null, except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or null.
   - set_title {title}
-- summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
+- summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
 In the current Model, a Command's field "system" is its Command → System Link, a Domain Event's field "resultsFrom" is the Command it results from (so its System → Domain Event Link comes from that Command's System), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
 

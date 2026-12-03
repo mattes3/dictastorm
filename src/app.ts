@@ -5,6 +5,7 @@ import { ClaudeError, proposeChanges, type Proposal } from "./claude";
 import { generatePuml } from "./generator";
 import { applyChanges, ValidationError, type Model } from "./model";
 import { renderSvg } from "./plantuml";
+import { summaryProblem } from "./summary";
 import * as S from "./state";
 import { loadState, saveState } from "./store";
 
@@ -110,6 +111,8 @@ async function statementToModel(
 
 function apply(model: Model, proposal: Proposal): { model: Model; summary: string } {
   if (proposal.changes.length === 0) return { model, summary: "no change" };
+  const problem = summaryProblem(proposal.summary);
+  if (problem) throw new ValidationError(problem);
   return { model: applyChanges(model, proposal.changes, { language: proposal.language }), summary: proposal.summary };
 }
 

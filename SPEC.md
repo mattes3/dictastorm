@@ -83,7 +83,7 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 ### 5.3 How a Statement becomes a diagram (ADR 0001)
 
 1. The backend sends Claude the instructions, the current Model as JSON (with Element IDs), all earlier Statements, and the new Statement.
-2. Claude returns **only a list of changes** plus a one-line summary, written after the changes and describing exactly them. It never returns the whole Model and never returns PlantUML.
+2. Claude returns **only a list of changes** plus a one-line summary, written after the changes and describing exactly them. A summary that is empty or a placeholder (fewer than two words or eight characters) is rejected like an invalid change list. It never returns the whole Model and never returns PlantUML.
 3. The backend validates the changes and applies them to the Model. It stores a snapshot of the Model as it was before, for Undo.
 4. Our own TypeScript **generator** turns the whole Model into `.puml`. It must produce the same output every time for the same Model.
 5. The PlantUML server renders the `.puml` as SVG, and the page shows it.
