@@ -164,6 +164,17 @@ export function generatePuml(model: Model, statements: string[]): string {
     }
   }
 
+  // A Read Model that nothing leads to and that only the Trigger decision is based on
+  // (e.g. the Menu read before ordering) is part of the Trigger, not a process step.
+  const areaOfNode = new Map(nodes.map((n) => [n.alias, n.area]));
+  for (const n of nodes) {
+    const e = n.element;
+    if (e.kind !== "read_model" || n.area !== "process") continue;
+    if (model.links.some((l) => l.to === e.id)) continue;
+    const targets = [...readModelTarget].filter(([l]) => l.from === e.id).map(([, target]) => target);
+    if (targets.length > 0 && targets.every((t) => areaOfNode.get(t) === "triggers")) n.area = "triggers";
+  }
+
   const out: string[] = ["@startuml"];
   for (const s of statements) out.push(`' ${oneLine(s)}`);
   out.push("left to right direction");

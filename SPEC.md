@@ -204,6 +204,7 @@ The names below are a suggestion. The invariants are not optional.
 
 - **An Actor is drawn once per Command they issue**, right before it, so each decision gets its own sticky and the time line reads left to right instead of every Read Model looping back to one Actor. In the Model it is still **one** Element.
 - The copy issuing a Trigger Command goes in the Triggers box; all other copies sit in the process area.
+- A Read Model that nothing leads to and whose Links all go to that copy (e.g. the Menu read before ordering) goes in the Triggers box too: it is part of the Trigger, not a process step. It keeps role none in the Model.
 - A Read Model → Actor Link that names a Command points to the copy issuing that Command. One that names none points to the Actor's only copy if there is just one; otherwise the Read Model gets an Actor copy of its own that issues nothing yet, rather than arrows to every copy.
 - An Actor who issues no Command is drawn once. A Hot Spot attached to an Actor is drawn to their first copy.
 

@@ -186,6 +186,38 @@ describe("generator", () => {
       { op: "add_link", from: "customer", to: "cancel" },
     ];
 
+    describe("a Read Model the Trigger Actor decides on", () => {
+      const schedule = (command: string | null): Change[] => [
+        { op: "add_element", id: "schedule", kind: "read_model", label: "Event Schedule" },
+        { op: "add_link", from: "schedule", to: "customer", command },
+      ];
+      const triggers = (changes: Change[]) => boxBody(generate(build(changes), []), "Triggers")!.join("\n");
+
+      test("sits in the Triggers box when nothing leads to it", () => {
+        expect(triggers([...ticketBooking, ...schedule("book")])).toContain('"Event Schedule"');
+        expect(triggers([...ticketBooking, ...schedule(null)])).toContain('"Event Schedule"');
+      });
+
+      test("stays in the process area when a Domain Event leads to it", () => {
+        const changes: Change[] = [
+          ...ticketBooking,
+          ...schedule("book"),
+          { op: "add_element", id: "published", kind: "domain_event", label: "Schedule Published" },
+          { op: "add_link", from: "published", to: "schedule" },
+        ];
+        expect(triggers(changes)).not.toContain("Event Schedule");
+      });
+
+      test("stays in the process area when it also informs a later decision", () => {
+        const changes: Change[] = [
+          ...decisions,
+          ...schedule("book"),
+          { op: "add_link", from: "schedule", to: "customer", command: "cancel" },
+        ];
+        expect(triggers(changes)).not.toContain("Event Schedule");
+      });
+    });
+
     test("an Actor is drawn once per Command they issue, each copy issuing its Command", () => {
       const puml = generate(build(decisions), []);
       const copies = aliasesOf(puml, "Customer", "actor");
