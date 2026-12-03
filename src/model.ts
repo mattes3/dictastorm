@@ -138,7 +138,10 @@ function applyChange(m: Model, change: Change): void {
     case "add_element":
       return addElement(m, change);
     case "rename_element": {
-      find(m, change.id).label = requireLabel(change.label);
+      const e = find(m, change.id);
+      const label = requireLabel(change.label);
+      checkUniqueLabel(m, e.kind, label, e.id);
+      e.label = label;
       return;
     }
     case "remove_element":
@@ -172,6 +175,7 @@ function addElement(m: Model, c: Extract<Change, { op: "add_element" }>): void {
   const role = c.role ?? null;
   checkRoleKind(c.kind, role);
   const element: Element = { id: c.id, kind: c.kind, label: requireLabel(c.label), role };
+  checkUniqueLabel(m, c.kind, element.label, null);
 
   if (c.attachedTo != null) {
     if (c.kind !== "hot_spot") throw new ValidationError("only a Hot Spot can be attached to an Element");
@@ -257,6 +261,20 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     if (find(m, commandId).kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
   }
   const link: Link = commandId ? { from: fromId, to: toId, command: commandId } : { from: fromId, to: toId };
+  if (from.kind === "read_model" && to.kind === "actor") {
+    if (commandId) {
+      // Now it is known which decision the information is for.
+      m.links = m.links.filter((l) => !(l.from === fromId && l.to === toId && !l.command));
+    } else {
+      const named = m.links.filter((l) => l.from === fromId && l.to === toId && l.command).map((l) => l.command);
+      if (named.length > 0) {
+        throw new ValidationError(
+          `Read Model "${fromId}" already informs Actor "${toId}" about Command(s) ${named.map((c) => `"${c}"`).join(", ")}; ` +
+            "add a Link naming the Command instead of one naming none",
+        );
+      }
+    }
+  }
   if (m.links.some((l) => l.from === fromId && l.to === toId && (l.command ?? null) === commandId)) {
     const forCommand = commandId ? ` for Command "${commandId}"` : "";
     throw new ValidationError(`the Link "${fromId}" → "${toId}"${forCommand} already exists`);
@@ -404,6 +422,19 @@ function freeId(m: Model, base: string): string {
   let id = base;
   for (let n = 2; m.elements.some((e) => e.id === id); n++) id = `${base}-${n}`;
   return id;
+}
+
+/** Every thing appears once in the Model: no two Elements of a kind share a label (Hot Spots excepted). */
+function checkUniqueLabel(m: Model, kind: ElementKind, label: string, exceptId: string | null): void {
+  if (kind === "hot_spot") return;
+  const key = label.toLowerCase();
+  const same = m.elements.find((e) => e.kind === kind && e.id !== exceptId && e.label.toLowerCase() === key);
+  if (same) {
+    throw new ValidationError(
+      `there already is a ${kindName(kind)} "${same.label}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
+        (kind === "actor" ? "The diagram draws an Actor once per Command they issue by itself." : ""),
+    );
+  }
 }
 
 function find(m: Model, id: string): Element {

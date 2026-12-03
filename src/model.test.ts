@@ -222,6 +222,34 @@ describe("Link grammar", () => {
   });
 });
 
+describe("one Element per thing", () => {
+  test("rejects adding an Element with the label of an existing Element of the same kind", () => {
+    expect(() =>
+      apply(bookingModel(), [{ op: "add_element", id: "customer-2", kind: "actor", label: " customer " }]),
+    ).toThrow(/reuse/);
+    expect(() =>
+      apply(bookingModel(), [{ op: "add_element", id: "portal-2", kind: "system", label: "Booking Portal" }]),
+    ).toThrow(/reuse/);
+  });
+
+  test("rejects renaming an Element to the label of another Element of the same kind", () => {
+    const m = apply(bookingModel(), [{ op: "add_element", id: "clerk", kind: "actor", label: "Clerk" }]);
+    expect(() => apply(m, [{ op: "rename_element", id: "clerk", label: "Customer" }])).toThrow(/reuse/);
+    expect(apply(m, [{ op: "rename_element", id: "clerk", label: "clerk" }]).elements.find((e) => e.id === "clerk")?.label).toBe(
+      "clerk",
+    );
+  });
+
+  test("allows the same label for different kinds, and for Hot Spots", () => {
+    const m = apply(bookingModel(), [
+      { op: "add_element", id: "booked-rm", kind: "read_model", label: "Ticket Booked" },
+      { op: "add_element", id: "h1", kind: "hot_spot", label: "Who pays?" },
+      { op: "add_element", id: "h2", kind: "hot_spot", label: "Who pays?" },
+    ]);
+    expect(m.elements).toHaveLength(7);
+  });
+});
+
 describe("Read Model → Actor names the Command the Actor decides on", () => {
   /** Customer issues Book Ticket and Cancel Ticket; Booking Overview informs them. */
   const decisions = (): Model =>
@@ -248,6 +276,21 @@ describe("Read Model → Actor names the Command the Actor decides on", () => {
       { op: "add_link", from: "overview", to: "customer", command: "cancel" },
     ]);
     expect(m.links.filter((l) => l.from === "overview")).toHaveLength(2);
+  });
+
+  test("naming a Command replaces the Link that named none", () => {
+    const m = apply(decisions(), [{ op: "add_link", from: "overview", to: "customer", command: null }]);
+    const named = apply(m, [{ op: "add_link", from: "overview", to: "customer", command: "cancel" }]);
+    expect(named.links.filter((l) => l.from === "overview")).toEqual([
+      { from: "overview", to: "customer", command: "cancel" },
+    ]);
+  });
+
+  test("rejects a Link naming no Command when one naming a Command exists", () => {
+    const m = apply(decisions(), [{ op: "add_link", from: "overview", to: "customer", command: "cancel" }]);
+    expect(() => apply(m, [{ op: "add_link", from: "overview", to: "customer", command: null }])).toThrow(
+      /already informs/,
+    );
   });
 
   test("rejects the same Link with the same Command twice", () => {

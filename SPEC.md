@@ -95,7 +95,8 @@ The names below are a suggestion. The invariants are not optional.
 - The Model has a Title, Elements and Links.
 - Each Element has: a stable ID, a kind, a label, a role (`trigger`, `outcome` or none), and for a Hot Spot an optional ID of the Element it is attached to.
 - Each Command records its System. Each Domain Event that comes from a Command records that Command. This is needed so §7.3 can draw the right System copy between a Command and its Domain Events.
-- A Read Model → Actor Link may record the Command the Actor issues based on that information; the Actor must issue that Command. One Read Model can inform several Commands of the same Actor (one Link each). Removing the Command, or the Actor → Command Link, removes the Read Model → Actor Links naming it. This is needed so §7.3 can draw the right Actor copy.
+- No two Elements of the same kind share a label (case ignored; Hot Spots excepted): adding or renaming to an existing label is rejected, so a thing such as an Actor is always one Element.
+- A Read Model → Actor Link may record the Command the Actor issues based on that information; the Actor must issue that Command. Adding a Link that names a Command drops the same Link naming none; adding one naming none while one naming a Command exists is rejected. One Read Model can inform several Commands of the same Actor (one Link each). Removing the Command, or the Actor → Command Link, removes the Read Model → Actor Links naming it. This is needed so §7.3 can draw the right Actor copy.
 - Claude assigns IDs for new Elements within a change list, so later changes in the same list can refer to them. The backend rejects duplicate IDs.
 - Change operations: add Element, rename Element, remove Element, add Link, remove Link, set role (`trigger`, `outcome` or none), set Title.
   - **(default)** Removing an Element also removes its Links and any Hot Spots attached to it.

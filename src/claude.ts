@@ -116,9 +116,11 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 
 # Read Models and the decisions they inform
 
-The diagram draws an Actor once per Command they issue, so every decision gets its own Actor sticky. A Read Model → Actor Link should say which decision the information is for: put the ID of the Command the Actor issues based on it in the field command. That Actor must issue that Command (a Link Actor → Command, possibly added later in the same change list).
+An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate.
+
+A Read Model → Actor Link should say which decision the information is for: put the ID of the Command the Actor issues based on it in the field command. That Actor must issue that Command (a Link Actor → Command, possibly added later in the same change list).
 - When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
-- Use command null only when the Statement doesn't say what the Actor does with the information yet; when a later Statement says it, remove that Link and add the Links naming the Commands.
+- Use command null only when the Statement doesn't say what the Actor does with the information yet. When a later Statement says it, add the Links naming the Commands; the backend then drops the Link naming none.
 
 # Triggers and Outcomes
 
