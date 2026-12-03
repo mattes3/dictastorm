@@ -25,6 +25,28 @@ const FONT_SIZE: Record<ElementKind, number> = {
   hot_spot: 12,
 };
 
+/**
+ * Sticky size per Element kind: a System and a Policy are wider than high, all others
+ * square, as on an event storming wall. PlantUML can fix a width but not a height, so a
+ * label is wrapped here and padded with blank lines to `lines` lines; only a label too
+ * long for that grows. A smaller font needs more lines for the same height.
+ */
+const SHAPE: Record<ElementKind, { width: number; lines: number }> = {
+  domain_event: { width: 96, lines: 6 },
+  command: { width: 96, lines: 6 },
+  actor: { width: 96, lines: 7 },
+  policy: { width: 200, lines: 3 },
+  read_model: { width: 96, lines: 6 },
+  system: { width: 200, lines: 3 },
+  hot_spot: { width: 96, lines: 7 },
+};
+
+/**
+ * Average Helvetica character width as a share of the font size, as measured in rendered
+ * labels. A line that still comes out too wide is wrapped again by PlantUML (MaximumWidth).
+ */
+const CHAR_WIDTH = 0.55;
+
 const STYLE = [
   "skinparam shadowing false",
   "skinparam defaultFontName Helvetica",
@@ -51,6 +73,12 @@ const STYLE = [
   "  FontStyle bold",
   "}",
   "hide stereotype",
+  "<style>",
+  ...(Object.keys(SHAPE) as ElementKind[]).flatMap((kind) => {
+    const { width } = SHAPE[kind];
+    return [`.${KIND_COLORS[kind][0]} {`, `  MinimumWidth ${width}`, `  MaximumWidth ${width}`, "}"];
+  }),
+  "</style>",
 ];
 
 type Area = "triggers" | "process" | "outcomes";
@@ -206,10 +234,27 @@ function areaOf(e: Element): Area {
 
 function nodeLine(n: Node): string {
   const [stereotype] = KIND_COLORS[n.element.kind];
-  const text = label(n.element.label);
-  // A System sticky is large: pad it with blank lines and spaces.
-  const shown = n.element.kind === "system" ? `\\n   ${text}   \\n\\n` : text;
-  return `rectangle "${shown}" <<${stereotype}>> as ${n.alias}`;
+  return `rectangle "${shaped(n.element)}" <<${stereotype}>> as ${n.alias}`;
+}
+
+/** The label wrapped to its sticky's width and centered in its fixed number of lines. */
+function shaped(e: Element): string {
+  const { width, lines } = SHAPE[e.kind];
+  const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
+  const blank = Math.max(0, lines - wrapped.length);
+  const above = Math.floor(blank / 2);
+  return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill("")].join("\\n");
+}
+
+/** Greedy word wrap; a word longer than a line keeps a line of its own. */
+function wrap(text: string, perLine: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(" ")) {
+    const last = lines.length - 1;
+    if (last >= 0 && lines[last]!.length + 1 + word.length <= perLine) lines[last] += ` ${word}`;
+    else lines.push(word);
+  }
+  return lines;
 }
 
 function label(text: string): string {
