@@ -1,0 +1,41 @@
+# Architecture
+
+Dictastorm is one Bun process. It serves an HTMX page, keeps one Model, and processes Statements one at a time. Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); the behaviour is specified in [`SPEC.md`](SPEC.md).
+
+## How a Statement becomes a diagram
+
+```
+page ──POST──▶ server ──▶ app (queue worker)
+                            │ 1. claude:    Model + Statements ──▶ Claude ──▶ change list + summary
+                            │ 2. model:     validate and apply the changes (one retry with the error)
+                            │ 3. state:     record the Statement, its summary and an Undo snapshot
+                            │ 4. generator: Model ──▶ .puml (same output for the same Model, every time)
+                            ▼ 5. plantuml:  .puml ──▶ SVG from the PlantUML server
+page ◀──HTMX polling── server
+```
+
+Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](docs/adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore.
+
+## Modules
+
+Pure (no I/O, unit-tested next to the file as `*.test.ts`):
+
+- `src/model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). The domain core: every rule about what a valid Model is lives here.
+- `src/generator.ts`: Model → self-contained `.puml` for the Time-based View (boxes, System and Actor copies, colors) and the Responsibility-based View.
+- `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
+- `src/state.ts`: Statements, queue order, Undo snapshots.
+- `src/summary.ts`: the check on Claude's one-line summary.
+
+With I/O, at the edges:
+
+- `src/claude.ts`: the instructions and the Claude call (structured outputs, prompt caching, refusal fallbacks).
+- `src/app.ts`: the queue worker that ties the steps above together.
+- `src/plantuml.ts`: rendering on the PlantUML server, with a small cache.
+- `src/store.ts`: JSON persistence of the State, written atomically.
+- `src/server.ts`: HTTP routes, the page and its HTMX fragments.
+
+Dependencies point inwards: the edge modules import the pure ones, and the pure ones import nothing with I/O. New domain rules go into `model.ts` with tests. New drawing goes into `generator.ts` with tests. Claude's instructions teach the same rules but don't replace them: `model.ts` checks every change Claude proposes.
+
+## Frontend
+
+Server-rendered HTML with HTMX, and only as much plain JS as needed. There is no frontend framework and no build step for the page. `bun run build` puts htmx and `GLOSSARY.md` into the bundle as text imports.

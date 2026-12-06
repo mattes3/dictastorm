@@ -1,4 +1,4 @@
-# Spec: Voice-Based Process Modeler
+# Spec: Dictastorm
 
 Every decision in this spec was settled with the user. Build from it without asking them anything. Where something wasn't discussed, a default is chosen and marked **(default)**. Follow it, and mention it when you report back.
 
@@ -6,13 +6,11 @@ Every decision in this spec was settled with the user. Build from it without ask
 
 The user models domains with **event storming**. This web app lets them dictate one sentence at a time into a text field. Each sentence updates a **process-level event storming model**, which is rendered as a PlantUML diagram right under the field. When they're happy with the result, they download the PlantUML source.
 
-## 2. Repository state and companion documents
+## 2. Companion documents
 
-- The project folder holds only these files so far:
-  - `GLOSSARY.md`: the domain vocabulary. It is authoritative, so use its terms exactly, in code as well as in prose.
-  - `docs/adr/0001-claude-returns-structured-model-backend-generates-plantuml.md`: why Claude returns structured changes and never PlantUML.
-  - This spec.
-- The folder is **not** a git repository yet. Run `git init` and add a `.gitignore` covering `.env`, `node_modules/` and the data directory. **Do not commit** unless the user asks.
+- `GLOSSARY.md`: the domain vocabulary. It is authoritative, so use its terms exactly, in code as well as in prose.
+- `docs/adr/`: decisions and why they were made, starting with `0001-claude-returns-structured-model-backend-generates-plantuml.md`: why Claude returns structured changes and never PlantUML.
+- `ARCHITECTURE.md`: how the code is laid out; `AGENTS.md`: how to work on it.
 
 ## 3. Vocabulary
 

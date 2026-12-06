@@ -1,0 +1,38 @@
+# Contributing to Dictastorm
+
+Welcome! Dictastorm is small on purpose. These notes help you, and your coding agent, fit in quickly.
+
+## Set up
+
+```sh
+bun install
+cp .env.example .env    # your ANTHROPIC_API_KEY; PLANTUML_SERVER_URL when you run without Docker
+bun run dev             # http://localhost:3001, restarts on change
+```
+
+Use an editor with the Biome extension (VS Code suggests it when you open the folder). It formats on save.
+
+## Before you open a pull request
+
+```sh
+bun run check           # format + lint (with fixes), typecheck, tests
+```
+
+CI runs `bun run ci`: the same checks without writing files, plus the build.
+
+## Ground rules
+
+- **Speak the domain language.** [`GLOSSARY.md`](GLOSSARY.md) is authoritative for names in code, tests, UI and commits. Each term has a list of words to avoid. If a concept is missing, add it to the glossary in the same pull request.
+- **Behaviour changes update the docs.** A change to what the app does updates [`SPEC.md`](SPEC.md). A decision with real alternatives gets an ADR in [`docs/adr/`](docs/adr/) (copy the format of `0001`).
+- **Domain rules live in `src/model.ts`**, with tests. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for where everything else goes.
+- **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude.
+- **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope from the code map: `feat(model): …`, `fix(generator): …`, `docs: …`. The subject says what the change does, in the imperative and in domain terms; the body explains why.
+- One concern per pull request. Formatting-only changes go in their own commit.
+
+## Working with a coding agent
+
+[`AGENTS.md`](AGENTS.md) holds the instructions for coding agents (Claude Code reads it through `CLAUDE.md`). It is shared project knowledge. When your agent keeps getting something wrong that the code and docs can't tell it, add one line there in your pull request. You are responsible for every line your agent writes: review its diff the way you would review a colleague's.
+
+## Questions and ideas
+
+Open an issue. For a bigger change, describe it in an issue first so we can agree on the approach before you invest the work.

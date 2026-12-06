@@ -1,8 +1,12 @@
-# Voice-Based Process Modeler
+# Dictastorm
 
-Dictate one Statement at a time; each one updates a process-level event storming Model, drawn as a PlantUML diagram right below the field. Download the `.puml` when you're done. See `SPEC.md`, `GLOSSARY.md` and `docs/adr/`.
+Dictate an event storming model, one sentence at a time.
+
+You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. Claude turns it into changes to an event storming Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (DDD Aggregates). When you're done, download the `.puml` source.
 
 ## Run
+
+You need [Bun](https://bun.sh), Docker and an [Anthropic API key](https://console.anthropic.com/).
 
 ```sh
 cp .env.example .env      # then put your ANTHROPIC_API_KEY in it
@@ -11,26 +15,20 @@ bun run build             # bundles everything into dist/server.js
 docker compose up
 ```
 
-Open <http://localhost:3000>. The port is bound to `127.0.0.1` only. State lives in the `data` Docker volume.
+Open <http://localhost:3000>. The port is bound to `127.0.0.1` only, and there is no login. State lives in the `data` Docker volume.
 
-There is no Dockerfile: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary and htmx included), so the container needs no `bun install`. After changing the code, run `bun run build` and `docker compose restart`.
+docker compose runs two containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary and htmx included), and a stock `plantuml/plantuml-server` renders the diagrams. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
 
-Without Docker: `bun install`, then `ANTHROPIC_API_KEY=… bun start` (state goes to `./data`). For development, `bun run dev` serves on port 3001, next to the container on 3000, and restarts on every code change.
+Without Docker: `bun install`, then `bun start` with `ANTHROPIC_API_KEY` and `PLANTUML_SERVER_URL` set (state goes to `./data`). For development, `bun run dev` serves on port 3001, next to the container on 3000, and restarts on every code change.
 
-## Develop
+## Documentation
 
-```sh
-bun test          # unit tests: applying changes, the generator, the State, the summary check
-bun run typecheck
-```
+- [`GLOSSARY.md`](GLOSSARY.md): the domain language. Code and prose use exactly these terms.
+- [`SPEC.md`](SPEC.md): what the app does, and why.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): how a Statement becomes a diagram, and where each part lives.
+- [`docs/adr/`](docs/adr/): decisions and the options that lost.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to work on Dictastorm, with or without a coding agent.
 
-## Code map
+## License
 
-- `src/model.ts`: the Model, the change operations and their validation against the domain rules.
-- `src/generator.ts`: Model → self-contained `.puml` (boxes, System and Actor copies, colors).
-- `src/claude.ts`: the instructions and the Claude call (structured outputs, prompt caching, refusal fallbacks).
-- `src/summary.ts`: the check on Claude's one-line summary.
-- `src/responsibility.ts`: the Responsibility-based View's grouping by Component; `generateResponsibilityPuml` in `src/generator.ts` draws it.
-- `src/state.ts`: Statements, queue order, Undo snapshots (pure functions).
-- `src/app.ts`: the queue worker: Claude → validate (one retry) → apply → render.
-- `src/plantuml.ts`, `src/store.ts`, `src/server.ts`: PlantUML server, JSON persistence, HTTP + HTMX page.
+[MIT](LICENSE)
