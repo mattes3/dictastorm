@@ -134,8 +134,9 @@ The names below are a suggestion. The invariants are not optional.
 
 1. **The text field.** The user dictates into it with their OS or keyboard dictation. There is no microphone button and no Web Speech API.
 2. **A slim button bar:** Download · Undo · New.
-3. **The Model**, rendered as SVG at its natural size inside a **scrollable container** (horizontal and vertical scrolling). It must never shrink until unreadable, and must never push the text field out of reach. **(default)** The container's height is limited to the visible window, so the field and buttons stay on screen while you scroll the diagram.
-4. **The list of Statements**, oldest first **(default)**, each showing its text, status and summary.
+3. **A key of symbols:** one small sticky per Element kind, in its color and shape (wide or square, the Actor with its person icon), with the kind's name.
+4. **The Model**, rendered as SVG at its natural size inside a **scrollable container** (horizontal and vertical scrolling). It must never shrink until unreadable, and must never push the text field out of reach. **(default)** The container's height is limited to the visible window, so the field and buttons stay on screen while you scroll the diagram.
+5. **The list of Statements**, oldest first **(default)**, each showing its text, status and summary.
 
 ### 6.2 Submitting
 

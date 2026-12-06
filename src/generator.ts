@@ -31,7 +31,7 @@ const FONT_SIZE: Record<ElementKind, number> = {
  * label is wrapped here and padded with blank lines to `lines` lines; only a label too
  * long for that grows. A smaller font needs more lines for the same height.
  */
-const SHAPE: Record<ElementKind, { width: number; lines: number }> = {
+export const SHAPE: Record<ElementKind, { width: number; lines: number }> = {
   domain_event: { width: 96, lines: 6 },
   command: { width: 96, lines: 6 },
   actor: { width: 96, lines: 6 }, // its icon line is as high as three text lines

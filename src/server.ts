@@ -1,7 +1,8 @@
 // Serves the page and its HTMX fragments (SPEC §5.1, §6).
 
 import * as app from "./app";
-import { pumlFileName } from "./generator";
+import { KIND_COLORS, pumlFileName, SHAPE } from "./generator";
+import type { ElementKind } from "./model";
 import { renderSvg } from "./plantuml";
 import { canUndo, hasWork, type Statement } from "./state";
 // Imported as text so that `bun run build` puts it into the bundle.
@@ -23,7 +24,11 @@ header { position: sticky; top: 0; z-index: 1; background: #fafafa; padding: 12p
 #toolbar { display: flex; gap: 8px; margin-top: 8px; }
 #toolbar a, #toolbar button { font: inherit; font-size: .9rem; padding: 3px 12px; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: #222; text-decoration: none; cursor: pointer; }
 #toolbar button:disabled { color: #aaa; cursor: default; }
-#diagram { margin: 12px 16px; overflow: auto; max-height: calc(100vh - 130px); background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+#key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: .8rem; color: #444; list-style: none; padding: 0; }
+#key li { display: flex; align-items: center; gap: 6px; }
+#key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid #666; }
+#key .sticky svg { width: 12px; height: 12px; }
+#diagram { margin: 12px 16px; overflow: auto; max-height: calc(100vh - 165px); background: #fff; border: 1px solid #ddd; border-radius: 6px; }
 #diagram svg { display: block; max-width: none; }
 #diagram .hint, #diagram .error { padding: 24px; color: #777; }
 #diagram .error { color: #b00020; }
@@ -54,11 +59,33 @@ function page(main: string): string {
       placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”">
   </form>
   ${toolbar(false)}
+  ${KEY}
 </header>
 ${main}
 </body>
 </html>`;
 }
+
+/** What each Element kind looks like in the diagram, in the order of the Link grammar. */
+const KEY_ENTRIES: [ElementKind, string][] = [
+  ["actor", "Actor"],
+  ["read_model", "Read Model"],
+  ["command", "Command"],
+  ["system", "System"],
+  ["domain_event", "Domain Event"],
+  ["policy", "Policy"],
+  ["hot_spot", "Hot Spot"],
+];
+
+const PERSON_ICON = `<svg viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="2" r="2"/><path d="M0 8c0-2.2 1.8-3.5 4-3.5S8 5.8 8 8z"/></svg>`;
+
+/** The key of symbols above the Model: each kind's color and shape, wide or square as drawn. */
+const KEY = `<ul id="key" aria-label="Key">${KEY_ENTRIES.map(([kind, name]) => {
+  const [, color] = KIND_COLORS[kind];
+  const wide = SHAPE[kind].width > SHAPE.command.width;
+  const border = kind === "hot_spot" ? "border-color:#A0105F;" : "";
+  return `<li><span class="sticky" style="width:${wide ? 36 : 18}px;background:${color};${border}">${kind === "actor" ? PERSON_ICON : ""}</span>${name}</li>`;
+}).join("")}</ul>`;
 
 function toolbar(oob: boolean): string {
   const state = app.getState();
