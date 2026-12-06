@@ -25,6 +25,7 @@ Pure (no I/O, unit-tested next to the file as `*.test.ts`):
 - `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `src/state.ts`: Statements, queue order, Undo snapshots.
 - `src/summary.ts`: the check on Claude's one-line summary.
+- `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram.
 
 With I/O, at the edges:
 
@@ -32,10 +33,10 @@ With I/O, at the edges:
 - `src/app.ts`: the queue worker that ties the steps above together.
 - `src/plantuml.ts`: rendering on the PlantUML server, with a small cache.
 - `src/store.ts`: JSON persistence of the State, written atomically.
-- `src/server.ts`: HTTP routes, the page and its HTMX fragments.
+- `src/server.tsx`: the HTTP routes, with Hono. It reads the request, renders the diagram and passes both to `page.tsx`.
 
 Dependencies point inwards: the edge modules import the pure ones, and the pure ones import nothing with I/O. New domain rules go into `model.ts` with tests. New drawing goes into `generator.ts` with tests. Claude's instructions teach the same rules but don't replace them: `model.ts` checks every change Claude proposes.
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. There is no frontend framework and no build step for the page. `bun run build` puts htmx and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. `bun run build` puts htmx and `GLOSSARY.md` into the bundle as text imports.

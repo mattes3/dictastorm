@@ -20,7 +20,8 @@ Single-context repo:
 ├── GLOSSARY.md
 ├── docs/
 │   ├── adr/
-│   │   └── 0001-claude-returns-structured-model-backend-generates-plantuml.md
+│   │   ├── 0001-claude-returns-structured-model-backend-generates-plantuml.md
+│   │   └── 0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md
 │   ├── architecture/ARCHITECTURE.md
 │   └── outdated/SPEC.md
 └── src/

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Dictastorm turns dictated Statements into an event storming Model, drawn with PlantUML. Bun + TypeScript, HTMX, the Anthropic TypeScript SDK.
+Dictastorm turns dictated Statements into an event storming Model, drawn with PlantUML. Bun + TypeScript, Hono with Hono JSX, HTMX, the Anthropic TypeScript SDK.
 
 ## Read before changing code
 
@@ -12,7 +12,7 @@ Dictastorm turns dictated Statements into an event storming Model, drawn with Pl
 
 ## Conventions the code won't tell you
 
-- `model.ts`, `generator.ts`, `state.ts`, `responsibility.ts`, `summary.ts` stay pure, so they can be unit-tested. I/O lives in `app.ts`, `claude.ts`, `plantuml.ts`, `store.ts`, `server.ts`.
+- `model.ts`, `generator.ts`, `state.ts`, `responsibility.ts`, `summary.ts`, `page.tsx` stay pure, so they can be unit-tested. I/O lives in `app.ts`, `claude.ts`, `plantuml.ts`, `store.ts`, `server.tsx`.
 - Domain rules are enforced in `model.ts`, whatever Claude's instructions in `claude.ts` say. A new rule gets both, plus a test in `model.test.ts`.
 - The generator is deterministic: the same Model gives byte-identical `.puml`. Its tests compare output strings.
 - Before editing `claude.ts`, load the `claude-api` skill or read the current Anthropic SDK docs. The model and API parameters there were chosen deliberately (`docs/outdated/SPEC.md` §5.5).
