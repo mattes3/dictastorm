@@ -10,6 +10,8 @@ cp .env.example .env    # your ANTHROPIC_API_KEY; PLANTUML_SERVER_URL when you r
 bun run dev             # http://localhost:3001, restarts on change
 ```
 
+So that `git blame` skips the formatting-only commits, as GitHub already does: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
 Use an editor with the Biome extension (VS Code suggests it when you open the folder). It formats on save.
 
 ## Before you open a pull request
