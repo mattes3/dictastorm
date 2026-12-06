@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
-import { diagramHint, Main, Page, type Rendered, type View, viewOf } from "./page";
+import { diagramHint, diagramKey, Fragment, Main, Page, type Rendered, type View, viewOf } from "./page";
 import { complete, emptyState, fail, nextToProcess, type State, startNew, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
@@ -12,6 +12,10 @@ const pageHtml = (state: State, view: View, rendered: Rendered | null) =>
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, rendered: Rendered | null, withToolbar: boolean) =>
     String(<Main state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
+
+/** A response to a Statement, polling, Retry, Remove, Undo or New, from a page showing the diagram `sentKey`. */
+const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Rendered | null = SVG) =>
+    String(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} />);
 
 const withModel = (state: State, changes: Change[]): State => ({
     ...state,
@@ -104,7 +108,7 @@ describe("the diagram area", () => {
 });
 
 describe("polling", () => {
-    const polls = (state: State) => tagWithId(mainHtml(state, "time", SVG, false), "main").includes("every 1s");
+    const polls = (state: State) => tagWithId(fragmentHtml(state, "time", null), "statements").includes("every 1s");
 
     test("runs while a Statement is queued or being processed", () => {
         const queued = submit(oneEvent, "the customer cancels");
@@ -117,6 +121,74 @@ describe("polling", () => {
         const queued = submit(oneEvent, "this fails");
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
         expect(polls(failed)).toBe(false);
+    });
+
+    test("fetches and replaces the Statements, not the main area", () => {
+        const html = pageHtml(submit(oneEvent, "the customer cancels"), "time", SVG);
+        expect(tagWithId(html, "statements")).toMatch(/hx-get="\/statements"/);
+        expect(tagWithId(html, "main")).not.toContain("hx-get");
+    });
+});
+
+describe("the diagram key", () => {
+    test("is the same for the same Model and View, and differs otherwise", () => {
+        expect(diagramKey(oneEvent, "time")).toBe(diagramKey(structuredClone(oneEvent), "time"));
+        expect(diagramKey(oneEvent, "time")).not.toBe(diagramKey(withComponent, "time"));
+        expect(diagramKey(withComponent, "time")).not.toBe(diagramKey(withComponent, "responsibility"));
+        expect(diagramKey(emptyState(), "time")).not.toBe(diagramKey(emptyState(), "responsibility"));
+    });
+
+    test("stays while a Statement is only queued", () => {
+        expect(diagramKey(submit(oneEvent, "the customer cancels"), "time")).toBe(diagramKey(oneEvent, "time"));
+    });
+
+    test("stays after a Statement that changed nothing", () => {
+        const unchanged = processed(oneEvent, "hm, let me think", [], "no change");
+        expect(diagramKey(unchanged, "time")).toBe(diagramKey(oneEvent, "time"));
+    });
+
+    test("is carried by the diagram the page shows", () => {
+        expect(tagWithId(pageHtml(oneEvent, "time", SVG), "picture")).toContain(
+            `data-diagram-key="${diagramKey(oneEvent, "time")}"`,
+        );
+    });
+
+    test("is left empty after a failed rendering, so that the next request tries again", () => {
+        expect(tagWithId(pageHtml(oneEvent, "time", { error: "timeout" }), "picture")).toContain('data-diagram-key=""');
+    });
+});
+
+describe("a response to the page", () => {
+    test("carries the diagram, out of band, when the page shows another one or none", () => {
+        for (const sent of [null, "", "stale"]) {
+            const html = fragmentHtml(oneEvent, "time", sent);
+            expect(tagWithId(html, "picture")).toContain('hx-swap-oob="true"');
+            expect(html).toContain(SVG.svg);
+        }
+    });
+
+    test("leaves the diagram out when the page already shows it", () => {
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
+        expect(html).not.toContain('id="picture"');
+    });
+
+    test("always carries the Statements, the button bar and the message line", () => {
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
+        expect(html).toStartWith('<ol id="statements"');
+        expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
+        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
+    });
+
+    test("is what the field, Undo, New, Retry and Remove ask for, in place of the Statements", () => {
+        const queued = submit(oneEvent, "this fails");
+        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
+        const html = pageHtml(failed, "time", SVG);
+        const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
+        expect(requests.length).toBe(5);
+        for (const tag of requests) {
+            expect(tag).toContain('hx-target="#statements"');
+            expect(tag).toContain('hx-swap="outerHTML"');
+        }
     });
 });
 
@@ -198,14 +270,14 @@ describe("the list of Statements", () => {
 
 describe("after New", () => {
     test("the response says the Model was cleared and offers Undo", () => {
-        const html = String(<Main state={startNew(oneEvent)} view="time" rendered={null} withToolbar cleared />);
+        const html = String(<Fragment state={startNew(oneEvent)} view="time" sentKey={null} rendered={null} cleared />);
         const notice = html.slice(html.indexOf('id="notice"'));
         expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
         expect(notice).toMatch(/Model cleared[\s\S]*<button[^>]*hx-post="\/undo"[^>]*>Undo<\/button>/);
     });
 
     test("other responses empty the message", () => {
-        const html = mainHtml(oneEvent, "time", SVG, true);
+        const html = fragmentHtml(oneEvent, "time", null);
         expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
         expect(html).not.toContain("Model cleared");
     });

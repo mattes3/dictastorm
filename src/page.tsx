@@ -2,10 +2,10 @@
 // the server does the I/O (State, PlantUML) and passes the results in.
 
 import { raw } from "hono/html";
-import { KIND_COLORS, SHAPE } from "./generator";
+import { generatePuml, generateResponsibilityPuml, KIND_COLORS, SHAPE } from "./generator";
 import type { ElementKind } from "./model";
 import { componentGroups } from "./responsibility";
-import { canUndo, hasWork, type State, type Statement } from "./state";
+import { canUndo, hasWork, processedStatements, type State, type Statement } from "./state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -60,11 +60,12 @@ export const Page = ({ state, view, rendered }: Props) => (
                 <meta charset="utf-8" />
                 <title>Dictastorm</title>
                 <script src="/htmx.min.js"></script>
+                <script src="/page.js" defer></script>
                 <style>{raw(STYLE)}</style>
             </head>
             <body>
                 <header>
-                    <form hx-post="/statements" hx-target="#main" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
+                    <form hx-post="/statements" hx-target="#statements" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
                         <input
                             id="statement"
                             name="text"
@@ -84,42 +85,95 @@ export const Page = ({ state, view, rendered }: Props) => (
 );
 
 /**
- * The main area: tabs, diagram and Statements. With `withToolbar`, the button bar and the
- * message line follow out of band, so that a fragment response also updates Undo and Download,
- * and says "Model cleared" when `cleared`.
+ * The main area: tabs, diagram and Statements, as the page loads and as switching Views
+ * replaces it (which starts the diagram at its top-left corner). With `withToolbar`, the
+ * button bar and the message line follow out of band, so that Download gives the open View.
  */
-export const Main = ({
+export const Main = ({ state, view, rendered, withToolbar = false }: Props & { withToolbar?: boolean }) => (
+    <>
+        <main id="main">
+            <Tabs view={view} />
+            <div id="diagram">
+                <Picture state={state} view={view} rendered={rendered} />
+            </div>
+            <Statements state={state} />
+        </main>
+        {withToolbar && <Toolbar state={state} view={view} oob />}
+        {withToolbar && <Notice oob />}
+    </>
+);
+
+/**
+ * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
+ * band the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
+ * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
+ * its scroll position.
+ */
+export const Fragment = ({
     state,
     view,
+    sentKey,
     rendered,
-    withToolbar = false,
     cleared = false,
-}: Props & { withToolbar?: boolean; cleared?: boolean }) => {
-    const polling = hasWork(state) ? { "hx-get": "/main", "hx-trigger": "every 1s", "hx-swap": "outerHTML" } : {};
+}: Props & { sentKey: string | null; cleared?: boolean }) => (
+    <>
+        <Statements state={state} />
+        <Toolbar state={state} view={view} oob />
+        <Notice cleared={cleared} oob />
+        {diagramKey(state, view) !== sentKey && <Picture state={state} view={view} rendered={rendered} oob />}
+    </>
+);
+
+/** The `.puml` of the View: what is rendered and downloaded. */
+export function viewPuml(state: State, view: View): string {
+    return pumlOf(state, view, processedStatements(state));
+}
+
+const pumlOf = (state: State, view: View, statements: string[]) =>
+    view === "responsibility"
+        ? generateResponsibilityPuml(state.model, statements)
+        : generatePuml(state.model, statements);
+
+/**
+ * A short hash of what the diagram area shows: the hint, or the View's `.puml` without the
+ * Statements, which it carries only as comments. The generator is deterministic, so the same key
+ * means the same picture, and the server renders only when the page shows another key.
+ */
+export function diagramKey(state: State, view: View): string {
+    return Bun.hash(diagramHint(state, view) ?? pumlOf(state, view, [])).toString(36);
+}
+
+/** The diagram, or the hint in its place, with its diagram key; left empty when rendering failed. */
+const Picture = ({ state, view, rendered, oob = false }: Props & { oob?: boolean }) => {
+    const hint = diagramHint(state, view);
+    const failed = !hint && rendered !== null && "error" in rendered;
     return (
-        <>
-            <main id="main" {...polling}>
-                <Tabs view={view} />
-                <div id="diagram">
-                    <Diagram state={state} view={view} rendered={rendered} />
-                </div>
-                <ol id="statements">
-                    {state.statements.map((s) => (
-                        <StatementItem statement={s} />
-                    ))}
-                </ol>
-            </main>
-            {withToolbar && <Toolbar state={state} view={view} oob />}
-            {withToolbar && <Notice cleared={cleared} oob />}
-        </>
+        <div
+            id="picture"
+            data-diagram-key={failed ? "" : diagramKey(state, view)}
+            hx-swap-oob={oob ? "true" : undefined}
+        >
+            {hint ? (
+                <p class="hint">{hint}</p>
+            ) : rendered === null ? null : "svg" in rendered ? (
+                raw(rendered.svg)
+            ) : (
+                <p class="error">{rendered.error}</p>
+            )}
+        </div>
     );
 };
 
-const Diagram = ({ state, view, rendered }: Props) => {
-    const hint = diagramHint(state, view);
-    if (hint) return <p class="hint">{hint}</p>;
-    if (!rendered) return null;
-    return "svg" in rendered ? raw(rendered.svg) : <p class="error">{rendered.error}</p>;
+/** The Statements, oldest first; polling while one is queued or being processed. */
+const Statements = ({ state }: { state: State }) => {
+    const polling = hasWork(state) ? { "hx-get": "/statements", "hx-trigger": "every 1s", "hx-swap": "outerHTML" } : {};
+    return (
+        <ol id="statements" {...polling}>
+            {state.statements.map((s) => (
+                <StatementItem statement={s} />
+            ))}
+        </ol>
+    );
 };
 
 /** The button bar; Download gives the `.puml` of the open tab. */
@@ -128,10 +182,10 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
         <a href={`/download?view=${view}`} download>
             Download
         </a>
-        <button type="button" hx-post="/undo" hx-target="#main" hx-swap="outerHTML" disabled={!canUndo(state)}>
+        <button type="button" hx-post="/undo" hx-target="#statements" hx-swap="outerHTML" disabled={!canUndo(state)}>
             Undo
         </button>
-        <button type="button" hx-post="/new" hx-target="#main" hx-swap="outerHTML">
+        <button type="button" hx-post="/new" hx-target="#statements" hx-swap="outerHTML">
             New
         </button>
     </div>
@@ -143,7 +197,7 @@ const Notice = ({ cleared = false, oob = false }: { cleared?: boolean; oob?: boo
         {cleared && (
             <p class="cleared">
                 Model cleared
-                <button type="button" hx-post="/undo" hx-target="#main" hx-swap="outerHTML">
+                <button type="button" hx-post="/undo" hx-target="#statements" hx-swap="outerHTML">
                     Undo
                 </button>
             </p>
@@ -226,10 +280,20 @@ const StatementItem = ({ statement: s }: { statement: Statement }) => {
             {detail && <span class="detail">{detail}</span>}
             {s.status === "failed" && (
                 <div class="actions">
-                    <button type="button" hx-post={`/statements/${s.id}/retry`} hx-target="#main" hx-swap="outerHTML">
+                    <button
+                        type="button"
+                        hx-post={`/statements/${s.id}/retry`}
+                        hx-target="#statements"
+                        hx-swap="outerHTML"
+                    >
                         Retry
                     </button>
-                    <button type="button" hx-post={`/statements/${s.id}/remove`} hx-target="#main" hx-swap="outerHTML">
+                    <button
+                        type="button"
+                        hx-post={`/statements/${s.id}/remove`}
+                        hx-target="#statements"
+                        hx-swap="outerHTML"
+                    >
                         Remove
                     </button>
                 </div>

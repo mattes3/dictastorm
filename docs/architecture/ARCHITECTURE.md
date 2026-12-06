@@ -25,7 +25,7 @@ Pure (no I/O, unit-tested next to the file as `*.test.ts`):
 - `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `src/state.ts`: Statements, queue order, Undo snapshots.
 - `src/summary.ts`: the check on Claude's one-line summary.
-- `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram.
+- `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram. It also gives the diagram key, a short hash of what the diagram area shows, so the server renders and sends the diagram only when it would look different.
 
 With I/O, at the edges:
 
@@ -39,4 +39,4 @@ Dependencies point inwards: the edge modules import the pure ones, and the pure 
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. `bun run build` puts htmx and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. Its one plain script, `src/page.client.js`, is served as is; it is checked by hand in the browser. `bun run build` puts htmx, that script and `GLOSSARY.md` into the bundle as text imports.
