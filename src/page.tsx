@@ -11,9 +11,17 @@ import {
     responsibilityPumlAliases,
     SHAPE,
 } from "./generator";
-import type { ElementKind } from "./model";
+import type { Element, ElementKind, Model } from "./model";
 import { componentGroups } from "./responsibility";
-import { canUndo, changedElements, hasWork, processedStatements, type State, type Statement } from "./state";
+import {
+    canUndo,
+    changedElements,
+    firstFailed,
+    hasWork,
+    processedStatements,
+    type State,
+    type Statement,
+} from "./state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -115,36 +123,76 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
     </>
 );
 
+/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo or New. */
+export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "new";
+
 /**
- * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
- * band the status line, the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
- * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
- * its scroll position. With `outline`, a diagram sent along outlines the Elements the last
- * Statement changed; Undo and New don't ask for it.
+ * The requests whose new diagram outlines what the last Statement changed. Their new diagram can
+ * only come from a processed Statement. Undo and New bring an older Model back or clear it. A
+ * submitted Statement clears the outline: a Statement that finished meanwhile shows its outline
+ * only until the modeler dictates the next one.
+ */
+const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"]);
+
+/**
+ * The response to a request that changes the State or polls it: the Statements, and out of band
+ * the status line, the button bar, the message line ("Model cleared" after New) and, only if the
+ * page shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with
+ * it its scroll position.
  */
 export const Fragment = ({
     state,
     view,
     sentKey,
     rendered,
-    cleared = false,
-    outline = false,
-}: Props & { sentKey: string | null; cleared?: boolean; outline?: boolean }) => (
+    answers,
+}: Props & { sentKey: string | null; answers: Answered }) => (
     <>
         <Statements state={state} />
         <StatusLine state={state} oob />
         <Toolbar state={state} view={view} oob />
-        <Notice cleared={cleared && canUndo(state)} oob />
+        <Notice cleared={answers === "new" && canUndo(state)} oob />
         <Tabs state={state} view={view} oob />
         {diagramKey(state, view) !== sentKey && (
-            <Picture state={state} view={view} rendered={rendered} outline={outline} oob />
+            <Picture state={state} view={view} rendered={rendered} outline={OUTLINING.has(answers)} oob />
         )}
     </>
 );
 
+/**
+ * What the generator gives for each View: its `.puml`, the aliases it draws each Element with,
+ * every copy included, the Elements it draws, and its download's file name.
+ */
+const VIEWS: Record<
+    View,
+    {
+        puml: (model: Model, statements: string[]) => string;
+        aliases: (model: Model) => Record<string, string[]>;
+        drawn: (model: Model) => Element[];
+        fileName: (title: string | null) => string;
+    }
+> = {
+    time: {
+        puml: generatePuml,
+        aliases: pumlAliases,
+        drawn: (model) => model.elements,
+        fileName: (title) => pumlFileName(title),
+    },
+    responsibility: {
+        puml: generateResponsibilityPuml,
+        aliases: responsibilityPumlAliases,
+        drawn: (model) =>
+            componentGroups(model).flatMap((g) => [
+                g.component,
+                ...g.commands.flatMap((row) => [row.command, ...row.events]),
+            ]),
+        fileName: (title) => pumlFileName(title, "responsibility"),
+    },
+};
+
 /** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
 function outlineAliases(state: State, view: View): string[] {
-    const aliases = view === "responsibility" ? responsibilityPumlAliases(state.model) : pumlAliases(state.model);
+    const aliases = VIEWS[view].aliases(state.model);
     return changedElements(state).flatMap((id) => aliases[id] ?? []);
 }
 
@@ -158,17 +206,14 @@ export function viewPuml(state: State, view: View): string {
  * the same text inline, so that Download and Copy .puml share one source.
  */
 export function pumlFile(state: State, view: View, inline: boolean): { text: string; headers: Record<string, string> } {
-    const fileName = pumlFileName(state.model.title, view === "responsibility" ? view : undefined);
+    const fileName = VIEWS[view].fileName(state.model.title);
     return {
         text: viewPuml(state, view),
         headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
     };
 }
 
-const pumlOf = (state: State, view: View, statements: string[]) =>
-    view === "responsibility"
-        ? generateResponsibilityPuml(state.model, statements)
-        : generatePuml(state.model, statements);
+const pumlOf = (state: State, view: View, statements: string[]) => VIEWS[view].puml(state.model, statements);
 
 /**
  * A short hash of what the diagram area shows: the hint, or the View's `.puml` without the
@@ -256,7 +301,7 @@ const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} 
 
 const StatusText = ({ state }: { state: State }) => {
     const { statements } = state;
-    const s = statements.find((t) => t.status === "failed") ?? statements.at(-1);
+    const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
     switch (s.status) {
         case "pending": {
@@ -348,7 +393,7 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
         </button>
         <Zoom />
         <button type="button" {...shortcut("palette", "ctrl", "K")}>
-            Commands
+            Menu
             <Keys mod="ctrl" keyName="K" />
         </button>
         <PaletteEntries state={state} />
@@ -399,22 +444,22 @@ const Keys = ({ mod, keyName }: { mod: "ctrl" | "alt"; keyName: string }) => (
 );
 
 /**
- * The command palette: a dialog that lists the actions available right now. The page script
+ * The menu: a dialog that lists what can be done right now. The page script
  * fills the list from the entries in the button bar, filters it as the modeler types, and runs
  * the chosen entry by clicking its control.
  */
 const Palette = () => (
-    <dialog id="palette" aria-label="Command palette">
+    <dialog id="palette" aria-label="Menu">
         <input
             id="palette-filter"
             role="combobox"
             aria-controls="palette-list"
             aria-expanded="true"
-            aria-label="Filter commands"
+            aria-label="Filter the menu"
             autocomplete="off"
             placeholder="Type to filter, Enter to run"
         />
-        <div id="palette-list" role="listbox" aria-label="Commands"></div>
+        <div id="palette-list" role="listbox" aria-label="Menu entries"></div>
     </dialog>
 );
 
@@ -432,7 +477,7 @@ const PaletteEntries = ({ state }: { state: State }) => (
 );
 
 function paletteEntries(state: State): [label: string, runs: string][] {
-    const failed = state.statements.find((s) => s.status === "failed");
+    const failed = firstFailed(state);
     const statementAction = (action: string) => `#status-line [hx-post="/statements/${failed?.id}/${action}"]`;
     return [
         ["Download", '[data-shortcut="download"]'],
@@ -514,14 +559,7 @@ const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
 
 /** The Element kinds drawn in the View: all of the Model's in the Time-based View, those of the Components' groups in the Responsibility-based View. */
 function kindsIn(state: State, view: View): ElementKind[] {
-    const drawn =
-        view === "responsibility"
-            ? componentGroups(state.model).flatMap((g) => [
-                  g.component,
-                  ...g.commands.flatMap((row) => [row.command, ...row.events]),
-              ])
-            : state.model.elements;
-    const kinds = new Set(drawn.map((e) => e.kind));
+    const kinds = new Set(VIEWS[view].drawn(state.model).map((e) => e.kind));
     return ALL_KINDS.filter((kind) => kinds.has(kind));
 }
 

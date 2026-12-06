@@ -6,6 +6,7 @@ import {
     complete,
     emptyState,
     fail,
+    firstFailed,
     nextToProcess,
     processedStatements,
     remove,
@@ -70,6 +71,13 @@ describe("processing order", () => {
         s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, "boom");
         expect(s.model).toEqual(model);
         expect(s.statements[1]!.error).toBe("boom");
+    });
+
+    test("the failed Statement that blocks the queue is the first failed one", () => {
+        let s = processNext(withStatements("a", "b", "c"), "A");
+        expect(firstFailed(s)).toBeNull();
+        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, "boom");
+        expect(firstFailed(s)?.text).toBe("b");
     });
 });
 

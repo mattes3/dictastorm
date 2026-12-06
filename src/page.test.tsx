@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
 import {
+    type Answered,
     diagramHint,
     diagramKey,
     Fragment,
@@ -24,9 +25,9 @@ const pageHtml = (state: State, view: View, rendered: Rendered | null) =>
 const mainHtml = (state: State, view: View, rendered: Rendered | null, withToolbar: boolean) =>
     String(<Main state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
 
-/** A response to a Statement, polling, Retry, Remove, Undo or New, from a page showing the diagram `sentKey`. */
+/** A response to polling, from a page showing the diagram `sentKey`. */
 const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Rendered | null = SVG) =>
-    String(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} />);
+    String(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} answers="polling" />);
 
 const withModel = (state: State, changes: Change[]): State => ({
     ...state,
@@ -295,14 +296,16 @@ describe("the list of Statements", () => {
 
 describe("after New", () => {
     test("the response says the Model was cleared and offers Undo", () => {
-        const html = String(<Fragment state={startNew(oneEvent)} view="time" sentKey={null} rendered={null} cleared />);
+        const html = String(
+            <Fragment state={startNew(oneEvent)} view="time" sentKey={null} rendered={null} answers="new" />,
+        );
         const notice = html.slice(html.indexOf('id="notice"'));
         expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
         expect(notice).toMatch(/Model cleared[\s\S]*<button[^>]*hx-post="\/undo"[^>]*>Undo<\/button>/);
     });
 
     test("on an already empty Model with nothing to take back, says nothing", () => {
-        const html = String(<Fragment state={emptyState()} view="time" sentKey={null} rendered={null} cleared />);
+        const html = String(<Fragment state={emptyState()} view="time" sentKey={null} rendered={null} answers="new" />);
         expect(html).not.toContain("Model cleared");
     });
 
@@ -464,15 +467,15 @@ describe("the outline of the Elements the last Statement changed", () => {
         ],
         "Added the Customer and renamed the Ticket",
     );
-    /** A response from a page that showed the diagram before the Statement, asking for the outline or not. */
-    const response = (state: State, view: View, outline: boolean) =>
+    /** A response to this request, from a page that showed the diagram before the Statement. */
+    const response = (state: State, view: View, answers: Answered) =>
         String(
             <Fragment
                 state={state}
                 view={view}
                 sentKey={diagramKey(commands, view)}
                 rendered={SVG}
-                outline={outline}
+                answers={answers}
             />,
         );
     const outlined = (html: string) =>
@@ -483,20 +486,41 @@ describe("the outline of the Elements the last Statement changed", () => {
 
     test("marks every drawn copy of each changed Element in the Time-based View", () => {
         // Book e1, Cancel e2, the Ticket e3 and the Customer e4, each of the last two drawn once per Command.
-        expect(outlined(response(changed, "time", true))).toEqual(["e1", "e2", "e3_e1", "e3_e2", "e4_e1", "e4_e2"]);
+        expect(outlined(response(changed, "time", "polling"))).toEqual([
+            "e1",
+            "e2",
+            "e3_e1",
+            "e3_e2",
+            "e4_e1",
+            "e4_e2",
+        ]);
     });
 
     test("marks the changed Elements the Responsibility-based View shows", () => {
-        expect(outlined(response(changed, "responsibility", true))).toEqual(["e1", "e2", "e3"]);
+        expect(outlined(response(changed, "responsibility", "polling"))).toEqual(["e1", "e2", "e3"]);
     });
 
-    test("is left out when the response does not ask for it, as after Undo and New", () => {
-        expect(outlined(response(changed, "time", false))).toBeNull();
+    test("is left out after Undo and New", () => {
+        expect(outlined(response(changed, "time", "undo"))).toBeNull();
+        expect(outlined(response(changed, "time", "new"))).toBeNull();
+    });
+
+    test("is left out right after the modeler submitted the next Statement, even if the last one finished meanwhile", () => {
+        const submitted = submit(changed, "the booking gets paid");
+        expect(outlined(response(submitted, "time", "polling"))).toEqual([
+            "e1",
+            "e2",
+            "e3_e1",
+            "e3_e2",
+            "e4_e1",
+            "e4_e2",
+        ]);
+        expect(outlined(response(submitted, "time", "statement"))).toBeNull();
     });
 
     test("is left out after a Statement that changed nothing", () => {
         const unchanged = processed(changed, "hm", [], "no change");
-        expect(outlined(response(unchanged, "time", true))).toBeNull();
+        expect(outlined(response(unchanged, "time", "polling"))).toBeNull();
     });
 
     test("is left out when the page loads or switches Views", () => {
@@ -505,7 +529,7 @@ describe("the outline of the Elements the last Statement changed", () => {
     });
 });
 
-/** The command palette's entries in a response, in order, with the control each one runs. */
+/** The menu's entries in a response, in order, with the control each one runs. */
 const paletteEntries = (html: string) => {
     const start = html.indexOf('id="palette-entries"');
     if (start < 0) return [];
@@ -517,14 +541,14 @@ const paletteEntries = (html: string) => {
 };
 const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label);
 
-describe("the command palette", () => {
+describe("the menu", () => {
     const always = ["Download", "Copy .puml", "New", "Time-based View", "Responsibility-based View", "Fit", "100%"];
 
     test("comes with the page, as a dialog with a filter field", () => {
         const html = pageHtml(emptyState(), "time", null);
-        expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Command palette"/);
+        expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Menu"/);
         expect(html).toMatch(/<dialog id="palette"[\s\S]*<input[^>]*id="palette-filter"/);
-        expect(button(html, "Commands")).toContain('data-shortcut="palette"');
+        expect(button(html, "Menu")).toContain('data-shortcut="palette"');
     });
 
     test("for an empty Model lists every action except Undo", () => {

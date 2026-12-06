@@ -13,8 +13,24 @@ document.addEventListener("htmx:config:request", (event) => {
 // scale) is kept across diagram updates and in this browser; 100% is the default (SPEC §6.1).
 // Registered before the scroll position is restored, so that a new diagram is scaled first.
 const ZOOM_STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-const storedZoom = localStorage.getItem("zoom");
+const ZOOM_CHOICE = "dictastorm.zoom";
+const storedZoom = remembered(ZOOM_CHOICE);
 let zoom = storedZoom === "fit" ? "fit" : Number(storedZoom) || 1;
+
+// The browser may refuse its storage (private mode, blocked site data); then nothing is kept.
+function remembered(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+function remember(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {}
+}
 
 const diagramSvg = () => document.querySelector("#picture > svg");
 
@@ -53,13 +69,27 @@ function applyZoom() {
 
 function setZoom(value) {
     zoom = value;
-    localStorage.setItem("zoom", String(value));
+    remember(ZOOM_CHOICE, String(value));
     applyZoom();
 }
 
 document.addEventListener("htmx:after:swap", applyZoom);
 document.addEventListener("DOMContentLoaded", applyZoom);
-window.addEventListener("resize", () => zoom === "fit" && applyZoom());
+
+// At Fit, the diagram follows the diagram area's size: on a window resize, and also when the side
+// panel collapses or expands, which changes the area without resizing the window. Switching Views
+// replaces the area, so the observer moves to the new one.
+const areaObserver = new ResizeObserver(() => zoom === "fit" && applyZoom());
+let observedArea = null;
+function observeArea() {
+    const area = document.getElementById("diagram");
+    if (area === observedArea) return;
+    if (observedArea) areaObserver.unobserve(observedArea);
+    if (area) areaObserver.observe(area);
+    observedArea = area;
+}
+observeArea();
+document.addEventListener("htmx:after:swap", observeArea);
 
 document.addEventListener("click", (event) => {
     const control = event.target.closest?.("[data-zoom]");
@@ -168,16 +198,8 @@ document.addEventListener(
 const PANEL_CHOICE = "dictastorm.side-panel";
 const NARROW = "(max-width: 900px)";
 
-function rememberedPanel() {
-    try {
-        return localStorage.getItem(PANEL_CHOICE);
-    } catch {
-        return null;
-    }
-}
-
 function showPanel() {
-    const choice = rememberedPanel();
+    const choice = remembered(PANEL_CHOICE);
     const root = document.documentElement;
     root.classList.toggle("panel-open", choice === "open");
     root.classList.toggle("panel-collapsed", choice === "collapsed");
@@ -191,9 +213,7 @@ document.addEventListener("click", (event) => {
     const toggle = event.target.closest?.("#side-panel-toggle");
     if (!toggle) return;
     const open = toggle.getAttribute("aria-expanded") !== "true";
-    try {
-        localStorage.setItem(PANEL_CHOICE, open ? "open" : "collapsed");
-    } catch {}
+    remember(PANEL_CHOICE, open ? "open" : "collapsed");
     showPanel();
 });
 // Without a choice, crossing the breakpoint collapses or expands the panel; keep the button in step.
@@ -264,7 +284,7 @@ document.addEventListener("click", (event) => {
     else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
 
-// The command palette lists the actions available right now. Its entries come with the button
+// The menu lists what can be done right now. Its entries come with the button
 // bar, so they follow the State, and each names the control it runs: choosing an entry clicks that
 // control, which sends the same HTMX request or follows the same link as its button. Typing
 // filters the list, the arrow keys choose, Enter runs, and Esc closes. Then the focus goes back to
