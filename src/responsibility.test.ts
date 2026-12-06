@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { componentGroups } from "./responsibility";
 import { generateResponsibilityPuml, pumlFileName } from "./generator";
-import { applyChanges, emptyModel, type Change } from "./model";
+import { applyChanges, type Change, emptyModel } from "./model";
+import { componentGroups } from "./responsibility";
 
 const model = (changes: Change[]) => applyChanges(emptyModel(), changes);
 
@@ -34,7 +34,13 @@ const ids = (groups: ReturnType<typeof componentGroups>) =>
 describe("grouping by Component", () => {
   test("shows each Component once with its Commands and the Domain Events resulting from each", () => {
     expect(ids(componentGroups(shop))).toEqual([
-      { component: "cart", commands: [["put", ["added"]], ["checkout", ["started", "rejected"]]] },
+      {
+        component: "cart",
+        commands: [
+          ["put", ["added"]],
+          ["checkout", ["started", "rejected"]],
+        ],
+      },
       { component: "order", commands: [] },
     ]);
   });

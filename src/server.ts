@@ -1,13 +1,13 @@
 // Serves the page and its HTMX fragments (SPEC §5.1, §6).
 
+// Imported as text so that `bun run build` puts it into the bundle.
+import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import * as app from "./app";
-import { componentGroups } from "./responsibility";
 import { KIND_COLORS, pumlFileName, SHAPE } from "./generator";
 import type { ElementKind } from "./model";
 import { renderSvg } from "./plantuml";
+import { componentGroups } from "./responsibility";
 import { canUndo, hasWork, type Statement } from "./state";
-// Imported as text so that `bun run build` puts it into the bundle.
-import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 
 const PORT = Number(process.env.PORT || 3000);
 

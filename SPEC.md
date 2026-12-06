@@ -36,7 +36,7 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 
 ### 4.2 What Claude infers from a Statement
 
-- Claude infers the event storming chain a Statement implies. For example, "the customer books a ticket" gives Actor *Customer* → Command *Book Ticket* → System → Domain Event *Ticket Booked*.
+- Claude infers the event storming chain a Statement implies. For example, "the customer books a ticket" gives Actor _Customer_ → Command _Book Ticket_ → System → Domain Event _Ticket Booked_.
 - Claude **never invents business facts** the user didn't say, and never drops what they said without a trace: when it folds two things into one Element, the summary says so.
 - Claude names a Domain Event the way a domain expert would say what happened ("Checkout Started"), not as the mechanical past tense of the Command ("Checkout Proceeded"), unless the user names the Domain Event themselves.
 - Claude adds **Hot Spots** for ambiguities, and for contradictions with the existing Model. It removes a Hot Spot once a later Statement resolves it.
@@ -144,7 +144,7 @@ The names below are a suggestion. The invariants are not optional.
 1. **The text field.** The user dictates into it with their OS or keyboard dictation. There is no microphone button and no Web Speech API.
 2. **A slim button bar:** Download · Undo · New.
 3. **A key of symbols:** one small sticky per Element kind, in its color and shape (wide or square, the Actor with its person icon), with the kind's name.
-4. **Two tabs**, *Time-based* and *Responsibility-based* (§6.8), switching what is shown in the next item. The open tab is kept in the URL (`?view=responsibility`) and survives submitting, polling and Undo.
+4. **Two tabs**, _Time-based_ and _Responsibility-based_ (§6.8), switching what is shown in the next item. The open tab is kept in the URL (`?view=responsibility`) and survives submitting, polling and Undo.
 5. **The Model**: in the Time-based View it is rendered as SVG at its natural size inside a **scrollable container** (horizontal and vertical scrolling). It must never shrink until unreadable, and must never push the text field out of reach. **(default)** The container's height is limited to the visible window, so the field and buttons stay on screen while you scroll the diagram.
 6. **The list of Statements**, oldest first **(default)**, each showing its text, status and summary.
 
@@ -157,7 +157,7 @@ The names below are a suggestion. The invariants are not optional.
 
 ### 6.3 After processing
 
-- Each processed Statement shows **a one-line summary** from Claude, e.g. "Added Command *Book Ticket* → Domain Event *Ticket Booked*; Hot Spot: who can cancel?".
+- Each processed Statement shows **a one-line summary** from Claude, e.g. "Added Command _Book Ticket_ → Domain Event _Ticket Booked_; Hot Spot: who can cancel?".
 - A Statement that changes nothing ("uhm, wait…") shows **"no change"**.
 
 ### 6.4 Failures

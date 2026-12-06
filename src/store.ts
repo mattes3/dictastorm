@@ -17,11 +17,13 @@ let writing: Promise<void> = Promise.resolve();
 
 /** Saves atomically; saves are serialized so the file always holds the latest State. */
 export function saveState(state: State): Promise<void> {
-  writing = writing.catch(() => {}).then(async () => {
-    await mkdir(DATA_DIR, { recursive: true });
-    const tmp = `${FILE}.tmp`;
-    await Bun.write(tmp, JSON.stringify(state));
-    await rename(tmp, FILE);
-  });
+  writing = writing
+    .catch(() => {})
+    .then(async () => {
+      await mkdir(DATA_DIR, { recursive: true });
+      const tmp = `${FILE}.tmp`;
+      await Bun.write(tmp, JSON.stringify(state));
+      await rename(tmp, FILE);
+    });
   return writing;
 }

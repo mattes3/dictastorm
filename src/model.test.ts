@@ -1,15 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  applyChanges,
-  emptyModel,
-  SYSTEM_UNDER_DESIGN_LABEL,
-  ValidationError,
-  type Change,
-  type Model,
-} from "./model";
+import { applyChanges, type Change, emptyModel, type Model, SYSTEM_UNDER_DESIGN_LABEL, ValidationError } from "./model";
 
-const apply = (model: Model, changes: Change[], language = "en") =>
-  applyChanges(model, changes, { language });
+const apply = (model: Model, changes: Change[], language = "en") => applyChanges(model, changes, { language });
 
 const el = (model: Model, id: string) => model.elements.find((e) => e.id === id);
 
@@ -28,12 +20,8 @@ function bookingModel(): Model {
 
 describe("add element", () => {
   test("adds an Element with its kind, label and no role", () => {
-    const m = apply(emptyModel(), [
-      { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
-    ]);
-    expect(m.elements).toEqual([
-      { id: "booked", kind: "domain_event", label: "Ticket Booked", role: null },
-    ]);
+    const m = apply(emptyModel(), [{ op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" }]);
+    expect(m.elements).toEqual([{ id: "booked", kind: "domain_event", label: "Ticket Booked", role: null }]);
   });
 
   test("can set a role when adding", () => {
@@ -107,9 +95,7 @@ describe("rename element", () => {
   });
 
   test("rejects an unknown ID", () => {
-    expect(() => apply(bookingModel(), [{ op: "rename_element", id: "nope", label: "X" }])).toThrow(
-      ValidationError,
-    );
+    expect(() => apply(bookingModel(), [{ op: "rename_element", id: "nope", label: "X" }])).toThrow(ValidationError);
   });
 });
 
@@ -235,9 +221,9 @@ describe("one Element per thing", () => {
   test("rejects renaming an Element to the label of another Element of the same kind", () => {
     const m = apply(bookingModel(), [{ op: "add_element", id: "clerk", kind: "actor", label: "Clerk" }]);
     expect(() => apply(m, [{ op: "rename_element", id: "clerk", label: "Customer" }])).toThrow(/reuse/);
-    expect(apply(m, [{ op: "rename_element", id: "clerk", label: "clerk" }]).elements.find((e) => e.id === "clerk")?.label).toBe(
-      "clerk",
-    );
+    expect(
+      apply(m, [{ op: "rename_element", id: "clerk", label: "clerk" }]).elements.find((e) => e.id === "clerk")?.label,
+    ).toBe("clerk");
   });
 
   test("allows the same label for different kinds, and for Hot Spots", () => {
@@ -516,7 +502,10 @@ describe("roles", () => {
       { op: "add_link", from: "psp", to: "paid", command: "pay" },
     ]);
     // A stored Model may break the rule; the next change list must fix all of it.
-    const broken = { ...m, elements: m.elements.map((e) => (e.kind === "command" ? { ...e, role: "outcome" as const } : e)) };
+    const broken = {
+      ...m,
+      elements: m.elements.map((e) => (e.kind === "command" ? { ...e, role: "outcome" as const } : e)),
+    };
     let error = "";
     try {
       apply(broken, []);
@@ -539,7 +528,9 @@ describe("roles", () => {
     ).toThrow(/leave/);
     // … or by default, when no System is named.
     expect(() =>
-      apply(emptyModel(), [{ op: "add_element", id: "x", kind: "command", label: "Download Invoice", role: "outcome" }]),
+      apply(emptyModel(), [
+        { op: "add_element", id: "x", kind: "command", label: "Download Invoice", role: "outcome" },
+      ]),
     ).toThrow(/leave/);
   });
 
@@ -733,7 +724,9 @@ describe("Components", () => {
       apply(emptyModel(), [{ op: "add_element", id: "t", kind: "component", label: "Ticket", role: "trigger" }]),
     ).toThrow(ValidationError);
     expect(() =>
-      apply(emptyModel(), [{ op: "add_element", id: "t", kind: "component", label: "Ticket", systemUnderDesign: true }]),
+      apply(emptyModel(), [
+        { op: "add_element", id: "t", kind: "component", label: "Ticket", systemUnderDesign: true },
+      ]),
     ).toThrow(/only a System/);
   });
 });

@@ -3,7 +3,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import glossary from "../GLOSSARY.md" with { type: "text" };
-import { ELEMENT_KINDS, type Change, type Model } from "./model";
+import { type Change, ELEMENT_KINDS, type Model } from "./model";
 
 export interface Proposal {
   summary: string;
@@ -218,7 +218,7 @@ export async function proposeChanges(input: ProposeInput): Promise<Proposal> {
   if (response.stop_reason === "max_tokens") throw new ClaudeError("Claude's answer was cut off");
 
   const text = response.content.findLast((b) => b.type === "text");
-  if (!text || text.type !== "text") throw new ClaudeError("Claude returned no answer");
+  if (text?.type !== "text") throw new ClaudeError("Claude returned no answer");
   let parsed: Proposal;
   try {
     parsed = JSON.parse(text.text);

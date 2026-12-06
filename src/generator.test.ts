@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ACTOR_ICON, generatePuml, KIND_COLORS, pumlFileName } from "./generator";
-import { applyChanges, emptyModel, type Change, type Model } from "./model";
+import { applyChanges, type Change, emptyModel, type Model } from "./model";
 
 const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -41,9 +41,7 @@ function aliasOf(puml: string, label: string): string {
 }
 
 function aliasesOf(puml: string, label: string, stereotype = "system"): string[] {
-  return [
-    ...puml.matchAll(new RegExp(`rectangle "${label}" <<${stereotype}>> as (\\w+)`, "g")),
-  ].map((m) => m[1]!);
+  return [...puml.matchAll(new RegExp(`rectangle "${label}" <<${stereotype}>> as (\\w+)`, "g"))].map((m) => m[1]!);
 }
 
 const ticketBooking: Change[] = [
@@ -107,10 +105,7 @@ describe("generator", () => {
   });
 
   test("leaves out a box that has no Elements", () => {
-    const puml = generate(
-      build([{ op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" }]),
-      [],
-    );
+    const puml = generate(build([{ op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" }]), []);
     expect(puml).not.toContain('"Triggers"');
     expect(puml).not.toContain('"Outcomes"');
   });
@@ -313,9 +308,7 @@ describe("generator", () => {
   });
 
   test("a Hot Spot attached to a System is drawn to its first copy", () => {
-    const model = build([
-      { op: "add_element", id: "c", kind: "command", label: "Book Ticket" },
-    ]);
+    const model = build([{ op: "add_element", id: "c", kind: "command", label: "Book Ticket" }]);
     const puml = generate(model, []);
     const [sud] = aliasesOf(puml, "System under Design");
     expect(puml).toContain(`${aliasOf(puml, "What is the System under Design called?")} .. ${sud}`);
@@ -364,9 +357,9 @@ describe("generator", () => {
       expect(puml).toContain(`skinparam rectangle<<${stereotype}>> {`);
       expect(puml).toContain(`BackgroundColor ${color}`);
     }
-    expect(puml).toContain('<<command>> as');
-    expect(puml).toContain('<<event>> as');
-    expect(puml).toContain('<<actor>> as');
+    expect(puml).toContain("<<command>> as");
+    expect(puml).toContain("<<event>> as");
+    expect(puml).toContain("<<actor>> as");
     expect(puml).not.toMatch(/!include|!theme/);
   });
 

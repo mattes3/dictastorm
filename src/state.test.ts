@@ -9,10 +9,10 @@ import {
   processedStatements,
   remove,
   retry,
+  type State,
   startProcessing,
   submit,
   undo,
-  type State,
 } from "./state";
 
 const withStatements = (...texts: string[]): State => texts.reduce((s, t) => submit(s, t), emptyState());

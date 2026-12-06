@@ -2,8 +2,8 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
 import { componentGroups } from "./responsibility";
-import { isHandler, type Element, type ElementKind, type Link, type Model } from "./model";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
@@ -233,12 +233,11 @@ export function generatePuml(model: Model, statements: string[]): string {
     if (e.kind !== "hot_spot" || !e.attachedTo) continue;
     const target = byId.get(e.attachedTo);
     if (!target) continue;
-    const targetAlias =
-      isHandler(target.kind)
-        ? firstSystemNode.get(target.id)!
-        : target.kind === "actor"
-          ? actorNodes.get(target.id)![0]!
-          : alias(target);
+    const targetAlias = isHandler(target.kind)
+      ? firstSystemNode.get(target.id)!
+      : target.kind === "actor"
+        ? actorNodes.get(target.id)![0]!
+        : alias(target);
     out.push(`${alias(e)} .. ${targetAlias}`);
   }
 
@@ -263,7 +262,10 @@ export function generateResponsibilityPuml(model: Model, statements: string[]): 
   out.push(...STYLE, "");
 
   const groups = componentGroups(model);
-  if (groups.length === 0) out.push('label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."');
+  if (groups.length === 0)
+    out.push(
+      'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."',
+    );
   const arrows: string[] = [];
   // With left to right direction, PlantUML stacks what is declared later higher up, so
   // everything is declared in reverse to read in Model order from top to bottom.

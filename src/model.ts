@@ -207,9 +207,7 @@ function removeElement(m: Model, id: string): void {
   const removed = new Set([id]);
   for (const e of m.elements) if (e.kind === "hot_spot" && e.attachedTo === id) removed.add(e.id);
   m.elements = m.elements.filter((e) => !removed.has(e.id));
-  m.links = m.links.filter(
-    (l) => !removed.has(l.from) && !removed.has(l.to) && !(l.command && removed.has(l.command)),
-  );
+  m.links = m.links.filter((l) => !removed.has(l.from) && !removed.has(l.to) && !(l.command && removed.has(l.command)));
   for (const e of m.elements) {
     if (e.handledBy === id) e.handledBy = null;
     if (e.resultsFrom === id) e.resultsFrom = null;
@@ -332,7 +330,9 @@ function checkRoles(m: Model): void {
   for (const e of m.elements) {
     if (e.role !== "trigger") continue;
     if (e.kind === "command") {
-      const hasActor = m.links.some((l) => l.to === e.id && byId.get(l.from)?.kind === "actor" && byId.get(l.from)?.role === "trigger");
+      const hasActor = m.links.some(
+        (l) => l.to === e.id && byId.get(l.from)?.kind === "actor" && byId.get(l.from)?.role === "trigger",
+      );
       if (!hasActor) {
         throw new ValidationError(
           `Trigger Command "${e.id}" needs a linked Actor who issues it, also marked as Trigger`,
@@ -340,7 +340,9 @@ function checkRoles(m: Model): void {
       }
     }
     if (e.kind === "actor") {
-      const hasCommand = m.links.some((l) => l.from === e.id && byId.get(l.to)?.kind === "command" && byId.get(l.to)?.role === "trigger");
+      const hasCommand = m.links.some(
+        (l) => l.from === e.id && byId.get(l.to)?.kind === "command" && byId.get(l.to)?.role === "trigger",
+      );
       if (!hasCommand) {
         throw new ValidationError(`Trigger Actor "${e.id}" needs a linked Command they issue, also marked as Trigger`);
       }
@@ -484,10 +486,7 @@ function requireLabel(label: string): string {
 }
 
 export function kindName(kind: ElementKind): string {
-  return kind
-    .split("_")
-    .map(capitalize)
-    .join(" ");
+  return kind.split("_").map(capitalize).join(" ");
 }
 
 function capitalize(s: string): string {

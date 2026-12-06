@@ -1,13 +1,13 @@
 // Holds the State and processes queued Statements strictly in order, one at a
 // time (SPEC §5.3, §6.2–6.6).
 
-import { ClaudeError, proposeChanges, type Proposal } from "./claude";
-import { generateResponsibilityPuml, generatePuml } from "./generator";
-import { applyChanges, ValidationError, type Model } from "./model";
+import { ClaudeError, type Proposal, proposeChanges } from "./claude";
+import { generatePuml, generateResponsibilityPuml } from "./generator";
+import { applyChanges, type Model, ValidationError } from "./model";
 import { renderSvg } from "./plantuml";
-import { summaryProblem } from "./summary";
 import * as S from "./state";
 import { loadState, saveState } from "./store";
+import { summaryProblem } from "./summary";
 
 let state: S.State = await loadState();
 /** Bumped by New, so a result for a Statement that no longer exists is dropped. */
