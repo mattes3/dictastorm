@@ -274,6 +274,11 @@ describe("after New", () => {
         expect(notice).toMatch(/Model cleared[\s\S]*<button[^>]*hx-post="\/undo"[^>]*>Undo<\/button>/);
     });
 
+    test("on an already empty Model with nothing to take back, says nothing", () => {
+        const html = String(<Fragment state={emptyState()} view="time" sentKey={null} rendered={null} cleared />);
+        expect(html).not.toContain("Model cleared");
+    });
+
     test("other responses empty the message", () => {
         const html = fragmentHtml(oneEvent, "time", null);
         expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');

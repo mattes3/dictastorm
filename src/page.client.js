@@ -74,7 +74,18 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("click", (event) => {
     if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
-// A swap can remove the focused control, e.g. Undo in the button bar.
+// Polling swaps the button bar and the tabs every second while a Statement is queued. A keyboard
+// user on one of their controls stays on its replacement. When a swap removed the focused control
+// and it has none, e.g. Retry, the focus goes to the field.
+const SAME_CONTROL = ["data-shortcut", "id", "popovertarget", "hx-post"];
+let focusedControl = null;
+document.addEventListener("htmx:before:swap", () => {
+    const control = document.activeElement;
+    const attribute = SAME_CONTROL.find((a) => control?.hasAttribute?.(a));
+    focusedControl = attribute && `[${attribute}="${CSS.escape(control.getAttribute(attribute))}"]`;
+});
 document.addEventListener("htmx:after:swap", () => {
-    if (!document.activeElement || document.activeElement === document.body) field()?.focus();
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const control = focusedControl && document.querySelector(focusedControl);
+    (control ?? field())?.focus();
 });

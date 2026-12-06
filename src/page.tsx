@@ -119,7 +119,7 @@ export const Fragment = ({
     <>
         <Statements state={state} />
         <Toolbar state={state} view={view} oob />
-        <Notice cleared={cleared} oob />
+        <Notice cleared={cleared && canUndo(state)} oob />
         <Tabs state={state} view={view} oob />
         {diagramKey(state, view) !== sentKey && <Picture state={state} view={view} rendered={rendered} oob />}
     </>
