@@ -25,7 +25,7 @@ Pure (no I/O, unit-tested next to the file as `*.test.ts`):
 - `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `src/state.ts`: Statements, queue order, Undo snapshots.
 - `src/summary.ts`: the check on Claude's one-line summary.
-- `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram. It also gives the diagram key, a short hash of what the diagram area shows, so the server renders and sends the diagram only when it would look different.
+- `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram. It also gives the diagram key, a short hash of what the diagram area shows, so the server renders and sends the diagram only when it would look different. It also gives the `.puml` file that the download route serves: as an attachment for Download, or inline for Copy .puml.
 
 With I/O, at the edges:
 
