@@ -25,6 +25,7 @@ Pure (no I/O, unit-tested next to the file as `*.test.ts`):
 - `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `src/state.ts`: Statements, queue order, Undo snapshots.
 - `src/summary.ts`: the check on Claude's one-line summary.
+- `src/page.ts`: the page and its HTMX fragments as HTML strings, from the State, the open View and the rendered diagram.
 
 With I/O, at the edges:
 
@@ -32,7 +33,7 @@ With I/O, at the edges:
 - `src/app.ts`: the queue worker that ties the steps above together.
 - `src/plantuml.ts`: rendering on the PlantUML server, with a small cache.
 - `src/store.ts`: JSON persistence of the State, written atomically.
-- `src/server.ts`: HTTP routes, the page and its HTMX fragments.
+- `src/server.ts`: HTTP routes. It reads the request, renders the diagram and passes both to `page.ts`.
 
 Dependencies point inwards: the edge modules import the pure ones, and the pure ones import nothing with I/O. New domain rules go into `model.ts` with tests. New drawing goes into `generator.ts` with tests. Claude's instructions teach the same rules but don't replace them: `model.ts` checks every change Claude proposes.
 
