@@ -2,10 +2,26 @@
 // the server does the I/O (State, PlantUML) and passes the results in.
 
 import { raw } from "hono/html";
-import { generatePuml, generateResponsibilityPuml, KIND_COLORS, SHAPE } from "./generator";
-import type { ElementKind } from "./model";
+import {
+    generatePuml,
+    generateResponsibilityPuml,
+    KIND_COLORS,
+    pumlAliases,
+    pumlFileName,
+    responsibilityPumlAliases,
+    SHAPE,
+} from "./generator";
+import type { Element, ElementKind, Model } from "./model";
 import { componentGroups } from "./responsibility";
-import { canUndo, hasWork, processedStatements, type State, type Statement } from "./state";
+import {
+    canUndo,
+    changedElements,
+    firstFailed,
+    hasWork,
+    processedStatements,
+    type State,
+    type Statement,
+} from "./state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -74,9 +90,11 @@ export const Page = ({ state, view, rendered }: Props) => (
                             placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
                         />
                     </form>
+                    <StatusLine state={state} />
                     <Toolbar state={state} view={view} />
                     <KeyPopover />
                     <Notice />
+                    <Palette />
                 </header>
                 <Main state={state} view={view} rendered={rendered} />
             </body>
@@ -93,47 +111,109 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
     <>
         <main id="main">
             <Tabs state={state} view={view} />
-            <div id="diagram">
-                <Picture state={state} view={view} rendered={rendered} />
+            <div id="workspace">
+                <div id="diagram">
+                    <Picture state={state} view={view} rendered={rendered} />
+                </div>
+                <SidePanel state={state} />
             </div>
-            <Statements state={state} />
         </main>
         {withToolbar && <Toolbar state={state} view={view} oob />}
         {withToolbar && <Notice oob />}
     </>
 );
 
+/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo or New. */
+export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "new";
+
 /**
- * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
- * band the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
- * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
- * its scroll position.
+ * The requests whose new diagram outlines what the last Statement changed. Their new diagram can
+ * only come from a processed Statement. Undo and New bring an older Model back or clear it. A
+ * submitted Statement clears the outline: a Statement that finished meanwhile shows its outline
+ * only until the modeler dictates the next one.
+ */
+const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"]);
+
+/**
+ * The response to a request that changes the State or polls it: the Statements, and out of band
+ * the status line, the button bar, the message line ("Model cleared" after New) and, only if the
+ * page shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with
+ * it its scroll position.
  */
 export const Fragment = ({
     state,
     view,
     sentKey,
     rendered,
-    cleared = false,
-}: Props & { sentKey: string | null; cleared?: boolean }) => (
+    answers,
+}: Props & { sentKey: string | null; answers: Answered }) => (
     <>
         <Statements state={state} />
+        <StatusLine state={state} oob />
         <Toolbar state={state} view={view} oob />
-        <Notice cleared={cleared && canUndo(state)} oob />
+        <Notice cleared={answers === "new" && canUndo(state)} oob />
         <Tabs state={state} view={view} oob />
-        {diagramKey(state, view) !== sentKey && <Picture state={state} view={view} rendered={rendered} oob />}
+        {diagramKey(state, view) !== sentKey && (
+            <Picture state={state} view={view} rendered={rendered} outline={OUTLINING.has(answers)} oob />
+        )}
     </>
 );
+
+/**
+ * What the generator gives for each View: its `.puml`, the aliases it draws each Element with,
+ * every copy included, the Elements it draws, and its download's file name.
+ */
+const VIEWS: Record<
+    View,
+    {
+        puml: (model: Model, statements: string[]) => string;
+        aliases: (model: Model) => Record<string, string[]>;
+        drawn: (model: Model) => Element[];
+        fileName: (title: string | null) => string;
+    }
+> = {
+    time: {
+        puml: generatePuml,
+        aliases: pumlAliases,
+        drawn: (model) => model.elements,
+        fileName: (title) => pumlFileName(title),
+    },
+    responsibility: {
+        puml: generateResponsibilityPuml,
+        aliases: responsibilityPumlAliases,
+        drawn: (model) =>
+            componentGroups(model).flatMap((g) => [
+                g.component,
+                ...g.commands.flatMap((row) => [row.command, ...row.events]),
+            ]),
+        fileName: (title) => pumlFileName(title, "responsibility"),
+    },
+};
+
+/** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
+function outlineAliases(state: State, view: View): string[] {
+    const aliases = VIEWS[view].aliases(state.model);
+    return changedElements(state).flatMap((id) => aliases[id] ?? []);
+}
 
 /** The `.puml` of the View: what is rendered and downloaded. */
 export function viewPuml(state: State, view: View): string {
     return pumlOf(state, view, processedStatements(state));
 }
 
-const pumlOf = (state: State, view: View, statements: string[]) =>
-    view === "responsibility"
-        ? generateResponsibilityPuml(state.model, statements)
-        : generatePuml(state.model, statements);
+/**
+ * The `.puml` of the open View as the download route serves it: a file to save, or, for Copy .puml,
+ * the same text inline, so that Download and Copy .puml share one source.
+ */
+export function pumlFile(state: State, view: View, inline: boolean): { text: string; headers: Record<string, string> } {
+    const fileName = VIEWS[view].fileName(state.model.title);
+    return {
+        text: viewPuml(state, view),
+        headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
+    };
+}
+
+const pumlOf = (state: State, view: View, statements: string[]) => VIEWS[view].puml(state.model, statements);
 
 /**
  * A short hash of what the diagram area shows: the hint, or the View's `.puml` without the
@@ -146,14 +226,25 @@ export function diagramKey(state: State, view: View): string {
 
 const isEmpty = (state: State) => state.model.elements.length === 0 && !state.model.title;
 
-/** The diagram, or the hint in its place, with its diagram key; left empty when rendering failed. */
-const Picture = ({ state, view, rendered, oob = false }: Props & { oob?: boolean }) => {
+/**
+ * The diagram, or the hint in its place, with its diagram key; left empty when rendering failed.
+ * With `outline`, it names the aliases the page script outlines.
+ */
+const Picture = ({
+    state,
+    view,
+    rendered,
+    outline = false,
+    oob = false,
+}: Props & { outline?: boolean; oob?: boolean }) => {
     const hint = diagramHint(state, view);
     const failed = !hint && rendered !== null && "error" in rendered;
+    const outlined = outline && !hint && !failed ? outlineAliases(state, view) : [];
     return (
         <div
             id="picture"
             data-diagram-key={failed ? "" : diagramKey(state, view)}
+            data-outline={outlined.length ? outlined.join(" ") : undefined}
             hx-swap-oob={oob ? "true" : undefined}
         >
             {hint ? (
@@ -182,6 +273,103 @@ const Statements = ({ state }: { state: State }) => {
     );
 };
 
+/**
+ * The history of Statements next to the diagram. The page script collapses and expands it,
+ * remembers the choice in this browser, and starts it collapsed on a narrow window.
+ */
+const SidePanel = ({ state }: { state: State }) => (
+    <aside id="side-panel" aria-label="Statements">
+        <button type="button" id="side-panel-toggle" aria-controls="side-panel" aria-expanded="true">
+            Statements
+        </button>
+        <Statements state={state} />
+    </aside>
+);
+
+/**
+ * One line under the field about the newest Statement: queued, processing, its summary, or its
+ * error with Retry and Remove. A failed Statement blocks the queue, so the first failed one is
+ * shown instead, with the number of Statements waiting behind it.
+ */
+const StatusLine = ({ state, oob = false }: { state: State; oob?: boolean }) => (
+    <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "true" : undefined}>
+        <StatusText state={state} />
+    </output>
+);
+
+const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} ${what}`;
+
+const StatusText = ({ state }: { state: State }) => {
+    const { statements } = state;
+    const s = firstFailed(state) ?? statements.at(-1);
+    if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
+    switch (s.status) {
+        case "pending": {
+            const ahead = statements.slice(0, statements.indexOf(s)).filter((t) => t.status !== "done").length;
+            return (
+                <>
+                    <StatusIcon status="pending" />
+                    <span>
+                        Queued: <q>{s.text}</q>
+                        {ahead > 0 && `, ${count(ahead, "ahead")}`}
+                    </span>
+                </>
+            );
+        }
+        case "processing":
+            return (
+                <>
+                    <StatusIcon status="processing" />
+                    <span>
+                        Processing <q>{s.text}</q>
+                    </span>
+                </>
+            );
+        case "done":
+            return (
+                <>
+                    <StatusIcon status="done" />
+                    <span class={s.summary === "no change" ? "muted" : undefined}>{s.summary}</span>
+                </>
+            );
+        case "failed": {
+            const waiting = statements.filter((t) => t.status === "pending").length;
+            return (
+                <>
+                    <StatusIcon status="failed" />
+                    <span class="error">
+                        <q>{s.text}</q> failed: {s.error}
+                        {waiting > 0 && `. ${count(waiting, "waiting")}`}
+                    </span>
+                    <StatementActions id={s.id} />
+                </>
+            );
+        }
+    }
+};
+
+/** Retry and Remove for a failed Statement. */
+const StatementActions = ({ id }: { id: string }) => (
+    <span class="actions">
+        <button type="button" hx-post={`/statements/${id}/retry`} hx-target="#statements" hx-swap="outerHTML">
+            Retry
+        </button>
+        <button type="button" hx-post={`/statements/${id}/remove`} hx-target="#statements" hx-swap="outerHTML">
+            Remove
+        </button>
+    </span>
+);
+
+/** A status as a small icon, with its text for screen readers. */
+const StatusIcon = ({ status }: { status: Statement["status"] }) => (
+    <span class="status">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            {raw(STATUS_ICON[status])}
+        </svg>
+        <span class="visually-hidden">{STATUS_TEXT[status]}</span>
+    </span>
+);
+
 /** The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the open View. New stands apart. */
 const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "true" : undefined}>
@@ -189,6 +377,9 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             Download
             <Keys mod="ctrl" keyName="S" />
         </a>
+        <button type="button" data-copy-puml={`/download?view=${view}&inline`}>
+            Copy .puml
+        </button>
         <button
             type="button"
             hx-post="/undo"
@@ -200,6 +391,12 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             Undo
             <Keys mod="ctrl" keyName="Z" />
         </button>
+        <Zoom />
+        <button type="button" {...shortcut("palette", "ctrl", "K")}>
+            Menu
+            <Keys mod="ctrl" keyName="K" />
+        </button>
+        <PaletteEntries state={state} />
         <Key id="key" kinds={kindsIn(state, view)} />
         <button type="button" popovertarget="key-all">
             Key
@@ -208,6 +405,24 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             New
         </button>
     </div>
+);
+
+/**
+ * Fit, 100% and the zoom level. Zooming happens in the browser only: the page script scales the
+ * diagram and shows the level, which it keeps across diagram updates and in this browser.
+ */
+const Zoom = () => (
+    <span id="zoom">
+        <button type="button" data-zoom="fit">
+            Fit
+        </button>
+        <button type="button" data-zoom="1">
+            100%
+        </button>
+        <output id="zoom-level" aria-label="Zoom level">
+            100%
+        </output>
+    </span>
 );
 
 /**
@@ -227,6 +442,61 @@ const Keys = ({ mod, keyName }: { mod: "ctrl" | "alt"; keyName: string }) => (
         {keyName}
     </kbd>
 );
+
+/**
+ * The menu: a dialog that lists what can be done right now. The page script
+ * fills the list from the entries in the button bar, filters it as the modeler types, and runs
+ * the chosen entry by clicking its control.
+ */
+const Palette = () => (
+    <dialog id="palette" aria-label="Menu">
+        <input
+            id="palette-filter"
+            role="combobox"
+            aria-controls="palette-list"
+            aria-expanded="true"
+            aria-label="Filter the menu"
+            autocomplete="off"
+            placeholder="Type to filter, Enter to run"
+        />
+        <div id="palette-list" role="listbox" aria-label="Menu entries"></div>
+    </dialog>
+);
+
+/**
+ * The palette's entries, each with the control it runs, so that it sends the same HTMX request or
+ * follows the same link. They travel with the button bar, so they follow the State; an action
+ * whose button is disabled is left out.
+ */
+const PaletteEntries = ({ state }: { state: State }) => (
+    <ul id="palette-entries" hidden>
+        {paletteEntries(state).map(([label, runs]) => (
+            <li data-runs={runs}>{label}</li>
+        ))}
+    </ul>
+);
+
+function paletteEntries(state: State): [label: string, runs: string][] {
+    const failed = firstFailed(state);
+    const statementAction = (action: string) => `#status-line [hx-post="/statements/${failed?.id}/${action}"]`;
+    return [
+        ["Download", '[data-shortcut="download"]'],
+        ["Copy .puml", "[data-copy-puml]"],
+        ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
+        ["New", '[hx-post="/new"]'],
+        ["Time-based View", '[data-shortcut="time"]'],
+        ["Responsibility-based View", '[data-shortcut="responsibility"]'],
+        ["Fit", '[data-zoom="fit"]'],
+        ["100%", '[data-zoom="1"]'],
+        ["Show or hide the side panel", "#side-panel-toggle"],
+        ...(failed
+            ? ([
+                  [`Retry “${failed.text}”`, statementAction("retry")],
+                  [`Remove “${failed.text}”`, statementAction("remove")],
+              ] as [string, string][])
+            : []),
+    ];
+}
 
 /** A short message under the button bar; after New, "Model cleared" with Undo, fading out after a few seconds. */
 const Notice = ({ cleared = false, oob = false }: { cleared?: boolean; oob?: boolean }) => (
@@ -289,14 +559,7 @@ const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
 
 /** The Element kinds drawn in the View: all of the Model's in the Time-based View, those of the Components' groups in the Responsibility-based View. */
 function kindsIn(state: State, view: View): ElementKind[] {
-    const drawn =
-        view === "responsibility"
-            ? componentGroups(state.model).flatMap((g) => [
-                  g.component,
-                  ...g.commands.flatMap((row) => [row.command, ...row.events]),
-              ])
-            : state.model.elements;
-    const kinds = new Set(drawn.map((e) => e.kind));
+    const kinds = new Set(VIEWS[view].drawn(state.model).map((e) => e.kind));
     return ALL_KINDS.filter((kind) => kinds.has(kind));
 }
 
@@ -354,34 +617,10 @@ const StatementItem = ({ statement: s }: { statement: Statement }) => {
     const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
     return (
         <li class={s.status}>
-            <span class="status">
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                    {raw(STATUS_ICON[s.status])}
-                </svg>
-                <span class="visually-hidden">{STATUS_TEXT[s.status]}</span>
-            </span>
+            <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
             {detail && <span class="detail">{detail}</span>}
-            {s.status === "failed" && (
-                <div class="actions">
-                    <button
-                        type="button"
-                        hx-post={`/statements/${s.id}/retry`}
-                        hx-target="#statements"
-                        hx-swap="outerHTML"
-                    >
-                        Retry
-                    </button>
-                    <button
-                        type="button"
-                        hx-post={`/statements/${s.id}/remove`}
-                        hx-target="#statements"
-                        hx-swap="outerHTML"
-                    >
-                        Remove
-                    </button>
-                </div>
-            )}
+            {s.status === "failed" && <StatementActions id={s.id} />}
         </li>
     );
 };
@@ -394,10 +633,12 @@ const STYLE = `
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; color: var(--text); background: var(--surface); font-variant-numeric: tabular-nums; }
+html, body { height: 100%; }
+/* The header takes its natural height and the main area the rest, at any window width. */
+body { display: flex; flex-direction: column; overflow: hidden; margin: 0; font-family: system-ui, sans-serif; color: var(--text); background: var(--surface); font-variant-numeric: tabular-nums; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-header { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
@@ -411,30 +652,59 @@ button.danger { color: var(--danger); margin-left: 16px; }
 .key li { display: flex; align-items: center; gap: 6px; }
 .key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid var(--muted); }
 .key .sticky svg { width: 12px; height: 12px; }
+#zoom { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
+#zoom-level { min-width: 3.5em; font-size: .8rem; color: var(--muted); }
+[data-copy-puml].copied { color: var(--accent); }
 #toolbar [popovertarget="key-all"] { anchor-name: --key-button; }
 #key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
 @supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }
 #key-all .key { flex-direction: column; gap: 8px; }
+#palette { width: min(480px, 90vw); margin: 15vh auto auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 32px rgb(0 0 0 / .18); }
+#palette::backdrop { background: rgb(0 0 0 / .15); }
+#palette-filter { width: 100%; font: inherit; padding: 10px 12px; border: none; border-bottom: 1px solid var(--line); outline: none; }
+#palette-list { max-height: 50vh; overflow: auto; margin: 0; padding: 4px; list-style: none; }
+#palette-list [role="option"] { padding: 6px 10px; border-radius: 4px; font-size: .875rem; cursor: pointer; }
+#palette-list [role="option"][aria-selected="true"] { background: color-mix(in srgb, var(--accent) 15%, transparent); }
 #notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .875rem; animation: vanish .3s ease-in 6s forwards; }
 @keyframes vanish { to { opacity: 0; visibility: hidden; } }
+#status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 1.75rem; margin-top: 6px; font-size: .875rem; }
+#status-line .status { display: flex; color: var(--muted); }
+#status-line .muted { color: var(--muted); }
+#status-line .error, #status-line:has(.error) .status { color: var(--danger); }
+#status-line q { font-style: italic; }
+.actions { display: flex; gap: 6px; }
+.actions button { border-color: var(--line); }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#workspace { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 0 16px 12px; }
 #tabs { display: flex; gap: 4px; margin: 10px 16px 0; border-bottom: 1px solid var(--line); }
 #tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); text-decoration: none; font-size: .875rem; margin-bottom: -1px; }
 #tabs a[aria-current] { border-color: var(--line); background: var(--surface); color: var(--text); font-weight: 600; }
 #tabs a.empty { opacity: .55; }
 #tabs .count { font-size: .75rem; font-weight: normal; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
-#diagram { margin: 0 16px 12px; overflow: auto; max-height: calc(100vh - 200px); border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
+#diagram { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
+#diagram g.outlined { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
 #diagram .hint, #diagram .error { padding: 24px 24px 0; color: var(--muted); }
 #diagram .error { color: var(--danger); }
 #key-empty { padding: 16px 24px 24px; }
-#statements { margin: 0 16px 24px; padding: 0; list-style: none; }
+#side-panel { flex: none; width: min(360px, 40%); display: flex; flex-direction: column; min-height: 0; }
+#side-panel-toggle { align-self: flex-start; color: var(--muted); }
+#side-panel-toggle::before { content: "▸ "; }
+#side-panel-toggle[aria-expanded="true"]::before { content: "▾ "; }
+#statements { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; }
+/* Collapsed by the button, or by default on a narrow window until the modeler opens it. */
+.panel-collapsed #side-panel { width: auto; }
+.panel-collapsed #statements { display: none; }
+@media (max-width: 900px) {
+  html:not(.panel-open) #side-panel { width: auto; }
+  html:not(.panel-open) #statements { display: none; }
+}
 #statements li { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1.5rem 1fr; gap: 2px 8px; align-items: start; }
 #statements .status { display: flex; padding-top: 2px; color: var(--muted); }
 #statements .done .status { color: var(--accent); }
 #statements .failed .status, #statements .failed .detail { color: var(--danger); }
 #statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
-#statements .actions { grid-column: 2; display: flex; gap: 6px; }
-#statements .actions button { border-color: var(--line); }
+#statements .actions { grid-column: 2; }
 kbd { margin-left: 6px; font: inherit; font-size: .75rem; color: var(--muted); }
 html:not(.mac) kbd .mac, html.mac kbd .pc { display: none; }
 .spin { transform-origin: 8px 8px; animation: spin 1s linear infinite; }

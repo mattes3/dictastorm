@@ -105,6 +105,14 @@ const ROLE_KINDS: Record<"trigger" | "outcome", ReadonlyArray<ElementKind>> = {
     outcome: ["domain_event", "read_model", "command"],
 };
 
+/**
+ * Whether two Links are the same Link: the same ends and the same Command named, or none. The
+ * Model holds each Link once.
+ */
+export function sameLink(a: Link, b: Link): boolean {
+    return a.from === b.from && a.to === b.to && (a.command ?? null) === (b.command ?? null);
+}
+
 export function emptyModel(): Model {
     return { title: null, elements: [], links: [] };
 }
@@ -282,7 +290,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
             }
         }
     }
-    if (m.links.some((l) => l.from === fromId && l.to === toId && (l.command ?? null) === commandId)) {
+    if (m.links.some((l) => sameLink(l, link))) {
         const forCommand = commandId ? ` for Command "${commandId}"` : "";
         throw new ValidationError(`the Link "${fromId}" → "${toId}"${forCommand} already exists`);
     }

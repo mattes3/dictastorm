@@ -1,7 +1,7 @@
 // The app's state: the current Model and all Statements with their status and
 // Undo snapshot (SPEC §5.6, §6). All functions here are pure.
 
-import { emptyModel, type Model } from "./model";
+import { type Element, emptyModel, type Model, sameLink } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
 
@@ -49,6 +49,11 @@ export function submit(state: State, text: string): State {
 export function nextToProcess(state: State): Statement | null {
     const first = state.statements.find((s) => s.status !== "done");
     return first?.status === "pending" ? first : null;
+}
+
+/** The failed Statement that blocks the queue until it is retried or removed, or null. */
+export function firstFailed(state: State): Statement | null {
+    return state.statements.find((s) => s.status === "failed") ?? null;
 }
 
 export function startProcessing(state: State, id: string): State {
@@ -118,6 +123,39 @@ export function requeueInterrupted(state: State): State {
         ...state,
         statements: state.statements.map((s) => (s.status === "processing" ? { ...s, status: "pending" } : s)),
     };
+}
+
+/**
+ * The IDs of the Elements that the newest processed Statement changed, in Model order: those it
+ * added, and those it changed. Removed Elements are not listed.
+ */
+export function changedElements(state: State): string[] {
+    const last = state.statements.findLast((s) => s.status === "done");
+    if (!last) return [];
+    const modelBefore = last.modelBefore ?? emptyModel();
+    const before = new Map(modelBefore.elements.map((e) => [e.id, e]));
+    const linked = new Set(
+        state.model.links.filter((l) => !modelBefore.links.some((b) => sameLink(b, l))).flatMap((l) => [l.from, l.to]),
+    );
+    return state.model.elements.filter((e) => linked.has(e.id) || !sameElement(before.get(e.id), e)).map((e) => e.id);
+}
+
+/**
+ * Whether an Element is the same as before: its kind, label and role, the Elements it hangs on,
+ * and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
+ * once, when the backend adds that Hot Spot, and the generator does not draw it.
+ */
+function sameElement(a: Element | undefined, b: Element): boolean {
+    return (
+        !!a &&
+        a.kind === b.kind &&
+        a.label === b.label &&
+        a.role === b.role &&
+        (a.handledBy ?? null) === (b.handledBy ?? null) &&
+        (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
+        (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
+        !!a.systemUnderDesign === !!b.systemUnderDesign
+    );
 }
 
 function isEmpty(model: Model): boolean {
