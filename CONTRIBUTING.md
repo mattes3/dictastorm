@@ -34,6 +34,8 @@ CI runs `bun run ci`: the same checks without writing files, plus the build.
 
 ## Working with a coding agent
 
+Before you work on this repo with an AI agent, install [Matt Pocock's agent skills](https://www.aihero.dev/skills). The agent workflow builds on them, and it runs on GitHub issues: the agent reads and triages them through the `gh` CLI (see [`docs/agents/`](docs/agents/)).
+
 [`AGENTS.md`](AGENTS.md) holds the instructions for coding agents (Claude Code reads it through `CLAUDE.md`). It is shared project knowledge. When your agent keeps getting something wrong that the code and docs can't tell it, add one line there in your pull request. You are responsible for every line your agent writes: review its diff the way you would review a colleague's.
 
 ## Questions and ideas
