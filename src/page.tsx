@@ -11,7 +11,7 @@ import {
     responsibilityPumlAliases,
     SHAPE,
 } from "./generator";
-import type { ElementKind } from "./model";
+import type { Element, ElementKind, Model } from "./model";
 import { componentGroups } from "./responsibility";
 import {
     canUndo,
@@ -159,9 +159,40 @@ export const Fragment = ({
     </>
 );
 
+/**
+ * What the generator gives for each View: its `.puml`, the aliases it draws each Element with,
+ * every copy included, the Elements it draws, and its download's file name.
+ */
+const VIEWS: Record<
+    View,
+    {
+        puml: (model: Model, statements: string[]) => string;
+        aliases: (model: Model) => Record<string, string[]>;
+        drawn: (model: Model) => Element[];
+        fileName: (title: string | null) => string;
+    }
+> = {
+    time: {
+        puml: generatePuml,
+        aliases: pumlAliases,
+        drawn: (model) => model.elements,
+        fileName: (title) => pumlFileName(title),
+    },
+    responsibility: {
+        puml: generateResponsibilityPuml,
+        aliases: responsibilityPumlAliases,
+        drawn: (model) =>
+            componentGroups(model).flatMap((g) => [
+                g.component,
+                ...g.commands.flatMap((row) => [row.command, ...row.events]),
+            ]),
+        fileName: (title) => pumlFileName(title, "responsibility"),
+    },
+};
+
 /** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
 function outlineAliases(state: State, view: View): string[] {
-    const aliases = view === "responsibility" ? responsibilityPumlAliases(state.model) : pumlAliases(state.model);
+    const aliases = VIEWS[view].aliases(state.model);
     return changedElements(state).flatMap((id) => aliases[id] ?? []);
 }
 
@@ -175,17 +206,14 @@ export function viewPuml(state: State, view: View): string {
  * the same text inline, so that Download and Copy .puml share one source.
  */
 export function pumlFile(state: State, view: View, inline: boolean): { text: string; headers: Record<string, string> } {
-    const fileName = pumlFileName(state.model.title, view === "responsibility" ? view : undefined);
+    const fileName = VIEWS[view].fileName(state.model.title);
     return {
         text: viewPuml(state, view),
         headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
     };
 }
 
-const pumlOf = (state: State, view: View, statements: string[]) =>
-    view === "responsibility"
-        ? generateResponsibilityPuml(state.model, statements)
-        : generatePuml(state.model, statements);
+const pumlOf = (state: State, view: View, statements: string[]) => VIEWS[view].puml(state.model, statements);
 
 /**
  * A short hash of what the diagram area shows: the hint, or the View's `.puml` without the
@@ -531,14 +559,7 @@ const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
 
 /** The Element kinds drawn in the View: all of the Model's in the Time-based View, those of the Components' groups in the Responsibility-based View. */
 function kindsIn(state: State, view: View): ElementKind[] {
-    const drawn =
-        view === "responsibility"
-            ? componentGroups(state.model).flatMap((g) => [
-                  g.component,
-                  ...g.commands.flatMap((row) => [row.command, ...row.events]),
-              ])
-            : state.model.elements;
-    const kinds = new Set(drawn.map((e) => e.kind));
+    const kinds = new Set(VIEWS[view].drawn(state.model).map((e) => e.kind));
     return ALL_KINDS.filter((kind) => kinds.has(kind));
 }
 
