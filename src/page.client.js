@@ -13,8 +13,24 @@ document.addEventListener("htmx:config:request", (event) => {
 // scale) is kept across diagram updates and in this browser; 100% is the default (SPEC §6.1).
 // Registered before the scroll position is restored, so that a new diagram is scaled first.
 const ZOOM_STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-const storedZoom = localStorage.getItem("zoom");
+const ZOOM_CHOICE = "dictastorm.zoom";
+const storedZoom = remembered(ZOOM_CHOICE);
 let zoom = storedZoom === "fit" ? "fit" : Number(storedZoom) || 1;
+
+// The browser may refuse its storage (private mode, blocked site data); then nothing is kept.
+function remembered(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+function remember(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {}
+}
 
 const diagramSvg = () => document.querySelector("#picture > svg");
 
@@ -53,7 +69,7 @@ function applyZoom() {
 
 function setZoom(value) {
     zoom = value;
-    localStorage.setItem("zoom", String(value));
+    remember(ZOOM_CHOICE, String(value));
     applyZoom();
 }
 
@@ -182,16 +198,8 @@ document.addEventListener(
 const PANEL_CHOICE = "dictastorm.side-panel";
 const NARROW = "(max-width: 900px)";
 
-function rememberedPanel() {
-    try {
-        return localStorage.getItem(PANEL_CHOICE);
-    } catch {
-        return null;
-    }
-}
-
 function showPanel() {
-    const choice = rememberedPanel();
+    const choice = remembered(PANEL_CHOICE);
     const root = document.documentElement;
     root.classList.toggle("panel-open", choice === "open");
     root.classList.toggle("panel-collapsed", choice === "collapsed");
@@ -205,9 +213,7 @@ document.addEventListener("click", (event) => {
     const toggle = event.target.closest?.("#side-panel-toggle");
     if (!toggle) return;
     const open = toggle.getAttribute("aria-expanded") !== "true";
-    try {
-        localStorage.setItem(PANEL_CHOICE, open ? "open" : "collapsed");
-    } catch {}
+    remember(PANEL_CHOICE, open ? "open" : "collapsed");
     showPanel();
 });
 // Without a choice, crossing the breakpoint collapses or expands the panel; keep the button in step.
