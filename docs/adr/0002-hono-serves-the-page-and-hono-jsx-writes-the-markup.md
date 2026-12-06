@@ -1,6 +1,6 @@
 # Hono serves the page, and Hono JSX writes its markup
 
-The server uses Hono for its routes, and the page and its HTMX fragments are Hono JSX components rendered on the server. We chose this so that the markup reads as markup, every text is escaped by default instead of by a hand-written helper, and the routes read as one table. We accept one more dependency and a few JSX limits: an attribute name may not contain `::`, so `hx-on::before-request` is written in htmx's dash form `hx-on--before-request`, and raw HTML (the SVG from PlantUML, the styles) has to be marked with `raw()`.
+The server uses Hono for its routes, and the page and its HTMX fragments are Hono JSX components rendered on the server. We chose this so that the markup reads as markup, every text is escaped by default instead of by a hand-written helper, and the routes read as one table. We accept one more dependency and a few JSX limits: JSX syntax doesn't allow `::` in an attribute name, so an attribute like `hx-on::before:request` is passed in as an object key with a spread, and raw HTML (the SVG from PlantUML, the styles) has to be marked with `raw()`.
 
 The page stays server-rendered HTML driven by HTMX. Hono JSX runs on the server only; the browser gets no framework.
 

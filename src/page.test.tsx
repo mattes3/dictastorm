@@ -120,6 +120,15 @@ describe("polling", () => {
     });
 });
 
+describe("the field", () => {
+    test("is cleared once htmx has read the Statement from it", () => {
+        // htmx 4 only reads `hx-on:` names; htmx 2's dash form is silently ignored.
+        expect(pageHtml(emptyState(), "time", null)).toMatch(
+            /<form [^>]*hx-post="\/statements"[^>]*hx-on::before:request="this\.reset\(\)"/,
+        );
+    });
+});
+
 describe("the button bar", () => {
     test("downloads the .puml of the open View", () => {
         expect(pageHtml(withComponent, "responsibility", SVG)).toMatch(

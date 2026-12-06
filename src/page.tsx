@@ -45,6 +45,12 @@ export function diagramHint(state: State, view: View): string | null {
     return null;
 }
 
+/**
+ * Clears the field once htmx has read the Statement from it. JSX can't spell `::` in an
+ * attribute name, so the attribute comes in as an object key.
+ */
+const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
+
 /** The whole page. */
 export const Page = ({ state, view, rendered }: Props) => (
     <>
@@ -58,12 +64,7 @@ export const Page = ({ state, view, rendered }: Props) => (
             </head>
             <body>
                 <header>
-                    <form
-                        hx-post="/statements"
-                        hx-target="#main"
-                        hx-swap="outerHTML"
-                        hx-on--before-request="this.reset()"
-                    >
+                    <form hx-post="/statements" hx-target="#main" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
                         <input
                             id="statement"
                             name="text"
