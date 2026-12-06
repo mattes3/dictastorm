@@ -19,3 +19,12 @@ document.addEventListener("htmx:after:swap", () => {
     if (scrolled?.area.isConnected) scrolled.area.scrollTo(scrolled.left, scrolled.top);
     scrolled = null;
 });
+
+// Closing the key (Esc or the Key button) puts the focus back in the field.
+document.addEventListener(
+    "toggle",
+    (event) => {
+        if (event.target.id === "key-all" && event.newState === "closed") document.getElementById("statement")?.focus();
+    },
+    true,
+);

@@ -69,10 +69,8 @@ describe("the open View", () => {
 
     test("is marked in the tabs", () => {
         const html = mainHtml(withComponent, "responsibility", SVG, false);
-        expect(html).toMatch(
-            /<a href="\/\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based<\/a>/,
-        );
-        expect(html).toMatch(/<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based<\/a>/);
+        expect(html).toMatch(/<a href="\/\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based/);
+        expect(html).toMatch(/<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based/);
     });
 });
 
@@ -237,7 +235,7 @@ describe("the list of Statements", () => {
     test("shows each Statement's status, text and summary, oldest first", () => {
         const html = mainHtml(submit(oneEvent, "the customer cancels"), "time", SVG, false);
         expect(html).toMatch(
-            /done<\/span>\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued<\/span>\s*<span class="text">the customer cancels<\/span>/,
+            /done(<\/span>)+\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued(<\/span>)+\s*<span class="text">the customer cancels<\/span>/,
         );
     });
 
@@ -280,5 +278,99 @@ describe("after New", () => {
         const html = fragmentHtml(oneEvent, "time", null);
         expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
         expect(html).not.toContain("Model cleared");
+    });
+});
+
+/** The names in the list with this id, e.g. the key in the button bar. */
+const namesIn = (html: string, id: string) => {
+    const start = html.indexOf(`id="${id}"`);
+    if (start < 0) return [];
+    const list = html.slice(start, html.indexOf("</ul>", start));
+    return [...list.matchAll(/<\/span>([^<]+)<\/li>/g)].map((m) => m[1]);
+};
+
+const ALL_KINDS = ["Actor", "Read Model", "Command", "System", "Component", "Domain Event", "Policy", "Hot Spot"];
+
+describe("the key", () => {
+    const designLevel = withModel(withComponent, [
+        { op: "add_element", id: "order", kind: "command", label: "Order" },
+        { op: "add_link", from: "order", to: "cart" },
+        { op: "add_element", id: "guest", kind: "actor", label: "Guest" },
+    ]);
+
+    test("lists only the Element kinds in the open View, in the order of the Link grammar", () => {
+        expect(namesIn(pageHtml(designLevel, "time", SVG), "key")).toEqual([
+            "Actor",
+            "Command",
+            "Component",
+            "Domain Event",
+        ]);
+        expect(namesIn(pageHtml(designLevel, "responsibility", SVG), "key")).toEqual(["Command", "Component"]);
+    });
+
+    test("follows a response out of band, so that it shows the kinds of the Model as it is now", () => {
+        expect(namesIn(fragmentHtml(designLevel, "time", null), "key")).toEqual([
+            "Actor",
+            "Command",
+            "Component",
+            "Domain Event",
+        ]);
+    });
+
+    test("lists all eight kinds behind the Key button", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html).toMatch(/<button[^>]*popovertarget="key-all"[^>]*>Key<\/button>/);
+        expect(tagWithId(html, "key-all")).toContain("popover");
+        expect(namesIn(html, "key-all")).toEqual(ALL_KINDS);
+    });
+
+    test("is shown in full, with the hint, while the Model is empty", () => {
+        const html = pageHtml(emptyState(), "time", null);
+        expect(namesIn(html, "key")).toEqual([]);
+        const picture = html.slice(html.indexOf('id="picture"'));
+        expect(picture).toContain("The Model is empty. Dictate a first Statement.");
+        expect(namesIn(picture, "key-empty")).toEqual(ALL_KINDS);
+    });
+});
+
+describe("the Responsibility-based View's tab", () => {
+    const tab = (state: State) =>
+        pageHtml(state, "time", SVG).match(/<a href="\/\?view=responsibility"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+
+    test("shows the number of Components", () => {
+        expect(tab(withComponent)).toMatch(/Responsibility-based\s*<span[^>]*>1<\/span>/);
+    });
+
+    test("looks dimmed while there are no Components, and stays a link", () => {
+        expect(tab(oneEvent)).toMatch(/Responsibility-based\s*<span[^>]*>0<\/span>/);
+        expect(tab(oneEvent)).toContain('class="empty"');
+        expect(tab(oneEvent)).toContain('hx-get="/main?view=responsibility"');
+        expect(tab(withComponent)).not.toContain('class="empty"');
+    });
+
+    test("follows a response out of band, so that the count stays up to date", () => {
+        expect(tagWithId(fragmentHtml(withComponent, "time", null), "tabs")).toContain('hx-swap-oob="true"');
+    });
+});
+
+describe("a Statement's status", () => {
+    test("is an icon with a text for screen readers", () => {
+        const queued = submit(oneEvent, "b");
+        const processing = startProcessing(submit(queued, "c"), nextToProcess(queued)!.id);
+        const failing = submit(oneEvent, "d");
+        const failed = fail(failing, nextToProcess(failing)!.id, "boom");
+        const cases: [State, string][] = [
+            [oneEvent, "done"],
+            [queued, "queued"],
+            [processing, "processing"],
+            [failed, "failed"],
+        ];
+        for (const [state, text] of cases) {
+            expect(pageHtml(state, "time", SVG)).toMatch(
+                new RegExp(
+                    `<span class="status"><svg[^>]*aria-hidden="true"[\\s\\S]*?<span class="visually-hidden">${text}`,
+                ),
+            );
+        }
     });
 });
