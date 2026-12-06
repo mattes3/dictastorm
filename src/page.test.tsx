@@ -439,6 +439,87 @@ describe("keyboard shortcuts", () => {
     });
 });
 
+/** The command palette's entries in a response, in order, with the control each one runs. */
+const paletteEntries = (html: string) => {
+    const start = html.indexOf('id="palette-entries"');
+    if (start < 0) return [];
+    const list = html.slice(start, html.indexOf("</ul>", start));
+    return [...list.matchAll(/<li data-runs="([^"]*)"[^>]*>([^<]*)<\/li>/g)].map(([, runs, label]) => ({
+        label: label!.replaceAll("&quot;", '"'),
+        runs: runs!.replaceAll("&quot;", '"'),
+    }));
+};
+const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label);
+
+describe("the command palette", () => {
+    const always = ["Download", "Copy .puml", "New", "Time-based View", "Responsibility-based View", "Fit", "100%"];
+
+    test("comes with the page, as a dialog with a filter field", () => {
+        const html = pageHtml(emptyState(), "time", null);
+        expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Command palette"/);
+        expect(html).toMatch(/<dialog id="palette"[\s\S]*<input[^>]*id="palette-filter"/);
+        expect(button(html, "Commands")).toContain('data-shortcut="palette"');
+    });
+
+    test("for an empty Model lists every action except Undo", () => {
+        expect(paletteLabels(pageHtml(emptyState(), "time", null))).toEqual([...always, "Show or hide the side panel"]);
+    });
+
+    test("lists Undo once a Statement is done", () => {
+        const labels = paletteLabels(fragmentHtml(oneEvent, "time", null));
+        expect(labels).toContain("Undo");
+        expect(labels).not.toContain(expect.stringMatching(/^(Retry|Remove)/));
+    });
+
+    test("leaves out Undo while a Statement is queued", () => {
+        const queued = submit(oneEvent, "the customer pays");
+        expect(paletteLabels(fragmentHtml(queued, "time", null))).toEqual([...always, "Show or hide the side panel"]);
+    });
+
+    test("lists Retry and Remove for the failed Statement, and no Undo, while it has failed", () => {
+        const s = submit(oneEvent, "the customer cancels");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        expect(paletteLabels(fragmentHtml(failed, "time", null))).toEqual([
+            ...always,
+            "Show or hide the side panel",
+            "Retry “the customer cancels”",
+            "Remove “the customer cancels”",
+        ]);
+    });
+
+    test("runs the very control of each action, which the response contains", () => {
+        const s = submit(oneEvent, "the customer cancels");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const html = pageHtml(failed, "time", SVG);
+        const id = failed.statements.at(-1)!.id;
+        const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
+        expect(runs).toMatchObject({
+            Download: '[data-shortcut="download"]',
+            "Copy .puml": "[data-copy-puml]",
+            New: '[hx-post="/new"]',
+            "Time-based View": '[data-shortcut="time"]',
+            "Responsibility-based View": '[data-shortcut="responsibility"]',
+            Fit: '[data-zoom="fit"]',
+            "100%": '[data-zoom="1"]',
+            "Show or hide the side panel": "#side-panel-toggle",
+            "Retry “the customer cancels”": `#status-line [hx-post="/statements/${id}/retry"]`,
+            "Remove “the customer cancels”": `#status-line [hx-post="/statements/${id}/remove"]`,
+        });
+        for (const attribute of ['data-shortcut="download"', "data-copy-puml", 'hx-post="/new"', 'data-zoom="fit"']) {
+            expect(html).toContain(attribute);
+        }
+        expect(statusLine(html)).toContain(`hx-post="/statements/${id}/retry"`);
+    });
+
+    test("escapes the Statement's text in its entries", () => {
+        const s = submit(oneEvent, "<b>cancel</b>");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const html = fragmentHtml(failed, "time", null);
+        expect(html).not.toContain("<b>cancel</b>");
+        expect(html).toContain("Retry “&lt;b&gt;cancel&lt;/b&gt;”");
+    });
+});
+
 /** The status line under the field, up to its end. */
 const statusLine = (html: string) => {
     const start = html.indexOf('id="status-line"');

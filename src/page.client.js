@@ -190,6 +190,14 @@ function run(name) {
 document.addEventListener("keydown", (event) => {
     const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     const plain = !event.shiftKey && !event.altKey;
+    if (mod && plain && event.code === "KeyK") {
+        event.preventDefault();
+        if (palette()?.open) palette().close();
+        else openPalette();
+        return;
+    }
+    // While the palette is open, the keys belong to it; it closes itself on Esc.
+    if (palette()?.open) return;
     if (mod && plain && event.code === "KeyZ") {
         // With text in the field, Ctrl/⌘+Z keeps undoing the typing.
         if (field()?.value) return;
@@ -216,9 +224,95 @@ document.addEventListener("keydown", (event) => {
 });
 
 // After every button and link the focus goes back to the field, so the next dictation lands there.
+// The palette's own button opens the palette instead.
 document.addEventListener("click", (event) => {
-    if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
+    if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
+    else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
+
+// The command palette lists the actions available right now. Its entries come with the button
+// bar, so they follow the State, and each names the control it runs: choosing an entry clicks that
+// control, which sends the same HTMX request or follows the same link as its button. Typing
+// filters the list, the arrow keys choose, Enter runs, and Esc closes. Then the focus goes back to
+// the field.
+const palette = () => document.getElementById("palette");
+const paletteFilter = () => document.getElementById("palette-filter");
+let chosen = 0;
+
+/** The entries whose label contains every word typed, in their order. */
+function matchingEntries() {
+    const words = (paletteFilter()?.value ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    return [...document.querySelectorAll("#palette-entries li")]
+        .map((li) => ({ label: li.textContent, runs: li.dataset.runs }))
+        .filter(({ label }) => words.every((w) => label.toLowerCase().includes(w)));
+}
+
+function showEntries() {
+    const list = document.getElementById("palette-list");
+    if (!list) return;
+    const entries = matchingEntries();
+    chosen = Math.max(0, Math.min(chosen, entries.length - 1));
+    list.replaceChildren(
+        ...entries.map((entry, i) => {
+            const option = document.createElement("div");
+            option.id = `palette-entry-${i}`;
+            option.setAttribute("role", "option");
+            option.textContent = entry.label;
+            option.dataset.runs = entry.runs;
+            option.setAttribute("aria-selected", String(i === chosen));
+            return option;
+        }),
+    );
+    const filter = paletteFilter();
+    if (entries.length) filter?.setAttribute("aria-activedescendant", `palette-entry-${chosen}`);
+    else filter?.removeAttribute("aria-activedescendant");
+    list.children[chosen]?.scrollIntoView({ block: "nearest" });
+}
+
+function openPalette() {
+    const dialog = palette();
+    if (!dialog || dialog.open) return;
+    paletteFilter().value = "";
+    chosen = 0;
+    showEntries();
+    dialog.showModal();
+    paletteFilter().focus();
+}
+
+/** Closes the palette and clicks the entry's control, unless it is gone or disabled by now. */
+function runEntry(runs) {
+    palette()?.close();
+    const control = runs && document.querySelector(runs);
+    if (control && !control.disabled) control.click();
+    field()?.focus();
+}
+
+paletteFilter()?.addEventListener("input", () => {
+    chosen = 0;
+    showEntries();
+});
+paletteFilter()?.addEventListener("keydown", (event) => {
+    const count = document.getElementById("palette-list")?.children.length ?? 0;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (count) chosen = (chosen + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+        showEntries();
+    } else if (event.key === "Enter") {
+        event.preventDefault();
+        runEntry(document.getElementById("palette-list")?.children[chosen]?.dataset.runs);
+    }
+});
+document.getElementById("palette-list")?.addEventListener("click", (event) => {
+    const entry = event.target.closest?.('[role="option"]');
+    if (entry) runEntry(entry.dataset.runs);
+});
+// A click on the backdrop closes it.
+palette()?.addEventListener("click", (event) => {
+    if (event.target === palette()) palette().close();
+});
+palette()?.addEventListener("close", () => field()?.focus());
+// Polling may change the actions while the palette is open, e.g. Undo becomes possible.
+document.addEventListener("htmx:after:swap", () => palette()?.open && showEntries());
 // Polling swaps the button bar and the tabs every second while a Statement is queued. A keyboard
 // user on one of their controls stays on its replacement. When a swap removed the focused control
 // and it has none, e.g. Retry, the focus goes to the field.
