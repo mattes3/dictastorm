@@ -1,6 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
-import { diagramHint, diagramKey, Fragment, Main, Page, type Rendered, type View, viewOf } from "./page";
+import {
+    diagramHint,
+    diagramKey,
+    Fragment,
+    Main,
+    Page,
+    pumlFile,
+    type Rendered,
+    type View,
+    viewOf,
+    viewPuml,
+} from "./page";
 import { complete, emptyState, fail, nextToProcess, type State, startNew, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
@@ -182,7 +193,8 @@ describe("a response to the page", () => {
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
         const html = pageHtml(failed, "time", SVG);
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
-        expect(requests.length).toBe(5);
+        // Retry and Remove are offered twice: in the status line and in the side panel.
+        expect(requests.length).toBe(7);
         for (const tag of requests) {
             expect(tag).toContain('hx-target="#statements"');
             expect(tag).toContain('hx-swap="outerHTML"');
@@ -223,6 +235,21 @@ describe("the button bar", () => {
 
     test("enables Undo right after New", () => {
         expect(button(pageHtml(startNew(oneEvent), "time", null), "Undo")).not.toContain("disabled");
+    });
+
+    test("copies the .puml of the open View, from the route Download uses, served inline", () => {
+        const copy = button(pageHtml(withComponent, "responsibility", SVG), "Copy .puml");
+        expect(copy).toContain('data-copy-puml="/download?view=responsibility&amp;inline"');
+        expect(button(pageHtml(withComponent, "time", SVG), "Copy .puml")).toContain(
+            'data-copy-puml="/download?view=time&amp;inline"',
+        );
+    });
+
+    test("fits the diagram to the diagram area, returns it to 100%, and shows the zoom level", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(button(html, "Fit")).toContain('data-zoom="fit"');
+        expect(button(html, "100%")).toContain('data-zoom="1"');
+        expect(html).toMatch(/<output id="zoom-level"[^>]*>100%<\/output>/);
     });
 
     test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
@@ -475,5 +502,196 @@ describe("the outline of the Elements the last Statement changed", () => {
     test("is left out when the page loads or switches Views", () => {
         expect(pageHtml(changed, "time", SVG)).not.toContain("data-outline");
         expect(mainHtml(changed, "responsibility", SVG, true)).not.toContain("data-outline");
+    });
+});
+
+/** The command palette's entries in a response, in order, with the control each one runs. */
+const paletteEntries = (html: string) => {
+    const start = html.indexOf('id="palette-entries"');
+    if (start < 0) return [];
+    const list = html.slice(start, html.indexOf("</ul>", start));
+    return [...list.matchAll(/<li data-runs="([^"]*)"[^>]*>([^<]*)<\/li>/g)].map(([, runs, label]) => ({
+        label: label!.replaceAll("&quot;", '"'),
+        runs: runs!.replaceAll("&quot;", '"'),
+    }));
+};
+const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label);
+
+describe("the command palette", () => {
+    const always = ["Download", "Copy .puml", "New", "Time-based View", "Responsibility-based View", "Fit", "100%"];
+
+    test("comes with the page, as a dialog with a filter field", () => {
+        const html = pageHtml(emptyState(), "time", null);
+        expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Command palette"/);
+        expect(html).toMatch(/<dialog id="palette"[\s\S]*<input[^>]*id="palette-filter"/);
+        expect(button(html, "Commands")).toContain('data-shortcut="palette"');
+    });
+
+    test("for an empty Model lists every action except Undo", () => {
+        expect(paletteLabels(pageHtml(emptyState(), "time", null))).toEqual([...always, "Show or hide the side panel"]);
+    });
+
+    test("lists Undo once a Statement is done", () => {
+        const labels = paletteLabels(fragmentHtml(oneEvent, "time", null));
+        expect(labels).toContain("Undo");
+        expect(labels).not.toContain(expect.stringMatching(/^(Retry|Remove)/));
+    });
+
+    test("leaves out Undo while a Statement is queued", () => {
+        const queued = submit(oneEvent, "the customer pays");
+        expect(paletteLabels(fragmentHtml(queued, "time", null))).toEqual([...always, "Show or hide the side panel"]);
+    });
+
+    test("lists Retry and Remove for the failed Statement, and no Undo, while it has failed", () => {
+        const s = submit(oneEvent, "the customer cancels");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        expect(paletteLabels(fragmentHtml(failed, "time", null))).toEqual([
+            ...always,
+            "Show or hide the side panel",
+            "Retry “the customer cancels”",
+            "Remove “the customer cancels”",
+        ]);
+    });
+
+    test("runs the very control of each action, which the response contains", () => {
+        const s = submit(oneEvent, "the customer cancels");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const html = pageHtml(failed, "time", SVG);
+        const id = failed.statements.at(-1)!.id;
+        const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
+        expect(runs).toMatchObject({
+            Download: '[data-shortcut="download"]',
+            "Copy .puml": "[data-copy-puml]",
+            New: '[hx-post="/new"]',
+            "Time-based View": '[data-shortcut="time"]',
+            "Responsibility-based View": '[data-shortcut="responsibility"]',
+            Fit: '[data-zoom="fit"]',
+            "100%": '[data-zoom="1"]',
+            "Show or hide the side panel": "#side-panel-toggle",
+            "Retry “the customer cancels”": `#status-line [hx-post="/statements/${id}/retry"]`,
+            "Remove “the customer cancels”": `#status-line [hx-post="/statements/${id}/remove"]`,
+        });
+        for (const attribute of ['data-shortcut="download"', "data-copy-puml", 'hx-post="/new"', 'data-zoom="fit"']) {
+            expect(html).toContain(attribute);
+        }
+        expect(statusLine(html)).toContain(`hx-post="/statements/${id}/retry"`);
+    });
+
+    test("escapes the Statement's text in its entries", () => {
+        const s = submit(oneEvent, "<b>cancel</b>");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const html = fragmentHtml(failed, "time", null);
+        expect(html).not.toContain("<b>cancel</b>");
+        expect(html).toContain("Retry “&lt;b&gt;cancel&lt;/b&gt;”");
+    });
+});
+
+/** The status line under the field, up to its end. */
+const statusLine = (html: string) => {
+    const start = html.indexOf('id="status-line"');
+    if (start < 0) return "";
+    return html.slice(html.lastIndexOf("<", start), html.indexOf("</output>", start));
+};
+
+describe("the status line", () => {
+    const failing = submit(oneEvent, "the customer cancels");
+    const failed = fail(failing, nextToProcess(failing)!.id, "Claude refused <this>");
+
+    test("sits under the field and is announced to screen readers", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html.indexOf('id="status-line"')).toBeGreaterThan(html.indexOf('id="statement"'));
+        expect(statusLine(html)).toContain('aria-live="polite"');
+    });
+
+    test("invites a first Statement while there are none", () => {
+        expect(statusLine(pageHtml(emptyState(), "time", null))).toContain("Dictate a first Statement");
+    });
+
+    test("shows a queued Statement with the number of Statements ahead of it", () => {
+        const one = submit(oneEvent, "the customer cancels");
+        expect(statusLine(pageHtml(one, "time", SVG))).toMatch(/queued[\s\S]*the customer cancels/i);
+        expect(statusLine(pageHtml(one, "time", SVG))).not.toContain("ahead");
+        const two = submit(one, "the refund is paid");
+        expect(statusLine(pageHtml(two, "time", SVG))).toContain("1 Statement ahead");
+        const three = submit(two, "the seat is freed");
+        expect(statusLine(pageHtml(three, "time", SVG))).toContain("2 Statements ahead");
+        const processing = startProcessing(three, nextToProcess(three)!.id);
+        expect(statusLine(pageHtml(processing, "time", SVG))).toContain("2 Statements ahead");
+    });
+
+    test("shows the Statement being processed, with a spinner", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const line = statusLine(pageHtml(startProcessing(queued, nextToProcess(queued)!.id), "time", SVG));
+        expect(line).toContain("the customer cancels");
+        expect(line).toContain('class="spin"');
+    });
+
+    test("shows the summary of a processed Statement", () => {
+        expect(statusLine(pageHtml(oneEvent, "time", SVG))).toContain("Added Domain Event Ticket Booked");
+    });
+
+    test("shows “no change” muted", () => {
+        const line = statusLine(pageHtml(processed(oneEvent, "hm", [], "no change"), "time", SVG));
+        expect(line).toMatch(/class="[^"]*muted[^"]*"[^>]*>no change/);
+        expect(statusLine(pageHtml(oneEvent, "time", SVG))).not.toContain("muted");
+    });
+
+    test("shows a failed Statement's error, with Retry and Remove", () => {
+        const id = failed.statements.at(-1)!.id;
+        const line = statusLine(pageHtml(failed, "time", SVG));
+        expect(line).toContain("Claude refused &lt;this&gt;");
+        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="/statements/${id}/retry"[^>]*>Retry</button>`));
+        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="/statements/${id}/remove"[^>]*>Remove</button>`));
+        expect(line).not.toContain("waiting");
+    });
+
+    test("counts the Statements waiting behind a failed one, and shows the failed one, not the newer ones", () => {
+        const one = submit(failed, "the seat is freed");
+        expect(statusLine(pageHtml(one, "time", SVG))).toContain("1 Statement waiting");
+        const two = submit(one, "the refund is paid");
+        const line = statusLine(pageHtml(two, "time", SVG));
+        expect(line).toContain("2 Statements waiting");
+        expect(line).toContain("Claude refused");
+        expect(line).not.toContain("the refund is paid");
+    });
+
+    test("escapes the Statement's text and summary", () => {
+        const queued = submit(oneEvent, "<script>alert(1)</script>");
+        expect(statusLine(pageHtml(queued, "time", SVG))).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+        const done = processed(emptyState(), "x", [{ op: "set_title", title: "T" }], "Set <b>T</b>");
+        expect(statusLine(pageHtml(done, "time", SVG))).toContain("Set &lt;b&gt;T&lt;/b&gt;");
+    });
+
+    test("follows every response out of band", () => {
+        const html = fragmentHtml(failed, "time", diagramKey(failed, "time"), null);
+        expect(statusLine(html)).toContain('hx-swap-oob="true"');
+        expect(statusLine(html)).toContain("Claude refused");
+    });
+});
+
+describe("the side panel", () => {
+    test("holds the Statements next to the diagram", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        const panel = html.indexOf('id="side-panel"');
+        expect(panel).toBeGreaterThan(html.indexOf('id="diagram"'));
+        expect(html.indexOf('id="statements"')).toBeGreaterThan(panel);
+    });
+
+    test("has a button that collapses and expands it", () => {
+        expect(pageHtml(oneEvent, "time", SVG)).toMatch(/<button[^>]*aria-controls="side-panel"[^>]*aria-expanded=/);
+    });
+});
+
+describe("the .puml file", () => {
+    test("is the open View's .puml, served as an attachment by default", () => {
+        const file = pumlFile(withComponent, "responsibility", false);
+        expect(file.text).toBe(viewPuml(withComponent, "responsibility"));
+        expect(file.headers["Content-Disposition"]).toBe('attachment; filename="event-storming-responsibility.puml"');
+    });
+
+    test("is the same text, served inline, when Copy .puml asks for it", () => {
+        const file = pumlFile(withComponent, "time", true);
+        expect(file.text).toBe(viewPuml(withComponent, "time"));
+        expect(file.headers["Content-Disposition"]).toBe("inline");
     });
 });
