@@ -8,6 +8,114 @@ document.addEventListener("htmx:config:request", (event) => {
     event.detail.ctx.request.headers["Diagram-Key"] = key;
 });
 
+// Zoom, in the browser only: the diagram is scaled with CSS between Fit and 200%, in steps.
+// Fit shrinks it to the diagram area and never enlarges it beyond 100%. The level ("fit" or a
+// scale) is kept across diagram updates and in this browser; 100% is the default (SPEC §6.1).
+// Registered before the scroll position is restored, so that a new diagram is scaled first.
+const ZOOM_STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const storedZoom = localStorage.getItem("zoom");
+let zoom = storedZoom === "fit" ? "fit" : Number(storedZoom) || 1;
+
+const diagramSvg = () => document.querySelector("#picture > svg");
+
+/** The diagram's size at 100%, measured once, before it is first scaled. */
+function naturalSize(svg) {
+    if (!svg.dataset.naturalWidth) {
+        const { width, height } = svg.getBoundingClientRect();
+        svg.dataset.naturalWidth = String(width);
+        svg.dataset.naturalHeight = String(height);
+    }
+    return { width: Number(svg.dataset.naturalWidth), height: Number(svg.dataset.naturalHeight) };
+}
+
+/** The scale at which the whole diagram fits into the diagram area, but at most 100%. */
+function fitScale(svg) {
+    const area = document.getElementById("diagram");
+    const { width, height } = naturalSize(svg);
+    if (!area || !width || !height) return 1;
+    return Math.min(1, area.clientWidth / width, area.clientHeight / height);
+}
+
+function applyZoom() {
+    const svg = diagramSvg();
+    const level = document.getElementById("zoom-level");
+    if (!svg) {
+        if (level) level.textContent = zoom === "fit" ? "Fit" : `${Math.round(zoom * 100)}%`;
+        return;
+    }
+    const { width, height } = naturalSize(svg);
+    const scale = zoom === "fit" ? fitScale(svg) : zoom;
+    // Width and height, not a transform, so that the diagram area scrolls over the scaled size.
+    svg.style.width = `${width * scale}px`;
+    svg.style.height = `${height * scale}px`;
+    if (level) level.textContent = `${Math.round(scale * 100)}%`;
+}
+
+function setZoom(value) {
+    zoom = value;
+    localStorage.setItem("zoom", String(value));
+    applyZoom();
+}
+
+document.addEventListener("htmx:after:swap", applyZoom);
+document.addEventListener("DOMContentLoaded", applyZoom);
+window.addEventListener("resize", () => zoom === "fit" && applyZoom());
+
+document.addEventListener("click", (event) => {
+    const control = event.target.closest?.("[data-zoom]");
+    if (control) setZoom(control.dataset.zoom === "fit" ? "fit" : Number(control.dataset.zoom));
+});
+
+// Ctrl/⌘ + scroll over the diagram zooms in steps, from Fit up to 200%.
+document.addEventListener(
+    "wheel",
+    (event) => {
+        const svg = diagramSvg();
+        if (!(event.ctrlKey || event.metaKey) || !svg || !event.target.closest?.("#diagram")) return;
+        event.preventDefault();
+        const fit = fitScale(svg);
+        const current = zoom === "fit" ? fit : zoom;
+        const steps = [fit, ...ZOOM_STEPS.filter((s) => s > fit)];
+        const next =
+            event.deltaY < 0 ? steps.find((s) => s > current + 0.001) : steps.findLast((s) => s < current - 0.001);
+        if (next !== undefined) setZoom(next === fit && fit < 1 ? "fit" : next);
+    },
+    { passive: false },
+);
+
+// Copy .puml fetches the open View's .puml from the download route, served inline, and puts it on
+// the clipboard. The ClipboardItem takes the pending text, so that Safari still counts the click.
+document.addEventListener("click", (event) => {
+    const control = event.target.closest?.("[data-copy-puml]");
+    if (!control) return;
+    const text = fetch(control.dataset.copyPuml).then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.text();
+    });
+    const copied =
+        typeof ClipboardItem === "function"
+            ? navigator.clipboard.write([
+                  new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) }),
+              ])
+            : text.then((t) => navigator.clipboard.writeText(t));
+    copied.then(
+        () => showCopied("Copied"),
+        () => showCopied("Copy failed"),
+    );
+});
+
+/** Shows the result on Copy .puml for a moment; polling may have swapped the button bar meanwhile. */
+function showCopied(message) {
+    const button = document.querySelector("[data-copy-puml]");
+    if (!button) return;
+    button.textContent = message;
+    button.classList.add("copied");
+    setTimeout(() => {
+        button.textContent = "Copy .puml";
+        button.classList.remove("copied");
+    }, 1500);
+}
+
 // A new diagram keeps the scroll position of the diagram area. Switching Views replaces the
 // whole main area, and with it the diagram area, so the new View starts at its top-left corner.
 let scrolled = null;

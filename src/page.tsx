@@ -2,7 +2,7 @@
 // the server does the I/O (State, PlantUML) and passes the results in.
 
 import { raw } from "hono/html";
-import { generatePuml, generateResponsibilityPuml, KIND_COLORS, SHAPE } from "./generator";
+import { generatePuml, generateResponsibilityPuml, KIND_COLORS, pumlFileName, SHAPE } from "./generator";
 import type { ElementKind } from "./model";
 import { componentGroups } from "./responsibility";
 import { canUndo, hasWork, processedStatements, type State, type Statement } from "./state";
@@ -132,6 +132,18 @@ export const Fragment = ({
 /** The `.puml` of the View: what is rendered and downloaded. */
 export function viewPuml(state: State, view: View): string {
     return pumlOf(state, view, processedStatements(state));
+}
+
+/**
+ * The `.puml` of the open View as the download route serves it: a file to save, or, for Copy .puml,
+ * the same text inline, so that Download and Copy .puml share one source.
+ */
+export function pumlFile(state: State, view: View, inline: boolean): { text: string; headers: Record<string, string> } {
+    const fileName = pumlFileName(state.model.title, view === "responsibility" ? view : undefined);
+    return {
+        text: viewPuml(state, view),
+        headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
+    };
 }
 
 const pumlOf = (state: State, view: View, statements: string[]) =>
@@ -290,6 +302,9 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             Download
             <Keys mod="ctrl" keyName="S" />
         </a>
+        <button type="button" data-copy-puml={`/download?view=${view}&inline`}>
+            Copy .puml
+        </button>
         <button
             type="button"
             hx-post="/undo"
@@ -301,6 +316,7 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             Undo
             <Keys mod="ctrl" keyName="Z" />
         </button>
+        <Zoom />
         <Key id="key" kinds={kindsIn(state, view)} />
         <button type="button" popovertarget="key-all">
             Key
@@ -309,6 +325,24 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             New
         </button>
     </div>
+);
+
+/**
+ * Fit, 100% and the zoom level. Zooming happens in the browser only: the page script scales the
+ * diagram and shows the level, which it keeps across diagram updates and in this browser.
+ */
+const Zoom = () => (
+    <span id="zoom">
+        <button type="button" data-zoom="fit">
+            Fit
+        </button>
+        <button type="button" data-zoom="1">
+            100%
+        </button>
+        <output id="zoom-level" aria-label="Zoom level">
+            100%
+        </output>
+    </span>
 );
 
 /**
@@ -490,6 +524,9 @@ button.danger { color: var(--danger); margin-left: 16px; }
 .key li { display: flex; align-items: center; gap: 6px; }
 .key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid var(--muted); }
 .key .sticky svg { width: 12px; height: 12px; }
+#zoom { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
+#zoom-level { min-width: 3.5em; font-size: .8rem; color: var(--muted); }
+[data-copy-puml].copied { color: var(--accent); }
 #toolbar [popovertarget="key-all"] { anchor-name: --key-button; }
 #key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
 @supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }
