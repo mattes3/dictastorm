@@ -74,6 +74,7 @@ export const Page = ({ state, view, rendered }: Props) => (
                             placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
                         />
                     </form>
+                    <StatusLine state={state} />
                     <Toolbar state={state} view={view} />
                     <KeyPopover />
                     <Notice />
@@ -93,10 +94,12 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
     <>
         <main id="main">
             <Tabs state={state} view={view} />
-            <div id="diagram">
-                <Picture state={state} view={view} rendered={rendered} />
+            <div id="workspace">
+                <div id="diagram">
+                    <Picture state={state} view={view} rendered={rendered} />
+                </div>
+                <SidePanel state={state} />
             </div>
-            <Statements state={state} />
         </main>
         {withToolbar && <Toolbar state={state} view={view} oob />}
         {withToolbar && <Notice oob />}
@@ -105,7 +108,7 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
 
 /**
  * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
- * band the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
+ * band the status line, the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
  * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
  * its scroll position.
  */
@@ -118,6 +121,7 @@ export const Fragment = ({
 }: Props & { sentKey: string | null; cleared?: boolean }) => (
     <>
         <Statements state={state} />
+        <StatusLine state={state} oob />
         <Toolbar state={state} view={view} oob />
         <Notice cleared={cleared && canUndo(state)} oob />
         <Tabs state={state} view={view} oob />
@@ -181,6 +185,103 @@ const Statements = ({ state }: { state: State }) => {
         </ol>
     );
 };
+
+/**
+ * The history of Statements next to the diagram. The page script collapses and expands it,
+ * remembers the choice in this browser, and starts it collapsed on a narrow window.
+ */
+const SidePanel = ({ state }: { state: State }) => (
+    <aside id="side-panel" aria-label="Statements">
+        <button type="button" id="side-panel-toggle" aria-controls="side-panel" aria-expanded="true">
+            Statements
+        </button>
+        <Statements state={state} />
+    </aside>
+);
+
+/**
+ * One line under the field about the newest Statement: queued, processing, its summary, or its
+ * error with Retry and Remove. A failed Statement blocks the queue, so the first failed one is
+ * shown instead, with the number of Statements waiting behind it.
+ */
+const StatusLine = ({ state, oob = false }: { state: State; oob?: boolean }) => (
+    <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "true" : undefined}>
+        <StatusText state={state} />
+    </output>
+);
+
+const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} ${what}`;
+
+const StatusText = ({ state }: { state: State }) => {
+    const { statements } = state;
+    const s = statements.find((t) => t.status === "failed") ?? statements.at(-1);
+    if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
+    switch (s.status) {
+        case "pending": {
+            const ahead = statements.slice(0, statements.indexOf(s)).filter((t) => t.status !== "done").length;
+            return (
+                <>
+                    <StatusIcon status="pending" />
+                    <span>
+                        Queued: <q>{s.text}</q>
+                        {ahead > 0 && `, ${count(ahead, "ahead")}`}
+                    </span>
+                </>
+            );
+        }
+        case "processing":
+            return (
+                <>
+                    <StatusIcon status="processing" />
+                    <span>
+                        Processing <q>{s.text}</q>
+                    </span>
+                </>
+            );
+        case "done":
+            return (
+                <>
+                    <StatusIcon status="done" />
+                    <span class={s.summary === "no change" ? "muted" : undefined}>{s.summary}</span>
+                </>
+            );
+        case "failed": {
+            const waiting = statements.filter((t) => t.status === "pending").length;
+            return (
+                <>
+                    <StatusIcon status="failed" />
+                    <span class="error">
+                        <q>{s.text}</q> failed: {s.error}
+                        {waiting > 0 && `. ${count(waiting, "waiting")}`}
+                    </span>
+                    <StatementActions id={s.id} />
+                </>
+            );
+        }
+    }
+};
+
+/** Retry and Remove for a failed Statement. */
+const StatementActions = ({ id }: { id: string }) => (
+    <span class="actions">
+        <button type="button" hx-post={`/statements/${id}/retry`} hx-target="#statements" hx-swap="outerHTML">
+            Retry
+        </button>
+        <button type="button" hx-post={`/statements/${id}/remove`} hx-target="#statements" hx-swap="outerHTML">
+            Remove
+        </button>
+    </span>
+);
+
+/** A status as a small icon, with its text for screen readers. */
+const StatusIcon = ({ status }: { status: Statement["status"] }) => (
+    <span class="status">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            {raw(STATUS_ICON[status])}
+        </svg>
+        <span class="visually-hidden">{STATUS_TEXT[status]}</span>
+    </span>
+);
 
 /** The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the open View. New stands apart. */
 const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => (
@@ -354,34 +455,10 @@ const StatementItem = ({ statement: s }: { statement: Statement }) => {
     const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
     return (
         <li class={s.status}>
-            <span class="status">
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                    {raw(STATUS_ICON[s.status])}
-                </svg>
-                <span class="visually-hidden">{STATUS_TEXT[s.status]}</span>
-            </span>
+            <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
             {detail && <span class="detail">{detail}</span>}
-            {s.status === "failed" && (
-                <div class="actions">
-                    <button
-                        type="button"
-                        hx-post={`/statements/${s.id}/retry`}
-                        hx-target="#statements"
-                        hx-swap="outerHTML"
-                    >
-                        Retry
-                    </button>
-                    <button
-                        type="button"
-                        hx-post={`/statements/${s.id}/remove`}
-                        hx-target="#statements"
-                        hx-swap="outerHTML"
-                    >
-                        Remove
-                    </button>
-                </div>
-            )}
+            {s.status === "failed" && <StatementActions id={s.id} />}
         </li>
     );
 };
@@ -394,10 +471,12 @@ const STYLE = `
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; color: var(--text); background: var(--surface); font-variant-numeric: tabular-nums; }
+html, body { height: 100%; }
+/* The header takes its natural height and the main area the rest, at any window width. */
+body { display: flex; flex-direction: column; overflow: hidden; margin: 0; font-family: system-ui, sans-serif; color: var(--text); background: var(--surface); font-variant-numeric: tabular-nums; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-header { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
@@ -417,24 +496,43 @@ button.danger { color: var(--danger); margin-left: 16px; }
 #key-all .key { flex-direction: column; gap: 8px; }
 #notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .875rem; animation: vanish .3s ease-in 6s forwards; }
 @keyframes vanish { to { opacity: 0; visibility: hidden; } }
+#status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 1.75rem; margin-top: 6px; font-size: .875rem; }
+#status-line .status { display: flex; color: var(--muted); }
+#status-line .muted { color: var(--muted); }
+#status-line .error, #status-line:has(.error) .status { color: var(--danger); }
+#status-line q { font-style: italic; }
+.actions { display: flex; gap: 6px; }
+.actions button { border-color: var(--line); }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#workspace { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 0 16px 12px; }
 #tabs { display: flex; gap: 4px; margin: 10px 16px 0; border-bottom: 1px solid var(--line); }
 #tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); text-decoration: none; font-size: .875rem; margin-bottom: -1px; }
 #tabs a[aria-current] { border-color: var(--line); background: var(--surface); color: var(--text); font-weight: 600; }
 #tabs a.empty { opacity: .55; }
 #tabs .count { font-size: .75rem; font-weight: normal; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
-#diagram { margin: 0 16px 12px; overflow: auto; max-height: calc(100vh - 200px); border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
+#diagram { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
 #diagram .hint, #diagram .error { padding: 24px 24px 0; color: var(--muted); }
 #diagram .error { color: var(--danger); }
 #key-empty { padding: 16px 24px 24px; }
-#statements { margin: 0 16px 24px; padding: 0; list-style: none; }
+#side-panel { flex: none; width: min(360px, 40%); display: flex; flex-direction: column; min-height: 0; }
+#side-panel-toggle { align-self: flex-start; color: var(--muted); }
+#side-panel-toggle::before { content: "▸ "; }
+#side-panel-toggle[aria-expanded="true"]::before { content: "▾ "; }
+#statements { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; }
+/* Collapsed by the button, or by default on a narrow window until the modeler opens it. */
+.panel-collapsed #side-panel { width: auto; }
+.panel-collapsed #statements { display: none; }
+@media (max-width: 900px) {
+  html:not(.panel-open) #side-panel { width: auto; }
+  html:not(.panel-open) #statements { display: none; }
+}
 #statements li { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1.5rem 1fr; gap: 2px 8px; align-items: start; }
 #statements .status { display: flex; padding-top: 2px; color: var(--muted); }
 #statements .done .status { color: var(--accent); }
 #statements .failed .status, #statements .failed .detail { color: var(--danger); }
 #statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
-#statements .actions { grid-column: 2; display: flex; gap: 6px; }
-#statements .actions button { border-color: var(--line); }
+#statements .actions { grid-column: 2; }
 kbd { margin-left: 6px; font: inherit; font-size: .75rem; color: var(--muted); }
 html:not(.mac) kbd .mac, html.mac kbd .pc { display: none; }
 .spin { transform-origin: 8px 8px; animation: spin 1s linear infinite; }

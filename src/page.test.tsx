@@ -182,7 +182,8 @@ describe("a response to the page", () => {
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
         const html = pageHtml(failed, "time", SVG);
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
-        expect(requests.length).toBe(5);
+        // Retry and Remove are offered twice: in the status line and in the side panel.
+        expect(requests.length).toBe(7);
         for (const tag of requests) {
             expect(tag).toContain('hx-target="#statements"');
             expect(tag).toContain('hx-swap="outerHTML"');
@@ -409,5 +410,101 @@ describe("keyboard shortcuts", () => {
         expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toMatch(
             /data-shortcut="undo"[^>]*disabled|disabled[^>]*data-shortcut="undo"/,
         );
+    });
+});
+
+/** The status line under the field, up to its end. */
+const statusLine = (html: string) => {
+    const start = html.indexOf('id="status-line"');
+    if (start < 0) return "";
+    return html.slice(html.lastIndexOf("<", start), html.indexOf("</output>", start));
+};
+
+describe("the status line", () => {
+    const failing = submit(oneEvent, "the customer cancels");
+    const failed = fail(failing, nextToProcess(failing)!.id, "Claude refused <this>");
+
+    test("sits under the field and is announced to screen readers", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html.indexOf('id="status-line"')).toBeGreaterThan(html.indexOf('id="statement"'));
+        expect(statusLine(html)).toContain('aria-live="polite"');
+    });
+
+    test("invites a first Statement while there are none", () => {
+        expect(statusLine(pageHtml(emptyState(), "time", null))).toContain("Dictate a first Statement");
+    });
+
+    test("shows a queued Statement with the number of Statements ahead of it", () => {
+        const one = submit(oneEvent, "the customer cancels");
+        expect(statusLine(pageHtml(one, "time", SVG))).toMatch(/queued[\s\S]*the customer cancels/i);
+        expect(statusLine(pageHtml(one, "time", SVG))).not.toContain("ahead");
+        const two = submit(one, "the refund is paid");
+        expect(statusLine(pageHtml(two, "time", SVG))).toContain("1 Statement ahead");
+        const three = submit(two, "the seat is freed");
+        expect(statusLine(pageHtml(three, "time", SVG))).toContain("2 Statements ahead");
+        const processing = startProcessing(three, nextToProcess(three)!.id);
+        expect(statusLine(pageHtml(processing, "time", SVG))).toContain("2 Statements ahead");
+    });
+
+    test("shows the Statement being processed, with a spinner", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const line = statusLine(pageHtml(startProcessing(queued, nextToProcess(queued)!.id), "time", SVG));
+        expect(line).toContain("the customer cancels");
+        expect(line).toContain('class="spin"');
+    });
+
+    test("shows the summary of a processed Statement", () => {
+        expect(statusLine(pageHtml(oneEvent, "time", SVG))).toContain("Added Domain Event Ticket Booked");
+    });
+
+    test("shows “no change” muted", () => {
+        const line = statusLine(pageHtml(processed(oneEvent, "hm", [], "no change"), "time", SVG));
+        expect(line).toMatch(/class="[^"]*muted[^"]*"[^>]*>no change/);
+        expect(statusLine(pageHtml(oneEvent, "time", SVG))).not.toContain("muted");
+    });
+
+    test("shows a failed Statement's error, with Retry and Remove", () => {
+        const id = failed.statements.at(-1)!.id;
+        const line = statusLine(pageHtml(failed, "time", SVG));
+        expect(line).toContain("Claude refused &lt;this&gt;");
+        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="/statements/${id}/retry"[^>]*>Retry</button>`));
+        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="/statements/${id}/remove"[^>]*>Remove</button>`));
+        expect(line).not.toContain("waiting");
+    });
+
+    test("counts the Statements waiting behind a failed one, and shows the failed one, not the newer ones", () => {
+        const one = submit(failed, "the seat is freed");
+        expect(statusLine(pageHtml(one, "time", SVG))).toContain("1 Statement waiting");
+        const two = submit(one, "the refund is paid");
+        const line = statusLine(pageHtml(two, "time", SVG));
+        expect(line).toContain("2 Statements waiting");
+        expect(line).toContain("Claude refused");
+        expect(line).not.toContain("the refund is paid");
+    });
+
+    test("escapes the Statement's text and summary", () => {
+        const queued = submit(oneEvent, "<script>alert(1)</script>");
+        expect(statusLine(pageHtml(queued, "time", SVG))).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+        const done = processed(emptyState(), "x", [{ op: "set_title", title: "T" }], "Set <b>T</b>");
+        expect(statusLine(pageHtml(done, "time", SVG))).toContain("Set &lt;b&gt;T&lt;/b&gt;");
+    });
+
+    test("follows every response out of band", () => {
+        const html = fragmentHtml(failed, "time", diagramKey(failed, "time"), null);
+        expect(statusLine(html)).toContain('hx-swap-oob="true"');
+        expect(statusLine(html)).toContain("Claude refused");
+    });
+});
+
+describe("the side panel", () => {
+    test("holds the Statements next to the diagram", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        const panel = html.indexOf('id="side-panel"');
+        expect(panel).toBeGreaterThan(html.indexOf('id="diagram"'));
+        expect(html.indexOf('id="statements"')).toBeGreaterThan(panel);
+    });
+
+    test("has a button that collapses and expands it", () => {
+        expect(pageHtml(oneEvent, "time", SVG)).toMatch(/<button[^>]*aria-controls="side-panel"[^>]*aria-expanded=/);
     });
 });

@@ -20,6 +20,43 @@ document.addEventListener("htmx:after:swap", () => {
     scrolled = null;
 });
 
+// The side panel with the Statements. The modeler's choice to collapse or expand it is kept in
+// this browser. Without one, the CSS starts it collapsed on a narrow window. The choice lives on
+// <html>, so it survives switching Views, which replaces the panel.
+const PANEL_CHOICE = "dictastorm.side-panel";
+const NARROW = "(max-width: 900px)";
+
+function rememberedPanel() {
+    try {
+        return localStorage.getItem(PANEL_CHOICE);
+    } catch {
+        return null;
+    }
+}
+
+function showPanel() {
+    const choice = rememberedPanel();
+    const root = document.documentElement;
+    root.classList.toggle("panel-open", choice === "open");
+    root.classList.toggle("panel-collapsed", choice === "collapsed");
+    const open = choice ? choice === "open" : !matchMedia(NARROW).matches;
+    document.getElementById("side-panel-toggle")?.setAttribute("aria-expanded", String(open));
+}
+
+showPanel();
+document.addEventListener("htmx:after:swap", showPanel);
+document.addEventListener("click", (event) => {
+    const toggle = event.target.closest?.("#side-panel-toggle");
+    if (!toggle) return;
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    try {
+        localStorage.setItem(PANEL_CHOICE, open ? "open" : "collapsed");
+    } catch {}
+    showPanel();
+});
+// Without a choice, crossing the breakpoint collapses or expands the panel; keep the button in step.
+matchMedia(NARROW).addEventListener("change", showPanel);
+
 // Closing the key (Esc or the Key button) puts the focus back in the field.
 document.addEventListener(
     "toggle",
