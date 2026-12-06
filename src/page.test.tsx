@@ -1,6 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
-import { diagramHint, diagramKey, Fragment, Main, Page, type Rendered, type View, viewOf } from "./page";
+import {
+    diagramHint,
+    diagramKey,
+    Fragment,
+    Main,
+    Page,
+    pumlFile,
+    type Rendered,
+    type View,
+    viewOf,
+    viewPuml,
+} from "./page";
 import { complete, emptyState, fail, nextToProcess, type State, startNew, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
@@ -225,6 +236,21 @@ describe("the button bar", () => {
         expect(button(pageHtml(startNew(oneEvent), "time", null), "Undo")).not.toContain("disabled");
     });
 
+    test("copies the .puml of the open View, from the route Download uses, served inline", () => {
+        const copy = button(pageHtml(withComponent, "responsibility", SVG), "Copy .puml");
+        expect(copy).toContain('data-copy-puml="/download?view=responsibility&amp;inline"');
+        expect(button(pageHtml(withComponent, "time", SVG), "Copy .puml")).toContain(
+            'data-copy-puml="/download?view=time&amp;inline"',
+        );
+    });
+
+    test("fits the diagram to the diagram area, returns it to 100%, and shows the zoom level", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(button(html, "Fit")).toContain('data-zoom="fit"');
+        expect(button(html, "100%")).toContain('data-zoom="1"');
+        expect(html).toMatch(/<output id="zoom-level"[^>]*>100%<\/output>/);
+    });
+
     test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
         expect(tagWithId(mainHtml(oneEvent, "time", SVG, true), "toolbar")).toContain('hx-swap-oob="true"');
         expect(mainHtml(oneEvent, "time", SVG, false)).not.toContain('id="toolbar"');
@@ -409,5 +435,19 @@ describe("keyboard shortcuts", () => {
         expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toMatch(
             /data-shortcut="undo"[^>]*disabled|disabled[^>]*data-shortcut="undo"/,
         );
+    });
+});
+
+describe("the .puml file", () => {
+    test("is the open View's .puml, served as an attachment by default", () => {
+        const file = pumlFile(withComponent, "responsibility", false);
+        expect(file.text).toBe(viewPuml(withComponent, "responsibility"));
+        expect(file.headers["Content-Disposition"]).toBe('attachment; filename="event-storming-responsibility.puml"');
+    });
+
+    test("is the same text, served inline, when Copy .puml asks for it", () => {
+        const file = pumlFile(withComponent, "time", true);
+        expect(file.text).toBe(viewPuml(withComponent, "time"));
+        expect(file.headers["Content-Disposition"]).toBe("inline");
     });
 });

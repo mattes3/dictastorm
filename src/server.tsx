@@ -4,13 +4,13 @@ import { type Context, Hono } from "hono";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import * as app from "./app";
-import { pumlFileName } from "./generator";
 import {
     diagramHint,
     diagramKey,
     Fragment,
     Main,
     Page,
+    pumlFile,
     type Rendered,
     type View,
     viewOf as viewOfUrls,
@@ -82,12 +82,9 @@ const routes = new Hono()
         return fragment(c, true);
     })
     .get("/download", (c) => {
-        const view = viewOf(c);
-        const state = app.getState();
-        const fileName = pumlFileName(state.model.title, view === "responsibility" ? view : undefined);
-        return c.text(viewPuml(state, view), 200, {
-            "Content-Disposition": `attachment; filename="${fileName}"`,
-        });
+        // `?inline` serves the same text for Copy .puml.
+        const { text, headers } = pumlFile(app.getState(), viewOf(c), c.req.query("inline") !== undefined);
+        return c.text(text, 200, headers);
     })
     .notFound((c) => c.text("Not found", 404));
 
