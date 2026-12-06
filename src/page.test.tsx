@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
 import { diagramHint, Main, Page, type Rendered, type View, viewOf } from "./page";
-import { complete, emptyState, fail, nextToProcess, type State, startProcessing, submit } from "./state";
+import { complete, emptyState, fail, nextToProcess, type State, startNew, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
 
@@ -145,10 +145,14 @@ describe("the button bar", () => {
         expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toContain("disabled");
     });
 
-    test("asks before New clears the Model", () => {
-        expect(button(pageHtml(oneEvent, "time", SVG), "New")).toContain(
-            'hx-confirm="Clear the Model and all Statements?"',
-        );
+    test("clears the Model on New without asking first", () => {
+        const html = button(pageHtml(oneEvent, "time", SVG), "New");
+        expect(html).toContain('hx-post="/new"');
+        expect(html).not.toContain("hx-confirm");
+    });
+
+    test("enables Undo right after New", () => {
+        expect(button(pageHtml(startNew(oneEvent), "time", null), "Undo")).not.toContain("disabled");
     });
 
     test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
@@ -189,5 +193,20 @@ describe("the list of Statements", () => {
         expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
         expect(html).toContain("bad &lt;input&gt;");
         expect(html).not.toContain("<script>alert");
+    });
+});
+
+describe("after New", () => {
+    test("the response says the Model was cleared and offers Undo", () => {
+        const html = String(<Main state={startNew(oneEvent)} view="time" rendered={null} withToolbar cleared />);
+        const notice = html.slice(html.indexOf('id="notice"'));
+        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
+        expect(notice).toMatch(/Model cleared[\s\S]*<button[^>]*hx-post="\/undo"[^>]*>Undo<\/button>/);
+    });
+
+    test("other responses empty the message", () => {
+        const html = mainHtml(oneEvent, "time", SVG, true);
+        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
+        expect(html).not.toContain("Model cleared");
     });
 });

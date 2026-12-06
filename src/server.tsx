@@ -26,10 +26,12 @@ async function render(state: State, view: View): Promise<Rendered | null> {
 }
 
 /** The main area and the button bar, after the request has changed the State. */
-async function fragment(c: Context) {
+async function fragment(c: Context, cleared = false) {
     const state = app.getState();
     const view = viewOf(c);
-    return c.html(<Main state={state} view={view} rendered={await render(state, view)} withToolbar />);
+    return c.html(
+        <Main state={state} view={view} rendered={await render(state, view)} withToolbar cleared={cleared} />,
+    );
 }
 
 const routes = new Hono()
@@ -38,7 +40,7 @@ const routes = new Hono()
         const view = viewOf(c);
         return c.html(<Page state={state} view={view} rendered={await render(state, view)} />);
     })
-    .get("/main", fragment)
+    .get("/main", (c) => fragment(c))
     .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
     .post("/statements", async (c) => {
         const text = (await c.req.formData()).get("text");
@@ -59,7 +61,7 @@ const routes = new Hono()
     })
     .post("/new", (c) => {
         app.startNew();
-        return fragment(c);
+        return fragment(c, true);
     })
     .get("/download", (c) => {
         const byResponsibility = viewOf(c) === "responsibility";

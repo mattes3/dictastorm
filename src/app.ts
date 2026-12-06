@@ -42,13 +42,16 @@ export function removeStatement(id: string): void {
     kick();
 }
 
+/** Undo of New can bring back queued Statements, so the queue starts again. */
 export function undoLast(): void {
     set(S.undo(state));
+    kick();
 }
 
 export function startNew(): void {
+    // A result for a Statement that New removed is dropped, even if Undo brings that Statement back.
     generation++;
-    set(S.emptyState());
+    set(S.startNew(state));
 }
 
 function kick(): void {

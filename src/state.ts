@@ -20,6 +20,11 @@ export interface Statement {
 export interface State {
     model: Model;
     statements: Statement[];
+    /**
+     * The State from before the last New, for Undo once no processed Statement is left to take back.
+     * One level only. Optional, so that state files from before it load unchanged.
+     */
+    beforeNew?: Omit<State, "beforeNew"> | null;
 }
 
 export function emptyState(): State {
@@ -71,15 +76,31 @@ export function remove(state: State, id: string): State {
         : state;
 }
 
-export function canUndo(state: State): boolean {
-    return state.statements.length > 0 && state.statements.every((s) => s.status === "done");
+/**
+ * Clears the Model and the Statements, and keeps the State from before for Undo (replacing
+ * what an earlier New kept). Already cleared, it changes nothing, so that what was kept stays.
+ */
+export function startNew(state: State): State {
+    if (state.statements.length === 0 && isEmpty(state.model)) return state;
+    return { ...emptyState(), beforeNew: { model: state.model, statements: state.statements } };
 }
 
-/** Takes back the last processed Statement and restores the Model from before it. */
+/** Undo is possible when every Statement is processed and there is one, or a New, to take back. */
+export function canUndo(state: State): boolean {
+    if (!state.statements.every((s) => s.status === "done")) return false;
+    return state.statements.length > 0 || !!state.beforeNew;
+}
+
+/**
+ * Takes back the last processed Statement and restores the Model from before it. With none
+ * left, takes back New: the State from before it returns, and its Statements that were being
+ * processed are queued again.
+ */
 export function undo(state: State): State {
     if (!canUndo(state)) return state;
-    const last = state.statements.at(-1)!;
-    return { model: last.modelBefore ?? emptyModel(), statements: state.statements.slice(0, -1) };
+    const last = state.statements.at(-1);
+    if (!last) return requeueInterrupted({ ...state.beforeNew!, beforeNew: null });
+    return { ...state, model: last.modelBefore ?? emptyModel(), statements: state.statements.slice(0, -1) };
 }
 
 /** Texts of the processed Statements, in order. */
@@ -97,6 +118,10 @@ export function requeueInterrupted(state: State): State {
         ...state,
         statements: state.statements.map((s) => (s.status === "processing" ? { ...s, status: "pending" } : s)),
     };
+}
+
+function isEmpty(model: Model): boolean {
+    return model.elements.length === 0 && model.links.length === 0 && !model.title;
 }
 
 function update(state: State, id: string, patch: Partial<Statement>): State {

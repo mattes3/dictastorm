@@ -74,6 +74,7 @@ export const Page = ({ state, view, rendered }: Props) => (
                         />
                     </form>
                     <Toolbar state={state} view={view} />
+                    <Notice />
                     <Key />
                 </header>
                 <Main state={state} view={view} rendered={rendered} />
@@ -83,10 +84,17 @@ export const Page = ({ state, view, rendered }: Props) => (
 );
 
 /**
- * The main area: tabs, diagram and Statements. With `withToolbar`, the button bar follows
- * out of band, so that a fragment response also updates Undo and Download.
+ * The main area: tabs, diagram and Statements. With `withToolbar`, the button bar and the
+ * message line follow out of band, so that a fragment response also updates Undo and Download,
+ * and says "Model cleared" when `cleared`.
  */
-export const Main = ({ state, view, rendered, withToolbar = false }: Props & { withToolbar?: boolean }) => {
+export const Main = ({
+    state,
+    view,
+    rendered,
+    withToolbar = false,
+    cleared = false,
+}: Props & { withToolbar?: boolean; cleared?: boolean }) => {
     const polling = hasWork(state) ? { "hx-get": "/main", "hx-trigger": "every 1s", "hx-swap": "outerHTML" } : {};
     return (
         <>
@@ -102,6 +110,7 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
                 </ol>
             </main>
             {withToolbar && <Toolbar state={state} view={view} oob />}
+            {withToolbar && <Notice cleared={cleared} oob />}
         </>
     );
 };
@@ -122,15 +131,23 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
         <button type="button" hx-post="/undo" hx-target="#main" hx-swap="outerHTML" disabled={!canUndo(state)}>
             Undo
         </button>
-        <button
-            type="button"
-            hx-post="/new"
-            hx-target="#main"
-            hx-swap="outerHTML"
-            hx-confirm="Clear the Model and all Statements?"
-        >
+        <button type="button" hx-post="/new" hx-target="#main" hx-swap="outerHTML">
             New
         </button>
+    </div>
+);
+
+/** A short message under the button bar; after New, "Model cleared" with Undo, fading out after a few seconds. */
+const Notice = ({ cleared = false, oob = false }: { cleared?: boolean; oob?: boolean }) => (
+    <div id="notice" role="status" hx-swap-oob={oob ? "true" : undefined}>
+        {cleared && (
+            <p class="cleared">
+                Model cleared
+                <button type="button" hx-post="/undo" hx-target="#main" hx-swap="outerHTML">
+                    Undo
+                </button>
+            </p>
+        )}
     </div>
 );
 
@@ -230,6 +247,8 @@ header { position: sticky; top: 0; z-index: 1; background: #fafafa; padding: 12p
 #toolbar { display: flex; gap: 8px; margin-top: 8px; }
 #toolbar a, #toolbar button { font: inherit; font-size: .9rem; padding: 3px 12px; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: #222; text-decoration: none; cursor: pointer; }
 #toolbar button:disabled { color: #aaa; cursor: default; }
+#notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .9rem; animation: vanish .3s ease-in 6s forwards; }
+@keyframes vanish { to { opacity: 0; visibility: hidden; } }
 #key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: .8rem; color: #444; list-style: none; padding: 0; }
 #key li { display: flex; align-items: center; gap: 6px; }
 #key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid #666; }
