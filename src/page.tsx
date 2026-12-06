@@ -2,10 +2,10 @@
 // the server does the I/O (State, PlantUML) and passes the results in.
 
 import { raw } from "hono/html";
-import { KIND_COLORS, SHAPE } from "./generator";
+import { generatePuml, generateResponsibilityPuml, KIND_COLORS, SHAPE } from "./generator";
 import type { ElementKind } from "./model";
 import { componentGroups } from "./responsibility";
-import { canUndo, hasWork, type State, type Statement } from "./state";
+import { canUndo, hasWork, processedStatements, type State, type Statement } from "./state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -60,11 +60,12 @@ export const Page = ({ state, view, rendered }: Props) => (
                 <meta charset="utf-8" />
                 <title>Dictastorm</title>
                 <script src="/htmx.min.js"></script>
+                <script src="/page.js" defer></script>
                 <style>{raw(STYLE)}</style>
             </head>
             <body>
                 <header>
-                    <form hx-post="/statements" hx-target="#main" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
+                    <form hx-post="/statements" hx-target="#statements" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
                         <input
                             id="statement"
                             name="text"
@@ -74,7 +75,8 @@ export const Page = ({ state, view, rendered }: Props) => (
                         />
                     </form>
                     <Toolbar state={state} view={view} />
-                    <Key />
+                    <KeyPopover />
+                    <Notice />
                 </header>
                 <Main state={state} view={view} rendered={rendered} />
             </body>
@@ -83,74 +85,190 @@ export const Page = ({ state, view, rendered }: Props) => (
 );
 
 /**
- * The main area: tabs, diagram and Statements. With `withToolbar`, the button bar follows
- * out of band, so that a fragment response also updates Undo and Download.
+ * The main area: tabs, diagram and Statements, as the page loads and as switching Views
+ * replaces it (which starts the diagram at its top-left corner). With `withToolbar`, the
+ * button bar and the message line follow out of band, so that Download gives the open View.
  */
-export const Main = ({ state, view, rendered, withToolbar = false }: Props & { withToolbar?: boolean }) => {
-    const polling = hasWork(state) ? { "hx-get": "/main", "hx-trigger": "every 1s", "hx-swap": "outerHTML" } : {};
+export const Main = ({ state, view, rendered, withToolbar = false }: Props & { withToolbar?: boolean }) => (
+    <>
+        <main id="main">
+            <Tabs state={state} view={view} />
+            <div id="diagram">
+                <Picture state={state} view={view} rendered={rendered} />
+            </div>
+            <Statements state={state} />
+        </main>
+        {withToolbar && <Toolbar state={state} view={view} oob />}
+        {withToolbar && <Notice oob />}
+    </>
+);
+
+/**
+ * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
+ * band the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
+ * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
+ * its scroll position.
+ */
+export const Fragment = ({
+    state,
+    view,
+    sentKey,
+    rendered,
+    cleared = false,
+}: Props & { sentKey: string | null; cleared?: boolean }) => (
+    <>
+        <Statements state={state} />
+        <Toolbar state={state} view={view} oob />
+        <Notice cleared={cleared && canUndo(state)} oob />
+        <Tabs state={state} view={view} oob />
+        {diagramKey(state, view) !== sentKey && <Picture state={state} view={view} rendered={rendered} oob />}
+    </>
+);
+
+/** The `.puml` of the View: what is rendered and downloaded. */
+export function viewPuml(state: State, view: View): string {
+    return pumlOf(state, view, processedStatements(state));
+}
+
+const pumlOf = (state: State, view: View, statements: string[]) =>
+    view === "responsibility"
+        ? generateResponsibilityPuml(state.model, statements)
+        : generatePuml(state.model, statements);
+
+/**
+ * A short hash of what the diagram area shows: the hint, or the View's `.puml` without the
+ * Statements, which it carries only as comments. The generator is deterministic, so the same key
+ * means the same picture, and the server renders only when the page shows another key.
+ */
+export function diagramKey(state: State, view: View): string {
+    return Bun.hash(diagramHint(state, view) ?? pumlOf(state, view, [])).toString(36);
+}
+
+const isEmpty = (state: State) => state.model.elements.length === 0 && !state.model.title;
+
+/** The diagram, or the hint in its place, with its diagram key; left empty when rendering failed. */
+const Picture = ({ state, view, rendered, oob = false }: Props & { oob?: boolean }) => {
+    const hint = diagramHint(state, view);
+    const failed = !hint && rendered !== null && "error" in rendered;
     return (
-        <>
-            <main id="main" {...polling}>
-                <Tabs view={view} />
-                <div id="diagram">
-                    <Diagram state={state} view={view} rendered={rendered} />
-                </div>
-                <ol id="statements">
-                    {state.statements.map((s) => (
-                        <StatementItem statement={s} />
-                    ))}
-                </ol>
-            </main>
-            {withToolbar && <Toolbar state={state} view={view} oob />}
-        </>
+        <div
+            id="picture"
+            data-diagram-key={failed ? "" : diagramKey(state, view)}
+            hx-swap-oob={oob ? "true" : undefined}
+        >
+            {hint ? (
+                <>
+                    <p class="hint">{hint}</p>
+                    {isEmpty(state) && <Key id="key-empty" kinds={ALL_KINDS} />}
+                </>
+            ) : rendered === null ? null : "svg" in rendered ? (
+                raw(rendered.svg)
+            ) : (
+                <p class="error">{rendered.error}</p>
+            )}
+        </div>
     );
 };
 
-const Diagram = ({ state, view, rendered }: Props) => {
-    const hint = diagramHint(state, view);
-    if (hint) return <p class="hint">{hint}</p>;
-    if (!rendered) return null;
-    return "svg" in rendered ? raw(rendered.svg) : <p class="error">{rendered.error}</p>;
+/** The Statements, oldest first; polling while one is queued or being processed. */
+const Statements = ({ state }: { state: State }) => {
+    const polling = hasWork(state) ? { "hx-get": "/statements", "hx-trigger": "every 1s", "hx-swap": "outerHTML" } : {};
+    return (
+        <ol id="statements" {...polling}>
+            {state.statements.map((s) => (
+                <StatementItem statement={s} />
+            ))}
+        </ol>
+    );
 };
 
-/** The button bar; Download gives the `.puml` of the open tab. */
+/** The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the open View. New stands apart. */
 const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "true" : undefined}>
-        <a href={`/download?view=${view}`} download>
+        <a href={`/download?view=${view}`} download {...shortcut("download", "ctrl", "S")}>
             Download
+            <Keys mod="ctrl" keyName="S" />
         </a>
-        <button type="button" hx-post="/undo" hx-target="#main" hx-swap="outerHTML" disabled={!canUndo(state)}>
-            Undo
-        </button>
         <button
             type="button"
-            hx-post="/new"
-            hx-target="#main"
+            hx-post="/undo"
+            hx-target="#statements"
             hx-swap="outerHTML"
-            hx-confirm="Clear the Model and all Statements?"
+            disabled={!canUndo(state)}
+            {...shortcut("undo", "ctrl", "Z")}
         >
+            Undo
+            <Keys mod="ctrl" keyName="Z" />
+        </button>
+        <Key id="key" kinds={kindsIn(state, view)} />
+        <button type="button" popovertarget="key-all">
+            Key
+        </button>
+        <button type="button" class="danger" hx-post="/new" hx-target="#statements" hx-swap="outerHTML">
             New
         </button>
     </div>
 );
 
-const Tabs = ({ view }: { view: View }) => {
-    const Tab = ({ value, name }: { value: View; name: string }) => (
+/**
+ * Marks a control for the page script, which runs it on its shortcut unless it is disabled, so that
+ * the rules for when an action is possible stay on the server. Ctrl is ⌘ on a Mac, Alt is ⌥.
+ */
+const shortcut = (name: string, mod: "ctrl" | "alt", keyName: string) => ({
+    "data-shortcut": name,
+    "aria-keyshortcuts": mod === "ctrl" ? `Control+${keyName} Meta+${keyName}` : `Alt+${keyName}`,
+});
+
+/** A control's shortcut as shown on it; the page script shows the Mac symbols on a Mac. */
+const Keys = ({ mod, keyName }: { mod: "ctrl" | "alt"; keyName: string }) => (
+    <kbd>
+        <span class="pc">{mod === "ctrl" ? "Ctrl+" : "Alt+"}</span>
+        <span class="mac">{mod === "ctrl" ? "⌘" : "⌥"}</span>
+        {keyName}
+    </kbd>
+);
+
+/** A short message under the button bar; after New, "Model cleared" with Undo, fading out after a few seconds. */
+const Notice = ({ cleared = false, oob = false }: { cleared?: boolean; oob?: boolean }) => (
+    <div id="notice" role="status" hx-swap-oob={oob ? "true" : undefined}>
+        {cleared && (
+            <p class="cleared">
+                Model cleared
+                <button type="button" hx-post="/undo" hx-target="#statements" hx-swap="outerHTML">
+                    Undo
+                </button>
+            </p>
+        )}
+    </div>
+);
+
+/** The two Views; the Responsibility-based View's tab counts the Components and is dimmed while there are none. */
+const Tabs = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => {
+    const components = state.model.elements.filter((e) => e.kind === "component").length;
+    const Tab = ({ value, children, empty = false }: { value: View; children: unknown; empty?: boolean }) => (
         <a
             href={`/?view=${value}`}
+            {...shortcut(value, "alt", value === "time" ? "1" : "2")}
             hx-get={`/main?view=${value}`}
             hx-target="#main"
             hx-swap="outerHTML"
             hx-push-url={`/?view=${value}`}
             aria-current={value === view ? "page" : undefined}
+            class={empty ? "empty" : undefined}
         >
-            {name}
+            {children}
+            <Keys mod="alt" keyName={value === "time" ? "1" : "2"} />
         </a>
     );
     return (
-        <nav id="tabs">
-            <Tab value="time" name="Time-based" />
-            <Tab value="responsibility" name="Responsibility-based" />
+        <nav id="tabs" hx-swap-oob={oob ? "true" : undefined}>
+            <Tab value="time">Time-based</Tab>
+            <Tab value="responsibility" empty={components === 0}>
+                Responsibility-based{" "}
+                <span class="count" title={`${components} Component${components === 1 ? "" : "s"}`}>
+                    {components}
+                </span>
+            </Tab>
         </nav>
     );
 };
@@ -167,6 +285,21 @@ const KEY_ENTRIES: [ElementKind, string][] = [
     ["hot_spot", "Hot Spot"],
 ];
 
+const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
+
+/** The Element kinds drawn in the View: all of the Model's in the Time-based View, those of the Components' groups in the Responsibility-based View. */
+function kindsIn(state: State, view: View): ElementKind[] {
+    const drawn =
+        view === "responsibility"
+            ? componentGroups(state.model).flatMap((g) => [
+                  g.component,
+                  ...g.commands.flatMap((row) => [row.command, ...row.events]),
+              ])
+            : state.model.elements;
+    const kinds = new Set(drawn.map((e) => e.kind));
+    return ALL_KINDS.filter((kind) => kinds.has(kind));
+}
+
 const PersonIcon = () => (
     <svg viewBox="0 0 8 8" aria-hidden="true">
         <circle cx="4" cy="2" r="2" />
@@ -174,10 +307,10 @@ const PersonIcon = () => (
     </svg>
 );
 
-/** The key of symbols above the Model: each kind's color and shape, wide or square as drawn. */
-const Key = () => (
-    <ul id="key" aria-label="Key">
-        {KEY_ENTRIES.map(([kind, name]) => {
+/** A key of symbols: each kind's color and shape, wide or square as drawn. */
+const Key = ({ id, kinds }: { id: string; kinds: ElementKind[] }) => (
+    <ul id={id} class="key" aria-label="Key">
+        {KEY_ENTRIES.filter(([kind]) => kinds.includes(kind)).map(([kind, name]) => {
             const [, color] = KIND_COLORS[kind];
             const wide = SHAPE[kind].width > SHAPE.command.width;
             const border = kind === "hot_spot" ? "border-color:#A0105F;" : "";
@@ -193,6 +326,13 @@ const Key = () => (
     </ul>
 );
 
+/** All eight kinds, opened by the Key button; Esc closes it. */
+const KeyPopover = () => (
+    <div id="key-all" popover="auto">
+        <Key id="key-all-list" kinds={ALL_KINDS} />
+    </div>
+);
+
 const STATUS_TEXT: Record<Statement["status"], string> = {
     pending: "queued",
     processing: "processing…",
@@ -200,19 +340,44 @@ const STATUS_TEXT: Record<Statement["status"], string> = {
     failed: "failed",
 };
 
+/** A small icon per status, drawn in a 16×16 box. */
+const STATUS_ICON: Record<Statement["status"], string> = {
+    pending:
+        '<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/>',
+    processing:
+        '<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="20 15" class="spin"/>',
+    done: '<path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    failed: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M8 4.5v4.5M8 11v.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
+};
+
 const StatementItem = ({ statement: s }: { statement: Statement }) => {
     const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
     return (
         <li class={s.status}>
-            <span class="status">{STATUS_TEXT[s.status]}</span>
+            <span class="status">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                    {raw(STATUS_ICON[s.status])}
+                </svg>
+                <span class="visually-hidden">{STATUS_TEXT[s.status]}</span>
+            </span>
             <span class="text">{s.text}</span>
             {detail && <span class="detail">{detail}</span>}
             {s.status === "failed" && (
                 <div class="actions">
-                    <button type="button" hx-post={`/statements/${s.id}/retry`} hx-target="#main" hx-swap="outerHTML">
+                    <button
+                        type="button"
+                        hx-post={`/statements/${s.id}/retry`}
+                        hx-target="#statements"
+                        hx-swap="outerHTML"
+                    >
                         Retry
                     </button>
-                    <button type="button" hx-post={`/statements/${s.id}/remove`} hx-target="#main" hx-swap="outerHTML">
+                    <button
+                        type="button"
+                        hx-post={`/statements/${s.id}/remove`}
+                        hx-target="#statements"
+                        hx-swap="outerHTML"
+                    >
                         Remove
                     </button>
                 </div>
@@ -221,33 +386,57 @@ const StatementItem = ({ statement: s }: { statement: Statement }) => {
     );
 };
 
+/** At most three grays, one accent (the field's blue) and one danger color; every control shows the same focus ring. */
 const STYLE = `
+:root {
+  --text: #222; --muted: #6b6b6b; --line: #dcdcdc;
+  --surface: #fff; --accent: #5B8DB8; --danger: #b00020;
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #fafafa; }
-header { position: sticky; top: 0; z-index: 1; background: #fafafa; padding: 12px 16px 8px; border-bottom: 1px solid #ddd; }
-#statement { width: 100%; font-size: 1.25rem; padding: 10px 12px; border: 2px solid #A7C7E7; border-radius: 6px; }
-#statement:focus { outline: none; border-color: #5B8DB8; }
-#toolbar { display: flex; gap: 8px; margin-top: 8px; }
-#toolbar a, #toolbar button { font: inherit; font-size: .9rem; padding: 3px 12px; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: #222; text-decoration: none; cursor: pointer; }
-#toolbar button:disabled { color: #aaa; cursor: default; }
-#key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: .8rem; color: #444; list-style: none; padding: 0; }
-#key li { display: flex; align-items: center; gap: 6px; }
-#key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid #666; }
-#key .sticky svg { width: 12px; height: 12px; }
-#tabs { display: flex; gap: 4px; margin: 10px 16px 0; border-bottom: 1px solid #ddd; }
-#tabs a { padding: 5px 14px; border: 1px solid #ddd; border-bottom: none; border-radius: 6px 6px 0 0; background: #f0f0f0; color: #444; text-decoration: none; font-size: .9rem; margin-bottom: -1px; }
-#tabs a[aria-current] { background: #fff; color: #222; font-weight: 600; }
-#diagram { margin: 0 16px 12px; overflow: auto; max-height: calc(100vh - 200px); background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+body { margin: 0; font-family: system-ui, sans-serif; color: var(--text); background: var(--surface); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+header { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+#statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
+#statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+#toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+button, #toolbar a { font: inherit; font-size: .875rem; padding: 3px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); text-decoration: none; cursor: pointer; }
+button:hover:not(:disabled), #toolbar a:hover { border-color: var(--line); }
+button:disabled { color: var(--muted); opacity: .6; cursor: default; }
+button.danger { color: var(--danger); margin-left: 16px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; font-size: .8rem; color: var(--muted); list-style: none; }
+#key { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-right: 4px; flex-wrap: nowrap; overflow: hidden; }
+#key li { flex: none; }
+.key li { display: flex; align-items: center; gap: 6px; }
+.key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid var(--muted); }
+.key .sticky svg { width: 12px; height: 12px; }
+#toolbar [popovertarget="key-all"] { anchor-name: --key-button; }
+#key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
+@supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }
+#key-all .key { flex-direction: column; gap: 8px; }
+#notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .875rem; animation: vanish .3s ease-in 6s forwards; }
+@keyframes vanish { to { opacity: 0; visibility: hidden; } }
+#tabs { display: flex; gap: 4px; margin: 10px 16px 0; border-bottom: 1px solid var(--line); }
+#tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); text-decoration: none; font-size: .875rem; margin-bottom: -1px; }
+#tabs a[aria-current] { border-color: var(--line); background: var(--surface); color: var(--text); font-weight: 600; }
+#tabs a.empty { opacity: .55; }
+#tabs .count { font-size: .75rem; font-weight: normal; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
+#diagram { margin: 0 16px 12px; overflow: auto; max-height: calc(100vh - 200px); border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
-#diagram .hint, #diagram .error { padding: 24px; color: #777; }
-#diagram .error { color: #b00020; }
+#diagram .hint, #diagram .error { padding: 24px 24px 0; color: var(--muted); }
+#diagram .error { color: var(--danger); }
+#key-empty { padding: 16px 24px 24px; }
 #statements { margin: 0 16px 24px; padding: 0; list-style: none; }
-#statements li { padding: 8px 10px; border-bottom: 1px solid #e5e5e5; display: grid; grid-template-columns: 6.5rem 1fr; gap: 2px 10px; }
-#statements .status { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: #666; }
-#statements .failed .status { color: #b00020; font-weight: bold; }
-#statements .pending .status, #statements .processing .status { color: #5B8DB8; }
-#statements .detail { grid-column: 2; font-size: .9rem; color: #555; }
-#statements .failed .detail { color: #b00020; }
+#statements li { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1.5rem 1fr; gap: 2px 8px; align-items: start; }
+#statements .status { display: flex; padding-top: 2px; color: var(--muted); }
+#statements .done .status { color: var(--accent); }
+#statements .failed .status, #statements .failed .detail { color: var(--danger); }
+#statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
 #statements .actions { grid-column: 2; display: flex; gap: 6px; }
-#statements .actions button { font-size: .85rem; }
+#statements .actions button { border-color: var(--line); }
+kbd { margin-left: 6px; font: inherit; font-size: .75rem; color: var(--muted); }
+html:not(.mac) kbd .mac, html.mac kbd .pc { display: none; }
+.spin { transform-origin: 8px 8px; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 `;

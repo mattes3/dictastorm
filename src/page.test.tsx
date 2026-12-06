@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
-import { diagramHint, Main, Page, type Rendered, type View, viewOf } from "./page";
-import { complete, emptyState, fail, nextToProcess, type State, startProcessing, submit } from "./state";
+import { diagramHint, diagramKey, Fragment, Main, Page, type Rendered, type View, viewOf } from "./page";
+import { complete, emptyState, fail, nextToProcess, type State, startNew, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
 
@@ -12,6 +12,10 @@ const pageHtml = (state: State, view: View, rendered: Rendered | null) =>
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, rendered: Rendered | null, withToolbar: boolean) =>
     String(<Main state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
+
+/** A response to a Statement, polling, Retry, Remove, Undo or New, from a page showing the diagram `sentKey`. */
+const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Rendered | null = SVG) =>
+    String(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} />);
 
 const withModel = (state: State, changes: Change[]): State => ({
     ...state,
@@ -44,9 +48,9 @@ const withComponent = withModel(oneEvent, [{ op: "add_element", id: "cart", kind
 /** The opening tag of the first element with this id, e.g. `<main id="main" …>`. */
 const tagWithId = (html: string, id: string) => html.match(new RegExp(`<[a-z]+ id="${id}"[^>]*>`))?.[0] ?? "";
 
-/** The opening tag of the button with this label. */
+/** The opening tag of the button with this label (which may be followed by its shortcut). */
 const button = (html: string, label: string) =>
-    html.match(new RegExp(`<button((?!<button)[^>])*>${label}</button>`))?.[0] ?? "";
+    html.match(new RegExp(`<button((?!<button)[^>])*>${label}(?=<)`))?.[0] ?? "";
 
 describe("the open View", () => {
     test("comes from the request's own URL", () => {
@@ -65,10 +69,8 @@ describe("the open View", () => {
 
     test("is marked in the tabs", () => {
         const html = mainHtml(withComponent, "responsibility", SVG, false);
-        expect(html).toMatch(
-            /<a href="\/\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based<\/a>/,
-        );
-        expect(html).toMatch(/<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based<\/a>/);
+        expect(html).toMatch(/<a href="\/\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based/);
+        expect(html).toMatch(/<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based/);
     });
 });
 
@@ -104,7 +106,7 @@ describe("the diagram area", () => {
 });
 
 describe("polling", () => {
-    const polls = (state: State) => tagWithId(mainHtml(state, "time", SVG, false), "main").includes("every 1s");
+    const polls = (state: State) => tagWithId(fragmentHtml(state, "time", null), "statements").includes("every 1s");
 
     test("runs while a Statement is queued or being processed", () => {
         const queued = submit(oneEvent, "the customer cancels");
@@ -117,6 +119,74 @@ describe("polling", () => {
         const queued = submit(oneEvent, "this fails");
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
         expect(polls(failed)).toBe(false);
+    });
+
+    test("fetches and replaces the Statements, not the main area", () => {
+        const html = pageHtml(submit(oneEvent, "the customer cancels"), "time", SVG);
+        expect(tagWithId(html, "statements")).toMatch(/hx-get="\/statements"/);
+        expect(tagWithId(html, "main")).not.toContain("hx-get");
+    });
+});
+
+describe("the diagram key", () => {
+    test("is the same for the same Model and View, and differs otherwise", () => {
+        expect(diagramKey(oneEvent, "time")).toBe(diagramKey(structuredClone(oneEvent), "time"));
+        expect(diagramKey(oneEvent, "time")).not.toBe(diagramKey(withComponent, "time"));
+        expect(diagramKey(withComponent, "time")).not.toBe(diagramKey(withComponent, "responsibility"));
+        expect(diagramKey(emptyState(), "time")).not.toBe(diagramKey(emptyState(), "responsibility"));
+    });
+
+    test("stays while a Statement is only queued", () => {
+        expect(diagramKey(submit(oneEvent, "the customer cancels"), "time")).toBe(diagramKey(oneEvent, "time"));
+    });
+
+    test("stays after a Statement that changed nothing", () => {
+        const unchanged = processed(oneEvent, "hm, let me think", [], "no change");
+        expect(diagramKey(unchanged, "time")).toBe(diagramKey(oneEvent, "time"));
+    });
+
+    test("is carried by the diagram the page shows", () => {
+        expect(tagWithId(pageHtml(oneEvent, "time", SVG), "picture")).toContain(
+            `data-diagram-key="${diagramKey(oneEvent, "time")}"`,
+        );
+    });
+
+    test("is left empty after a failed rendering, so that the next request tries again", () => {
+        expect(tagWithId(pageHtml(oneEvent, "time", { error: "timeout" }), "picture")).toContain('data-diagram-key=""');
+    });
+});
+
+describe("a response to the page", () => {
+    test("carries the diagram, out of band, when the page shows another one or none", () => {
+        for (const sent of [null, "", "stale"]) {
+            const html = fragmentHtml(oneEvent, "time", sent);
+            expect(tagWithId(html, "picture")).toContain('hx-swap-oob="true"');
+            expect(html).toContain(SVG.svg);
+        }
+    });
+
+    test("leaves the diagram out when the page already shows it", () => {
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
+        expect(html).not.toContain('id="picture"');
+    });
+
+    test("always carries the Statements, the button bar and the message line", () => {
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
+        expect(html).toStartWith('<ol id="statements"');
+        expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
+        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
+    });
+
+    test("is what the field, Undo, New, Retry and Remove ask for, in place of the Statements", () => {
+        const queued = submit(oneEvent, "this fails");
+        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
+        const html = pageHtml(failed, "time", SVG);
+        const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
+        expect(requests.length).toBe(5);
+        for (const tag of requests) {
+            expect(tag).toContain('hx-target="#statements"');
+            expect(tag).toContain('hx-swap="outerHTML"');
+        }
     });
 });
 
@@ -145,10 +215,14 @@ describe("the button bar", () => {
         expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toContain("disabled");
     });
 
-    test("asks before New clears the Model", () => {
-        expect(button(pageHtml(oneEvent, "time", SVG), "New")).toContain(
-            'hx-confirm="Clear the Model and all Statements?"',
-        );
+    test("clears the Model on New without asking first", () => {
+        const html = button(pageHtml(oneEvent, "time", SVG), "New");
+        expect(html).toContain('hx-post="/new"');
+        expect(html).not.toContain("hx-confirm");
+    });
+
+    test("enables Undo right after New", () => {
+        expect(button(pageHtml(startNew(oneEvent), "time", null), "Undo")).not.toContain("disabled");
     });
 
     test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
@@ -161,7 +235,7 @@ describe("the list of Statements", () => {
     test("shows each Statement's status, text and summary, oldest first", () => {
         const html = mainHtml(submit(oneEvent, "the customer cancels"), "time", SVG, false);
         expect(html).toMatch(
-            /done<\/span>\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued<\/span>\s*<span class="text">the customer cancels<\/span>/,
+            /done(<\/span>)+\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued(<\/span>)+\s*<span class="text">the customer cancels<\/span>/,
         );
     });
 
@@ -189,5 +263,151 @@ describe("the list of Statements", () => {
         expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
         expect(html).toContain("bad &lt;input&gt;");
         expect(html).not.toContain("<script>alert");
+    });
+});
+
+describe("after New", () => {
+    test("the response says the Model was cleared and offers Undo", () => {
+        const html = String(<Fragment state={startNew(oneEvent)} view="time" sentKey={null} rendered={null} cleared />);
+        const notice = html.slice(html.indexOf('id="notice"'));
+        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
+        expect(notice).toMatch(/Model cleared[\s\S]*<button[^>]*hx-post="\/undo"[^>]*>Undo<\/button>/);
+    });
+
+    test("on an already empty Model with nothing to take back, says nothing", () => {
+        const html = String(<Fragment state={emptyState()} view="time" sentKey={null} rendered={null} cleared />);
+        expect(html).not.toContain("Model cleared");
+    });
+
+    test("other responses empty the message", () => {
+        const html = fragmentHtml(oneEvent, "time", null);
+        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
+        expect(html).not.toContain("Model cleared");
+    });
+});
+
+/** The names in the list with this id, e.g. the key in the button bar. */
+const namesIn = (html: string, id: string) => {
+    const start = html.indexOf(`id="${id}"`);
+    if (start < 0) return [];
+    const list = html.slice(start, html.indexOf("</ul>", start));
+    return [...list.matchAll(/<\/span>([^<]+)<\/li>/g)].map((m) => m[1]);
+};
+
+const ALL_KINDS = ["Actor", "Read Model", "Command", "System", "Component", "Domain Event", "Policy", "Hot Spot"];
+
+describe("the key", () => {
+    const designLevel = withModel(withComponent, [
+        { op: "add_element", id: "order", kind: "command", label: "Order" },
+        { op: "add_link", from: "order", to: "cart" },
+        { op: "add_element", id: "guest", kind: "actor", label: "Guest" },
+    ]);
+
+    test("lists only the Element kinds in the open View, in the order of the Link grammar", () => {
+        expect(namesIn(pageHtml(designLevel, "time", SVG), "key")).toEqual([
+            "Actor",
+            "Command",
+            "Component",
+            "Domain Event",
+        ]);
+        expect(namesIn(pageHtml(designLevel, "responsibility", SVG), "key")).toEqual(["Command", "Component"]);
+    });
+
+    test("follows a response out of band, so that it shows the kinds of the Model as it is now", () => {
+        expect(namesIn(fragmentHtml(designLevel, "time", null), "key")).toEqual([
+            "Actor",
+            "Command",
+            "Component",
+            "Domain Event",
+        ]);
+    });
+
+    test("lists all eight kinds behind the Key button", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html).toMatch(/<button[^>]*popovertarget="key-all"[^>]*>Key<\/button>/);
+        expect(tagWithId(html, "key-all")).toContain("popover");
+        expect(namesIn(html, "key-all")).toEqual(ALL_KINDS);
+    });
+
+    test("is shown in full, with the hint, while the Model is empty", () => {
+        const html = pageHtml(emptyState(), "time", null);
+        expect(namesIn(html, "key")).toEqual([]);
+        const picture = html.slice(html.indexOf('id="picture"'));
+        expect(picture).toContain("The Model is empty. Dictate a first Statement.");
+        expect(namesIn(picture, "key-empty")).toEqual(ALL_KINDS);
+    });
+});
+
+describe("the Responsibility-based View's tab", () => {
+    const tab = (state: State) =>
+        pageHtml(state, "time", SVG).match(/<a href="\/\?view=responsibility"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+
+    test("shows the number of Components", () => {
+        expect(tab(withComponent)).toMatch(/Responsibility-based\s*<span[^>]*>1<\/span>/);
+    });
+
+    test("looks dimmed while there are no Components, and stays a link", () => {
+        expect(tab(oneEvent)).toMatch(/Responsibility-based\s*<span[^>]*>0<\/span>/);
+        expect(tab(oneEvent)).toContain('class="empty"');
+        expect(tab(oneEvent)).toContain('hx-get="/main?view=responsibility"');
+        expect(tab(withComponent)).not.toContain('class="empty"');
+    });
+
+    test("follows a response out of band, so that the count stays up to date", () => {
+        expect(tagWithId(fragmentHtml(withComponent, "time", null), "tabs")).toContain('hx-swap-oob="true"');
+    });
+});
+
+describe("a Statement's status", () => {
+    test("is an icon with a text for screen readers", () => {
+        const queued = submit(oneEvent, "b");
+        const processing = startProcessing(submit(queued, "c"), nextToProcess(queued)!.id);
+        const failing = submit(oneEvent, "d");
+        const failed = fail(failing, nextToProcess(failing)!.id, "boom");
+        const cases: [State, string][] = [
+            [oneEvent, "done"],
+            [queued, "queued"],
+            [processing, "processing"],
+            [failed, "failed"],
+        ];
+        for (const [state, text] of cases) {
+            expect(pageHtml(state, "time", SVG)).toMatch(
+                new RegExp(
+                    `<span class="status"><svg[^>]*aria-hidden="true"[\\s\\S]*?<span class="visually-hidden">${text}`,
+                ),
+            );
+        }
+    });
+});
+
+describe("keyboard shortcuts", () => {
+    const html = pageHtml(withComponent, "time", SVG);
+    /** The element the script runs for this shortcut, with its content. */
+    const target = (name: string) =>
+        html.match(new RegExp(`<(a|button) [^>]*data-shortcut="${name}"[^>]*>[\\s\\S]*?</\\1>`))?.[0] ?? "";
+
+    test("come with the page's script", () => {
+        expect(html).toMatch(/<script src="\/page\.js" defer[^>]*><\/script>/);
+    });
+
+    test("find Undo, Download and both Views, each showing its shortcut for every platform", () => {
+        const cases: [string, string, string, string][] = [
+            ["undo", "Undo", "Ctrl+", "⌘"],
+            ["download", "Download", "Ctrl+", "⌘"],
+            ["time", "Time-based", "Alt+", "⌥"],
+            ["responsibility", "Responsibility-based", "Alt+", "⌥"],
+        ];
+        for (const [name, label, pc, mac] of cases) {
+            const el = target(name);
+            expect(el).toContain(label);
+            expect(el).toMatch(new RegExp(`<kbd[^>]*>.*${pc.replace("+", "\\+")}.*${mac}`));
+            expect(el).toContain("aria-keyshortcuts=");
+        }
+    });
+
+    test("for Undo reads the same disabled state as the button", () => {
+        expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toMatch(
+            /data-shortcut="undo"[^>]*disabled|disabled[^>]*data-shortcut="undo"/,
+        );
     });
 });

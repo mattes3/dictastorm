@@ -2,7 +2,7 @@
 // time (SPEC §5.3, §6.2–6.6).
 
 import { ClaudeError, type Proposal, proposeChanges } from "./claude";
-import { generatePuml, generateResponsibilityPuml } from "./generator";
+import { generatePuml } from "./generator";
 import { applyChanges, type Model, ValidationError } from "./model";
 import { renderSvg } from "./plantuml";
 import * as S from "./state";
@@ -15,12 +15,6 @@ let generation = 0;
 let running = false;
 
 export const getState = () => state;
-
-/** The .puml source of the current Model: what is rendered and what is downloaded. */
-export const currentPuml = () => generatePuml(state.model, S.processedStatements(state));
-
-/** The .puml source of the Responsibility-based View of the current Model. */
-export const currentResponsibilityPuml = () => generateResponsibilityPuml(state.model, S.processedStatements(state));
 
 function set(next: S.State): void {
     state = next;
@@ -42,13 +36,16 @@ export function removeStatement(id: string): void {
     kick();
 }
 
+/** Undo of New can bring back queued Statements, so the queue starts again. */
 export function undoLast(): void {
     set(S.undo(state));
+    kick();
 }
 
 export function startNew(): void {
+    // A result for a Statement that New removed is dropped, even if Undo brings that Statement back.
     generation++;
-    set(S.emptyState());
+    set(S.startNew(state));
 }
 
 function kick(): void {

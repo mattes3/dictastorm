@@ -5,7 +5,18 @@ import { type Context, Hono } from "hono";
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import * as app from "./app";
 import { pumlFileName } from "./generator";
-import { diagramHint, Main, Page, type Rendered, type View, viewOf as viewOfUrls } from "./page";
+import {
+    diagramHint,
+    diagramKey,
+    Fragment,
+    Main,
+    Page,
+    type Rendered,
+    type View,
+    viewOf as viewOfUrls,
+    viewPuml,
+} from "./page";
+import SCRIPT from "./page.client.js" with { type: "text" };
 import { renderSvg } from "./plantuml";
 import type { State } from "./state";
 
@@ -17,19 +28,22 @@ const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Curr
 async function render(state: State, view: View): Promise<Rendered | null> {
     if (diagramHint(state, view)) return null;
     try {
-        return {
-            svg: await renderSvg(view === "responsibility" ? app.currentResponsibilityPuml() : app.currentPuml()),
-        };
+        return { svg: await renderSvg(viewPuml(state, view)) };
     } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) };
     }
 }
 
-/** The main area and the button bar, after the request has changed the State. */
-async function fragment(c: Context) {
+/**
+ * The Statements and what goes with them, after the request has changed the State. The diagram
+ * is rendered and sent only if the page shows another one.
+ */
+async function fragment(c: Context, cleared = false) {
     const state = app.getState();
     const view = viewOf(c);
-    return c.html(<Main state={state} view={view} rendered={await render(state, view)} withToolbar />);
+    const sentKey = c.req.header("Diagram-Key") ?? null;
+    const rendered = diagramKey(state, view) === sentKey ? null : await render(state, view);
+    return c.html(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} cleared={cleared} />);
 }
 
 const routes = new Hono()
@@ -38,7 +52,13 @@ const routes = new Hono()
         const view = viewOf(c);
         return c.html(<Page state={state} view={view} rendered={await render(state, view)} />);
     })
-    .get("/main", fragment)
+    .get("/main", async (c) => {
+        const state = app.getState();
+        const view = viewOf(c);
+        return c.html(<Main state={state} view={view} rendered={await render(state, view)} withToolbar />);
+    })
+    .get("/statements", (c) => fragment(c))
+    .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
     .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
     .post("/statements", async (c) => {
         const text = (await c.req.formData()).get("text");
@@ -59,13 +79,14 @@ const routes = new Hono()
     })
     .post("/new", (c) => {
         app.startNew();
-        return fragment(c);
+        return fragment(c, true);
     })
     .get("/download", (c) => {
-        const byResponsibility = viewOf(c) === "responsibility";
-        const title = app.getState().model.title;
-        return c.text(byResponsibility ? app.currentResponsibilityPuml() : app.currentPuml(), 200, {
-            "Content-Disposition": `attachment; filename="${pumlFileName(title, byResponsibility ? "responsibility" : undefined)}"`,
+        const view = viewOf(c);
+        const state = app.getState();
+        const fileName = pumlFileName(state.model.title, view === "responsibility" ? view : undefined);
+        return c.text(viewPuml(state, view), 200, {
+            "Content-Disposition": `attachment; filename="${fileName}"`,
         });
     })
     .notFound((c) => c.text("Not found", 404));
