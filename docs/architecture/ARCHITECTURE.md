@@ -21,7 +21,7 @@ Claude never writes PlantUML. It returns structured changes, and our generator d
 Pure (no I/O, unit-tested next to the file as `*.test.ts`):
 
 - `src/model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). The domain core: every rule about what a valid Model is lives here.
-- `src/generator.ts`: Model → self-contained `.puml` for the Time-based View (boxes, System and Actor copies, colors) and the Responsibility-based View, and per View the aliases drawn for each Element, so the page can outline them.
+- `src/generator.ts`: Model → self-contained `.puml` for the Time-based View (boxes, System and Actor copies, colors) and the Responsibility-based View, and per View the aliases drawn for each Element, so the page can outline them ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `src/state.ts`: Statements, queue order, Undo snapshots, and which Elements the last processed Statement changed.
 - `src/summary.ts`: the check on Claude's one-line summary.
