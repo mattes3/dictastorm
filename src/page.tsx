@@ -115,29 +115,38 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
     </>
 );
 
+/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo or New. */
+export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "new";
+
 /**
- * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
- * band the status line, the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
- * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
- * its scroll position. With `outline`, a diagram sent along outlines the Elements the last
- * Statement changed; Undo and New don't ask for it.
+ * The requests whose new diagram outlines what the last Statement changed. Their new diagram can
+ * only come from a processed Statement. Undo and New bring an older Model back or clear it. A
+ * submitted Statement clears the outline: a Statement that finished meanwhile shows its outline
+ * only until the modeler dictates the next one.
+ */
+const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"]);
+
+/**
+ * The response to a request that changes the State or polls it: the Statements, and out of band
+ * the status line, the button bar, the message line ("Model cleared" after New) and, only if the
+ * page shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with
+ * it its scroll position.
  */
 export const Fragment = ({
     state,
     view,
     sentKey,
     rendered,
-    cleared = false,
-    outline = false,
-}: Props & { sentKey: string | null; cleared?: boolean; outline?: boolean }) => (
+    answers,
+}: Props & { sentKey: string | null; answers: Answered }) => (
     <>
         <Statements state={state} />
         <StatusLine state={state} oob />
         <Toolbar state={state} view={view} oob />
-        <Notice cleared={cleared && canUndo(state)} oob />
+        <Notice cleared={answers === "new" && canUndo(state)} oob />
         <Tabs state={state} view={view} oob />
         {diagramKey(state, view) !== sentKey && (
-            <Picture state={state} view={view} rendered={rendered} outline={outline} oob />
+            <Picture state={state} view={view} rendered={rendered} outline={OUTLINING.has(answers)} oob />
         )}
     </>
 );

@@ -5,6 +5,7 @@ import { type Context, Hono } from "hono";
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import * as app from "./app";
 import {
+    type Answered,
     diagramHint,
     diagramKey,
     Fragment,
@@ -36,25 +37,14 @@ async function render(state: State, view: View): Promise<Rendered | null> {
 
 /**
  * The Statements and what goes with them, after the request has changed the State. The diagram
- * is rendered and sent only if the page shows another one. `outline` asks for the outline of what
- * the last Statement changed: a new diagram after polling, a Statement, Retry or Remove can only
- * come from a processed Statement, one after Undo or New cannot.
+ * is rendered and sent only if the page shows another one.
  */
-async function fragment(c: Context, { cleared = false, outline = false } = {}) {
+async function fragment(c: Context, answers: Answered) {
     const state = app.getState();
     const view = viewOf(c);
     const sentKey = c.req.header("Diagram-Key") ?? null;
     const rendered = diagramKey(state, view) === sentKey ? null : await render(state, view);
-    return c.html(
-        <Fragment
-            state={state}
-            view={view}
-            sentKey={sentKey}
-            rendered={rendered}
-            cleared={cleared}
-            outline={outline}
-        />,
-    );
+    return c.html(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} answers={answers} />);
 }
 
 const routes = new Hono()
@@ -68,29 +58,29 @@ const routes = new Hono()
         const view = viewOf(c);
         return c.html(<Main state={state} view={view} rendered={await render(state, view)} withToolbar />);
     })
-    .get("/statements", (c) => fragment(c, { outline: true }))
+    .get("/statements", (c) => fragment(c, "polling"))
     .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
     .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
     .post("/statements", async (c) => {
         const text = (await c.req.formData()).get("text");
         if (typeof text === "string") app.submitStatement(text);
-        return fragment(c, { outline: true });
+        return fragment(c, "statement");
     })
     .post("/statements/:id/retry", (c) => {
         app.retryStatement(c.req.param("id"));
-        return fragment(c, { outline: true });
+        return fragment(c, "retry");
     })
     .post("/statements/:id/remove", (c) => {
         app.removeStatement(c.req.param("id"));
-        return fragment(c, { outline: true });
+        return fragment(c, "remove");
     })
     .post("/undo", (c) => {
         app.undoLast();
-        return fragment(c);
+        return fragment(c, "undo");
     })
     .post("/new", (c) => {
         app.startNew();
-        return fragment(c, { cleared: true });
+        return fragment(c, "new");
     })
     .get("/download", (c) => {
         // `?inline` serves the same text for Copy .puml.
