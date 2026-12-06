@@ -1,5 +1,7 @@
 # Spec: Dictastorm
 
+> **Historical document.** This is the spec Dictastorm was first built from. It is no longer updated: changes are planned and discussed in GitHub issues, and the code is the reference for current behaviour. Code comments still cite its sections (`SPEC §4.5`), which explain why the code is the way it is.
+
 Every decision in this spec was settled with the user. Build from it without asking them anything. Where something wasn't discussed, a default is chosen and marked **(default)**. Follow it, and mention it when you report back.
 
 ## 1. Purpose
@@ -10,7 +12,7 @@ The user models domains with **event storming**. This web app lets them dictate 
 
 - `GLOSSARY.md`: the domain vocabulary. It is authoritative, so use its terms exactly, in code as well as in prose.
 - `docs/adr/`: decisions and why they were made, starting with `0001-claude-returns-structured-model-backend-generates-plantuml.md`: why Claude returns structured changes and never PlantUML.
-- `ARCHITECTURE.md`: how the code is laid out; `AGENTS.md`: how to work on it.
+- `docs/architecture/ARCHITECTURE.md`: how the code is laid out; `AGENTS.md`: how to work on it.
 
 ## 3. Vocabulary
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Dictastorm is one Bun process. It serves an HTMX page, keeps one Model, and processes Statements one at a time. Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); the behaviour is specified in [`SPEC.md`](SPEC.md).
+Dictastorm is one Bun process. It serves an HTMX page, keeps one Model, and processes Statements one at a time. Domain terms are defined in [`GLOSSARY.md`](../../GLOSSARY.md). The original behaviour is specified in [`SPEC.md`](../outdated/SPEC.md); changes since then are tracked in GitHub issues.
 
 ## How a Statement becomes a diagram
 
@@ -14,7 +14,7 @@ page ──POST──▶ server ──▶ app (queue worker)
 page ◀──HTMX polling── server
 ```
 
-Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](docs/adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore.
+Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore.
 
 ## Modules
 

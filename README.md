@@ -24,8 +24,8 @@ Without Docker: `bun install`, then `bun start` with `ANTHROPIC_API_KEY` and `PL
 ## Documentation
 
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language. Code and prose use exactly these terms.
-- [`SPEC.md`](SPEC.md): what the app does, and why.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md): how a Statement becomes a diagram, and where each part lives.
+- [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md): how a Statement becomes a diagram, and where each part lives.
+- [`SPEC.md`](docs/outdated/SPEC.md): the original spec, kept for its reasons. New work is planned in GitHub issues.
 - [`docs/adr/`](docs/adr/): decisions and the options that lost.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to work on Dictastorm, with or without a coding agent.
 

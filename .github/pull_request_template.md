@@ -1,9 +1,11 @@
 ## What and why
 
-<!-- What changes for the modeler, and why. Link the issue. -->
+Closes #
+
+<!-- What changes for the modeler, and why. -->
 
 ## Checklist
 
 - [ ] `bun run check` passes
 - [ ] Names follow `GLOSSARY.md`; new terms are added there
-- [ ] `SPEC.md` describes the new behaviour; an ADR records any real design decision
+- [ ] An ADR in `docs/adr/` records any real design decision; `docs/architecture/ARCHITECTURE.md` matches a changed module layout
