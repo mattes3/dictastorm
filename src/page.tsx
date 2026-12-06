@@ -78,6 +78,7 @@ export const Page = ({ state, view, rendered }: Props) => (
                     <Toolbar state={state} view={view} />
                     <KeyPopover />
                     <Notice />
+                    <Palette />
                 </header>
                 <Main state={state} view={view} rendered={rendered} />
             </body>
@@ -317,6 +318,11 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             <Keys mod="ctrl" keyName="Z" />
         </button>
         <Zoom />
+        <button type="button" {...shortcut("palette", "ctrl", "K")}>
+            Commands
+            <Keys mod="ctrl" keyName="K" />
+        </button>
+        <PaletteEntries state={state} />
         <Key id="key" kinds={kindsIn(state, view)} />
         <button type="button" popovertarget="key-all">
             Key
@@ -362,6 +368,61 @@ const Keys = ({ mod, keyName }: { mod: "ctrl" | "alt"; keyName: string }) => (
         {keyName}
     </kbd>
 );
+
+/**
+ * The command palette: a dialog that lists the actions available right now. The page script
+ * fills the list from the entries in the button bar, filters it as the modeler types, and runs
+ * the chosen entry by clicking its control.
+ */
+const Palette = () => (
+    <dialog id="palette" aria-label="Command palette">
+        <input
+            id="palette-filter"
+            role="combobox"
+            aria-controls="palette-list"
+            aria-expanded="true"
+            aria-label="Filter commands"
+            autocomplete="off"
+            placeholder="Type to filter, Enter to run"
+        />
+        <div id="palette-list" role="listbox" aria-label="Commands"></div>
+    </dialog>
+);
+
+/**
+ * The palette's entries, each with the control it runs, so that it sends the same HTMX request or
+ * follows the same link. They travel with the button bar, so they follow the State; an action
+ * whose button is disabled is left out.
+ */
+const PaletteEntries = ({ state }: { state: State }) => (
+    <ul id="palette-entries" hidden>
+        {paletteEntries(state).map(([label, runs]) => (
+            <li data-runs={runs}>{label}</li>
+        ))}
+    </ul>
+);
+
+function paletteEntries(state: State): [label: string, runs: string][] {
+    const failed = state.statements.find((s) => s.status === "failed");
+    const statementAction = (action: string) => `#status-line [hx-post="/statements/${failed?.id}/${action}"]`;
+    return [
+        ["Download", '[data-shortcut="download"]'],
+        ["Copy .puml", "[data-copy-puml]"],
+        ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
+        ["New", '[hx-post="/new"]'],
+        ["Time-based View", '[data-shortcut="time"]'],
+        ["Responsibility-based View", '[data-shortcut="responsibility"]'],
+        ["Fit", '[data-zoom="fit"]'],
+        ["100%", '[data-zoom="1"]'],
+        ["Show or hide the side panel", "#side-panel-toggle"],
+        ...(failed
+            ? ([
+                  [`Retry “${failed.text}”`, statementAction("retry")],
+                  [`Remove “${failed.text}”`, statementAction("remove")],
+              ] as [string, string][])
+            : []),
+    ];
+}
 
 /** A short message under the button bar; after New, "Model cleared" with Undo, fading out after a few seconds. */
 const Notice = ({ cleared = false, oob = false }: { cleared?: boolean; oob?: boolean }) => (
@@ -531,6 +592,12 @@ button.danger { color: var(--danger); margin-left: 16px; }
 #key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
 @supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }
 #key-all .key { flex-direction: column; gap: 8px; }
+#palette { width: min(480px, 90vw); margin: 15vh auto auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 32px rgb(0 0 0 / .18); }
+#palette::backdrop { background: rgb(0 0 0 / .15); }
+#palette-filter { width: 100%; font: inherit; padding: 10px 12px; border: none; border-bottom: 1px solid var(--line); outline: none; }
+#palette-list { max-height: 50vh; overflow: auto; margin: 0; padding: 4px; list-style: none; }
+#palette-list [role="option"] { padding: 6px 10px; border-radius: 4px; font-size: .875rem; cursor: pointer; }
+#palette-list [role="option"][aria-selected="true"] { background: color-mix(in srgb, var(--accent) 15%, transparent); }
 #notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .875rem; animation: vanish .3s ease-in 6s forwards; }
 @keyframes vanish { to { opacity: 0; visibility: hidden; } }
 #status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 1.75rem; margin-top: 6px; font-size: .875rem; }
