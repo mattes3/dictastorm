@@ -28,3 +28,53 @@ document.addEventListener(
     },
     true,
 );
+
+// Keyboard shortcuts, matched on `event.code` so that they work in any keyboard layout and
+// dictation language. Ctrl is ⌘ on a Mac, Alt is ⌥. Ctrl/⌘+1 and 2 are left to the browser's tabs.
+const isMac = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
+if (isMac) document.documentElement.classList.add("mac");
+
+const field = () => document.getElementById("statement");
+
+/** Runs the control marked with this shortcut, as a click would; a disabled one does nothing. */
+function run(name) {
+    const control = document.querySelector(`[data-shortcut="${name}"]`);
+    if (control && !control.disabled) control.click();
+}
+
+document.addEventListener("keydown", (event) => {
+    const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const plain = !event.shiftKey && !event.altKey;
+    if (mod && plain && event.code === "KeyZ") {
+        // With text in the field, Ctrl/⌘+Z keeps undoing the typing.
+        if (field()?.value) return;
+        event.preventDefault();
+        run("undo");
+    } else if (mod && plain && event.code === "KeyS") {
+        event.preventDefault();
+        run("download");
+    } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        const view = { Digit1: "time", Digit2: "responsibility" }[event.code];
+        if (!view) return;
+        // Also keeps ⌥1 and ⌥2 from typing a character into the field.
+        event.preventDefault();
+        run(view);
+    } else if (event.code === "Escape") {
+        // Closes the key, also when the focus is already back in the field.
+        document.getElementById("key-all")?.hidePopover?.();
+        field()?.focus();
+        return;
+    } else {
+        return;
+    }
+    field()?.focus();
+});
+
+// After every button and link the focus goes back to the field, so the next dictation lands there.
+document.addEventListener("click", (event) => {
+    if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
+});
+// A swap can remove the focused control, e.g. Undo in the button bar.
+document.addEventListener("htmx:after:swap", () => {
+    if (!document.activeElement || document.activeElement === document.body) field()?.focus();
+});

@@ -185,11 +185,20 @@ const Statements = ({ state }: { state: State }) => {
 /** The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the open View. New stands apart. */
 const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "true" : undefined}>
-        <a href={`/download?view=${view}`} download>
+        <a href={`/download?view=${view}`} download {...shortcut("download", "ctrl", "S")}>
             Download
+            <Keys mod="ctrl" keyName="S" />
         </a>
-        <button type="button" hx-post="/undo" hx-target="#statements" hx-swap="outerHTML" disabled={!canUndo(state)}>
+        <button
+            type="button"
+            hx-post="/undo"
+            hx-target="#statements"
+            hx-swap="outerHTML"
+            disabled={!canUndo(state)}
+            {...shortcut("undo", "ctrl", "Z")}
+        >
             Undo
+            <Keys mod="ctrl" keyName="Z" />
         </button>
         <Key id="key" kinds={kindsIn(state, view)} />
         <button type="button" popovertarget="key-all">
@@ -199,6 +208,24 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             New
         </button>
     </div>
+);
+
+/**
+ * Marks a control for the page script, which runs it on its shortcut unless it is disabled, so that
+ * the rules for when an action is possible stay on the server. Ctrl is ⌘ on a Mac, Alt is ⌥.
+ */
+const shortcut = (name: string, mod: "ctrl" | "alt", keyName: string) => ({
+    "data-shortcut": name,
+    "aria-keyshortcuts": mod === "ctrl" ? `Control+${keyName} Meta+${keyName}` : `Alt+${keyName}`,
+});
+
+/** A control's shortcut as shown on it; the page script shows the Mac symbols on a Mac. */
+const Keys = ({ mod, keyName }: { mod: "ctrl" | "alt"; keyName: string }) => (
+    <kbd>
+        <span class="pc">{mod === "ctrl" ? "Ctrl+" : "Alt+"}</span>
+        <span class="mac">{mod === "ctrl" ? "⌘" : "⌥"}</span>
+        {keyName}
+    </kbd>
 );
 
 /** A short message under the button bar; after New, "Model cleared" with Undo, fading out after a few seconds. */
@@ -221,6 +248,7 @@ const Tabs = ({ state, view, oob = false }: { state: State; view: View; oob?: bo
     const Tab = ({ value, children, empty = false }: { value: View; children: unknown; empty?: boolean }) => (
         <a
             href={`/?view=${value}`}
+            {...shortcut(value, "alt", value === "time" ? "1" : "2")}
             hx-get={`/main?view=${value}`}
             hx-target="#main"
             hx-swap="outerHTML"
@@ -229,6 +257,7 @@ const Tabs = ({ state, view, oob = false }: { state: State; view: View; oob?: bo
             class={empty ? "empty" : undefined}
         >
             {children}
+            <Keys mod="alt" keyName={value === "time" ? "1" : "2"} />
         </a>
     );
     return (
@@ -299,7 +328,7 @@ const Key = ({ id, kinds }: { id: string; kinds: ElementKind[] }) => (
 
 /** All eight kinds, opened by the Key button; Esc closes it. */
 const KeyPopover = () => (
-    <div id="key-all" popover>
+    <div id="key-all" popover="auto">
         <Key id="key-all-list" kinds={ALL_KINDS} />
     </div>
 );
@@ -377,11 +406,14 @@ button:hover:not(:disabled), #toolbar a:hover { border-color: var(--line); }
 button:disabled { color: var(--muted); opacity: .6; cursor: default; }
 button.danger { color: var(--danger); margin-left: 16px; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; font-size: .8rem; color: var(--muted); list-style: none; }
-#key { margin-left: auto; padding-right: 4px; }
+#key { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-right: 4px; flex-wrap: nowrap; overflow: hidden; }
+#key li { flex: none; }
 .key li { display: flex; align-items: center; gap: 6px; }
 .key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid var(--muted); }
 .key .sticky svg { width: 12px; height: 12px; }
-#key-all { margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
+#toolbar [popovertarget="key-all"] { anchor-name: --key-button; }
+#key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
+@supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }
 #key-all .key { flex-direction: column; gap: 8px; }
 #notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .875rem; animation: vanish .3s ease-in 6s forwards; }
 @keyframes vanish { to { opacity: 0; visibility: hidden; } }
@@ -403,6 +435,8 @@ button.danger { color: var(--danger); margin-left: 16px; }
 #statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
 #statements .actions { grid-column: 2; display: flex; gap: 6px; }
 #statements .actions button { border-color: var(--line); }
+kbd { margin-left: 6px; font: inherit; font-size: .75rem; color: var(--muted); }
+html:not(.mac) kbd .mac, html.mac kbd .pc { display: none; }
 .spin { transform-origin: 8px 8px; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 `;

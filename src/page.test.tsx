@@ -48,9 +48,9 @@ const withComponent = withModel(oneEvent, [{ op: "add_element", id: "cart", kind
 /** The opening tag of the first element with this id, e.g. `<main id="main" …>`. */
 const tagWithId = (html: string, id: string) => html.match(new RegExp(`<[a-z]+ id="${id}"[^>]*>`))?.[0] ?? "";
 
-/** The opening tag of the button with this label. */
+/** The opening tag of the button with this label (which may be followed by its shortcut). */
 const button = (html: string, label: string) =>
-    html.match(new RegExp(`<button((?!<button)[^>])*>${label}</button>`))?.[0] ?? "";
+    html.match(new RegExp(`<button((?!<button)[^>])*>${label}(?=<)`))?.[0] ?? "";
 
 describe("the open View", () => {
     test("comes from the request's own URL", () => {
@@ -372,5 +372,37 @@ describe("a Statement's status", () => {
                 ),
             );
         }
+    });
+});
+
+describe("keyboard shortcuts", () => {
+    const html = pageHtml(withComponent, "time", SVG);
+    /** The element the script runs for this shortcut, with its content. */
+    const target = (name: string) =>
+        html.match(new RegExp(`<(a|button) [^>]*data-shortcut="${name}"[^>]*>[\\s\\S]*?</\\1>`))?.[0] ?? "";
+
+    test("come with the page's script", () => {
+        expect(html).toMatch(/<script src="\/page\.js" defer[^>]*><\/script>/);
+    });
+
+    test("find Undo, Download and both Views, each showing its shortcut for every platform", () => {
+        const cases: [string, string, string, string][] = [
+            ["undo", "Undo", "Ctrl+", "⌘"],
+            ["download", "Download", "Ctrl+", "⌘"],
+            ["time", "Time-based", "Alt+", "⌥"],
+            ["responsibility", "Responsibility-based", "Alt+", "⌥"],
+        ];
+        for (const [name, label, pc, mac] of cases) {
+            const el = target(name);
+            expect(el).toContain(label);
+            expect(el).toMatch(new RegExp(`<kbd[^>]*>.*${pc.replace("+", "\\+")}.*${mac}`));
+            expect(el).toContain("aria-keyshortcuts=");
+        }
+    });
+
+    test("for Undo reads the same disabled state as the button", () => {
+        expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toMatch(
+            /data-shortcut="undo"[^>]*disabled|disabled[^>]*data-shortcut="undo"/,
+        );
     });
 });
