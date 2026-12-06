@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { ACTOR_ICON, generatePuml, KIND_COLORS, pumlFileName } from "./generator";
+import {
+    ACTOR_ICON,
+    generatePuml,
+    generateResponsibilityPuml,
+    KIND_COLORS,
+    pumlAliases,
+    pumlFileName,
+    responsibilityPumlAliases,
+} from "./generator";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 
 const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
@@ -467,6 +475,75 @@ describe("generator", () => {
         const c = generate(structuredClone(build(ticketBooking)), ["x"]);
         expect(a).toBe(b);
         expect(a).toBe(c);
+    });
+});
+
+describe("the aliases drawn for each Element", () => {
+    /** Every alias of the map is declared in the `.puml`. */
+    function expectDeclared(puml: string, aliases: Record<string, string[]>) {
+        for (const alias of Object.values(aliases).flat()) expect(puml).toMatch(new RegExp(` as ${alias}( |$)`, "m"));
+    }
+
+    describe("in the Time-based View", () => {
+        test("one alias per Element drawn once, and one per copy of an Actor or a System", () => {
+            const model = build([
+                ...ticketBooking,
+                { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+                { op: "add_link", from: "customer", to: "cancel" },
+                { op: "add_link", from: "cancel", to: "portal" },
+                { op: "add_link", from: "overview", to: "customer" },
+                { op: "add_element", id: "hs", kind: "hot_spot", label: "Refunds?", attachedTo: "portal" },
+            ]);
+            const aliases = pumlAliases(model);
+            expect(aliases).toEqual({
+                // Two copies issuing a Command, and one the Booking Overview feeds.
+                customer: ["e1_e2", "e1_e9", "e1_e8"],
+                book: ["e2"],
+                portal: ["e3_e2", "e3_e9"],
+                booked: ["e4"],
+                policy: ["e5"],
+                send: ["e6"],
+                mailer: ["e7_e6"],
+                overview: ["e8"],
+                cancel: ["e9"],
+                hs: ["e10"],
+            });
+            expectDeclared(generatePuml(model, []), aliases);
+        });
+
+        test("one alias per copy of a Component, and one for a Component no Command goes to", () => {
+            const model = build([
+                { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+                { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+                { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+                { op: "add_element", id: "seat", kind: "component", label: "Seat" },
+                { op: "add_link", from: "book", to: "ticket" },
+                { op: "add_link", from: "cancel", to: "ticket" },
+            ]);
+            const aliases = pumlAliases(model);
+            expect(aliases).toEqual({ book: ["e1"], cancel: ["e2"], ticket: ["e3_e1", "e3_e2"], seat: ["e4"] });
+            expectDeclared(generatePuml(model, []), aliases);
+        });
+    });
+
+    describe("in the Responsibility-based View", () => {
+        test("one alias per Component, Command and Domain Event drawn; other Elements are not drawn", () => {
+            const model = build([
+                { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+                { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+                { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+                { op: "add_element", id: "seat", kind: "component", label: "Seat" },
+                { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
+                { op: "add_element", id: "h", kind: "hot_spot", label: "Aggregate?", attachedTo: "ticket" },
+                { op: "add_element", id: "s", kind: "system", label: "Mail Service" },
+                { op: "add_link", from: "book", to: "ticket" },
+                { op: "add_link", from: "cancel", to: "ticket" },
+                { op: "add_link", from: "ticket", to: "booked", command: "book" },
+            ]);
+            const aliases = responsibilityPumlAliases(model);
+            expect(aliases).toEqual({ book: ["e1"], cancel: ["e2"], ticket: ["e3"], seat: ["e4"], booked: ["e5"] });
+            expectDeclared(generateResponsibilityPuml(model, []), aliases);
+        });
     });
 });
 

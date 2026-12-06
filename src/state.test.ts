@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { applyChanges, emptyModel } from "./model";
+import { applyChanges, type Element, emptyModel, type Model } from "./model";
 import {
     canUndo,
+    changedElements,
     complete,
     emptyState,
     fail,
@@ -175,5 +176,90 @@ describe("New", () => {
         const s = submit(startNew(twoProcessed()), "c");
         expect(canUndo(s)).toBe(false);
         expect(undo(s)).toBe(s);
+    });
+});
+
+describe("the Elements the last Statement changed", () => {
+    const el = (id: string, patch: Partial<Element> = {}): Element => ({
+        id,
+        kind: "command",
+        label: id,
+        role: null,
+        ...patch,
+    });
+    const model = (elements: Element[], links: Model["links"] = []): Model => ({ title: null, elements, links });
+
+    /** The State after one Statement turned `before` into `after`. */
+    function processed(before: Model, after: Model): State {
+        const s = { ...withStatements("x"), model: before };
+        const id = s.statements[0]!.id;
+        return complete(startProcessing(s, id), id, after, "summary");
+    }
+
+    test("lists the added Elements", () => {
+        const s = processed(model([el("A")]), model([el("A"), el("B"), el("C")]));
+        expect(changedElements(s)).toEqual(["B", "C"]);
+    });
+
+    test.each<[string, Partial<Element>, Partial<Element>]>([
+        ["its label", { label: "old" }, { label: "new" }],
+        ["its kind", { kind: "command" }, { kind: "policy" }],
+        ["its role", { role: null }, { role: "trigger" }],
+        ["the System or Component handling it", { handledBy: "S1" }, { handledBy: "S2" }],
+        [
+            "the Command it results from",
+            { kind: "domain_event", resultsFrom: "C1" },
+            { kind: "domain_event", resultsFrom: "C2" },
+        ],
+        [
+            "what a Hot Spot is attached to",
+            { kind: "hot_spot", attachedTo: null },
+            { kind: "hot_spot", attachedTo: "C1" },
+        ],
+        ["the System under Design marking", { kind: "system" }, { kind: "system", systemUnderDesign: true }],
+    ])("lists an Element if %s changed", (_, old, now) => {
+        const s = processed(model([el("A"), el("B", old)]), model([el("A"), el("B", now)]));
+        expect(changedElements(s)).toEqual(["B"]);
+    });
+
+    test("lists both ends of an added Link, in Model order", () => {
+        const elements = [el("A"), el("B"), el("C"), el("D")];
+        const s = processed(
+            model(elements, [{ from: "A", to: "B" }]),
+            model(elements, [
+                { from: "A", to: "B" },
+                { from: "D", to: "B" },
+            ]),
+        );
+        expect(changedElements(s)).toEqual(["B", "D"]);
+    });
+
+    test("lists both ends of a Link added for another Command", () => {
+        const elements = [el("R", { kind: "read_model" }), el("P", { kind: "actor" })];
+        const s = processed(
+            model(elements, [{ from: "R", to: "P", command: "C1" }]),
+            model(elements, [{ from: "R", to: "P", command: "C2" }]),
+        );
+        expect(changedElements(s)).toEqual(["R", "P"]);
+    });
+
+    test("lists nothing for a Statement that changed nothing", () => {
+        const before = model([el("A"), el("B")], [{ from: "A", to: "B" }]);
+        expect(changedElements(processed(before, before))).toEqual([]);
+    });
+
+    test("does not list removed Elements, nor the ends of removed Links", () => {
+        const s = processed(model([el("A"), el("B"), el("C")], [{ from: "A", to: "B" }]), model([el("A"), el("B")]));
+        expect(changedElements(s)).toEqual([]);
+    });
+
+    test("lists nothing before any Statement is processed", () => {
+        expect(changedElements(withStatements("a"))).toEqual([]);
+    });
+
+    test("is about the newest processed Statement only", () => {
+        const s = processNext(processNext(withStatements("a", "b"), "A"), "B");
+        expect(changedElements(s)).toEqual(["B"]);
+        expect(changedElements(undo(s))).toEqual(["A"]);
     });
 });

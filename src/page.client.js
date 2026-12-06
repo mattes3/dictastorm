@@ -128,6 +128,40 @@ document.addEventListener("htmx:after:swap", () => {
     scrolled = null;
 });
 
+// The Elements the last Statement changed are outlined. The diagram area names their aliases when a
+// processed Statement brought a new diagram. PlantUML marks each Element's group with
+// `data-qualified-name`, inside a box qualified with the box's alias (`box_triggers.e1`), so
+// only the last part counts. The outline is CSS only; the SVG's shapes stay as they are.
+function outlineChanged() {
+    const picture = document.getElementById("picture");
+    const aliases = picture?.dataset.outline;
+    // While htmx settles the swap, it puts back the groups' own attributes, which would drop the outline.
+    if (!aliases || picture.classList.contains("htmx-settling")) return;
+    delete picture.dataset.outline;
+    const wanted = new Set(aliases.split(" "));
+    for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
+        if (wanted.has(group.getAttribute("data-qualified-name").split(".").pop())) group.classList.add("outlined");
+    }
+}
+// Watches the page rather than an htmx event, so that it also catches the diagram swapped in out
+// of band, and the end of settling, when htmx takes away its class.
+new MutationObserver(outlineChanged).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["class"],
+});
+outlineChanged();
+
+// Submitting the next Statement clears the outline.
+document.addEventListener(
+    "submit",
+    (event) => {
+        if (!event.target.querySelector?.("#statement")) return;
+        for (const group of document.querySelectorAll("#picture .outlined")) group.classList.remove("outlined");
+    },
+    true,
+);
+
 // The side panel with the Statements. The modeler's choice to collapse or expand it is kept in
 // this browser. Without one, the CSS starts it collapsed on a narrow window. The choice lives on
 // <html>, so it survives switching Views, which replaces the panel.

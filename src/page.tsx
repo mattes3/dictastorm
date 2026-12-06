@@ -2,10 +2,18 @@
 // the server does the I/O (State, PlantUML) and passes the results in.
 
 import { raw } from "hono/html";
-import { generatePuml, generateResponsibilityPuml, KIND_COLORS, pumlFileName, SHAPE } from "./generator";
+import {
+    generatePuml,
+    generateResponsibilityPuml,
+    KIND_COLORS,
+    pumlAliases,
+    pumlFileName,
+    responsibilityPumlAliases,
+    SHAPE,
+} from "./generator";
 import type { ElementKind } from "./model";
 import { componentGroups } from "./responsibility";
-import { canUndo, hasWork, processedStatements, type State, type Statement } from "./state";
+import { canUndo, changedElements, hasWork, processedStatements, type State, type Statement } from "./state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -111,7 +119,8 @@ export const Main = ({ state, view, rendered, withToolbar = false }: Props & { w
  * The response to a Statement, polling, Retry, Remove, Undo and New: the Statements, and out of
  * band the status line, the button bar, the message line ("Model cleared" when `cleared`) and, only if the page
  * shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with it
- * its scroll position.
+ * its scroll position. With `outline`, a diagram sent along outlines the Elements the last
+ * Statement changed; Undo and New don't ask for it.
  */
 export const Fragment = ({
     state,
@@ -119,16 +128,25 @@ export const Fragment = ({
     sentKey,
     rendered,
     cleared = false,
-}: Props & { sentKey: string | null; cleared?: boolean }) => (
+    outline = false,
+}: Props & { sentKey: string | null; cleared?: boolean; outline?: boolean }) => (
     <>
         <Statements state={state} />
         <StatusLine state={state} oob />
         <Toolbar state={state} view={view} oob />
         <Notice cleared={cleared && canUndo(state)} oob />
         <Tabs state={state} view={view} oob />
-        {diagramKey(state, view) !== sentKey && <Picture state={state} view={view} rendered={rendered} oob />}
+        {diagramKey(state, view) !== sentKey && (
+            <Picture state={state} view={view} rendered={rendered} outline={outline} oob />
+        )}
     </>
 );
+
+/** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
+function outlineAliases(state: State, view: View): string[] {
+    const aliases = view === "responsibility" ? responsibilityPumlAliases(state.model) : pumlAliases(state.model);
+    return changedElements(state).flatMap((id) => aliases[id] ?? []);
+}
 
 /** The `.puml` of the View: what is rendered and downloaded. */
 export function viewPuml(state: State, view: View): string {
@@ -163,14 +181,25 @@ export function diagramKey(state: State, view: View): string {
 
 const isEmpty = (state: State) => state.model.elements.length === 0 && !state.model.title;
 
-/** The diagram, or the hint in its place, with its diagram key; left empty when rendering failed. */
-const Picture = ({ state, view, rendered, oob = false }: Props & { oob?: boolean }) => {
+/**
+ * The diagram, or the hint in its place, with its diagram key; left empty when rendering failed.
+ * With `outline`, it names the aliases the page script outlines.
+ */
+const Picture = ({
+    state,
+    view,
+    rendered,
+    outline = false,
+    oob = false,
+}: Props & { outline?: boolean; oob?: boolean }) => {
     const hint = diagramHint(state, view);
     const failed = !hint && rendered !== null && "error" in rendered;
+    const outlined = outline && !hint && !failed ? outlineAliases(state, view) : [];
     return (
         <div
             id="picture"
             data-diagram-key={failed ? "" : diagramKey(state, view)}
+            data-outline={outlined.length ? outlined.join(" ") : undefined}
             hx-swap-oob={oob ? "true" : undefined}
         >
             {hint ? (
@@ -616,6 +645,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #tabs .count { font-size: .75rem; font-weight: normal; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
 #diagram { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
+#diagram g.outlined { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
 #diagram .hint, #diagram .error { padding: 24px 24px 0; color: var(--muted); }
 #diagram .error { color: var(--danger); }
 #key-empty { padding: 16px 24px 24px; }
