@@ -32,6 +32,14 @@ _Avoid_: Start, input, entry point
 An Element with which the process ends: a Domain Event (the Outcome for other Systems), a Read Model (the Outcome for the user), or a Command that leaves the process, i.e. one sent to a System other than the System under Design, with no Domain Event coming back from it.
 _Avoid_: Result, end state, output
 
+**Time-based View**:
+The tab that shows the whole Model along the time line, from the Triggers on the left to the Outcomes on the right; Components are added to the Model here, by dictation.
+_Avoid_: Process view, whole view
+
+**Responsibility-based View**:
+The tab that shows each Component once, with the Commands it handles on the left and the Domain Events resulting from them on the right, drawn as PlantUML.
+_Avoid_: Design view, component view, aggregate view
+
 ### Element kinds
 
 **Domain Event**:

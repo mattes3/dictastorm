@@ -30,6 +30,7 @@ bun run typecheck
 - `src/generator.ts`: Model → self-contained `.puml` (boxes, System and Actor copies, colors).
 - `src/claude.ts`: the instructions and the Claude call (structured outputs, prompt caching, refusal fallbacks).
 - `src/summary.ts`: the check on Claude's one-line summary.
+- `src/responsibility.ts`: the Responsibility-based View's grouping by Component; `generateResponsibilityPuml` in `src/generator.ts` draws it.
 - `src/state.ts`: Statements, queue order, Undo snapshots (pure functions).
 - `src/app.ts`: the queue worker: Claude → validate (one retry) → apply → render.
 - `src/plantuml.ts`, `src/store.ts`, `src/server.ts`: PlantUML server, JSON persistence, HTTP + HTMX page.
