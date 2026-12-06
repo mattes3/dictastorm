@@ -22,3 +22,17 @@ Dictastorm turns dictated Statements into an event storming Model, drawn with Pl
 ## Done means
 
 `bun run check` passes (Biome format + lint with fixes, `tsc`, `bun test`). Commit messages follow Conventional Commits with a code-map scope, e.g. `feat(generator): …`, and say why in the body; the pull request names the issue it closes (`Closes #12`).
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `mattes3/dictastorm`, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
