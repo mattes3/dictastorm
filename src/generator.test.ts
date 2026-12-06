@@ -321,6 +321,43 @@ describe("generator", () => {
     expect(puml).toContain(`${aliasOf(puml, "What is the System under Design called?")} .. ${sud}`);
   });
 
+  describe("Components", () => {
+    const model = build([
+      { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+      { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+      { op: "add_element", id: "seat", kind: "component", label: "Seat" },
+      { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
+      { op: "add_element", id: "h", kind: "hot_spot", label: "Is Ticket an Aggregate?", attachedTo: "ticket" },
+      { op: "add_link", from: "book", to: "ticket" },
+      { op: "add_link", from: "cancel", to: "ticket" },
+      { op: "add_link", from: "ticket", to: "booked", command: "book" },
+    ]);
+    const puml = generate(model, []);
+
+    test("a Component is drawn once per Command that goes to it, between the Command and its Domain Events", () => {
+      const copies = aliasesOf(puml, "Ticket", "component");
+      expect(copies).toHaveLength(2);
+      expect(puml).toContain(`${aliasOf(puml, "Book Ticket")} --> ${copies[0]}`);
+      expect(puml).toContain(`${copies[0]} --> ${aliasOf(puml, "Ticket Booked")}`);
+      expect(puml).toContain(`${aliasOf(puml, "Cancel Ticket")} --> ${copies[1]}`);
+    });
+
+    test("a Component no Command goes to is drawn once, and a Hot Spot goes to the first copy", () => {
+      expect(aliasesOf(puml, "Seat", "component")).toHaveLength(1);
+      const [first] = aliasesOf(puml, "Ticket", "component");
+      expect(puml).toContain(`${aliasOf(puml, "Is Ticket an Aggregate?")} .. ${first}`);
+    });
+
+    test("a Component sticky is wide and yellow", () => {
+      const [, color] = KIND_COLORS.component;
+      expect(puml).toMatch(new RegExp(`skinparam rectangle<<component>> \\{\\s*BackgroundColor ${color}`));
+      const width = (st: string) => Number(puml.match(new RegExp(`\\.${st} \\{\\s*MinimumWidth (\\d+)`))![1]);
+      expect(width("component")).toBe(width("system"));
+      expect(width("component")).toBeGreaterThan(width("command"));
+    });
+  });
+
   test("every Element kind gets its color and the styling is self-contained", () => {
     const puml = generate(build(ticketBooking), []);
     for (const [stereotype, color] of Object.values(KIND_COLORS)) {
@@ -352,6 +389,7 @@ describe("generator", () => {
       { op: "add_element", id: "r", kind: "read_model", label: "Booking Overview" },
       { op: "add_element", id: "a", kind: "actor", label: "Customer" },
       { op: "add_element", id: "h", kind: "hot_spot", label: "Who can cancel?" },
+      { op: "add_element", id: "k", kind: "component", label: "Ticket" },
     ];
     const puml = generatePuml(build(shapes), []);
     const width = (st: string) => Number(puml.match(new RegExp(`\\.${st} \\{\\s*MinimumWidth (\\d+)`))![1]);
@@ -366,7 +404,7 @@ describe("generator", () => {
 
     test("a System and a Policy are wider than high, all others square", () => {
       const square = ["command", "event", "readmodel", "actor", "hotspot"];
-      for (const wide of ["system", "policy"]) {
+      for (const wide of ["system", "policy", "component"]) {
         for (const st of square) {
           expect(width(wide)).toBeGreaterThan(width(st));
           expect(lineCount(wide)).toBeLessThan(lineCount(st));
@@ -393,7 +431,7 @@ describe("generator", () => {
       const lines = shownLabels(puml, "actor")[0]!.split("\\n");
       expect(lines[lines.indexOf("Customer") - 1]).toBe(ACTOR_ICON);
       expect(ACTOR_ICON).toContain("<&person>");
-      for (const st of ["command", "event", "readmodel", "hotspot", "system", "policy"]) {
+      for (const st of ["command", "event", "readmodel", "hotspot", "system", "policy", "component"]) {
         expect(shownLabels(puml, st)[0]).not.toContain("<&");
       }
     });

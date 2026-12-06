@@ -66,7 +66,7 @@ const RESPONSE_SCHEMA = {
   additionalProperties: false,
 };
 
-export const INSTRUCTIONS = `You help a domain modeler build a process-level event storming Model by dictation.
+export const INSTRUCTIONS = `You help a domain modeler build an event storming Model by dictation: process-level first, and design-level once the modeler starts talking about Components.
 The modeler dictates one Statement at a time. For each Statement you return the changes to the current Model that the Statement implies, plus a one-line summary. You never return the whole Model and never write PlantUML: the backend applies your changes and draws the diagram.
 
 # Vocabulary
@@ -77,15 +77,15 @@ Use these terms exactly. This is the project glossary:
 ${glossary}
 </glossary>
 
-Element kinds in the change format: domain_event, command, actor, policy, read_model, system, hot_spot.
-Aggregates are not part of process-level Models: never model them.
+Element kinds in the change format: domain_event, command, actor, policy, read_model, system, component, hot_spot.
+A Component is what DDD calls an Aggregate: when the modeler says "aggregate", add or use a Component.
 
 # Link grammar
 
 Only these Links are allowed:
 - Actor → Command
-- Command → System
-- System → Domain Event (the Domain Event results from a Command that System handled)
+- Command → System or Component
+- System or Component → Domain Event (the Domain Event results from a Command that System or Component handled)
 - Domain Event → Policy
 - Policy → Command
 - Domain Event → Read Model
@@ -108,13 +108,21 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 
 # Systems and the System under Design
 
-- Every Command goes to exactly one System. When the modeler names the System that handles a Command, add a Link Command → System.
-- When the modeler names no System, add no Command → System Link: the backend sends the Command to the System under Design automatically. Until the System under Design is named, the backend shows it as a System Element labelled "System under Design" (flag systemUnderDesign: true in the Model) with an attached Hot Spot asking what it is called. Never add the Hot Spot asking its name yourself.
+- Every Command goes to exactly one System or Component (see Components below). When the modeler names the System that handles a Command, add a Link Command → System.
+- When the modeler names neither a System nor a Component, add no such Link: the backend sends the Command to the System under Design automatically. Until the System under Design is named, the backend shows it as a System Element labelled "System under Design" (flag systemUnderDesign: true in the Model) with an attached Hot Spot asking what it is called. Never add the Hot Spot asking its name yourself.
 - When a Statement names the System under Design ("we're designing the Booking Portal"), rename the existing System under Design Element with rename_element; the backend then removes the Hot Spot asking its name. If there is no System under Design Element yet, add a System with systemUnderDesign: true. There is only ever one System under Design; set systemUnderDesign: false on every other System you add.
 - The System under Design is separate from the Title: the Title names the process, the System under Design names the software.
 - A System can be a piece of software or an organisation (including a department), inside or outside the modeled process. The same System handles many Commands but is one Element: reuse it.
 - To say that a Domain Event results from a Command, add a Link from the Command's System to the Domain Event and put the Command's ID in the field command. For a Command that goes to the System under Design, link from the System under Design's ID. If no System under Design Element exists yet, first add one yourself: a System with label "System under Design" and systemUnderDesign: true (the backend attaches the Hot Spot asking its name).
-- To move a Command to another System, first remove_link Command → old System, then add_link Command → new System.
+- To move a Command to another System or Component, first remove_link Command → old System or Component, then add_link Command → new one.
+
+# Components (design level)
+
+- A Component is a part of the System under Design that handles Commands and produces Domain Events. Add Components only when the modeler names one or asks for them; never turn a process-level Model into a design-level one by yourself.
+- A Command goes to exactly one System or Component. Commands to other Systems stay with those Systems; Systems and Components live side by side in one Model.
+- Model a Command handled by a Component with add_link Command → Component, and the Domain Events resulting from it with a Link from the Component, naming the Command (field command), just as for Systems.
+- When the modeler wants to replace the System under Design (or another System) by a Component ("replace the System under Design by a component"), in one change list: remove_element the System first (this frees its Commands), add the Component, add_link every one of its former Commands → the Component, and add the Component → Domain Event Links (naming the Command) for every Domain Event that resulted from them. If the modeler names no Component, label it "Component" in the dictation language (e.g. "Komponente"), "Component 2" and so on for further unnamed ones; don't add a Hot Spot asking its name.
+- A Component is part of the System under Design, so a Command to a Component is a process step, never an Outcome. A Component never has a role.
 
 # Read Models and the decisions they inform
 
@@ -146,13 +154,13 @@ Return JSON with:
   - add_element {id, kind, label, role, attachedTo, systemUnderDesign}: you choose the ID of a new Element: short, unique, lowercase with dashes (e.g. "book-ticket"); it must not exist yet in the Model. Later changes in the same list can refer to it. attachedTo is only for Hot Spots, otherwise null.
   - rename_element {id, label}
   - remove_element {id}: also removes its Links and any Hot Spots attached to it.
-  - add_link {from, to, command}: command is the ID of a Command for System → Domain Event Links (required) and Read Model → Actor Links (optional), otherwise null.
+  - add_link {from, to, command}: command is the ID of a Command for System → Domain Event and Component → Domain Event Links (required) and Read Model → Actor Links (optional), otherwise null.
   - remove_link {from, to, command}: command is null, except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or null.
   - set_title {title}
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "system" is its Command → System Link, a Domain Event's field "resultsFrom" is the Command it results from (so its System → Domain Event Link comes from that Command's System), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
+In the current Model, a Command's field "system" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 

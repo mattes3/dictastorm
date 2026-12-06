@@ -16,7 +16,7 @@ The user models domains with **event storming**. This web app lets them dictate 
 
 ## 3. Vocabulary
 
-Read `GLOSSARY.md` before anything else. It defines every domain term this spec uses (Statement, Model, Title, Element, Link, Trigger, Outcome, System under Design and the Element kinds, with their sticky-note colors) and the words to avoid. Use its terms exactly, in code as well as in prose. Aggregates are not part of process-level Models.
+Read `GLOSSARY.md` before anything else. It defines every domain term this spec uses (Statement, Model, Title, Element, Link, Trigger, Outcome, System under Design and the Element kinds, with their sticky-note colors) and the words to avoid. Use its terms exactly, in code as well as in prose. A Component (DDD: Aggregate) makes a Model design-level; Systems and Components live side by side in one Model.
 
 ## 4. Domain rules
 
@@ -25,8 +25,8 @@ Read `GLOSSARY.md` before anything else. It defines every domain term this spec 
 Only these Links are allowed:
 
 - Actor → Command
-- Command → System
-- System → Domain Event (the Domain Event results from a Command that System handled)
+- Command → System or Component
+- System or Component → Domain Event (the Domain Event results from a Command that System or Component handled)
 - Domain Event → Policy
 - Policy → Command
 - Domain Event → Read Model
@@ -51,7 +51,15 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 - The System under Design is separate from the Title: the Title names the process, the System under Design names the software.
 - **(default)** The System under Design Element is created with the first Command that needs it, not up front.
 
-### 4.4 Triggers and Outcomes
+### 4.4 Components (design level)
+
+- The modeler models with Systems first. Later they can bring in Components: a dictated "aggregate" means a Component.
+- Every Command goes to exactly one System **or** Component.
+- The modeler can replace the System under Design (or another System) by a Component, unnamed if they give no name: its Commands then go to the Component, and the Domain Events result from the Component. An unnamed Component is labelled "Component" in the dictation language and gets no Hot Spot asking its name.
+- A Component is part of the System under Design: a Command to a Component is never an Outcome, and a Component never has a role.
+- Claude adds Components only when the modeler names one or asks for them. There is no switch between process level and design level.
+
+### 4.5 Triggers and Outcomes
 
 - Claude marks them **explicitly**, based on what the user says ("this starts when…", "…and then we're done"). They are not derived from the Links. The user can correct the marking by dictating.
 - **A Trigger is** one of:
@@ -96,13 +104,13 @@ The names below are a suggestion. The invariants are not optional.
 
 - The Model has a Title, Elements and Links.
 - Each Element has: a stable ID, a kind, a label, a role (`trigger`, `outcome` or none), and for a Hot Spot an optional ID of the Element it is attached to.
-- Each Command records its System. Each Domain Event that comes from a Command records that Command. This is needed so §7.3 can draw the right System copy between a Command and its Domain Events.
+- Each Command records its System or Component. Each Domain Event that comes from a Command records that Command. This is needed so §7.3 can draw the right System copy between a Command and its Domain Events.
 - No two Elements of the same kind share a label (case ignored; Hot Spots excepted): adding or renaming to an existing label is rejected, so a thing such as an Actor is always one Element.
 - A Read Model → Actor Link may record the Command the Actor issues based on that information; the Actor must issue that Command. Adding a Link that names a Command drops the same Link naming none; adding one naming none while one naming a Command exists is rejected. One Read Model can inform several Commands of the same Actor (one Link each). Removing the Command, or the Actor → Command Link, removes the Read Model → Actor Links naming it. This is needed so §7.3 can draw the right Actor copy.
 - Claude assigns IDs for new Elements within a change list, so later changes in the same list can refer to them. The backend rejects duplicate IDs.
 - Change operations: add Element, rename Element, remove Element, add Link, remove Link, set role (`trigger`, `outcome` or none), set Title.
   - **(default)** Removing an Element also removes its Links and any Hot Spots attached to it.
-- The backend checks every change against §4: the Link grammar, a single System per Command, and the kinds allowed for Triggers and Outcomes.
+- The backend checks every change against §4: the Link grammar, a single System or Component per Command, and the kinds allowed for Triggers and Outcomes.
   - **(default)** If validation fails, the backend asks Claude once more and includes the validation error. If that also fails, the Statement is marked failed (§6.4).
 
 ### 5.5 Calling Claude
@@ -119,7 +127,8 @@ The names below are a suggestion. The invariants are not optional.
   - the vocabulary (`GLOSSARY.md`),
   - the inference rules (§4.2),
   - the System under Design rules (§4.3),
-  - the Trigger and Outcome rules (§4.4),
+  - the Component rules (§4.4),
+  - the Trigger and Outcome rules (§4.5),
   - the change format.
 
 ### 5.6 Persistence
@@ -182,7 +191,7 @@ The names below are a suggestion. The invariants are not optional.
 - PlantUML's automatic layout places the Elements along the Links.
 - Draw the Links as arrows.
 - Draw each Hot Spot with a dashed line to the Element it is attached to, or leave it free when it has none.
-- Colors as given for each Element kind in `GLOSSARY.md`. A System sticky and a Policy sticky are wider than high; all other stickies are square, each kind with one fixed width. A System sticky has a large font and an Actor sticky a small one, with a person icon above the name; rotating Hot Spots is optional.
+- Colors as given for each Element kind in `GLOSSARY.md`. A System sticky, a Component sticky and a Policy sticky are wider than high; all other stickies are square, each kind with one fixed width. A System sticky and a Component sticky have a large font and an Actor sticky a small one, with a person icon above the name; rotating Hot Spots is optional.
 
 ### 7.2 Boxes
 
@@ -199,7 +208,8 @@ The names below are a suggestion. The invariants are not optional.
 - Each copy sits between its Command and the Domain Events that result from that Command.
 - The System copy for an **Outcome Command** goes inside the **Outcomes box**, next to that Command.
 - **(default)** The System copy for a Trigger Command sits in the process area, as the first step after the Triggers box.
-- Apart from the System and Actor copies, **every Element appears exactly once**.
+- **A Component is drawn the same way:** once per Command that goes to it, between that Command and its Domain Events; a Component no Command goes to is drawn once.
+- Apart from the System, Component and Actor copies, **every Element appears exactly once**.
 
 ### 7.4 Drawing Actors
 
@@ -219,6 +229,6 @@ The names below are a suggestion. The invariants are not optional.
 ## 9. Out of scope for v1
 
 - Microphone or speech recognition in the browser.
-- Big Picture and design-level event storming (Aggregates).
+- Big Picture event storming, and design-level details beyond Components (e.g. invariants, value objects).
 - Several Models at once, users, login, and any access from outside `localhost`.
 - SVG or PNG download.

@@ -635,3 +635,105 @@ describe("applying changes", () => {
     expect(() => apply(bookingModel(), [{ op: "remove_element", id: "nope" }])).toThrow(/change 1/);
   });
 });
+
+describe("Components", () => {
+  test("a Command can go to a Component, and Domain Events result from it", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+      { op: "add_element", id: "booked", kind: "domain_event", label: "Ticket Booked" },
+      { op: "add_link", from: "book", to: "ticket" },
+      { op: "add_link", from: "ticket", to: "booked", command: "book" },
+    ]);
+    expect(el(m, "book")?.system).toBe("ticket");
+    expect(el(m, "booked")?.resultsFrom).toBe("book");
+    // A Command going to a Component needs no System under Design.
+    expect(m.elements.some((e) => e.systemUnderDesign)).toBe(false);
+  });
+
+  test("Commands to Systems and Commands to Components live side by side", () => {
+    const m = apply(bookingModel(), [
+      { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+      { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+      { op: "add_link", from: "cancel", to: "ticket" },
+    ]);
+    expect(el(m, "book")?.system).toBe("portal");
+    expect(el(m, "cancel")?.system).toBe("ticket");
+  });
+
+  test("a Command goes to exactly one System or Component", () => {
+    expect(() =>
+      apply(bookingModel(), [
+        { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+        { op: "add_link", from: "book", to: "ticket" },
+      ]),
+    ).toThrow(/already goes to/);
+  });
+
+  test("a Component → Domain Event Link names a Command that goes to that Component", () => {
+    expect(() =>
+      apply(bookingModel(), [
+        { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+        { op: "add_element", id: "seat", kind: "component", label: "Seat" },
+        { op: "add_link", from: "ticket", to: "booked", command: "book" },
+      ]),
+    ).toThrow(/goes to/);
+  });
+
+  test("the System under Design can be replaced by an unnamed Component", () => {
+    const m0 = apply(emptyModel(), [
+      { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+    ]);
+    const sud = m0.elements.find((e) => e.systemUnderDesign)!;
+    const m = apply(m0, [
+      { op: "remove_element", id: sud.id },
+      { op: "add_element", id: "comp", kind: "component", label: "Component" },
+      { op: "add_link", from: "book", to: "comp" },
+      { op: "add_link", from: "cancel", to: "comp" },
+    ]);
+    expect(m.elements.some((e) => e.systemUnderDesign)).toBe(false);
+    expect(m.elements.some((e) => e.asksSystemUnderDesignName)).toBe(false);
+    expect(el(m, "book")?.system).toBe("comp");
+    expect(el(m, "cancel")?.system).toBe("comp");
+  });
+
+  test("removing a Component sends its Commands to the System under Design", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+      { op: "add_link", from: "book", to: "ticket" },
+    ]);
+    const after = apply(m, [{ op: "remove_element", id: "ticket" }]);
+    expect(after.elements.find((e) => e.id === el(after, "book")?.system)?.systemUnderDesign).toBe(true);
+  });
+
+  test("remove link Command → Component", () => {
+    const m = apply(emptyModel(), [
+      { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+      { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+      { op: "add_link", from: "book", to: "ticket" },
+      { op: "remove_link", from: "book", to: "ticket" },
+    ]);
+    expect(el(m, "book")?.system).not.toBe("ticket");
+  });
+
+  test("a Component is part of the System under Design, so a Command to it is never an Outcome", () => {
+    expect(() =>
+      apply(emptyModel(), [
+        { op: "add_element", id: "book", kind: "command", label: "Book Ticket", role: "outcome" },
+        { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+        { op: "add_link", from: "book", to: "ticket" },
+      ]),
+    ).toThrow(/Component/);
+  });
+
+  test("a Component cannot have a role or be the System under Design", () => {
+    expect(() =>
+      apply(emptyModel(), [{ op: "add_element", id: "t", kind: "component", label: "Ticket", role: "trigger" }]),
+    ).toThrow(ValidationError);
+    expect(() =>
+      apply(emptyModel(), [{ op: "add_element", id: "t", kind: "component", label: "Ticket", systemUnderDesign: true }]),
+    ).toThrow(/only a System/);
+  });
+});

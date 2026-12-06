@@ -1,6 +1,6 @@
 # Voice-Based Process Modeler
 
-Turns dictated sentences, one at a time, into a growing process-level event storming model that can be downloaded as PlantUML source.
+Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source.
 
 ## Language
 
@@ -17,11 +17,11 @@ The Model's name, set by Claude from the Statements and changeable by dictation.
 _Avoid_: Name, heading
 
 **Element**:
-One sticky note in the Model, of exactly one kind: Domain Event, Command, Actor, Policy, Read Model, System or Hot Spot.
+One sticky note in the Model, of exactly one kind: Domain Event, Command, Actor, Policy, Read Model, System, Component or Hot Spot.
 _Avoid_: Sticky, node, shape
 
 **Link**:
-A directed connection between two Elements that follows the event storming grammar (Actor → Command → System → Domain Event → Policy → Command; Domain Event → Read Model → Actor).
+A directed connection between two Elements that follows the event storming grammar (Actor → Command → System or Component → Domain Event → Policy → Command; Domain Event → Read Model → Actor).
 _Avoid_: Arrow, edge, relation
 
 **Trigger**:
@@ -39,7 +39,7 @@ Something that happened in the domain that a domain expert cares about, phrased 
 _Avoid_: Event (alone), fact, timer, time trigger
 
 **Command**:
-A decision or intention to do something, always addressed to a System (blue).
+A decision or intention to do something, always addressed to one System or Component (blue).
 _Avoid_: Action, request
 
 **Actor**:
@@ -62,12 +62,10 @@ _Avoid_: External System, third party, Aggregate
 The one System the Model is about; every Command whose System is not named goes to it.
 _Avoid_: Our system, main system, the app
 
+**Component**:
+A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. In DDD terms an Aggregate: a dictated "aggregate" means a Component.
+_Avoid_: Aggregate (in code and prose), entity, object, module
+
 **Hot Spot**:
 An open question, conflict or problem attached to the Model (red/magenta).
 _Avoid_: Issue, problem, todo
-
-### Not used in process-level Models
-
-**Aggregate**:
-The thing that accepts or rejects a Command and produces Domain Events; it belongs to design-level Models, which come later.
-_Avoid_: Entity, object

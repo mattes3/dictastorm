@@ -72,6 +72,7 @@ const KEY_ENTRIES: [ElementKind, string][] = [
   ["read_model", "Read Model"],
   ["command", "Command"],
   ["system", "System"],
+  ["component", "Component"],
   ["domain_event", "Domain Event"],
   ["policy", "Policy"],
   ["hot_spot", "Hot Spot"],

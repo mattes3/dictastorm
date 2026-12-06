@@ -2,7 +2,7 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
-import type { Element, ElementKind, Link, Model } from "./model";
+import { isHandler, type Element, type ElementKind, type Link, type Model } from "./model";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
@@ -12,6 +12,7 @@ export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, colo
   policy: ["policy", "#D7B8F3"],
   read_model: ["readmodel", "#B5E3A1"],
   system: ["system", "#FADADD"],
+  component: ["component", "#FFE066"],
   hot_spot: ["hotspot", "#E0218A"],
 };
 
@@ -22,11 +23,12 @@ const FONT_SIZE: Record<ElementKind, number> = {
   policy: 13,
   read_model: 13,
   system: 16,
+  component: 16,
   hot_spot: 12,
 };
 
 /**
- * Sticky size per Element kind: a System and a Policy are wider than high, all others
+ * Sticky size per Element kind: a System, a Component and a Policy are wider than high, all others
  * square, as on an event storming wall. PlantUML can fix a width but not a height, so a
  * label is wrapped here and padded with blank lines to `lines` lines; only a label too
  * long for that grows. A smaller font needs more lines for the same height.
@@ -38,6 +40,7 @@ export const SHAPE: Record<ElementKind, { width: number; lines: number }> = {
   policy: { width: 200, lines: 3 },
   read_model: { width: 96, lines: 6 },
   system: { width: 200, lines: 3 },
+  component: { width: 200, lines: 3 },
   hot_spot: { width: 96, lines: 7 },
 };
 
@@ -100,9 +103,10 @@ export function generatePuml(model: Model, statements: string[]): string {
   const byId = new Map(elements.map((e) => [e.id, e]));
 
   const nodes: Node[] = [];
-  /** System copy alias per Command ID. */
+  // A Component is drawn like a System: once per Command that goes to it.
+  /** System or Component copy alias per Command ID. */
   const systemCopyFor = new Map<string, string>();
-  /** The first drawn node per System ID, for attaching Hot Spots. */
+  /** The first drawn node per System or Component ID, for attaching Hot Spots. */
   const firstSystemNode = new Map<string, string>();
   /** Actor copy alias per Actor ID and Command ID. */
   const actorCopyFor = new Map<string, string>();
@@ -111,7 +115,7 @@ export function generatePuml(model: Model, statements: string[]): string {
   const actorNodes = new Map<string, string[]>();
 
   for (const e of elements) {
-    if (e.kind === "system" || e.kind === "actor") continue;
+    if (isHandler(e.kind) || e.kind === "actor") continue;
     if (e.kind === "command") {
       // An Actor is drawn once per Command they issue, right before it, as on a real
       // event storming wall: each decision gets its own sticky.
@@ -128,16 +132,16 @@ export function generatePuml(model: Model, statements: string[]): string {
     }
     nodes.push({ alias: alias(e), element: e, area: areaOf(e) });
     if (e.kind === "command" && e.system && byId.has(e.system)) {
-      const system = byId.get(e.system)!;
-      const copy = `${alias(system)}_${alias(e)}`;
+      const handler = byId.get(e.system)!;
+      const copy = `${alias(handler)}_${alias(e)}`;
       systemCopyFor.set(e.id, copy);
-      if (!firstSystemNode.has(system.id)) firstSystemNode.set(system.id, copy);
+      if (!firstSystemNode.has(handler.id)) firstSystemNode.set(handler.id, copy);
       // The copy for an Outcome Command goes in the Outcomes box; all others in the process area.
-      nodes.push({ alias: copy, element: system, area: e.role === "outcome" ? "outcomes" : "process" });
+      nodes.push({ alias: copy, element: handler, area: e.role === "outcome" ? "outcomes" : "process" });
     }
   }
   for (const e of elements) {
-    if (e.kind === "system" && !firstSystemNode.has(e.id)) {
+    if (isHandler(e.kind) && !firstSystemNode.has(e.id)) {
       firstSystemNode.set(e.id, alias(e));
       nodes.push({ alias: alias(e), element: e, area: "process" });
     }
@@ -229,7 +233,7 @@ export function generatePuml(model: Model, statements: string[]): string {
     const target = byId.get(e.attachedTo);
     if (!target) continue;
     const targetAlias =
-      target.kind === "system"
+      isHandler(target.kind)
         ? firstSystemNode.get(target.id)!
         : target.kind === "actor"
           ? actorNodes.get(target.id)![0]!

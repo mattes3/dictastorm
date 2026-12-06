@@ -1,4 +1,4 @@
-// The process-level event storming Model and the changes Claude proposes to it.
+// The event storming Model (process level, with Components for design level) and the changes Claude proposes to it.
 // Terms follow GLOSSARY.md.
 
 export const ELEMENT_KINDS = [
@@ -8,6 +8,7 @@ export const ELEMENT_KINDS = [
   "policy",
   "read_model",
   "system",
+  "component",
   "hot_spot",
 ] as const;
 export type ElementKind = (typeof ELEMENT_KINDS)[number];
@@ -21,7 +22,7 @@ export interface Element {
   role: Role;
   /** Hot Spot only: the Element it is attached to; absent or null when free-floating. */
   attachedTo?: string | null;
-  /** Command only: the one System that handles it. */
+  /** Command only: the one System or Component that handles it. */
   system?: string | null;
   /** Domain Event only: the Command it results from. */
   resultsFrom?: string | null;
@@ -32,9 +33,9 @@ export interface Element {
 }
 
 /**
- * A Link that is stored as such. The Links Command → System and System → Domain Event
- * are not stored here: they are recorded on the Command (`system`) and the Domain
- * Event (`resultsFrom`), because the generator needs to know which Command a
+ * A Link that is stored as such. The Links Command → System/Component and
+ * System/Component → Domain Event are not stored here: they are recorded on the
+ * Command (`system`) and the Domain Event (`resultsFrom`), because the generator needs to know which Command a
  * Domain Event results from (SPEC §5.4, §7.3).
  */
 export interface Link {
@@ -91,8 +92,12 @@ const PLAIN_LINKS: ReadonlyArray<readonly [ElementKind, ElementKind]> = [
   ["read_model", "actor"],
 ];
 
+/** The kinds that handle a Command and produce its Domain Events. */
+export const HANDLER_KINDS: ReadonlyArray<ElementKind> = ["system", "component"];
+export const isHandler = (kind: ElementKind) => HANDLER_KINDS.includes(kind);
+
 const ALLOWED_LINKS_TEXT =
-  "Actor → Command, Command → System, System → Domain Event, Domain Event → Policy, " +
+  "Actor → Command, Command → System or Component, System or Component → Domain Event, Domain Event → Policy, " +
   "Policy → Command, Domain Event → Read Model, Read Model → Actor";
 
 const ROLE_KINDS: Record<"trigger" | "outcome", ReadonlyArray<ElementKind>> = {
@@ -215,10 +220,10 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
   const from = find(m, fromId);
   const to = find(m, toId);
 
-  if (from.kind === "command" && to.kind === "system") {
+  if (from.kind === "command" && isHandler(to.kind)) {
     if (from.system && from.system !== to.id) {
       throw new ValidationError(
-        `Command "${from.id}" already goes to System "${from.system}"; every Command goes to exactly one System, ` +
+        `Command "${from.id}" already goes to "${from.system}"; every Command goes to exactly one System or Component, ` +
           "so remove that Link first",
       );
     }
@@ -226,16 +231,17 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     return;
   }
 
-  if (from.kind === "system" && to.kind === "domain_event") {
+  if (isHandler(from.kind) && to.kind === "domain_event") {
+    const handler = kindName(from.kind);
     if (!commandId) {
       throw new ValidationError(
-        "a Link System → Domain Event must name the Command (field `command`) that the System handled",
+        `a Link ${handler} → Domain Event must name the Command (field \`command\`) that the ${handler} handled`,
       );
     }
     const command = find(m, commandId);
     if (command.kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
     if (command.system && command.system !== from.id) {
-      throw new ValidationError(`Command "${commandId}" goes to System "${command.system}", not to "${from.id}"`);
+      throw new ValidationError(`Command "${commandId}" goes to "${command.system}", not to "${from.id}"`);
     }
     if (to.resultsFrom && to.resultsFrom !== command.id) {
       throw new ValidationError(
@@ -256,7 +262,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
   if (commandId) {
     if (from.kind !== "read_model" || to.kind !== "actor") {
       throw new ValidationError(
-        "only Links System → Domain Event and Read Model → Actor name a Command; use command null for this one",
+        "only Links System/Component → Domain Event and Read Model → Actor name a Command; use command null for this one",
       );
     }
     if (find(m, commandId).kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
@@ -287,12 +293,12 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
   const from = find(m, fromId);
   const to = find(m, toId);
 
-  if (from.kind === "command" && to.kind === "system") {
-    if (from.system !== to.id) throw new ValidationError(`Command "${fromId}" does not go to System "${toId}"`);
+  if (from.kind === "command" && isHandler(to.kind)) {
+    if (from.system !== to.id) throw new ValidationError(`Command "${fromId}" does not go to "${toId}"`);
     from.system = null;
     return;
   }
-  if (from.kind === "system" && to.kind === "domain_event") {
+  if (isHandler(from.kind) && to.kind === "domain_event") {
     const command = to.resultsFrom ? m.elements.find((e) => e.id === to.resultsFrom) : undefined;
     if (!command || command.system !== from.id) {
       throw new ValidationError(`Domain Event "${toId}" does not result from a Command handled by "${fromId}"`);
@@ -320,7 +326,7 @@ function checkRoleKind(kind: ElementKind, role: Role): void {
   }
 }
 
-/** A Trigger Actor and the Command they issue form a Trigger together (SPEC §4.4). */
+/** A Trigger Actor and the Command they issue form a Trigger together (SPEC §4.5). */
 function checkRoles(m: Model): void {
   const byId = new Map(m.elements.map((e) => [e.id, e]));
   for (const e of m.elements) {
@@ -351,10 +357,16 @@ function checkOutcomeCommands(m: Model): void {
   const problems: string[] = [];
   for (const e of m.elements) {
     if (e.kind !== "command" || e.role !== "outcome") continue;
-    const system = m.elements.find((s) => s.id === e.system);
-    if (system?.systemUnderDesign) {
+    const handler = m.elements.find((s) => s.id === e.system);
+    if (handler?.kind === "component") {
       problems.push(
-        `Outcome Command "${e.id}" goes to the System under Design "${system.id}", so it does not leave the process; ` +
+        `Outcome Command "${e.id}" goes to Component "${handler.id}", which is part of the System under Design, so it ` +
+          "does not leave the process; only a Command sent to another System can be an Outcome. Set its role to null",
+      );
+    }
+    if (handler?.systemUnderDesign) {
+      problems.push(
+        `Outcome Command "${e.id}" goes to the System under Design "${handler.id}", so it does not leave the process; ` +
           "only a Command sent to another System can be an Outcome. Set its role to null, or send it to another System",
       );
     }
@@ -404,7 +416,7 @@ function checkReadModelCommands(m: Model): void {
 }
 
 /**
- * Every Command goes to exactly one System; a Command without one goes to the
+ * Every Command goes to exactly one System or Component; a Command without one goes to the
  * System under Design, which is created as a placeholder when first needed.
  * While it carries the placeholder label, a Hot Spot attached to it asks what it
  * is called; once it has a real name, that Hot Spot goes away.
