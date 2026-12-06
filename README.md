@@ -6,6 +6,10 @@ You speak a Statement into a text field ("the customer books a ticket") with you
 
 ![Dictastorm with a pizza ordering Model in the Time-based View: the Statement field on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 
+## Initial creator
+
+[Matthias Bohlen](https://mbohlen.de) wrote it to use it in his [Domain-Driven Design](https://mbohlen.de/en/courses/ddd/) classes.
+
 ## Run
 
 You need [Bun](https://bun.sh), Docker and an [Anthropic API key](https://console.anthropic.com/).
