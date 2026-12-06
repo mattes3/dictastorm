@@ -2,7 +2,7 @@
 // time (SPEC §5.3, §6.2–6.6).
 
 import { ClaudeError, proposeChanges, type Proposal } from "./claude";
-import { generatePuml } from "./generator";
+import { generateResponsibilityPuml, generatePuml } from "./generator";
 import { applyChanges, ValidationError, type Model } from "./model";
 import { renderSvg } from "./plantuml";
 import { summaryProblem } from "./summary";
@@ -18,6 +18,9 @@ export const getState = () => state;
 
 /** The .puml source of the current Model: what is rendered and what is downloaded. */
 export const currentPuml = () => generatePuml(state.model, S.processedStatements(state));
+
+/** The .puml source of the Responsibility-based View of the current Model. */
+export const currentResponsibilityPuml = () => generateResponsibilityPuml(state.model, S.processedStatements(state));
 
 function set(next: S.State): void {
   state = next;

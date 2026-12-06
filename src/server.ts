@@ -1,6 +1,7 @@
 // Serves the page and its HTMX fragments (SPEC §5.1, §6).
 
 import * as app from "./app";
+import { componentGroups } from "./responsibility";
 import { KIND_COLORS, pumlFileName, SHAPE } from "./generator";
 import type { ElementKind } from "./model";
 import { renderSvg } from "./plantuml";
@@ -28,7 +29,10 @@ header { position: sticky; top: 0; z-index: 1; background: #fafafa; padding: 12p
 #key li { display: flex; align-items: center; gap: 6px; }
 #key .sticky { display: inline-flex; align-items: center; justify-content: center; height: 18px; border: 1px solid #666; }
 #key .sticky svg { width: 12px; height: 12px; }
-#diagram { margin: 12px 16px; overflow: auto; max-height: calc(100vh - 165px); background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+#tabs { display: flex; gap: 4px; margin: 10px 16px 0; border-bottom: 1px solid #ddd; }
+#tabs a { padding: 5px 14px; border: 1px solid #ddd; border-bottom: none; border-radius: 6px 6px 0 0; background: #f0f0f0; color: #444; text-decoration: none; font-size: .9rem; margin-bottom: -1px; }
+#tabs a[aria-current] { background: #fff; color: #222; font-weight: 600; }
+#diagram { margin: 0 16px 12px; overflow: auto; max-height: calc(100vh - 200px); background: #fff; border: 1px solid #ddd; border-radius: 6px; }
 #diagram svg { display: block; max-width: none; }
 #diagram .hint, #diagram .error { padding: 24px; color: #777; }
 #diagram .error { color: #b00020; }
@@ -43,7 +47,7 @@ header { position: sticky; top: 0; z-index: 1; background: #fafafa; padding: 12p
 #statements .actions button { font-size: .85rem; }
 `;
 
-function page(main: string): string {
+function page(view: View, main: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -58,7 +62,7 @@ function page(main: string): string {
     <input id="statement" name="text" autocomplete="off" autofocus
       placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”">
   </form>
-  ${toolbar(false)}
+  ${toolbar(view, false)}
   ${KEY}
 </header>
 ${main}
@@ -88,32 +92,64 @@ const KEY = `<ul id="key" aria-label="Key">${KEY_ENTRIES.map(([kind, name]) => {
   return `<li><span class="sticky" style="width:${wide ? 36 : 18}px;background:${color};${border}">${kind === "actor" ? PERSON_ICON : ""}</span>${name}</li>`;
 }).join("")}</ul>`;
 
-function toolbar(oob: boolean): string {
+/** The button bar; Download gives the `.puml` of the open tab. */
+function toolbar(view: View, oob: boolean): string {
   const state = app.getState();
   return `<div id="toolbar"${oob ? ' hx-swap-oob="true"' : ""}>
-    <a href="/download" download>Download</a>
+    <a href="/download?view=${view}" download>Download</a>
     <button hx-post="/undo" hx-target="#main" hx-swap="outerHTML"${canUndo(state) ? "" : " disabled"}>Undo</button>
     <button hx-post="/new" hx-target="#main" hx-swap="outerHTML"
       hx-confirm="Clear the Model and all Statements?">New</button>
   </div>`;
 }
 
-async function main(withToolbar: boolean): Promise<string> {
+/** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
+type View = "time" | "responsibility";
+
+/**
+ * The tab shown: from the request's own URL, else, for an HTMX request (a Statement,
+ * polling, Undo), from the page it was sent from, so that the open tab stays open.
+ */
+function viewOf(req: Request): View {
+  for (const url of [req.url, req.headers.get("HX-Current-URL")]) {
+    const view = url ? URL.parse(url, "http://localhost")?.searchParams.get("view") : null;
+    if (view === "time" || view === "responsibility") return view;
+  }
+  return "time";
+}
+
+function tabs(view: View): string {
+  const tab = (v: View, name: string) =>
+    `<a href="/?view=${v}" hx-get="/main?view=${v}" hx-target="#main" hx-swap="outerHTML" hx-push-url="/?view=${v}"${
+      v === view ? ' aria-current="page"' : ""
+    }>${name}</a>`;
+  return `<nav id="tabs">${tab("time", "Time-based")}${tab("responsibility", "Responsibility-based")}</nav>`;
+}
+
+async function main(view: View, withToolbar: boolean): Promise<string> {
   const state = app.getState();
   const polling = hasWork(state) ? ' hx-get="/main" hx-trigger="every 1s" hx-swap="outerHTML"' : "";
   return `<main id="main"${polling}>
-  <div id="diagram">${await diagram()}</div>
+  ${tabs(view)}
+  <div id="diagram">${await diagram(view)}</div>
   <ol id="statements">${state.statements.map(statementItem).join("")}</ol>
-</main>${withToolbar ? toolbar(true) : ""}`;
+</main>${withToolbar ? toolbar(view, true) : ""}`;
 }
 
-async function diagram(): Promise<string> {
+const RESPONSIBILITY_EMPTY =
+  "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”.";
+
+async function diagram(view: View): Promise<string> {
   const state = app.getState();
+  // Checked before the empty Model, so that this tab always says what it needs.
+  if (view === "responsibility" && !componentGroups(state.model).length) {
+    return `<p class="hint">${RESPONSIBILITY_EMPTY}</p>`;
+  }
   if (state.model.elements.length === 0 && !state.model.title) {
     return `<p class="hint">The Model is empty. Dictate a first Statement.</p>`;
   }
   try {
-    return await renderSvg(app.currentPuml());
+    return await renderSvg(view === "responsibility" ? app.currentResponsibilityPuml() : app.currentPuml());
   } catch (e) {
     return `<p class="error">${esc(e instanceof Error ? e.message : String(e))}</p>`;
   }
@@ -143,54 +179,60 @@ function statementItem(s: Statement): string {
   </li>`;
 }
 
-const fragment = async () => html(await main(true));
+const fragment = async (req: Request) => html(await main(viewOf(req), true));
 
 Bun.serve({
   port: PORT,
   hostname: process.env.HOST || "127.0.0.1",
   idleTimeout: 60,
   routes: {
-    "/": async () => html(page(await main(false))),
-    "/main": fragment,
+    "/": async (req) => {
+      const view = viewOf(req);
+      return html(page(view, await main(view, false)));
+    },
+    "/main": (req) => fragment(req),
     "/htmx.min.js": () => new Response(HTMX, { headers: { "Content-Type": "text/javascript" } }),
     "/statements": {
       POST: async (req) => {
         const text = (await req.formData()).get("text");
         if (typeof text === "string") app.submitStatement(text);
-        return fragment();
+        return fragment(req);
       },
     },
     "/statements/:id/retry": {
       POST: (req) => {
         app.retryStatement(req.params.id);
-        return fragment();
+        return fragment(req);
       },
     },
     "/statements/:id/remove": {
       POST: (req) => {
         app.removeStatement(req.params.id);
-        return fragment();
+        return fragment(req);
       },
     },
     "/undo": {
-      POST: () => {
+      POST: (req) => {
         app.undoLast();
-        return fragment();
+        return fragment(req);
       },
     },
     "/new": {
-      POST: () => {
+      POST: (req) => {
         app.startNew();
-        return fragment();
+        return fragment(req);
       },
     },
-    "/download": () =>
-      new Response(app.currentPuml(), {
+    "/download": (req) => {
+      const byResponsibility = viewOf(req) === "responsibility";
+      const title = app.getState().model.title;
+      return new Response(byResponsibility ? app.currentResponsibilityPuml() : app.currentPuml(), {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "Content-Disposition": `attachment; filename="${pumlFileName(app.getState().model.title)}"`,
+          "Content-Disposition": `attachment; filename="${pumlFileName(title, byResponsibility ? "responsibility" : undefined)}"`,
         },
-      }),
+      });
+    },
   },
   fetch: () => new Response("Not found", { status: 404 }),
 });
