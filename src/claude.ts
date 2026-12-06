@@ -6,14 +6,14 @@ import glossary from "../GLOSSARY.md" with { type: "text" };
 import { type Change, ELEMENT_KINDS, type Model } from "./model";
 
 export interface Proposal {
-  summary: string;
-  /** Language of the dictation, as an ISO 639-1 code. */
-  language: string;
-  changes: Change[];
+    summary: string;
+    /** Language of the dictation, as an ISO 639-1 code. */
+    language: string;
+    changes: Change[];
 }
 
 export class ClaudeError extends Error {
-  override name = "ClaudeError";
+    override name = "ClaudeError";
 }
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -25,45 +25,45 @@ const str = { type: "string" };
 const role = nullable({ type: "string", enum: ["trigger", "outcome"] });
 
 const variant = (op: string, properties: Record<string, object>) => ({
-  type: "object",
-  properties: { op: { type: "string", const: op }, ...properties },
-  required: ["op", ...Object.keys(properties)],
-  additionalProperties: false,
+    type: "object",
+    properties: { op: { type: "string", const: op }, ...properties },
+    required: ["op", ...Object.keys(properties)],
+    additionalProperties: false,
 });
 
 const RESPONSE_SCHEMA = {
-  type: "object",
-  properties: {
-    language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
-    changes: {
-      type: "array",
-      items: {
-        anyOf: [
-          variant("add_element", {
-            id: str,
-            kind: { type: "string", enum: [...ELEMENT_KINDS] },
-            label: str,
-            role,
-            attachedTo: nullable(str),
-            systemUnderDesign: { type: "boolean" },
-          }),
-          variant("rename_element", { id: str, label: str }),
-          variant("remove_element", { id: str }),
-          variant("add_link", { from: str, to: str, command: nullable(str) }),
-          variant("remove_link", { from: str, to: str, command: nullable(str) }),
-          variant("set_role", { id: str, role }),
-          variant("set_title", { title: nullable(str) }),
-        ],
-      },
+    type: "object",
+    properties: {
+        language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
+        changes: {
+            type: "array",
+            items: {
+                anyOf: [
+                    variant("add_element", {
+                        id: str,
+                        kind: { type: "string", enum: [...ELEMENT_KINDS] },
+                        label: str,
+                        role,
+                        attachedTo: nullable(str),
+                        systemUnderDesign: { type: "boolean" },
+                    }),
+                    variant("rename_element", { id: str, label: str }),
+                    variant("remove_element", { id: str }),
+                    variant("add_link", { from: str, to: str, command: nullable(str) }),
+                    variant("remove_link", { from: str, to: str, command: nullable(str) }),
+                    variant("set_role", { id: str, role }),
+                    variant("set_title", { title: nullable(str) }),
+                ],
+            },
+        },
+        // After the changes, so the summary describes the change list Claude actually wrote.
+        summary: {
+            type: "string",
+            description: "One line, in the dictation language, describing exactly the changes above",
+        },
     },
-    // After the changes, so the summary describes the change list Claude actually wrote.
-    summary: {
-      type: "string",
-      description: "One line, in the dictation language, describing exactly the changes above",
-    },
-  },
-  required: ["language", "changes", "summary"],
-  additionalProperties: false,
+    required: ["language", "changes", "summary"],
+    additionalProperties: false,
 };
 
 export const INSTRUCTIONS = `You help a domain modeler build an event storming Model by dictation: process-level first, and design-level once the modeler starts talking about Components.
@@ -165,72 +165,72 @@ In the current Model, a Command's field "handledBy" is its Command → System or
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
 export interface ProposeInput {
-  model: Model;
-  earlierStatements: string[];
-  statement: string;
-  /** The rejected attempt and why, for the one retry after a validation error. */
-  rejected?: { changes: unknown; error: string };
+    model: Model;
+    earlierStatements: string[];
+    statement: string;
+    /** The rejected attempt and why, for the one retry after a validation error. */
+    rejected?: { changes: unknown; error: string };
 }
 
 export async function proposeChanges(input: ProposeInput): Promise<Proposal> {
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
-  if (input.earlierStatements.length > 0) {
-    content.push({
-      type: "text",
-      text: `Earlier Statements, oldest first:\n${input.earlierStatements.map((s, i) => `${i + 1}. ${s}`).join("\n")}`,
-      cache_control: { type: "ephemeral" },
-    });
-  }
-  content.push({ type: "text", text: `Current Model:\n${JSON.stringify(input.model, null, 2)}` });
-  content.push({ type: "text", text: `New Statement:\n${input.statement}` });
-  if (input.rejected) {
-    content.push({
-      type: "text",
-      text:
-        `Your previous change list for this Statement was rejected:\n${JSON.stringify(input.rejected.changes)}\n\n` +
-        `Error: ${input.rejected.error}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
-    });
-  }
+    const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+    if (input.earlierStatements.length > 0) {
+        content.push({
+            type: "text",
+            text: `Earlier Statements, oldest first:\n${input.earlierStatements.map((s, i) => `${i + 1}. ${s}`).join("\n")}`,
+            cache_control: { type: "ephemeral" },
+        });
+    }
+    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(input.model, null, 2)}` });
+    content.push({ type: "text", text: `New Statement:\n${input.statement}` });
+    if (input.rejected) {
+        content.push({
+            type: "text",
+            text:
+                `Your previous change list for this Statement was rejected:\n${JSON.stringify(input.rejected.changes)}\n\n` +
+                `Error: ${input.rejected.error}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
+        });
+    }
 
-  let response: Anthropic.Beta.BetaMessage;
-  try {
-    response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
-      system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content }],
-    });
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new ClaudeError("Claude: invalid API key");
-    if (e instanceof Anthropic.RateLimitError) throw new ClaudeError("Claude: rate limited, try again later");
-    if (e instanceof Anthropic.APIConnectionTimeoutError) throw new ClaudeError("Claude: timeout");
-    if (e instanceof Anthropic.APIError) throw new ClaudeError(`Claude: ${e.status ?? "error"} ${e.message}`);
-    throw e;
-  }
+    let response: Anthropic.Beta.BetaMessage;
+    try {
+        response = await client.beta.messages.create({
+            model: MODEL,
+            max_tokens: 16000,
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+            output_config: { effort: "low", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
+            system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
+            messages: [{ role: "user", content }],
+        });
+    } catch (e) {
+        if (e instanceof Anthropic.AuthenticationError) throw new ClaudeError("Claude: invalid API key");
+        if (e instanceof Anthropic.RateLimitError) throw new ClaudeError("Claude: rate limited, try again later");
+        if (e instanceof Anthropic.APIConnectionTimeoutError) throw new ClaudeError("Claude: timeout");
+        if (e instanceof Anthropic.APIError) throw new ClaudeError(`Claude: ${e.status ?? "error"} ${e.message}`);
+        throw e;
+    }
 
-  if (response.stop_reason === "refusal") {
-    const category = response.stop_details?.category;
-    throw new ClaudeError(`Claude declined this Statement${category ? ` (${category})` : ""}`);
-  }
-  if (response.stop_reason === "max_tokens") throw new ClaudeError("Claude's answer was cut off");
+    if (response.stop_reason === "refusal") {
+        const category = response.stop_details?.category;
+        throw new ClaudeError(`Claude declined this Statement${category ? ` (${category})` : ""}`);
+    }
+    if (response.stop_reason === "max_tokens") throw new ClaudeError("Claude's answer was cut off");
 
-  const text = response.content.findLast((b) => b.type === "text");
-  if (text?.type !== "text") throw new ClaudeError("Claude returned no answer");
-  let parsed: Proposal;
-  try {
-    parsed = JSON.parse(text.text);
-  } catch {
-    throw new ClaudeError("Claude returned invalid JSON");
-  }
-  if (!parsed || typeof parsed.summary !== "string" || !Array.isArray(parsed.changes)) {
-    throw new ClaudeError("Claude's answer has the wrong shape");
-  }
-  console.log(
-    `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
-      `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
-  );
-  return { summary: parsed.summary, language: parsed.language || "en", changes: parsed.changes };
+    const text = response.content.findLast((b) => b.type === "text");
+    if (text?.type !== "text") throw new ClaudeError("Claude returned no answer");
+    let parsed: Proposal;
+    try {
+        parsed = JSON.parse(text.text);
+    } catch {
+        throw new ClaudeError("Claude returned invalid JSON");
+    }
+    if (!parsed || typeof parsed.summary !== "string" || !Array.isArray(parsed.changes)) {
+        throw new ClaudeError("Claude's answer has the wrong shape");
+    }
+    console.log(
+        `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
+            `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
+    );
+    return { summary: parsed.summary, language: parsed.language || "en", changes: parsed.changes };
 }

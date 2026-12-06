@@ -61,12 +61,12 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 
 - Claude marks them **explicitly**, based on what the user says ("this starts when…", "…and then we're done"). They are not derived from the Links. The user can correct the marking by dictating.
 - **A Trigger is** one of:
-  - a Domain Event from outside the process, including a point in time being reached, or
-  - an Actor together with the Command they issue (both go in the Triggers box).
+    - a Domain Event from outside the process, including a point in time being reached, or
+    - an Actor together with the Command they issue (both go in the Triggers box).
 - **An Outcome is** one of:
-  - a Domain Event with which the process ends: the Outcome for other Systems,
-  - a Read Model with which the process ends: the Outcome for the user, or
-  - a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design, or one that a Domain Event results from, is a process step, never an Outcome; the backend rejects it.
+    - a Domain Event with which the process ends: the Outcome for other Systems,
+    - a Read Model with which the process ends: the Outcome for the user, or
+    - a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design, or one that a Domain Event results from, is a process step, never an Outcome; the backend rejects it.
 - A Domain Event and the Read Model it turns into are both Outcomes when the process ends there. A Domain Event that leads only to Outcome Read Models must itself be an Outcome; the backend rejects it otherwise.
 
 ## 5. Architecture
@@ -107,27 +107,27 @@ The names below are a suggestion. The invariants are not optional.
 - A Read Model → Actor Link may record the Command the Actor issues based on that information; the Actor must issue that Command. Adding a Link that names a Command drops the same Link naming none; adding one naming none while one naming a Command exists is rejected. One Read Model can inform several Commands of the same Actor (one Link each). Removing the Command, or the Actor → Command Link, removes the Read Model → Actor Links naming it. This is needed so §7.3 can draw the right Actor copy.
 - Claude assigns IDs for new Elements within a change list, so later changes in the same list can refer to them. The backend rejects duplicate IDs.
 - Change operations: add Element, rename Element, remove Element, add Link, remove Link, set role (`trigger`, `outcome` or none), set Title.
-  - **(default)** Removing an Element also removes its Links and any Hot Spots attached to it.
+    - **(default)** Removing an Element also removes its Links and any Hot Spots attached to it.
 - The backend checks every change against §4: the Link grammar, a single System or Component per Command, and the kinds allowed for Triggers and Outcomes.
-  - **(default)** If validation fails, the backend asks Claude once more and includes the validation error. If that also fails, the Statement is marked failed (§6.4).
+    - **(default)** If validation fails, the backend asks Claude once more and includes the validation error. If that also fails, the Statement is marked failed (§6.4).
 
 ### 5.5 Calling Claude
 
 - Before writing any code that calls Claude, load the `claude-api` skill and read its TypeScript README. Don't write SDK calls from memory.
 - Model: **`claude-opus-5-5`**, with **effort `low`** (`output_config.effort`), configurable through the `CLAUDE_MODEL` environment variable.
-  - Opus 5.5 always runs adaptive thinking: don't send `thinking: {type: "disabled"}` or `budget_tokens`.
-  - Forced `tool_choice` returns a 400 on this model. Get the change list as JSON through **structured outputs** (`output_config.format` with a JSON schema).
+    - Opus 5.5 always runs adaptive thinking: don't send `thinking: {type: "disabled"}` or `budget_tokens`.
+    - Forced `tool_choice` returns a 400 on this model. Get the change list as JSON through **structured outputs** (`output_config.format` with a JSON schema).
 - Handle `stop_reason: "refusal"`.
-  - **(default)** Enable server-side fallbacks as the `claude-api` skill recommends for this model.
+    - **(default)** Enable server-side fallbacks as the `claude-api` skill recommends for this model.
 - **Prompt caching:** mark the stable prefix (the instructions, then the earlier Statements) for caching, so each Statement stays quick and cheap.
 - The instructions must teach Claude the following, taken from this spec:
-  - the event storming grammar (§4.1),
-  - the vocabulary (`GLOSSARY.md`),
-  - the inference rules (§4.2),
-  - the System under Design rules (§4.3),
-  - the Component rules (§4.4),
-  - the Trigger and Outcome rules (§4.5),
-  - the change format.
+    - the event storming grammar (§4.1),
+    - the vocabulary (`GLOSSARY.md`),
+    - the inference rules (§4.2),
+    - the System under Design rules (§4.3),
+    - the Component rules (§4.4),
+    - the Trigger and Outcome rules (§4.5),
+    - the change format.
 
 ### 5.6 Persistence
 
@@ -229,8 +229,8 @@ The names below are a suggestion. The invariants are not optional.
 ## 8. Tests
 
 - Write unit tests with `bun test`, test-first, for our own logic:
-  1. **Applying changes:** every operation, validation against the grammar and the role rules, rejecting duplicate IDs, removal cascading to Links and Hot Spots, the System under Design placeholder and its rename, and Undo snapshots.
-  2. **The generator:** the boxes, a System and an Actor drawn once per Command (copies placed correctly, including inside the Outcomes box), colors and styling, Hot Spot attachment, the Title, Statements as comments, and identical output for the same Model.
+    1. **Applying changes:** every operation, validation against the grammar and the role rules, rejecting duplicate IDs, removal cascading to Links and Hot Spots, the System under Design placeholder and its rename, and Undo snapshots.
+    2. **The generator:** the boxes, a System and an Actor drawn once per Command (copies placed correctly, including inside the Outcomes box), colors and styling, Hot Spot attachment, the Title, Statements as comments, and identical output for the same Model.
 - Claude calls are **not** tested automatically; they are checked by trying the app by hand.
 
 ## 9. Out of scope for v1

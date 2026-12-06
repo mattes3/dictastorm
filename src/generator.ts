@@ -7,25 +7,25 @@ import { componentGroups } from "./responsibility";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
-  domain_event: ["event", "#FFB66C"],
-  command: ["command", "#A7C7E7"],
-  actor: ["actor", "#FFF59D"],
-  policy: ["policy", "#D7B8F3"],
-  read_model: ["readmodel", "#B5E3A1"],
-  system: ["system", "#FADADD"],
-  component: ["component", "#FFE066"],
-  hot_spot: ["hotspot", "#E0218A"],
+    domain_event: ["event", "#FFB66C"],
+    command: ["command", "#A7C7E7"],
+    actor: ["actor", "#FFF59D"],
+    policy: ["policy", "#D7B8F3"],
+    read_model: ["readmodel", "#B5E3A1"],
+    system: ["system", "#FADADD"],
+    component: ["component", "#FFE066"],
+    hot_spot: ["hotspot", "#E0218A"],
 };
 
 const FONT_SIZE: Record<ElementKind, number> = {
-  domain_event: 13,
-  command: 13,
-  actor: 12,
-  policy: 13,
-  read_model: 13,
-  system: 16,
-  component: 16,
-  hot_spot: 12,
+    domain_event: 13,
+    command: 13,
+    actor: 12,
+    policy: 13,
+    read_model: 13,
+    system: 16,
+    component: 16,
+    hot_spot: 12,
 };
 
 /**
@@ -35,14 +35,14 @@ const FONT_SIZE: Record<ElementKind, number> = {
  * long for that grows. A smaller font needs more lines for the same height.
  */
 export const SHAPE: Record<ElementKind, { width: number; lines: number }> = {
-  domain_event: { width: 96, lines: 6 },
-  command: { width: 96, lines: 6 },
-  actor: { width: 96, lines: 6 }, // its icon line is as high as three text lines
-  policy: { width: 200, lines: 3 },
-  read_model: { width: 96, lines: 6 },
-  system: { width: 200, lines: 3 },
-  component: { width: 200, lines: 3 },
-  hot_spot: { width: 96, lines: 7 },
+    domain_event: { width: 96, lines: 6 },
+    command: { width: 96, lines: 6 },
+    actor: { width: 96, lines: 6 }, // its icon line is as high as three text lines
+    policy: { width: 200, lines: 3 },
+    read_model: { width: 96, lines: 6 },
+    system: { width: 200, lines: 3 },
+    component: { width: 200, lines: 3 },
+    hot_spot: { width: 96, lines: 7 },
 };
 
 /** The person icon on an Actor sticky, above the name: built into PlantUML (OpenIconic). */
@@ -55,194 +55,194 @@ export const ACTOR_ICON = "<size:36><&person></size>";
 const CHAR_WIDTH = 0.55;
 
 const STYLE = [
-  "skinparam shadowing false",
-  "skinparam defaultTextAlignment center",
-  "skinparam defaultFontName Helvetica",
-  "skinparam ArrowColor #444444",
-  "skinparam rectangle {",
-  "  BorderColor #666666",
-  "  FontColor #222222",
-  "}",
-  ...(Object.keys(KIND_COLORS) as ElementKind[]).flatMap((kind) => {
-    const [stereotype, color] = KIND_COLORS[kind];
-    return [
-      `skinparam rectangle<<${stereotype}>> {`,
-      `  BackgroundColor ${color}`,
-      `  FontSize ${FONT_SIZE[kind]}`,
-      ...(kind === "hot_spot" ? ["  FontColor #FFFFFF", "  BorderColor #A0105F"] : []),
-      "}",
-    ];
-  }),
-  "skinparam rectangle<<box>> {",
-  "  BackgroundColor transparent",
-  "  BorderColor #888888",
-  "  BorderStyle dashed",
-  "  FontSize 14",
-  "  FontStyle bold",
-  "}",
-  "hide stereotype",
-  "<style>",
-  ...(Object.keys(SHAPE) as ElementKind[]).flatMap((kind) => {
-    const { width } = SHAPE[kind];
-    return [`.${KIND_COLORS[kind][0]} {`, `  MinimumWidth ${width}`, `  MaximumWidth ${width}`, "}"];
-  }),
-  "</style>",
+    "skinparam shadowing false",
+    "skinparam defaultTextAlignment center",
+    "skinparam defaultFontName Helvetica",
+    "skinparam ArrowColor #444444",
+    "skinparam rectangle {",
+    "  BorderColor #666666",
+    "  FontColor #222222",
+    "}",
+    ...(Object.keys(KIND_COLORS) as ElementKind[]).flatMap((kind) => {
+        const [stereotype, color] = KIND_COLORS[kind];
+        return [
+            `skinparam rectangle<<${stereotype}>> {`,
+            `  BackgroundColor ${color}`,
+            `  FontSize ${FONT_SIZE[kind]}`,
+            ...(kind === "hot_spot" ? ["  FontColor #FFFFFF", "  BorderColor #A0105F"] : []),
+            "}",
+        ];
+    }),
+    "skinparam rectangle<<box>> {",
+    "  BackgroundColor transparent",
+    "  BorderColor #888888",
+    "  BorderStyle dashed",
+    "  FontSize 14",
+    "  FontStyle bold",
+    "}",
+    "hide stereotype",
+    "<style>",
+    ...(Object.keys(SHAPE) as ElementKind[]).flatMap((kind) => {
+        const { width } = SHAPE[kind];
+        return [`.${KIND_COLORS[kind][0]} {`, `  MinimumWidth ${width}`, `  MaximumWidth ${width}`, "}"];
+    }),
+    "</style>",
 ];
 
 type Area = "triggers" | "process" | "outcomes";
 
 interface Node {
-  alias: string;
-  element: Element;
-  area: Area;
+    alias: string;
+    element: Element;
+    area: Area;
 }
 
 export function generatePuml(model: Model, statements: string[]): string {
-  const elements = model.elements;
-  const index = new Map(elements.map((e, i) => [e.id, i]));
-  const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
-  const byId = new Map(elements.map((e) => [e.id, e]));
+    const elements = model.elements;
+    const index = new Map(elements.map((e, i) => [e.id, i]));
+    const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
+    const byId = new Map(elements.map((e) => [e.id, e]));
 
-  const nodes: Node[] = [];
-  // A Component is drawn like a System: once per Command that goes to it.
-  /** System or Component copy alias per Command ID. */
-  const systemCopyFor = new Map<string, string>();
-  /** The first drawn node per System or Component ID, for attaching Hot Spots. */
-  const firstSystemNode = new Map<string, string>();
-  /** Actor copy alias per Actor ID and Command ID. */
-  const actorCopyFor = new Map<string, string>();
-  const actorKey = (actorId: string, commandId: string) => `${actorId}\u0000${commandId}`;
-  /** All drawn nodes per Actor ID, in order. */
-  const actorNodes = new Map<string, string[]>();
+    const nodes: Node[] = [];
+    // A Component is drawn like a System: once per Command that goes to it.
+    /** System or Component copy alias per Command ID. */
+    const systemCopyFor = new Map<string, string>();
+    /** The first drawn node per System or Component ID, for attaching Hot Spots. */
+    const firstSystemNode = new Map<string, string>();
+    /** Actor copy alias per Actor ID and Command ID. */
+    const actorCopyFor = new Map<string, string>();
+    const actorKey = (actorId: string, commandId: string) => `${actorId}\u0000${commandId}`;
+    /** All drawn nodes per Actor ID, in order. */
+    const actorNodes = new Map<string, string[]>();
 
-  for (const e of elements) {
-    if (isHandler(e.kind) || e.kind === "actor") continue;
-    if (e.kind === "command") {
-      // An Actor is drawn once per Command they issue, right before it, as on a real
-      // event storming wall: each decision gets its own sticky.
-      for (const l of model.links) {
-        const actor = byId.get(l.from);
-        if (l.to !== e.id || actor?.kind !== "actor") continue;
-        const copy = `${alias(actor)}_${alias(e)}`;
-        actorCopyFor.set(actorKey(actor.id, e.id), copy);
-        actorNodes.set(actor.id, [...(actorNodes.get(actor.id) ?? []), copy]);
-        // Only the copy issuing a Trigger Command is part of the Trigger.
-        const area = actor.role === "trigger" && e.role === "trigger" ? "triggers" : "process";
-        nodes.push({ alias: copy, element: actor, area });
-      }
+    for (const e of elements) {
+        if (isHandler(e.kind) || e.kind === "actor") continue;
+        if (e.kind === "command") {
+            // An Actor is drawn once per Command they issue, right before it, as on a real
+            // event storming wall: each decision gets its own sticky.
+            for (const l of model.links) {
+                const actor = byId.get(l.from);
+                if (l.to !== e.id || actor?.kind !== "actor") continue;
+                const copy = `${alias(actor)}_${alias(e)}`;
+                actorCopyFor.set(actorKey(actor.id, e.id), copy);
+                actorNodes.set(actor.id, [...(actorNodes.get(actor.id) ?? []), copy]);
+                // Only the copy issuing a Trigger Command is part of the Trigger.
+                const area = actor.role === "trigger" && e.role === "trigger" ? "triggers" : "process";
+                nodes.push({ alias: copy, element: actor, area });
+            }
+        }
+        nodes.push({ alias: alias(e), element: e, area: areaOf(e) });
+        if (e.kind === "command" && e.handledBy && byId.has(e.handledBy)) {
+            const handler = byId.get(e.handledBy)!;
+            const copy = `${alias(handler)}_${alias(e)}`;
+            systemCopyFor.set(e.id, copy);
+            if (!firstSystemNode.has(handler.id)) firstSystemNode.set(handler.id, copy);
+            // The copy for an Outcome Command goes in the Outcomes box; all others in the process area.
+            nodes.push({ alias: copy, element: handler, area: e.role === "outcome" ? "outcomes" : "process" });
+        }
     }
-    nodes.push({ alias: alias(e), element: e, area: areaOf(e) });
-    if (e.kind === "command" && e.handledBy && byId.has(e.handledBy)) {
-      const handler = byId.get(e.handledBy)!;
-      const copy = `${alias(handler)}_${alias(e)}`;
-      systemCopyFor.set(e.id, copy);
-      if (!firstSystemNode.has(handler.id)) firstSystemNode.set(handler.id, copy);
-      // The copy for an Outcome Command goes in the Outcomes box; all others in the process area.
-      nodes.push({ alias: copy, element: handler, area: e.role === "outcome" ? "outcomes" : "process" });
+    for (const e of elements) {
+        if (isHandler(e.kind) && !firstSystemNode.has(e.id)) {
+            firstSystemNode.set(e.id, alias(e));
+            nodes.push({ alias: alias(e), element: e, area: "process" });
+        }
+        if (e.kind === "actor" && !actorNodes.has(e.id)) {
+            actorNodes.set(e.id, [alias(e)]);
+            nodes.push({ alias: alias(e), element: e, area: "process" });
+        }
     }
-  }
-  for (const e of elements) {
-    if (isHandler(e.kind) && !firstSystemNode.has(e.id)) {
-      firstSystemNode.set(e.id, alias(e));
-      nodes.push({ alias: alias(e), element: e, area: "process" });
+    /** The Actor node each Read Model → Actor Link points to, by Link. */
+    const readModelTarget = new Map<Link, string>();
+    for (const l of model.links) {
+        const from = byId.get(l.from);
+        const actor = byId.get(l.to);
+        if (!from || actor?.kind !== "actor") continue;
+        const named = l.command ? actorCopyFor.get(actorKey(actor.id, l.command)) : undefined;
+        const drawn = actorNodes.get(actor.id)!;
+        if (named) {
+            readModelTarget.set(l, named);
+        } else if (drawn.length === 1) {
+            readModelTarget.set(l, drawn[0]!);
+        } else {
+            // Unknown which decision the information is for: the Actor gets a sticky of their
+            // own after it, issuing nothing yet, instead of arrows to every decision.
+            const own = `${alias(actor)}_${alias(from)}`;
+            if (!nodes.some((n) => n.alias === own)) nodes.push({ alias: own, element: actor, area: "process" });
+            readModelTarget.set(l, own);
+        }
     }
-    if (e.kind === "actor" && !actorNodes.has(e.id)) {
-      actorNodes.set(e.id, [alias(e)]);
-      nodes.push({ alias: alias(e), element: e, area: "process" });
-    }
-  }
-  /** The Actor node each Read Model → Actor Link points to, by Link. */
-  const readModelTarget = new Map<Link, string>();
-  for (const l of model.links) {
-    const from = byId.get(l.from);
-    const actor = byId.get(l.to);
-    if (!from || actor?.kind !== "actor") continue;
-    const named = l.command ? actorCopyFor.get(actorKey(actor.id, l.command)) : undefined;
-    const drawn = actorNodes.get(actor.id)!;
-    if (named) {
-      readModelTarget.set(l, named);
-    } else if (drawn.length === 1) {
-      readModelTarget.set(l, drawn[0]!);
-    } else {
-      // Unknown which decision the information is for: the Actor gets a sticky of their
-      // own after it, issuing nothing yet, instead of arrows to every decision.
-      const own = `${alias(actor)}_${alias(from)}`;
-      if (!nodes.some((n) => n.alias === own)) nodes.push({ alias: own, element: actor, area: "process" });
-      readModelTarget.set(l, own);
-    }
-  }
 
-  // A Read Model that nothing leads to and that only the Trigger decision is based on
-  // (e.g. the Menu read before ordering) is part of the Trigger, not a process step.
-  const areaOfNode = new Map(nodes.map((n) => [n.alias, n.area]));
-  for (const n of nodes) {
-    const e = n.element;
-    if (e.kind !== "read_model" || n.area !== "process") continue;
-    if (model.links.some((l) => l.to === e.id)) continue;
-    const targets = [...readModelTarget].filter(([l]) => l.from === e.id).map(([, target]) => target);
-    if (targets.length > 0 && targets.every((t) => areaOfNode.get(t) === "triggers")) n.area = "triggers";
-  }
-
-  const out: string[] = ["@startuml"];
-  for (const s of statements) out.push(`' ${oneLine(s)}`);
-  out.push("left to right direction");
-  if (model.title) out.push(`title ${oneLine(model.title)}`);
-  out.push(...STYLE, "");
-
-  const inArea = (area: Area) => nodes.filter((n) => n.area === area);
-  const triggers = inArea("triggers");
-  if (triggers.length > 0) {
-    out.push('rectangle "Triggers" <<box>> as box_triggers {');
-    for (const n of triggers) out.push(`  ${nodeLine(n)}`);
-    out.push("}");
-  }
-  for (const n of inArea("process")) out.push(nodeLine(n));
-  const outcomes = inArea("outcomes");
-  if (outcomes.length > 0) {
-    out.push('rectangle "Outcomes" <<box>> as box_outcomes {');
-    for (const n of outcomes) out.push(`  ${nodeLine(n)}`);
-    out.push("}");
-  }
-
-  out.push("");
-  const arrows = new Set<string>();
-  const arrow = (from: string, to: string) => arrows.add(`${from} --> ${to}`);
-  for (const e of elements) {
-    if (e.kind !== "command") continue;
-    const copy = systemCopyFor.get(e.id);
-    if (!copy) continue;
-    arrow(alias(e), copy);
-    for (const ev of elements) {
-      if (ev.kind === "domain_event" && ev.resultsFrom === e.id) arrow(copy, alias(ev));
+    // A Read Model that nothing leads to and that only the Trigger decision is based on
+    // (e.g. the Menu read before ordering) is part of the Trigger, not a process step.
+    const areaOfNode = new Map(nodes.map((n) => [n.alias, n.area]));
+    for (const n of nodes) {
+        const e = n.element;
+        if (e.kind !== "read_model" || n.area !== "process") continue;
+        if (model.links.some((l) => l.to === e.id)) continue;
+        const targets = [...readModelTarget].filter(([l]) => l.from === e.id).map(([, target]) => target);
+        if (targets.length > 0 && targets.every((t) => areaOfNode.get(t) === "triggers")) n.area = "triggers";
     }
-  }
-  for (const l of model.links) {
-    const from = byId.get(l.from);
-    const to = byId.get(l.to);
-    if (!from || !to) continue;
-    if (from.kind === "actor") {
-      arrow(actorCopyFor.get(actorKey(from.id, to.id)) ?? alias(from), alias(to));
-    } else if (to.kind === "actor") {
-      arrow(alias(from), readModelTarget.get(l)!);
-    } else {
-      arrow(alias(from), alias(to));
-    }
-  }
-  out.push(...arrows);
-  for (const e of elements) {
-    if (e.kind !== "hot_spot" || !e.attachedTo) continue;
-    const target = byId.get(e.attachedTo);
-    if (!target) continue;
-    const targetAlias = isHandler(target.kind)
-      ? firstSystemNode.get(target.id)!
-      : target.kind === "actor"
-        ? actorNodes.get(target.id)![0]!
-        : alias(target);
-    out.push(`${alias(e)} .. ${targetAlias}`);
-  }
 
-  out.push("@enduml");
-  return out.join("\n");
+    const out: string[] = ["@startuml"];
+    for (const s of statements) out.push(`' ${oneLine(s)}`);
+    out.push("left to right direction");
+    if (model.title) out.push(`title ${oneLine(model.title)}`);
+    out.push(...STYLE, "");
+
+    const inArea = (area: Area) => nodes.filter((n) => n.area === area);
+    const triggers = inArea("triggers");
+    if (triggers.length > 0) {
+        out.push('rectangle "Triggers" <<box>> as box_triggers {');
+        for (const n of triggers) out.push(`  ${nodeLine(n)}`);
+        out.push("}");
+    }
+    for (const n of inArea("process")) out.push(nodeLine(n));
+    const outcomes = inArea("outcomes");
+    if (outcomes.length > 0) {
+        out.push('rectangle "Outcomes" <<box>> as box_outcomes {');
+        for (const n of outcomes) out.push(`  ${nodeLine(n)}`);
+        out.push("}");
+    }
+
+    out.push("");
+    const arrows = new Set<string>();
+    const arrow = (from: string, to: string) => arrows.add(`${from} --> ${to}`);
+    for (const e of elements) {
+        if (e.kind !== "command") continue;
+        const copy = systemCopyFor.get(e.id);
+        if (!copy) continue;
+        arrow(alias(e), copy);
+        for (const ev of elements) {
+            if (ev.kind === "domain_event" && ev.resultsFrom === e.id) arrow(copy, alias(ev));
+        }
+    }
+    for (const l of model.links) {
+        const from = byId.get(l.from);
+        const to = byId.get(l.to);
+        if (!from || !to) continue;
+        if (from.kind === "actor") {
+            arrow(actorCopyFor.get(actorKey(from.id, to.id)) ?? alias(from), alias(to));
+        } else if (to.kind === "actor") {
+            arrow(alias(from), readModelTarget.get(l)!);
+        } else {
+            arrow(alias(from), alias(to));
+        }
+    }
+    out.push(...arrows);
+    for (const e of elements) {
+        if (e.kind !== "hot_spot" || !e.attachedTo) continue;
+        const target = byId.get(e.attachedTo);
+        if (!target) continue;
+        const targetAlias = isHandler(target.kind)
+            ? firstSystemNode.get(target.id)!
+            : target.kind === "actor"
+              ? actorNodes.get(target.id)![0]!
+              : alias(target);
+        out.push(`${alias(e)} .. ${targetAlias}`);
+    }
+
+    out.push("@enduml");
+    return out.join("\n");
 }
 
 /**
@@ -251,90 +251,90 @@ export function generatePuml(model: Model, statements: string[]): string {
  * each right of it. Systems and all other kinds are left out.
  */
 export function generateResponsibilityPuml(model: Model, statements: string[]): string {
-  const index = new Map(model.elements.map((e, i) => [e.id, i]));
-  const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
-  const node = (e: Element) => `rectangle "${shaped(e)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
+    const index = new Map(model.elements.map((e, i) => [e.id, i]));
+    const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
+    const node = (e: Element) => `rectangle "${shaped(e)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
 
-  const out: string[] = ["@startuml"];
-  for (const s of statements) out.push(`' ${oneLine(s)}`);
-  out.push("left to right direction");
-  if (model.title) out.push(`title ${oneLine(model.title)}`);
-  out.push(...STYLE, "");
+    const out: string[] = ["@startuml"];
+    for (const s of statements) out.push(`' ${oneLine(s)}`);
+    out.push("left to right direction");
+    if (model.title) out.push(`title ${oneLine(model.title)}`);
+    out.push(...STYLE, "");
 
-  const groups = componentGroups(model);
-  if (groups.length === 0)
-    out.push(
-      'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."',
-    );
-  const arrows: string[] = [];
-  // With left to right direction, PlantUML stacks what is declared later higher up, so
-  // everything is declared in reverse to read in Model order from top to bottom.
-  for (const { component, commands } of [...groups].reverse()) {
-    const rows = [...commands].reverse();
-    out.push(`rectangle " " <<box>> as box_${alias(component)} {`);
-    for (const { command } of rows) out.push(`  ${node(command)}`);
-    out.push(`  ${node(component)}`);
-    for (const { command, events } of rows) {
-      arrows.push(`${alias(command)} --> ${alias(component)}`);
-      for (const ev of [...events].reverse()) {
-        out.push(`  ${node(ev)}`);
-        arrows.push(`${alias(component)} --> ${alias(ev)}`);
-      }
+    const groups = componentGroups(model);
+    if (groups.length === 0)
+        out.push(
+            'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."',
+        );
+    const arrows: string[] = [];
+    // With left to right direction, PlantUML stacks what is declared later higher up, so
+    // everything is declared in reverse to read in Model order from top to bottom.
+    for (const { component, commands } of [...groups].reverse()) {
+        const rows = [...commands].reverse();
+        out.push(`rectangle " " <<box>> as box_${alias(component)} {`);
+        for (const { command } of rows) out.push(`  ${node(command)}`);
+        out.push(`  ${node(component)}`);
+        for (const { command, events } of rows) {
+            arrows.push(`${alias(command)} --> ${alias(component)}`);
+            for (const ev of [...events].reverse()) {
+                out.push(`  ${node(ev)}`);
+                arrows.push(`${alias(component)} --> ${alias(ev)}`);
+            }
+        }
+        out.push("}");
     }
-    out.push("}");
-  }
-  out.push("", ...arrows, "@enduml");
-  return out.join("\n");
+    out.push("", ...arrows, "@enduml");
+    return out.join("\n");
 }
 
 function areaOf(e: Element): Area {
-  if (e.role === "trigger") return "triggers";
-  if (e.role === "outcome") return "outcomes";
-  return "process";
+    if (e.role === "trigger") return "triggers";
+    if (e.role === "outcome") return "outcomes";
+    return "process";
 }
 
 function nodeLine(n: Node): string {
-  const [stereotype] = KIND_COLORS[n.element.kind];
-  return `rectangle "${shaped(n.element)}" <<${stereotype}>> as ${n.alias}`;
+    const [stereotype] = KIND_COLORS[n.element.kind];
+    return `rectangle "${shaped(n.element)}" <<${stereotype}>> as ${n.alias}`;
 }
 
 /** The label wrapped to its sticky's width and centered in its fixed number of lines. */
 function shaped(e: Element): string {
-  const { width, lines } = SHAPE[e.kind];
-  const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
-  if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
-  const blank = Math.max(0, lines - wrapped.length);
-  const above = Math.floor(blank / 2);
-  return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill("")].join("\\n");
+    const { width, lines } = SHAPE[e.kind];
+    const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
+    if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
+    const blank = Math.max(0, lines - wrapped.length);
+    const above = Math.floor(blank / 2);
+    return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill("")].join("\\n");
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */
 function wrap(text: string, perLine: number): string[] {
-  const lines: string[] = [];
-  for (const word of text.split(" ")) {
-    const last = lines.length - 1;
-    if (last >= 0 && lines[last]!.length + 1 + word.length <= perLine) lines[last] += ` ${word}`;
-    else lines.push(word);
-  }
-  return lines;
+    const lines: string[] = [];
+    for (const word of text.split(" ")) {
+        const last = lines.length - 1;
+        if (last >= 0 && lines[last]!.length + 1 + word.length <= perLine) lines[last] += ` ${word}`;
+        else lines.push(word);
+    }
+    return lines;
 }
 
 function label(text: string): string {
-  return oneLine(text).replace(/"/g, "'");
+    return oneLine(text).replace(/"/g, "'");
 }
 
 function oneLine(text: string): string {
-  return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+    return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
 }
 
 /** File name for the download, from the Title and, for a view other than the Time-based View, the view (SPEC §6.7). */
 export function pumlFileName(title: string | null, view?: string): string {
-  const slug = (title ?? "")
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/ß/g, "ss")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return `${slug || "event-storming"}${view ? `-${view}` : ""}.puml`;
+    const slug = (title ?? "")
+        .normalize("NFKD")
+        .replace(/[̀-ͯ]/g, "")
+        .replace(/ß/g, "ss")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    return `${slug || "event-storming"}${view ? `-${view}` : ""}.puml`;
 }

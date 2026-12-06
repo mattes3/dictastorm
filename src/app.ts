@@ -23,100 +23,100 @@ export const currentPuml = () => generatePuml(state.model, S.processedStatements
 export const currentResponsibilityPuml = () => generateResponsibilityPuml(state.model, S.processedStatements(state));
 
 function set(next: S.State): void {
-  state = next;
-  saveState(state).catch((e) => console.error("Saving the state failed:", e));
+    state = next;
+    saveState(state).catch((e) => console.error("Saving the state failed:", e));
 }
 
 export function submitStatement(text: string): void {
-  set(S.submit(state, text));
-  kick();
+    set(S.submit(state, text));
+    kick();
 }
 
 export function retryStatement(id: string): void {
-  set(S.retry(state, id));
-  kick();
+    set(S.retry(state, id));
+    kick();
 }
 
 export function removeStatement(id: string): void {
-  set(S.remove(state, id));
-  kick();
+    set(S.remove(state, id));
+    kick();
 }
 
 export function undoLast(): void {
-  set(S.undo(state));
+    set(S.undo(state));
 }
 
 export function startNew(): void {
-  generation++;
-  set(S.emptyState());
+    generation++;
+    set(S.emptyState());
 }
 
 function kick(): void {
-  if (running) return;
-  running = true;
-  void (async () => {
-    try {
-      for (let next = S.nextToProcess(state); next; next = S.nextToProcess(state)) {
-        await processStatement(next);
-      }
-    } finally {
-      running = false;
-    }
-  })();
+    if (running) return;
+    running = true;
+    void (async () => {
+        try {
+            for (let next = S.nextToProcess(state); next; next = S.nextToProcess(state)) {
+                await processStatement(next);
+            }
+        } finally {
+            running = false;
+        }
+    })();
 }
 
 async function processStatement(statement: S.Statement): Promise<void> {
-  const gen = generation;
-  set(S.startProcessing(state, statement.id));
-  const before = state.model;
-  const earlier = S.processedStatements(state);
+    const gen = generation;
+    set(S.startProcessing(state, statement.id));
+    const before = state.model;
+    const earlier = S.processedStatements(state);
 
-  try {
-    const { model, summary } = await statementToModel(before, earlier, statement.text);
-    // Render now, so a PlantUML failure fails the Statement and leaves the Model unchanged.
-    await renderSvg(generatePuml(model, [...earlier, statement.text]));
-    if (gen !== generation) return;
-    set(S.complete(state, statement.id, model, summary));
-  } catch (e) {
-    if (gen !== generation) return;
-    const message = e instanceof Error ? e.message : String(e);
-    console.error(`Statement failed: ${message}`);
-    set(S.fail(state, statement.id, message));
-  }
+    try {
+        const { model, summary } = await statementToModel(before, earlier, statement.text);
+        // Render now, so a PlantUML failure fails the Statement and leaves the Model unchanged.
+        await renderSvg(generatePuml(model, [...earlier, statement.text]));
+        if (gen !== generation) return;
+        set(S.complete(state, statement.id, model, summary));
+    } catch (e) {
+        if (gen !== generation) return;
+        const message = e instanceof Error ? e.message : String(e);
+        console.error(`Statement failed: ${message}`);
+        set(S.fail(state, statement.id, message));
+    }
 }
 
 /** Asks Claude, validates and applies; on a validation error asks once more with the error. */
 async function statementToModel(
-  model: Model,
-  earlierStatements: string[],
-  statement: string,
+    model: Model,
+    earlierStatements: string[],
+    statement: string,
 ): Promise<{ model: Model; summary: string }> {
-  let proposal: Proposal = await proposeChanges({ model, earlierStatements, statement });
-  try {
-    return apply(model, proposal);
-  } catch (e) {
-    if (!(e instanceof ValidationError)) throw e;
-    console.warn(`Change list rejected, asking again: ${e.message}`);
-    proposal = await proposeChanges({
-      model,
-      earlierStatements,
-      statement,
-      rejected: { changes: proposal.changes, error: e.message },
-    });
+    let proposal: Proposal = await proposeChanges({ model, earlierStatements, statement });
     try {
-      return apply(model, proposal);
-    } catch (e2) {
-      if (e2 instanceof ValidationError) throw new ClaudeError(`Invalid changes twice: ${e2.message}`);
-      throw e2;
+        return apply(model, proposal);
+    } catch (e) {
+        if (!(e instanceof ValidationError)) throw e;
+        console.warn(`Change list rejected, asking again: ${e.message}`);
+        proposal = await proposeChanges({
+            model,
+            earlierStatements,
+            statement,
+            rejected: { changes: proposal.changes, error: e.message },
+        });
+        try {
+            return apply(model, proposal);
+        } catch (e2) {
+            if (e2 instanceof ValidationError) throw new ClaudeError(`Invalid changes twice: ${e2.message}`);
+            throw e2;
+        }
     }
-  }
 }
 
 function apply(model: Model, proposal: Proposal): { model: Model; summary: string } {
-  if (proposal.changes.length === 0) return { model, summary: "no change" };
-  const problem = summaryProblem(proposal.summary);
-  if (problem) throw new ValidationError(problem);
-  return { model: applyChanges(model, proposal.changes, { language: proposal.language }), summary: proposal.summary };
+    if (proposal.changes.length === 0) return { model, summary: "no change" };
+    const problem = summaryProblem(proposal.summary);
+    if (problem) throw new ValidationError(problem);
+    return { model: applyChanges(model, proposal.changes, { language: proposal.language }), summary: proposal.summary };
 }
 
 // Continue a queue that was interrupted by a restart.

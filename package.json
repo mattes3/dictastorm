@@ -1,25 +1,25 @@
 {
-  "name": "dictastorm",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "start": "bun run src/server.ts",
-    "dev": "PORT=3001 bun --watch src/server.ts",
-    "build": "bun build src/server.ts --target=bun --minify --outfile=dist/server.js",
-    "test": "bun test",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint .",
-    "format": "biome format --write .",
-    "check": "biome check --write . && tsc --noEmit && bun test",
-    "ci": "biome ci . && tsc --noEmit && bun test && bun run build"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
-    "htmx.org": "2"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@types/bun": "^1.4.5",
-    "typescript": "^7.0.2"
-  }
+    "name": "dictastorm",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "start": "bun run src/server.ts",
+        "dev": "PORT=3001 bun --watch src/server.ts",
+        "build": "bun build src/server.ts --target=bun --minify --outfile=dist/server.js",
+        "test": "bun test",
+        "typecheck": "tsc --noEmit",
+        "lint": "biome lint .",
+        "format": "biome format --write .",
+        "check": "biome check --write . && tsc --noEmit && bun test",
+        "ci": "biome ci . && tsc --noEmit && bun test && bun run build"
+    },
+    "dependencies": {
+        "@anthropic-ai/sdk": "^1.17.0",
+        "htmx.org": "2"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.6.10",
+        "@types/bun": "^1.4.5",
+        "typescript": "^7.0.2"
+    }
 }
