@@ -1,7 +1,7 @@
 // The app's state: the current Model and all Statements with their status and
 // Undo snapshot (SPEC §5.6, §6). All functions here are pure.
 
-import { emptyModel, type Model } from "./model";
+import { type Element, emptyModel, type Link, type Model } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
 
@@ -118,6 +118,38 @@ export function requeueInterrupted(state: State): State {
         ...state,
         statements: state.statements.map((s) => (s.status === "processing" ? { ...s, status: "pending" } : s)),
     };
+}
+
+/**
+ * The IDs of the Elements that the newest processed Statement changed, in Model order: those it
+ * added, and those it changed. Removed Elements are not listed.
+ */
+export function changedElements(state: State): string[] {
+    const last = state.statements.findLast((s) => s.status === "done");
+    if (!last) return [];
+    const modelBefore = last.modelBefore ?? emptyModel();
+    const before = new Map(modelBefore.elements.map((e) => [e.id, e]));
+    const linksBefore = new Set(modelBefore.links.map(linkKey));
+    const linked = new Set(
+        state.model.links.filter((l) => !linksBefore.has(linkKey(l))).flatMap((l) => [l.from, l.to]),
+    );
+    return state.model.elements.filter((e) => linked.has(e.id) || !sameElement(before.get(e.id), e)).map((e) => e.id);
+}
+
+const linkKey = (l: Link) => JSON.stringify([l.from, l.to, l.command ?? null]);
+
+/** Whether an Element is drawn the same: none of the fields that shape its sticky or its place changed. */
+function sameElement(a: Element | undefined, b: Element): boolean {
+    return (
+        !!a &&
+        a.kind === b.kind &&
+        a.label === b.label &&
+        a.role === b.role &&
+        (a.handledBy ?? null) === (b.handledBy ?? null) &&
+        (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
+        (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
+        !!a.systemUnderDesign === !!b.systemUnderDesign
+    );
 }
 
 function isEmpty(model: Model): boolean {

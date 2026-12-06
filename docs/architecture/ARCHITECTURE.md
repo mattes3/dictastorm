@@ -21,9 +21,9 @@ Claude never writes PlantUML. It returns structured changes, and our generator d
 Pure (no I/O, unit-tested next to the file as `*.test.ts`):
 
 - `src/model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). The domain core: every rule about what a valid Model is lives here.
-- `src/generator.ts`: Model → self-contained `.puml` for the Time-based View (boxes, System and Actor copies, colors) and the Responsibility-based View.
+- `src/generator.ts`: Model → self-contained `.puml` for the Time-based View (boxes, System and Actor copies, colors) and the Responsibility-based View, and per View the aliases drawn for each Element, so the page can outline them.
 - `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
-- `src/state.ts`: Statements, queue order, Undo snapshots.
+- `src/state.ts`: Statements, queue order, Undo snapshots, and which Elements the last processed Statement changed.
 - `src/summary.ts`: the check on Claude's one-line summary.
 - `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram. It also gives the diagram key, a short hash of what the diagram area shows, so the server renders and sends the diagram only when it would look different.
 

@@ -97,10 +97,40 @@ interface Node {
     area: Area;
 }
 
-export function generatePuml(model: Model, statements: string[]): string {
+/**
+ * The aliases drawn in the Time-based View for each Element ID, in drawing order: one for most
+ * Elements, one per copy of an Actor, a System or a Component.
+ */
+export function pumlAliases(model: Model): Record<string, string[]> {
+    return aliasesOf(timeLayout(model).nodes);
+}
+
+/** The aliases drawn in the Responsibility-based View for each Element ID it shows: one each. */
+export function responsibilityPumlAliases(model: Model): Record<string, string[]> {
+    const alias = aliasOfElement(model);
+    const drawn = componentGroups(model).flatMap(({ component, commands }) => [
+        component,
+        ...commands.flatMap(({ command, events }) => [command, ...events]),
+    ]);
+    return aliasesOf(drawn.map((element) => ({ alias: alias(element), element })));
+}
+
+function aliasesOf(nodes: { alias: string; element: Element }[]): Record<string, string[]> {
+    const aliases: Record<string, string[]> = {};
+    for (const { alias, element } of nodes) aliases[element.id] = [...(aliases[element.id] ?? []), alias];
+    return aliases;
+}
+
+/** The alias of an Element drawn once, or the first part of its copies' aliases: `e` and its place in the Model. */
+function aliasOfElement(model: Model): (e: Element) => string {
+    const index = new Map(model.elements.map((e, i) => [e.id, i]));
+    return (e) => `e${index.get(e.id)! + 1}`;
+}
+
+/** What the Time-based View draws, and where: its nodes, their copies and areas, and where each Link goes. */
+function timeLayout(model: Model) {
     const elements = model.elements;
-    const index = new Map(elements.map((e, i) => [e.id, i]));
-    const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
+    const alias = aliasOfElement(model);
     const byId = new Map(elements.map((e) => [e.id, e]));
 
     const nodes: Node[] = [];
@@ -183,6 +213,14 @@ export function generatePuml(model: Model, statements: string[]): string {
         if (targets.length > 0 && targets.every((t) => areaOfNode.get(t) === "triggers")) n.area = "triggers";
     }
 
+    return { alias, byId, nodes, systemCopyFor, firstSystemNode, actorCopyFor, actorKey, actorNodes, readModelTarget };
+}
+
+export function generatePuml(model: Model, statements: string[]): string {
+    const elements = model.elements;
+    const { alias, byId, nodes, systemCopyFor, firstSystemNode, actorCopyFor, actorKey, actorNodes, readModelTarget } =
+        timeLayout(model);
+
     const out: string[] = ["@startuml"];
     for (const s of statements) out.push(`' ${oneLine(s)}`);
     out.push("left to right direction");
@@ -251,8 +289,7 @@ export function generatePuml(model: Model, statements: string[]): string {
  * each right of it. Systems and all other kinds are left out.
  */
 export function generateResponsibilityPuml(model: Model, statements: string[]): string {
-    const index = new Map(model.elements.map((e, i) => [e.id, i]));
-    const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
+    const alias = aliasOfElement(model);
     const node = (e: Element) => `rectangle "${shaped(e)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
 
     const out: string[] = ["@startuml"];

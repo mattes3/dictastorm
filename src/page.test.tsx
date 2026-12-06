@@ -411,3 +411,69 @@ describe("keyboard shortcuts", () => {
         );
     });
 });
+
+describe("the outline of the Elements the last Statement changed", () => {
+    /** Book and Cancel go to the Ticket; then the Customer issues both, and the Ticket is renamed. */
+    const commands = processed(
+        emptyState(),
+        "booking and cancelling go to the ticket",
+        [
+            { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+            { op: "add_element", id: "cancel", kind: "command", label: "Cancel Ticket" },
+            { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+            { op: "add_link", from: "book", to: "ticket" },
+            { op: "add_link", from: "cancel", to: "ticket" },
+        ],
+        "Added two Commands going to the Ticket",
+    );
+    const changed = processed(
+        commands,
+        "the customer books and cancels, and the ticket is called booking",
+        [
+            { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+            { op: "add_link", from: "customer", to: "book" },
+            { op: "add_link", from: "customer", to: "cancel" },
+            { op: "rename_element", id: "ticket", label: "Booking" },
+        ],
+        "Added the Customer and renamed the Ticket",
+    );
+    /** A response from a page that showed the diagram before the Statement, asking for the outline or not. */
+    const response = (state: State, view: View, outline: boolean) =>
+        String(
+            <Fragment
+                state={state}
+                view={view}
+                sentKey={diagramKey(commands, view)}
+                rendered={SVG}
+                outline={outline}
+            />,
+        );
+    const outlined = (html: string) =>
+        tagWithId(html, "picture")
+            .match(/data-outline="([^"]*)"/)?.[1]
+            ?.split(" ")
+            .sort() ?? null;
+
+    test("marks every drawn copy of each changed Element in the Time-based View", () => {
+        // Book e1, Cancel e2, the Ticket e3 and the Customer e4, each of the last two drawn once per Command.
+        expect(outlined(response(changed, "time", true))).toEqual(["e1", "e2", "e3_e1", "e3_e2", "e4_e1", "e4_e2"]);
+    });
+
+    test("marks the changed Elements the Responsibility-based View shows", () => {
+        expect(outlined(response(changed, "responsibility", true))).toEqual(["e1", "e2", "e3"]);
+    });
+
+    test("is left out when the response does not ask for it, as after Undo and New", () => {
+        expect(outlined(response(changed, "time", false))).toBeNull();
+    });
+
+    test("is left out after a Statement that changed nothing", () => {
+        const unchanged = processed(changed, "hm", [], "no change");
+        expect(outlined(response(unchanged, "time", true))).toBeNull();
+    });
+
+    test("is left out when the page loads or switches Views", () => {
+        expect(pageHtml(changed, "time", SVG)).not.toContain("data-outline");
+        expect(mainHtml(changed, "responsibility", SVG, true)).not.toContain("data-outline");
+    });
+});
