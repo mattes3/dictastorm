@@ -529,7 +529,7 @@ describe("the outline of the Elements the last Statement changed", () => {
     });
 });
 
-/** The action palette's entries in a response, in order, with the control each one runs. */
+/** The menu's entries in a response, in order, with the control each one runs. */
 const paletteEntries = (html: string) => {
     const start = html.indexOf('id="palette-entries"');
     if (start < 0) return [];
@@ -541,14 +541,14 @@ const paletteEntries = (html: string) => {
 };
 const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label);
 
-describe("the action palette", () => {
+describe("the menu", () => {
     const always = ["Download", "Copy .puml", "New", "Time-based View", "Responsibility-based View", "Fit", "100%"];
 
     test("comes with the page, as a dialog with a filter field", () => {
         const html = pageHtml(emptyState(), "time", null);
-        expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Action palette"/);
+        expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Menu"/);
         expect(html).toMatch(/<dialog id="palette"[\s\S]*<input[^>]*id="palette-filter"/);
-        expect(button(html, "Actions")).toContain('data-shortcut="palette"');
+        expect(button(html, "Menu")).toContain('data-shortcut="palette"');
     });
 
     test("for an empty Model lists every action except Undo", () => {

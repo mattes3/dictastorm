@@ -393,7 +393,7 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
         </button>
         <Zoom />
         <button type="button" {...shortcut("palette", "ctrl", "K")}>
-            Actions
+            Menu
             <Keys mod="ctrl" keyName="K" />
         </button>
         <PaletteEntries state={state} />
@@ -444,22 +444,22 @@ const Keys = ({ mod, keyName }: { mod: "ctrl" | "alt"; keyName: string }) => (
 );
 
 /**
- * The action palette: a dialog that lists the actions available right now. The page script
+ * The menu: a dialog that lists what can be done right now. The page script
  * fills the list from the entries in the button bar, filters it as the modeler types, and runs
  * the chosen entry by clicking its control.
  */
 const Palette = () => (
-    <dialog id="palette" aria-label="Action palette">
+    <dialog id="palette" aria-label="Menu">
         <input
             id="palette-filter"
             role="combobox"
             aria-controls="palette-list"
             aria-expanded="true"
-            aria-label="Filter actions"
+            aria-label="Filter the menu"
             autocomplete="off"
             placeholder="Type to filter, Enter to run"
         />
-        <div id="palette-list" role="listbox" aria-label="Actions"></div>
+        <div id="palette-list" role="listbox" aria-label="Menu entries"></div>
     </dialog>
 );
 
