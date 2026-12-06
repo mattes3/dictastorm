@@ -2,6 +2,7 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { componentGroups } from "./responsibility";
 import { isHandler, type Element, type ElementKind, type Link, type Model } from "./model";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
@@ -245,6 +246,45 @@ export function generatePuml(model: Model, statements: string[]): string {
   return out.join("\n");
 }
 
+/**
+ * The Responsibility-based View as a self-contained PlantUML document (SPEC §6.8): each Component once,
+ * in a box of its own, with its Commands left of it and the Domain Events resulting from
+ * each right of it. Systems and all other kinds are left out.
+ */
+export function generateResponsibilityPuml(model: Model, statements: string[]): string {
+  const index = new Map(model.elements.map((e, i) => [e.id, i]));
+  const alias = (e: Element) => `e${index.get(e.id)! + 1}`;
+  const node = (e: Element) => `rectangle "${shaped(e)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
+
+  const out: string[] = ["@startuml"];
+  for (const s of statements) out.push(`' ${oneLine(s)}`);
+  out.push("left to right direction");
+  if (model.title) out.push(`title ${oneLine(model.title)}`);
+  out.push(...STYLE, "");
+
+  const groups = componentGroups(model);
+  if (groups.length === 0) out.push('label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."');
+  const arrows: string[] = [];
+  // With left to right direction, PlantUML stacks what is declared later higher up, so
+  // everything is declared in reverse to read in Model order from top to bottom.
+  for (const { component, commands } of [...groups].reverse()) {
+    const rows = [...commands].reverse();
+    out.push(`rectangle " " <<box>> as box_${alias(component)} {`);
+    for (const { command } of rows) out.push(`  ${node(command)}`);
+    out.push(`  ${node(component)}`);
+    for (const { command, events } of rows) {
+      arrows.push(`${alias(command)} --> ${alias(component)}`);
+      for (const ev of [...events].reverse()) {
+        out.push(`  ${node(ev)}`);
+        arrows.push(`${alias(component)} --> ${alias(ev)}`);
+      }
+    }
+    out.push("}");
+  }
+  out.push("", ...arrows, "@enduml");
+  return out.join("\n");
+}
+
 function areaOf(e: Element): Area {
   if (e.role === "trigger") return "triggers";
   if (e.role === "outcome") return "outcomes";
@@ -285,8 +325,8 @@ function oneLine(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
 }
 
-/** File name for the download, from the Title (SPEC §6.7). */
-export function pumlFileName(title: string | null): string {
+/** File name for the download, from the Title and, for a view other than the Time-based View, the view (SPEC §6.7). */
+export function pumlFileName(title: string | null, view?: string): string {
   const slug = (title ?? "")
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
@@ -294,5 +334,5 @@ export function pumlFileName(title: string | null): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `${slug || "event-storming"}.puml`;
+  return `${slug || "event-storming"}${view ? `-${view}` : ""}.puml`;
 }
