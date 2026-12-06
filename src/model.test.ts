@@ -71,7 +71,7 @@ describe("add element", () => {
   test("later changes in the same list can refer to new IDs", () => {
     const m = bookingModel();
     expect(m.links).toEqual([{ from: "customer", to: "book" }]);
-    expect(el(m, "book")?.system).toBe("portal");
+    expect(el(m, "book")?.handledBy).toBe("portal");
     expect(el(m, "booked")?.resultsFrom).toBe("book");
   });
 
@@ -135,7 +135,7 @@ describe("remove element", () => {
     const m = apply(bookingModel(), [{ op: "remove_element", id: "portal" }]);
     const sud = m.elements.find((e) => e.systemUnderDesign);
     expect(sud?.label).toBe(SYSTEM_UNDER_DESIGN_LABEL);
-    expect(el(m, "book")?.system).toBe(sud!.id);
+    expect(el(m, "book")?.handledBy).toBe(sud!.id);
   });
 
   test("rejects an unknown ID", () => {
@@ -364,7 +364,7 @@ describe("a single System per Command", () => {
       { op: "remove_link", from: "book", to: "portal" },
       { op: "add_link", from: "book", to: "pay" },
     ]);
-    expect(el(m, "book")?.system).toBe("pay");
+    expect(el(m, "book")?.handledBy).toBe("pay");
   });
 });
 
@@ -379,7 +379,7 @@ describe("System under Design", () => {
     const sud = m.elements.find((e) => e.systemUnderDesign)!;
     expect(sud.kind).toBe("system");
     expect(sud.label).toBe("System under Design");
-    expect(el(m, "c")?.system).toBe(sud.id);
+    expect(el(m, "c")?.handledBy).toBe(sud.id);
     const question = m.elements.find((e) => e.kind === "hot_spot")!;
     expect(question.attachedTo).toBe(sud.id);
     expect(question.label).toMatch(/called/);
@@ -396,7 +396,7 @@ describe("System under Design", () => {
       { op: "add_element", id: "c2", kind: "command", label: "Cancel Ticket" },
     ]);
     expect(m.elements.filter((e) => e.kind === "system")).toHaveLength(1);
-    expect(el(m, "c1")?.system).toBe(el(m, "c2")!.system!);
+    expect(el(m, "c1")?.handledBy).toBe(el(m, "c2")!.handledBy!);
   });
 
   test("Domain Events can result from a Command going to the placeholder", () => {
@@ -434,7 +434,7 @@ describe("System under Design", () => {
       { op: "add_element", id: "bp", kind: "system", label: "Booking Portal", systemUnderDesign: true },
       { op: "add_element", id: "c", kind: "command", label: "Book Ticket" },
     ]);
-    expect(el(m, "c")?.system).toBe("bp");
+    expect(el(m, "c")?.handledBy).toBe("bp");
     expect(m.elements.some((e) => e.kind === "hot_spot")).toBe(false);
   });
 
@@ -445,7 +445,7 @@ describe("System under Design", () => {
       { op: "add_element", id: "e", kind: "domain_event", label: "Ticket Booked" },
       { op: "add_link", from: "sud", to: "e", command: "c" },
     ]);
-    expect(el(m, "c")?.system).toBe("sud");
+    expect(el(m, "c")?.handledBy).toBe("sud");
     expect(m.elements.filter((e) => e.kind === "hot_spot").map((e) => e.attachedTo)).toEqual(["sud"]);
   });
 
@@ -645,7 +645,7 @@ describe("Components", () => {
       { op: "add_link", from: "book", to: "ticket" },
       { op: "add_link", from: "ticket", to: "booked", command: "book" },
     ]);
-    expect(el(m, "book")?.system).toBe("ticket");
+    expect(el(m, "book")?.handledBy).toBe("ticket");
     expect(el(m, "booked")?.resultsFrom).toBe("book");
     // A Command going to a Component needs no System under Design.
     expect(m.elements.some((e) => e.systemUnderDesign)).toBe(false);
@@ -657,8 +657,8 @@ describe("Components", () => {
       { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
       { op: "add_link", from: "cancel", to: "ticket" },
     ]);
-    expect(el(m, "book")?.system).toBe("portal");
-    expect(el(m, "cancel")?.system).toBe("ticket");
+    expect(el(m, "book")?.handledBy).toBe("portal");
+    expect(el(m, "cancel")?.handledBy).toBe("ticket");
   });
 
   test("a Command goes to exactly one System or Component", () => {
@@ -694,8 +694,8 @@ describe("Components", () => {
     ]);
     expect(m.elements.some((e) => e.systemUnderDesign)).toBe(false);
     expect(m.elements.some((e) => e.asksSystemUnderDesignName)).toBe(false);
-    expect(el(m, "book")?.system).toBe("comp");
-    expect(el(m, "cancel")?.system).toBe("comp");
+    expect(el(m, "book")?.handledBy).toBe("comp");
+    expect(el(m, "cancel")?.handledBy).toBe("comp");
   });
 
   test("removing a Component sends its Commands to the System under Design", () => {
@@ -705,7 +705,7 @@ describe("Components", () => {
       { op: "add_link", from: "book", to: "ticket" },
     ]);
     const after = apply(m, [{ op: "remove_element", id: "ticket" }]);
-    expect(after.elements.find((e) => e.id === el(after, "book")?.system)?.systemUnderDesign).toBe(true);
+    expect(after.elements.find((e) => e.id === el(after, "book")?.handledBy)?.systemUnderDesign).toBe(true);
   });
 
   test("remove link Command → Component", () => {
@@ -715,7 +715,7 @@ describe("Components", () => {
       { op: "add_link", from: "book", to: "ticket" },
       { op: "remove_link", from: "book", to: "ticket" },
     ]);
-    expect(el(m, "book")?.system).not.toBe("ticket");
+    expect(el(m, "book")?.handledBy).not.toBe("ticket");
   });
 
   test("a Component is part of the System under Design, so a Command to it is never an Outcome", () => {

@@ -23,7 +23,7 @@ export interface Element {
   /** Hot Spot only: the Element it is attached to; absent or null when free-floating. */
   attachedTo?: string | null;
   /** Command only: the one System or Component that handles it. */
-  system?: string | null;
+  handledBy?: string | null;
   /** Domain Event only: the Command it results from. */
   resultsFrom?: string | null;
   /** System only: marks the System under Design. */
@@ -35,7 +35,7 @@ export interface Element {
 /**
  * A Link that is stored as such. The Links Command → System/Component and
  * System/Component → Domain Event are not stored here: they are recorded on the
- * Command (`system`) and the Domain Event (`resultsFrom`), because the generator needs to know which Command a
+ * Command (`handledBy`) and the Domain Event (`resultsFrom`), because the generator needs to know which Command a
  * Domain Event results from (SPEC §5.4, §7.3).
  */
 export interface Link {
@@ -211,7 +211,7 @@ function removeElement(m: Model, id: string): void {
     (l) => !removed.has(l.from) && !removed.has(l.to) && !(l.command && removed.has(l.command)),
   );
   for (const e of m.elements) {
-    if (e.system === id) e.system = null;
+    if (e.handledBy === id) e.handledBy = null;
     if (e.resultsFrom === id) e.resultsFrom = null;
   }
 }
@@ -221,13 +221,13 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
   const to = find(m, toId);
 
   if (from.kind === "command" && isHandler(to.kind)) {
-    if (from.system && from.system !== to.id) {
+    if (from.handledBy && from.handledBy !== to.id) {
       throw new ValidationError(
-        `Command "${from.id}" already goes to "${from.system}"; every Command goes to exactly one System or Component, ` +
+        `Command "${from.id}" already goes to "${from.handledBy}"; every Command goes to exactly one System or Component, ` +
           "so remove that Link first",
       );
     }
-    from.system = to.id;
+    from.handledBy = to.id;
     return;
   }
 
@@ -240,15 +240,15 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     }
     const command = find(m, commandId);
     if (command.kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
-    if (command.system && command.system !== from.id) {
-      throw new ValidationError(`Command "${commandId}" goes to "${command.system}", not to "${from.id}"`);
+    if (command.handledBy && command.handledBy !== from.id) {
+      throw new ValidationError(`Command "${commandId}" goes to "${command.handledBy}", not to "${from.id}"`);
     }
     if (to.resultsFrom && to.resultsFrom !== command.id) {
       throw new ValidationError(
         `Domain Event "${to.id}" already results from Command "${to.resultsFrom}"; remove that Link first`,
       );
     }
-    command.system = from.id;
+    command.handledBy = from.id;
     to.resultsFrom = command.id;
     return;
   }
@@ -294,13 +294,13 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
   const to = find(m, toId);
 
   if (from.kind === "command" && isHandler(to.kind)) {
-    if (from.system !== to.id) throw new ValidationError(`Command "${fromId}" does not go to "${toId}"`);
-    from.system = null;
+    if (from.handledBy !== to.id) throw new ValidationError(`Command "${fromId}" does not go to "${toId}"`);
+    from.handledBy = null;
     return;
   }
   if (isHandler(from.kind) && to.kind === "domain_event") {
     const command = to.resultsFrom ? m.elements.find((e) => e.id === to.resultsFrom) : undefined;
-    if (!command || command.system !== from.id) {
+    if (!command || command.handledBy !== from.id) {
       throw new ValidationError(`Domain Event "${toId}" does not result from a Command handled by "${fromId}"`);
     }
     to.resultsFrom = null;
@@ -357,7 +357,7 @@ function checkOutcomeCommands(m: Model): void {
   const problems: string[] = [];
   for (const e of m.elements) {
     if (e.kind !== "command" || e.role !== "outcome") continue;
-    const handler = m.elements.find((s) => s.id === e.system);
+    const handler = m.elements.find((s) => s.id === e.handledBy);
     if (handler?.kind === "component") {
       problems.push(
         `Outcome Command "${e.id}" goes to Component "${handler.id}", which is part of the System under Design, so it ` +
@@ -422,7 +422,7 @@ function checkReadModelCommands(m: Model): void {
  * is called; once it has a real name, that Hot Spot goes away.
  */
 function ensureSystemUnderDesign(m: Model, language: string): void {
-  const orphans = m.elements.filter((e) => e.kind === "command" && !e.system);
+  const orphans = m.elements.filter((e) => e.kind === "command" && !e.handledBy);
   let sud = m.elements.find((e) => e.systemUnderDesign);
   if (orphans.length > 0 && !sud) {
     sud = {
@@ -434,7 +434,7 @@ function ensureSystemUnderDesign(m: Model, language: string): void {
     };
     m.elements.push(sud);
   }
-  for (const c of orphans) c.system = sud!.id;
+  for (const c of orphans) c.handledBy = sud!.id;
   if (!sud) return;
 
   const isPlaceholder = sud.label === SYSTEM_UNDER_DESIGN_LABEL;

@@ -131,8 +131,8 @@ export function generatePuml(model: Model, statements: string[]): string {
       }
     }
     nodes.push({ alias: alias(e), element: e, area: areaOf(e) });
-    if (e.kind === "command" && e.system && byId.has(e.system)) {
-      const handler = byId.get(e.system)!;
+    if (e.kind === "command" && e.handledBy && byId.has(e.handledBy)) {
+      const handler = byId.get(e.handledBy)!;
       const copy = `${alias(handler)}_${alias(e)}`;
       systemCopyFor.set(e.id, copy);
       if (!firstSystemNode.has(handler.id)) firstSystemNode.set(handler.id, copy);
