@@ -13,7 +13,15 @@ import {
 } from "./generator";
 import type { ElementKind } from "./model";
 import { componentGroups } from "./responsibility";
-import { canUndo, changedElements, hasWork, processedStatements, type State, type Statement } from "./state";
+import {
+    canUndo,
+    changedElements,
+    firstFailed,
+    hasWork,
+    processedStatements,
+    type State,
+    type Statement,
+} from "./state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -265,7 +273,7 @@ const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} 
 
 const StatusText = ({ state }: { state: State }) => {
     const { statements } = state;
-    const s = statements.find((t) => t.status === "failed") ?? statements.at(-1);
+    const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
     switch (s.status) {
         case "pending": {
@@ -441,7 +449,7 @@ const PaletteEntries = ({ state }: { state: State }) => (
 );
 
 function paletteEntries(state: State): [label: string, runs: string][] {
-    const failed = state.statements.find((s) => s.status === "failed");
+    const failed = firstFailed(state);
     const statementAction = (action: string) => `#status-line [hx-post="/statements/${failed?.id}/${action}"]`;
     return [
         ["Download", '[data-shortcut="download"]'],

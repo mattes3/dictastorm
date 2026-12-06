@@ -51,6 +51,11 @@ export function nextToProcess(state: State): Statement | null {
     return first?.status === "pending" ? first : null;
 }
 
+/** The failed Statement that blocks the queue until it is retried or removed, or null. */
+export function firstFailed(state: State): Statement | null {
+    return state.statements.find((s) => s.status === "failed") ?? null;
+}
+
 export function startProcessing(state: State, id: string): State {
     return update(state, id, { status: "processing", error: null });
 }
