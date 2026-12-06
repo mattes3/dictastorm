@@ -284,7 +284,7 @@ document.addEventListener("click", (event) => {
     else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
 
-// The command palette lists the actions available right now. Its entries come with the button
+// The action palette lists the actions available right now. Its entries come with the button
 // bar, so they follow the State, and each names the control it runs: choosing an entry clicks that
 // control, which sends the same HTMX request or follows the same link as its button. Typing
 // filters the list, the arrow keys choose, Enter runs, and Esc closes. Then the focus goes back to
