@@ -1,4 +1,4 @@
-# Voice-Based Process Modeler
+# Dictastorm
 
 Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source.
 

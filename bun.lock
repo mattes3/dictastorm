@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "voice-based-modeler",
+      "name": "dictastorm",
       "dependencies": {
         "@anthropic-ai/sdk": "^1.17.0",
         "htmx.org": "2",

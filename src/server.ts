@@ -52,7 +52,7 @@ function page(view: View, main: string): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Voice-Based Process Modeler</title>
+<title>Dictastorm</title>
 <script src="/htmx.min.js"></script>
 <style>${STYLE}</style>
 </head>
@@ -237,4 +237,4 @@ Bun.serve({
   fetch: () => new Response("Not found", { status: 404 }),
 });
 
-console.log(`Voice-Based Process Modeler on http://localhost:${PORT}`);
+console.log(`Dictastorm on http://localhost:${PORT}`);
