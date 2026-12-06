@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change } from "./model";
-import { diagramHint, mainHtml, pageHtml, viewOf } from "./page";
-import {
-    complete,
-    emptyState,
-    fail,
-    nextToProcess,
-    type State,
-    startProcessing,
-    submit,
-} from "./state";
+import { diagramHint, Main, Page, type Rendered, type View, viewOf } from "./page";
+import { complete, emptyState, fail, nextToProcess, type State, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
+
+/** The whole page, as the server sends it. */
+const pageHtml = (state: State, view: View, rendered: Rendered | null) =>
+    String(<Page state={state} view={view} rendered={rendered} />);
+
+/** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
+const mainHtml = (state: State, view: View, rendered: Rendered | null, withToolbar: boolean) =>
+    String(<Main state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
 
 const withModel = (state: State, changes: Change[]): State => ({
     ...state,
@@ -19,20 +19,10 @@ const withModel = (state: State, changes: Change[]): State => ({
 });
 
 /** Submits a Statement and processes it with the given changes. */
-function processed(
-    state: State,
-    text: string,
-    changes: Change[],
-    summary: string,
-): State {
+function processed(state: State, text: string, changes: Change[], summary: string): State {
     const s = submit(state, text);
     const next = nextToProcess(s)!;
-    return complete(
-        startProcessing(s, next.id),
-        next.id,
-        applyChanges(s.model, changes),
-        summary,
-    );
+    return complete(startProcessing(s, next.id), next.id, applyChanges(s.model, changes), summary);
 }
 
 const oneEvent = processed(
@@ -49,50 +39,28 @@ const oneEvent = processed(
     "Added Domain Event Ticket Booked",
 );
 
-const withComponent = withModel(oneEvent, [
-    { op: "add_element", id: "cart", kind: "component", label: "Cart" },
-]);
+const withComponent = withModel(oneEvent, [{ op: "add_element", id: "cart", kind: "component", label: "Cart" }]);
 
 /** The opening tag of the first element with this id, e.g. `<main id="main" …>`. */
-const tagWithId = (html: string, id: string) =>
-    html.match(new RegExp(`<[a-z]+ id="${id}"[^>]*>`))?.[0] ?? "";
+const tagWithId = (html: string, id: string) => html.match(new RegExp(`<[a-z]+ id="${id}"[^>]*>`))?.[0] ?? "";
 
 /** The opening tag of the button with this label. */
 const button = (html: string, label: string) =>
-    html.match(
-        new RegExp(`<button((?!<button)[^>])*>${label}</button>`),
-    )?.[0] ?? "";
+    html.match(new RegExp(`<button((?!<button)[^>])*>${label}</button>`))?.[0] ?? "";
 
 describe("the open View", () => {
     test("comes from the request's own URL", () => {
-        expect(viewOf("http://localhost/?view=responsibility", null)).toBe(
-            "responsibility",
-        );
-        expect(
-            viewOf(
-                "http://localhost/main?view=time",
-                "http://localhost/?view=responsibility",
-            ),
-        ).toBe("time");
+        expect(viewOf("http://localhost/?view=responsibility", null)).toBe("responsibility");
+        expect(viewOf("http://localhost/main?view=time", "http://localhost/?view=responsibility")).toBe("time");
     });
 
     test("comes from the page an HTMX request was sent from, when the request has none", () => {
-        expect(
-            viewOf(
-                "http://localhost/undo",
-                "http://localhost/?view=responsibility",
-            ),
-        ).toBe("responsibility");
+        expect(viewOf("http://localhost/undo", "http://localhost/?view=responsibility")).toBe("responsibility");
     });
 
     test("is the Time-based View otherwise, and for an unknown value", () => {
         expect(viewOf("http://localhost/", null)).toBe("time");
-        expect(
-            viewOf(
-                "http://localhost/?view=nonsense",
-                "http://localhost/?view=other",
-            ),
-        ).toBe("time");
+        expect(viewOf("http://localhost/?view=nonsense", "http://localhost/?view=other")).toBe("time");
     });
 
     test("is marked in the tabs", () => {
@@ -100,9 +68,7 @@ describe("the open View", () => {
         expect(html).toMatch(
             /<a href="\/\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based<\/a>/,
         );
-        expect(html).toMatch(
-            /<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based<\/a>/,
-        );
+        expect(html).toMatch(/<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based<\/a>/);
     });
 });
 
@@ -112,21 +78,12 @@ describe("the diagram area", () => {
     });
 
     test("shows why rendering failed, escaped", () => {
-        const html = mainHtml(
-            oneEvent,
-            "time",
-            { error: "PlantUML server: HTTP <500>" },
-            false,
-        );
-        expect(html).toContain(
-            '<p class="error">PlantUML server: HTTP &lt;500&gt;</p>',
-        );
+        const html = mainHtml(oneEvent, "time", { error: "PlantUML server: HTTP <500>" }, false);
+        expect(html).toContain('<p class="error">PlantUML server: HTTP &lt;500&gt;</p>');
     });
 
     test("asks for a first Statement while the Model is empty", () => {
-        expect(diagramHint(emptyState(), "time")).toBe(
-            "The Model is empty. Dictate a first Statement.",
-        );
+        expect(diagramHint(emptyState(), "time")).toBe("The Model is empty. Dictate a first Statement.");
         expect(mainHtml(emptyState(), "time", null, false)).toContain(
             '<p class="hint">The Model is empty. Dictate a first Statement.</p>',
         );
@@ -134,75 +91,49 @@ describe("the diagram area", () => {
 
     test("has a diagram, not a hint, once the Model has a Title or an Element", () => {
         expect(diagramHint(oneEvent, "time")).toBeNull();
-        expect(
-            diagramHint(
-                withModel(emptyState(), [
-                    { op: "set_title", title: "Ticket Booking" },
-                ]),
-                "time",
-            ),
-        ).toBeNull();
+        expect(diagramHint(withModel(emptyState(), [{ op: "set_title", title: "Ticket Booking" }]), "time")).toBeNull();
     });
 
     test("in the Responsibility-based View asks for Components while there are none, also for an empty Model", () => {
         for (const state of [emptyState(), oneEvent]) {
-            expect(diagramHint(state, "responsibility")).toStartWith(
-                "The Time-based View has no Components yet.",
-            );
-            expect(mainHtml(state, "responsibility", null, false)).toContain(
-                "Add Components there first",
-            );
+            expect(diagramHint(state, "responsibility")).toStartWith("The Time-based View has no Components yet.");
+            expect(mainHtml(state, "responsibility", null, false)).toContain("Add Components there first");
         }
         expect(diagramHint(withComponent, "responsibility")).toBeNull();
     });
 });
 
 describe("polling", () => {
-    const polls = (state: State) =>
-        tagWithId(mainHtml(state, "time", SVG, false), "main").includes(
-            "every 1s",
-        );
+    const polls = (state: State) => tagWithId(mainHtml(state, "time", SVG, false), "main").includes("every 1s");
 
     test("runs while a Statement is queued or being processed", () => {
         const queued = submit(oneEvent, "the customer cancels");
         expect(polls(queued)).toBe(true);
-        expect(polls(startProcessing(queued, nextToProcess(queued)!.id))).toBe(
-            true,
-        );
+        expect(polls(startProcessing(queued, nextToProcess(queued)!.id))).toBe(true);
     });
 
     test("stops when every Statement is processed, or the queue waits behind a failed one", () => {
         expect(polls(oneEvent)).toBe(false);
         const queued = submit(oneEvent, "this fails");
-        const failed = fail(
-            queued,
-            nextToProcess(queued)!.id,
-            "Claude refused",
-        );
+        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
         expect(polls(failed)).toBe(false);
     });
 });
 
 describe("the button bar", () => {
     test("downloads the .puml of the open View", () => {
-        expect(pageHtml(withComponent, "responsibility", SVG)).toContain(
-            '<a href="/download?view=responsibility" download>',
+        expect(pageHtml(withComponent, "responsibility", SVG)).toMatch(
+            /<a href="\/download\?view=responsibility" download[ =>]/,
         );
     });
 
     test("enables Undo when every Statement is processed", () => {
-        expect(button(pageHtml(oneEvent, "time", SVG), "Undo")).not.toContain(
-            "disabled",
-        );
+        expect(button(pageHtml(oneEvent, "time", SVG), "Undo")).not.toContain("disabled");
     });
 
     test("disables Undo with no Statements, or while one is queued", () => {
-        expect(button(pageHtml(emptyState(), "time", null), "Undo")).toContain(
-            "disabled",
-        );
-        expect(
-            button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo"),
-        ).toContain("disabled");
+        expect(button(pageHtml(emptyState(), "time", null), "Undo")).toContain("disabled");
+        expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toContain("disabled");
     });
 
     test("asks before New clears the Model", () => {
@@ -212,23 +143,14 @@ describe("the button bar", () => {
     });
 
     test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
-        expect(
-            tagWithId(mainHtml(oneEvent, "time", SVG, true), "toolbar"),
-        ).toContain('hx-swap-oob="true"');
-        expect(mainHtml(oneEvent, "time", SVG, false)).not.toContain(
-            'id="toolbar"',
-        );
+        expect(tagWithId(mainHtml(oneEvent, "time", SVG, true), "toolbar")).toContain('hx-swap-oob="true"');
+        expect(mainHtml(oneEvent, "time", SVG, false)).not.toContain('id="toolbar"');
     });
 });
 
 describe("the list of Statements", () => {
     test("shows each Statement's status, text and summary, oldest first", () => {
-        const html = mainHtml(
-            submit(oneEvent, "the customer cancels"),
-            "time",
-            SVG,
-            false,
-        );
+        const html = mainHtml(submit(oneEvent, "the customer cancels"), "time", SVG, false);
         expect(html).toMatch(
             /done<\/span>\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued<\/span>\s*<span class="text">the customer cancels<\/span>/,
         );
@@ -237,12 +159,7 @@ describe("the list of Statements", () => {
     test("offers Retry and Remove for a failed Statement, with its error", () => {
         const queued = submit(oneEvent, "this fails");
         const id = nextToProcess(queued)!.id;
-        const html = mainHtml(
-            fail(queued, id, "Claude refused"),
-            "time",
-            SVG,
-            false,
-        );
+        const html = mainHtml(fail(queued, id, "Claude refused"), "time", SVG, false);
         expect(html).toContain('<span class="detail">Claude refused</span>');
         expect(html).toContain(`hx-post="/statements/${id}/retry"`);
         expect(html).toContain(`hx-post="/statements/${id}/remove"`);
