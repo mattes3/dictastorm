@@ -4,6 +4,8 @@ Dictate an event storming model, one sentence at a time.
 
 You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. Claude turns it into changes to an event storming Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (DDD Aggregates). When you're done, download the `.puml` source.
 
+![Dictastorm with a pizza ordering Model in the Time-based View: the Statement field on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
+
 ## Run
 
 You need [Bun](https://bun.sh), Docker and an [Anthropic API key](https://console.anthropic.com/).
