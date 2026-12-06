@@ -34,12 +34,15 @@ const FONT_SIZE: Record<ElementKind, number> = {
 const SHAPE: Record<ElementKind, { width: number; lines: number }> = {
   domain_event: { width: 96, lines: 6 },
   command: { width: 96, lines: 6 },
-  actor: { width: 96, lines: 7 },
+  actor: { width: 96, lines: 6 }, // its icon line is as high as three text lines
   policy: { width: 200, lines: 3 },
   read_model: { width: 96, lines: 6 },
   system: { width: 200, lines: 3 },
   hot_spot: { width: 96, lines: 7 },
 };
+
+/** The person icon on an Actor sticky, above the name: built into PlantUML (OpenIconic). */
+export const ACTOR_ICON = "<size:36><&person></size>";
 
 /**
  * Average Helvetica character width as a share of the font size, as measured in rendered
@@ -253,6 +256,7 @@ function nodeLine(n: Node): string {
 function shaped(e: Element): string {
   const { width, lines } = SHAPE[e.kind];
   const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
+  if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
   const blank = Math.max(0, lines - wrapped.length);
   const above = Math.floor(blank / 2);
   return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill("")].join("\\n");

@@ -181,7 +181,7 @@ The names below are a suggestion. The invariants are not optional.
 - PlantUML's automatic layout places the Elements along the Links.
 - Draw the Links as arrows.
 - Draw each Hot Spot with a dashed line to the Element it is attached to, or leave it free when it has none.
-- Colors as given for each Element kind in `GLOSSARY.md`. A System sticky and a Policy sticky are wider than high; all other stickies are square, each kind with one fixed width. A System sticky has a large font and an Actor sticky a small one; rotating Hot Spots is optional.
+- Colors as given for each Element kind in `GLOSSARY.md`. A System sticky and a Policy sticky are wider than high; all other stickies are square, each kind with one fixed width. A System sticky has a large font and an Actor sticky a small one, with a person icon above the name; rotating Hot Spots is optional.
 
 ### 7.2 Boxes
 

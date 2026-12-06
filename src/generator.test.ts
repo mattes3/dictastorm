@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { generatePuml, KIND_COLORS, pumlFileName } from "./generator";
+import { ACTOR_ICON, generatePuml, KIND_COLORS, pumlFileName } from "./generator";
 import { applyChanges, emptyModel, type Change, type Model } from "./model";
 
 const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
 /** A node's label as one line: its wrapping and blank padding lines removed. */
-const unwrap = (shown: string) => shown.split("\\n").filter(Boolean).join(" ");
+const unwrap = (shown: string) =>
+  shown
+    .split("\\n")
+    .filter((l) => l && l !== ACTOR_ICON)
+    .join(" ");
 
 /** The generated PlantUML, with every node label unwrapped so tests can find it by text. */
 const generate = (model: Model, statements: string[]) =>
@@ -383,6 +387,15 @@ describe("generator", () => {
       expect(lines.length).toBeGreaterThan(1);
       expect(lines.join(" ")).toBe("Book a Ticket for the Evening Show");
       for (const l of lines) expect(l.length * 13 * 0.55).toBeLessThanOrEqual(width("command"));
+    });
+
+    test("an Actor sticky shows a person icon right above the name", () => {
+      const lines = shownLabels(puml, "actor")[0]!.split("\\n");
+      expect(lines[lines.indexOf("Customer") - 1]).toBe(ACTOR_ICON);
+      expect(ACTOR_ICON).toContain("<&person>");
+      for (const st of ["command", "event", "readmodel", "hotspot", "system", "policy"]) {
+        expect(shownLabels(puml, st)[0]).not.toContain("<&");
+      }
     });
 
     test("the text on a sticky is centered", () => {
