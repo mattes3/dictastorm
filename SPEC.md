@@ -78,14 +78,14 @@ A Hot Spot is **not** linked. It is either attached to one Element (drawn with a
 - **Bun + TypeScript** for the backend, which also serves the page.
 - **HTMX** in the frontend. Use only as much plain JS as needed, and no frontend framework.
 - The **Anthropic TypeScript SDK** (`@anthropic-ai/sdk`) for calling Claude.
-- **docker-compose** runs everything, with a single app container.
+- **docker compose** runs everything: the app container and a PlantUML server container (§5.2).
 - Access is through `localhost` only. Bind the port to `127.0.0.1` (port 3000 is a **(default)**). There is no login.
 - `ANTHROPIC_API_KEY` comes from a `.env` file that is never committed. Provide a `.env.example`.
 
 ### 5.2 Rendering PlantUML
 
-- Use the user's own PlantUML server, not plantuml.com and not a local container: `https://plantuml.example.com`.
-- Make the URL configurable through `PLANTUML_SERVER_URL`, with that address as the default.
+- The PlantUML server is set through `PLANTUML_SERVER_URL`; there is no default, because the Model would otherwise go to a server the user didn't choose. Without it, rendering fails with a message naming the variable.
+- docker compose runs a stock `plantuml/plantuml-server` container next to the app and uses it unless `.env` sets `PLANTUML_SERVER_URL`. Its port is not published.
 - Render with `POST {PLANTUML_SERVER_URL}/svg`, header `Content-Type: text/plain`, and the raw `.puml` source as the body. The response is `200 image/svg+xml` (verified working, PlantUML 1.2026.6, no auth).
 - Use POST, not the GET `/svg/<encoded>` form, so that large Models don't hit URL length limits.
 - The backend calls the server and inlines the SVG into the page.

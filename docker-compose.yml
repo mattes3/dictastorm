@@ -8,11 +8,20 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       DATA_DIR: /data
+      # The bundled server below, unless .env names another one.
+      PLANTUML_SERVER_URL: ${PLANTUML_SERVER_URL:-http://plantuml:8080}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./dist:/app:ro
       - data:/data
+    depends_on:
+      - plantuml
+    restart: unless-stopped
+
+  plantuml:
+    image: plantuml/plantuml-server:jetty
+    # Reachable from the app only: no port is published.
     restart: unless-stopped
 
 volumes:

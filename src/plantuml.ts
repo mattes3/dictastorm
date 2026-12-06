@@ -1,6 +1,6 @@
-// Renders .puml source as SVG on the user's PlantUML server (SPEC §5.2).
+// Renders .puml source as SVG on a PlantUML server (SPEC §5.2).
 
-const SERVER = (process.env.PLANTUML_SERVER_URL || "https://plantuml.example.com").replace(/\/+$/, "");
+const SERVER = (process.env.PLANTUML_SERVER_URL ?? "").replace(/\/+$/, "");
 
 export class RenderError extends Error {
   override name = "RenderError";
@@ -10,6 +10,7 @@ const cache = new Map<string, string>();
 const CACHE_SIZE = 20;
 
 export async function renderSvg(puml: string): Promise<string> {
+  if (!SERVER) throw new RenderError("PLANTUML_SERVER_URL is not set (see .env.example)");
   const cached = cache.get(puml);
   if (cached) return cached;
 
