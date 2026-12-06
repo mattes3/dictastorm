@@ -59,7 +59,21 @@ function setZoom(value) {
 
 document.addEventListener("htmx:after:swap", applyZoom);
 document.addEventListener("DOMContentLoaded", applyZoom);
-window.addEventListener("resize", () => zoom === "fit" && applyZoom());
+
+// At Fit, the diagram follows the diagram area's size: on a window resize, and also when the side
+// panel collapses or expands, which changes the area without resizing the window. Switching Views
+// replaces the area, so the observer moves to the new one.
+const areaObserver = new ResizeObserver(() => zoom === "fit" && applyZoom());
+let observedArea = null;
+function observeArea() {
+    const area = document.getElementById("diagram");
+    if (area === observedArea) return;
+    if (observedArea) areaObserver.unobserve(observedArea);
+    if (area) areaObserver.observe(area);
+    observedArea = area;
+}
+observeArea();
+document.addEventListener("htmx:after:swap", observeArea);
 
 document.addEventListener("click", (event) => {
     const control = event.target.closest?.("[data-zoom]");
