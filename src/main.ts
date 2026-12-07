@@ -4,9 +4,10 @@
 
 import { SQL } from "bun";
 import { claudeChangeProposer } from "./adapters/claude/claude";
-import { pgBossEventBus, startPgBoss, workOnModels } from "./adapters/pgboss/pgboss";
+import { pgBossEventBus, processModelsWithWork, startPgBoss, workOnModels } from "./adapters/pgboss/pgboss";
 import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
+import { modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
 import { webApp } from "./adapters/web/app";
 import { modelService } from "./application/model-service";
@@ -35,6 +36,7 @@ export async function main(): Promise<void> {
     });
     const rooms = roomService({ transactions, newRoomId });
     await workOnModels(boss, models.processModel);
+    await processModelsWithWork(boss, await modelsWithWork(sql));
 
     const port = Number(process.env.PORT || 3000);
     Bun.serve({

@@ -8,7 +8,7 @@ import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
 import { migrate } from "./migrate";
-import { modelRepository, roomRepository } from "./repositories";
+import { modelRepository, modelsWithWork, roomRepository } from "./repositories";
 import { testDatabase } from "./test-database";
 import { postgresTransactions } from "./transactions";
 
@@ -183,5 +183,18 @@ describe("two Statements dictated into one Model at the same moment", () => {
         const saved = await stored(ref);
         expect(saved.state.statements.map((s) => s.text).sort()).toEqual(["a", "b"]);
         expect(saved.version).toBe(3);
+    });
+});
+
+describe("the Models with work", () => {
+    test("are those with a Statement waiting or being processed", async () => {
+        const waiting = await aRoom();
+        const idle = await aRoom();
+        const models = modelRepository(sql);
+        await models.save(waiting, dictated(emptyState(), "a", "first"), 1);
+        await models.save(idle, emptyState(), 1);
+        const found = await modelsWithWork(sql);
+        expect(found).toContainEqual(waiting);
+        expect(found).not.toContainEqual(idle);
     });
 });

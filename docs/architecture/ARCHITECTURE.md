@@ -54,7 +54,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, and then serves HTTP. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, sends a "process Model" job for each Model with a Statement waiting or left `processing`, and then serves HTTP. That job is dropped where one already waits, so no Statement is stranded when its job failed for good. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 

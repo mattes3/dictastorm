@@ -81,6 +81,17 @@ async function processModelJob(processModel: ProcessModel, ref: ModelRef): Promi
 }
 
 /**
+ * Sends a "process Model" job for each Model with work, so that no Statement waits for an event
+ * that already came and went. Every process does this at startup: where a job already waits, the
+ * `stately` slot is taken and nothing is sent.
+ */
+export async function processModelsWithWork(boss: PgBoss, refs: ModelRef[]): Promise<void> {
+    for (const ref of refs) {
+        await boss.send(PROCESS_MODEL, { room: ref.room, model: ref.model }, { singletonKey: singletonKey(ref) });
+    }
+}
+
+/**
  * Registers this process's workers for the "process Model" queue: each works on one Model at a
  * time. NOTIFY wakes them for a new job. A job that waited while another ran for its Model gets
  * no NOTIFY when that one ends, so polling finds it within a few seconds.

@@ -164,3 +164,13 @@ export function roomRepository(sql: SQL): RoomRepository {
         },
     };
 }
+
+/**
+ * The Models with a Statement waiting or left `processing`. A job for them may be missing: it
+ * failed for good, or the Statements came before pg-boss did.
+ */
+export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
+    const rows: { room: string; model: number }[] = await sql`
+        SELECT DISTINCT room, model FROM statements WHERE status IN ('pending', 'processing')`;
+    return rows.map((r) => ({ room: r.room, model: r.model }));
+}

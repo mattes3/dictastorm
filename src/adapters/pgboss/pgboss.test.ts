@@ -8,10 +8,17 @@ import type { ChangeProposer, Transactions } from "../../application/ports";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { emptyState, startProcessing, submit } from "../../domain/state";
-import { modelRepository, roomRepository } from "../postgres/repositories";
+import { modelRepository, modelsWithWork, roomRepository } from "../postgres/repositories";
 import { testDatabase } from "../postgres/test-database";
 import { postgresTransactions } from "../postgres/transactions";
-import { PROCESS_MODEL, pgBossEventBus, singletonKey, startPgBoss, workOnModels } from "./pgboss";
+import {
+    PROCESS_MODEL,
+    pgBossEventBus,
+    processModelsWithWork,
+    singletonKey,
+    startPgBoss,
+    workOnModels,
+} from "./pgboss";
 
 let sql: SQL;
 let url: string;
@@ -92,6 +99,25 @@ describe("the EventBus", () => {
         expect(result.isOk()).toBe(true);
         expect((await modelRepository(sql).find(ref)).unwrap().unwrap().version).toBe(2);
         expect(await jobsFor(ref)).toHaveLength(1);
+    });
+});
+
+describe("at startup", () => {
+    test("each Model with work gets one job, whether it had one or not, however many processes start", async () => {
+        const withoutJob = await aRoom();
+        const withJob = await aRoom();
+        const idle = await aRoom();
+        const waiting = submit(emptyState(), { id: "a", text: "a", modeler: "Ann" });
+        (await modelRepository(sql).save(withoutJob, waiting, 1)).unwrap();
+        (await modelRepository(sql).save(withJob, waiting, 1)).unwrap();
+        await fireDictated(withJob);
+
+        await processModelsWithWork(boss, await modelsWithWork(sql));
+        await processModelsWithWork(boss, await modelsWithWork(sql));
+
+        expect(await jobsFor(withoutJob)).toHaveLength(1);
+        expect(await jobsFor(withJob)).toHaveLength(1);
+        expect(await jobsFor(idle)).toEqual([]);
     });
 });
 
