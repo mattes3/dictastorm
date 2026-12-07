@@ -12,6 +12,18 @@ _Avoid_: Prompt, input, command (Command is an Element kind)
 The process-level event storming model built up from all Statements so far, shown as a diagram and downloadable as PlantUML source.
 _Avoid_: Diagram, board
 
+**Room**:
+A shared place where a group of Modelers keep several Models on its Wall and choose one to work on; whoever has its link may enter.
+_Avoid_: Modeling room, workspace, project, board, space
+
+**Wall**:
+The one place in a Room where all its Models hang side by side, like paintings in a museum, each showing its Title, how many Statements it has, and both Views in small; Modelers choose a Model to work on there.
+_Avoid_: Dashboard, gallery, overview, lobby
+
+**Modeler**:
+A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
+_Avoid_: User, participant, member (Actor is an Element kind)
+
 **Title**:
 The Model's name, set by Claude from the Statements and changeable by dictation.
 _Avoid_: Name, heading
