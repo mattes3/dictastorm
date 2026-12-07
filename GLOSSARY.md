@@ -20,6 +20,10 @@ _Avoid_: Modeling room, workspace, project, board, space
 The one place in a Room where all its Models hang side by side, like paintings in a museum, each showing its Title, how many Statements it has, and both Views in small; Modelers choose a Model to work on there.
 _Avoid_: Dashboard, gallery, overview, lobby
 
+**API Key**:
+The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Wall uses it.
+_Avoid_: Token, credential, secret, host key
+
 **Modeler**:
 A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
 _Avoid_: User, participant, member (Actor is an Element kind)
