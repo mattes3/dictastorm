@@ -5,6 +5,7 @@
     "scripts": {
         "start": "bun run src/server.tsx",
         "dev": "PORT=3001 bun --watch src/server.tsx",
+        "prototype:room-chrome": "bun --watch src/room-chrome.prototype.tsx",
         "build": "bun build src/server.tsx --target=bun --minify --outfile=dist/server.js",
         "test": "bun test",
         "typecheck": "tsc --noEmit",
