@@ -4,10 +4,11 @@
 import { type Context, Hono } from "hono";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import type { ModelService } from "../../application/model-service";
+import { type AsyncResult, None, type Option, Some } from "ts-results-es";
+import type { ModelError, ModelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import type { RoomService } from "../../application/room-service";
-import type { ModelRef, StoredModel } from "../../domain/repositories";
+import type { ModelRef, NotFound, StoredModel } from "../../domain/repositories";
 import { isRoomId } from "../../domain/room";
 import {
     type Answered,
@@ -41,6 +42,17 @@ const TRY_AGAIN = "Someone changed this Model at the same moment. Please try aga
 
 const notFound = (c: Context) => c.text("Not found", 404);
 
+/** Answers a lookup that failed. A switch, so that a new kind of error must be answered here too. */
+function notFoundFor(c: Context, error: NotFound) {
+    switch (error.kind) {
+        case "notFound":
+            return notFound(c);
+        default:
+            // A single kind narrows only `kind`, not the error.
+            return error.kind satisfies never;
+    }
+}
+
 /** A Model or Wall number as it appears in a URL: a positive integer, without leading zeros. */
 function number(param: string | undefined): number | null {
     return param && /^[1-9][0-9]{0,8}$/.test(param) ? Number(param) : null;
@@ -56,10 +68,10 @@ type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At } };
 
 export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
     /** Draws the open View's diagram, unless the page shows a hint instead. */
-    async function render(stored: StoredModel, view: View): Promise<Rendered | null> {
-        if (diagramHint(stored.state, view)) return null;
+    async function render(stored: StoredModel, view: View): Promise<Option<Rendered>> {
+        if (diagramHint(stored.state, view)) return None;
         const drawn = await diagramRenderer.render(viewPuml(stored.state, view));
-        return drawn.isOk() ? { svg: drawn.value } : { error: drawn.error.message };
+        return Some(drawn.isOk() ? { svg: drawn.value } : { error: drawn.error.message });
     }
 
     /**
@@ -69,7 +81,7 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
     async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered) {
         const view = viewOf(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
-        const rendered = diagramKey(stored.state, view) === sentKey ? null : await render(stored, view);
+        const rendered = diagramKey(stored.state, view) === sentKey ? None : await render(stored, view);
         return c.html(
             <Fragment
                 {...c.var.at}
@@ -83,14 +95,17 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
     }
 
     /** Answers a change: the fragment, a 404, or the request to try again. */
-    async function changed(
-        c: Context<ModelEnv>,
-        result: Awaited<ReturnType<ModelService["dictate"]>>,
-        answers: Answered,
-    ) {
+    async function changed(c: Context<ModelEnv>, change: AsyncResult<StoredModel, ModelError>, answers: Answered) {
+        const result = await change;
         if (result.isOk()) return fragment(c, result.value, answers);
-        if (result.error.kind === "notFound") return notFound(c);
-        return intoStatusLine(c, 409, TRY_AGAIN);
+        switch (result.error.kind) {
+            case "notFound":
+                return notFound(c);
+            case "versionConflict":
+                return intoStatusLine(c, 409, TRY_AGAIN);
+            default:
+                return result.error satisfies never;
+        }
     }
 
     const model = new Hono<ModelEnv>()
@@ -101,7 +116,7 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
             if (!isRoomId(room) || num === null) return notFound(c);
             const ref = { room, model: num };
             const found = await models.read(ref);
-            if (found.isErr()) return notFound(c);
+            if (found.isErr()) return notFoundFor(c, found.error);
             c.set("ref", ref);
             c.set("stored", found.value);
             c.set("at", {
@@ -126,15 +141,11 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
         .post("/statements", async (c) => {
             const text = (await c.req.formData()).get("text");
             if (typeof text !== "string") return fragment(c, c.var.stored, "statement");
-            return changed(c, await models.dictate(c.var.ref, text, UNKNOWN_MODELER), "statement");
+            return changed(c, models.dictate(c.var.ref, text, UNKNOWN_MODELER), "statement");
         })
-        .post("/statements/:id/retry", async (c) =>
-            changed(c, await models.retry(c.var.ref, c.req.param("id")), "retry"),
-        )
-        .post("/statements/:id/remove", async (c) =>
-            changed(c, await models.remove(c.var.ref, c.req.param("id")), "remove"),
-        )
-        .post("/undo", async (c) => changed(c, await models.undo(c.var.ref), "undo"))
+        .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
+        .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
+        .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
         .get("/download", (c) => {
             // `?inline` serves the same text for Copy .puml.
             const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
@@ -146,7 +157,9 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
         // unknown gets the same 404.
         .use("/walls/*", async (c, next) => {
             const id = c.req.param("room") ?? "";
-            if (!isRoomId(id) || (await rooms.read(id)).isErr()) return notFound(c);
+            if (!isRoomId(id)) return notFound(c);
+            const found = await rooms.read(id);
+            if (found.isErr()) return notFoundFor(c, found.error);
             c.set("room", id);
             await next();
         })
@@ -155,7 +168,7 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
             const wall = number(c.req.param("wall"));
             if (wall === null) return notFound(c);
             const created = await rooms.newModel(c.var.room, wall);
-            if (created.isErr()) return notFound(c);
+            if (created.isErr()) return notFoundFor(c, created.error);
             return c.redirect(`/rooms/${c.var.room}/models/${created.value.model}`, 303);
         });
 
@@ -165,10 +178,15 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
             const name = (await c.req.formData()).get("name");
             const created = await rooms.create(typeof name === "string" ? name : "");
             if (created.isErr()) {
-                return c.html(
-                    <Landing name={typeof name === "string" ? name : ""} problem={created.error.reason} />,
-                    400,
-                );
+                switch (created.error.kind) {
+                    case "invalidRoomName":
+                        return c.html(
+                            <Landing name={typeof name === "string" ? name : ""} problem={created.error.reason} />,
+                            400,
+                        );
+                    default:
+                        return created.error.kind satisfies never;
+                }
             }
             // For now straight to Model 1; the Wall comes with a later slice.
             return c.redirect(`/rooms/${created.value.room}/models/${created.value.model}`, 303);

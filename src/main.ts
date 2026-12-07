@@ -2,6 +2,7 @@
 // services by hand, and serves HTTP. Nothing starts on import.
 
 import { SQL } from "bun";
+import { Ok } from "ts-results-es";
 import { claudeChangeProposer } from "./adapters/claude/claude";
 import { inProcessEventBus } from "./adapters/inprocess/event-bus";
 import { plantumlRenderer } from "./adapters/plantuml/plantuml";
@@ -9,7 +10,7 @@ import { migrate } from "./adapters/postgres/migrate";
 import { modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
 import { webApp } from "./adapters/web/app";
-import { modelService } from "./application/model-service";
+import { type ModelService, modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
 import type { ModelRef } from "./domain/repositories";
 
@@ -23,7 +24,7 @@ export async function main(): Promise<void> {
     await migrate(sql);
 
     // Interim: Models are processed in this process until pg-boss takes over.
-    let processModel: (ref: ModelRef) => Promise<void> = async () => {};
+    let processModel: ModelService["processModel"] = () => Ok.EMPTY.toAsyncResult();
     const bus = inProcessEventBus((ref) => processModel(ref));
     const transactions = postgresTransactions(sql, () => bus.forTransaction());
 

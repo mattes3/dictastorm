@@ -2,7 +2,7 @@
 // throws, so an `Err` is thrown as a private exception inside and turned back into it outside.
 
 import type { SQL } from "bun";
-import type { Result } from "ts-results-es";
+import { AsyncResult, Err } from "ts-results-es";
 import type { EventBus, InTransaction, Transactions } from "../../application/ports";
 import { modelRepository, roomRepository } from "./repositories";
 
@@ -12,32 +12,38 @@ import { modelRepository, roomRepository } from "./repositories";
  */
 export type EventBusFor = (tx: SQL) => { eventBus: EventBus; afterCommit: () => void };
 
+/** The private exception that carries an `Err` out of `sql.begin`, so that Bun.sql rolls back. */
 class RollBack {
-    constructor(readonly result: unknown) {}
+    constructor(readonly error: unknown) {}
 }
 
 export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transactions {
     return {
-        async run<T, E>(work: (tx: InTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+        run<T, E>(work: (tx: InTransaction) => AsyncResult<T, E>): AsyncResult<T, E> {
             let afterCommit = () => {};
-            try {
-                const result: Result<T, E> = await sql.begin(async (tx) => {
-                    const bound = eventBusFor(tx);
-                    afterCommit = bound.afterCommit;
-                    const result = await work({
-                        models: modelRepository(tx),
-                        rooms: roomRepository(tx),
-                        eventBus: bound.eventBus,
-                    });
-                    if (result.isErr()) throw new RollBack(result);
-                    return result;
+            const committed = sql.begin(async (tx) => {
+                const bound = eventBusFor(tx);
+                afterCommit = bound.afterCommit;
+                return work({
+                    models: modelRepository(tx),
+                    rooms: roomRepository(tx),
+                    eventBus: bound.eventBus,
+                }).mapErr((error): never => {
+                    throw new RollBack(error);
                 });
-                afterCommit();
-                return result;
-            } catch (e) {
-                if (e instanceof RollBack) return e.result as Result<T, E>;
-                throw e;
-            }
+            });
+            return new AsyncResult(
+                committed.then(
+                    (result) => {
+                        afterCommit();
+                        return result;
+                    },
+                    (thrown: unknown) => {
+                        if (thrown instanceof RollBack) return Err(thrown.error as E);
+                        throw thrown;
+                    },
+                ),
+            );
         },
 
         read(work) {

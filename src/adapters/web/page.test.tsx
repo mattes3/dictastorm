@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { None, type Option, Some } from "ts-results-es";
 import { applyChanges, type Change } from "../../domain/model";
 import {
     complete,
@@ -23,7 +24,8 @@ import {
     viewPuml,
 } from "./page";
 
-const SVG = { svg: "<svg><g>the diagram</g></svg>" };
+const DRAWN = { svg: "<svg><g>the diagram</g></svg>" };
+const SVG = Some(DRAWN);
 
 /** The Model's URL, which every request of the page hangs under. */
 const BASE = "/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
@@ -35,15 +37,15 @@ let statementIds = 0;
 const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
 
 /** The whole page, as the server sends it. */
-const pageHtml = (state: State, view: View, rendered: Rendered | null) =>
+const pageHtml = (state: State, view: View, rendered: Option<Rendered>) =>
     String(<Page {...AT} state={state} view={view} rendered={rendered} />);
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
-const mainHtml = (state: State, view: View, rendered: Rendered | null, withToolbar: boolean) =>
+const mainHtml = (state: State, view: View, rendered: Option<Rendered>, withToolbar: boolean) =>
     String(<Main {...AT} state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
 
 /** A response to polling, from a page showing the diagram `sentKey`. */
-const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Rendered | null = SVG) =>
+const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Option<Rendered> = SVG) =>
     String(<Fragment {...AT} state={state} view={view} sentKey={sentKey} rendered={rendered} answers="polling" />);
 
 const withModel = (state: State, changes: Change[]): State => ({
@@ -107,17 +109,17 @@ describe("the open View", () => {
 
 describe("the diagram area", () => {
     test("shows the rendered diagram", () => {
-        expect(mainHtml(oneEvent, "time", SVG, false)).toContain(SVG.svg);
+        expect(mainHtml(oneEvent, "time", SVG, false)).toContain(DRAWN.svg);
     });
 
     test("shows why rendering failed, escaped", () => {
-        const html = mainHtml(oneEvent, "time", { error: "PlantUML server: HTTP <500>" }, false);
+        const html = mainHtml(oneEvent, "time", Some({ error: "PlantUML server: HTTP <500>" }), false);
         expect(html).toContain('<p class="error">PlantUML server: HTTP &lt;500&gt;</p>');
     });
 
     test("asks for a first Statement while the Model is empty", () => {
         expect(diagramHint(emptyState(), "time")).toBe("The Model is empty. Dictate a first Statement.");
-        expect(mainHtml(emptyState(), "time", null, false)).toContain(
+        expect(mainHtml(emptyState(), "time", None, false)).toContain(
             '<p class="hint">The Model is empty. Dictate a first Statement.</p>',
         );
     });
@@ -130,7 +132,7 @@ describe("the diagram area", () => {
     test("in the Responsibility-based View asks for Components while there are none, also for an empty Model", () => {
         for (const state of [emptyState(), oneEvent]) {
             expect(diagramHint(state, "responsibility")).toStartWith("The Time-based View has no Components yet.");
-            expect(mainHtml(state, "responsibility", null, false)).toContain("Add Components there first");
+            expect(mainHtml(state, "responsibility", None, false)).toContain("Add Components there first");
         }
         expect(diagramHint(withComponent, "responsibility")).toBeNull();
     });
@@ -183,7 +185,9 @@ describe("the diagram key", () => {
     });
 
     test("is left empty after a failed rendering, so that the next request tries again", () => {
-        expect(tagWithId(pageHtml(oneEvent, "time", { error: "timeout" }), "picture")).toContain('data-diagram-key=""');
+        expect(tagWithId(pageHtml(oneEvent, "time", Some({ error: "timeout" })), "picture")).toContain(
+            'data-diagram-key=""',
+        );
     });
 });
 
@@ -192,17 +196,17 @@ describe("a response to the page", () => {
         for (const sent of [null, "", "stale"]) {
             const html = fragmentHtml(oneEvent, "time", sent);
             expect(tagWithId(html, "picture")).toContain('hx-swap-oob="true"');
-            expect(html).toContain(SVG.svg);
+            expect(html).toContain(DRAWN.svg);
         }
     });
 
     test("leaves the diagram out when the page already shows it", () => {
-        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), None);
         expect(html).not.toContain('id="picture"');
     });
 
     test("always carries the Statements and the button bar", () => {
-        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), None);
         expect(html).toStartWith('<ol id="statements"');
         expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
     });
@@ -224,7 +228,7 @@ describe("a response to the page", () => {
 describe("the field", () => {
     test("is cleared once htmx has read the Statement from it", () => {
         // htmx 4 only reads `hx-on:` names; htmx 2's dash form is silently ignored.
-        expect(pageHtml(emptyState(), "time", null)).toMatch(
+        expect(pageHtml(emptyState(), "time", None)).toMatch(
             new RegExp(`<form [^>]*hx-post="${BASE}/statements"[^>]*hx-on::before:request="this\\.reset\\(\\)"`),
         );
     });
@@ -242,7 +246,7 @@ describe("the button bar", () => {
     });
 
     test("disables Undo with no Statements, or while one is queued", () => {
-        expect(button(pageHtml(emptyState(), "time", null), "Undo")).toContain("disabled");
+        expect(button(pageHtml(emptyState(), "time", None), "Undo")).toContain("disabled");
         expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toContain("disabled");
     });
 
@@ -356,7 +360,7 @@ describe("the key", () => {
     });
 
     test("is shown in full, with the hint, while the Model is empty", () => {
-        const html = pageHtml(emptyState(), "time", null);
+        const html = pageHtml(emptyState(), "time", None);
         expect(namesIn(html, "key")).toEqual([]);
         const picture = html.slice(html.indexOf('id="picture"'));
         expect(picture).toContain("The Model is empty. Dictate a first Statement.");
@@ -543,14 +547,14 @@ describe("the menu", () => {
     const always = ["Download", "Copy .puml", "New", "Time-based View", "Responsibility-based View", "Fit", "100%"];
 
     test("comes with the page, as a dialog with a filter field", () => {
-        const html = pageHtml(emptyState(), "time", null);
+        const html = pageHtml(emptyState(), "time", None);
         expect(html).toMatch(/<dialog id="palette"[^>]*aria-label="Menu"/);
         expect(html).toMatch(/<dialog id="palette"[\s\S]*<input[^>]*id="palette-filter"/);
         expect(button(html, "Menu")).toContain('data-shortcut="palette"');
     });
 
     test("for an empty Model lists every action except Undo", () => {
-        expect(paletteLabels(pageHtml(emptyState(), "time", null))).toEqual([...always, "Show or hide the side panel"]);
+        expect(paletteLabels(pageHtml(emptyState(), "time", None))).toEqual([...always, "Show or hide the side panel"]);
     });
 
     test("lists Undo once a Statement is done", () => {
@@ -626,7 +630,7 @@ describe("the status line", () => {
     });
 
     test("invites a first Statement while there are none", () => {
-        expect(statusLine(pageHtml(emptyState(), "time", null))).toContain("Dictate a first Statement");
+        expect(statusLine(pageHtml(emptyState(), "time", None))).toContain("Dictate a first Statement");
     });
 
     test("shows a queued Statement with the number of Statements ahead of it", () => {
@@ -685,7 +689,7 @@ describe("the status line", () => {
     });
 
     test("follows every response out of band", () => {
-        const html = fragmentHtml(failed, "time", diagramKey(failed, "time"), null);
+        const html = fragmentHtml(failed, "time", diagramKey(failed, "time"), None);
         expect(statusLine(html)).toContain('hx-swap-oob="true"');
         expect(statusLine(html)).toContain("Claude refused");
     });

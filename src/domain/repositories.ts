@@ -1,7 +1,7 @@
 // The repository ports (ADR 0007). Repositories assume a transaction is open: they never open
 // one and never publish.
 
-import type { Result } from "ts-results-es";
+import type { AsyncResult, Option } from "ts-results-es";
 import type { Room, Wall } from "./room";
 import type { State } from "./state";
 
@@ -23,20 +23,23 @@ export type VersionConflict = { kind: "versionConflict" };
 /** A Room, Wall or Model that does not exist. */
 export type NotFound = { kind: "notFound" };
 
+/** The one `NotFound`, for turning a `None` into an `Err` with `toResult`. */
+export const NOT_FOUND: NotFound = { kind: "notFound" };
+
 export interface ModelRepository {
-    find(ref: ModelRef): Promise<StoredModel | null>;
+    find(ref: ModelRef): AsyncResult<Option<StoredModel>, never>;
     /** Hangs a new Model last on its Wall, at version 1. */
     create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
     /**
      * Writes the State if the Model is still at `seenVersion`, and raises the version.
      * Another write that came first is a conflict.
      */
-    save(ref: ModelRef, state: State, seenVersion: number): Promise<Result<StoredModel, VersionConflict>>;
+    save(ref: ModelRef, state: State, seenVersion: number): AsyncResult<StoredModel, VersionConflict>;
 }
 
 export interface RoomRepository {
-    find(id: string): Promise<Room | null>;
-    findWall(room: string, wall: number): Promise<Wall | null>;
+    find(id: string): AsyncResult<Option<Room>, never>;
+    findWall(room: string, wall: number): AsyncResult<Option<Wall>, never>;
     create(room: Room, walls: Wall[]): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;

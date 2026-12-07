@@ -3,6 +3,7 @@
 // request the page sends goes to the Model's own URL, `base`.
 
 import { raw } from "hono/html";
+import type { Option } from "ts-results-es";
 import {
     generatePuml,
     generateResponsibilityPuml,
@@ -37,11 +38,11 @@ export interface At {
     newModel: string;
 }
 
-/** What the page and the main area are drawn from; `rendered` is null when `diagramHint` gives a hint. */
+/** What the page and the main area are drawn from; `rendered` is `None` when `diagramHint` gives a hint. */
 interface Props extends At {
     state: State;
     view: View;
-    rendered: Rendered | null;
+    rendered: Option<Rendered>;
 }
 
 /**
@@ -257,7 +258,7 @@ const Picture = ({
     oob = false,
 }: Omit<Props, keyof At> & { outline?: boolean; oob?: boolean }) => {
     const hint = diagramHint(state, view);
-    const failed = !hint && rendered !== null && "error" in rendered;
+    const failed = !hint && rendered.isSome() && "error" in rendered.value;
     const outlined = outline && !hint && !failed ? outlineAliases(state, view) : [];
     return (
         <div
@@ -271,10 +272,10 @@ const Picture = ({
                     <p class="hint">{hint}</p>
                     {isEmpty(state) && <Key id="key-empty" kinds={ALL_KINDS} />}
                 </>
-            ) : rendered === null ? null : "svg" in rendered ? (
-                raw(rendered.svg)
             ) : (
-                <p class="error">{rendered.error}</p>
+                rendered
+                    .map((drawn) => ("svg" in drawn ? raw(drawn.svg) : <p class="error">{drawn.error}</p>))
+                    .unwrapOr(null)
             )}
         </div>
     );

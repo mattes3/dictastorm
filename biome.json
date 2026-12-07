@@ -6,7 +6,7 @@
         "useIgnoreFile": true
     },
     "files": {
-        "includes": ["**", "!bun.lock", "!data", "!dist", "!.github/ISSUE_TEMPLATE"]
+        "includes": ["**", "!bun.lock", "!data", "!dist", "!.github/ISSUE_TEMPLATE", "!.claude/skills"]
     },
     "formatter": {
         "enabled": true,

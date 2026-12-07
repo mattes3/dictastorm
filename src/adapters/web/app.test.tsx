@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Err, Ok } from "ts-results-es";
+import { AsyncResult, Err, Ok } from "ts-results-es";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
 import { type ModelService, modelService } from "../../application/model-service";
 import { type RoomService, roomService } from "../../application/room-service";
@@ -102,7 +102,7 @@ describe("dictating", () => {
 
     test("when another write kept coming first, asks the Modeler to try again in the status line", async () => {
         const { post } = await withRoom({
-            models: { dictate: async () => Err({ kind: "versionConflict" }) },
+            models: { dictate: () => Err({ kind: "versionConflict" as const }).toAsyncResult() },
         });
         const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" });
         expect(res.status).toBe(409);
@@ -188,7 +188,8 @@ describe("anything unknown", () => {
 });
 
 describe("when Dictastorm is broken", () => {
-    const broken = () => withRoom({ models: { read: () => Promise.reject(new Error("connection refused")) } });
+    const broken = () =>
+        withRoom({ models: { read: () => new AsyncResult(Promise.reject(new Error("connection refused"))) } });
 
     test("an HTMX request gets the message in the status line", async () => {
         const { app } = await broken();

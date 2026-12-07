@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AsyncResult, Ok } from "ts-results-es";
 import type { ModelRef } from "../../domain/repositories";
 import { inProcessEventBus } from "./event-bus";
 
@@ -7,7 +8,8 @@ const REF: ModelRef = { room: "r", model: 1 };
 /** A handler whose runs finish only when told to. */
 function slowHandler() {
     const runs: { ref: ModelRef; finish: () => void }[] = [];
-    const handle = (ref: ModelRef) => new Promise<void>((finish) => runs.push({ ref, finish }));
+    const handle = (ref: ModelRef) =>
+        new AsyncResult<void, never>(new Promise<Ok<void>>((done) => runs.push({ ref, finish: () => done(Ok.EMPTY) })));
     return { runs, handle };
 }
 

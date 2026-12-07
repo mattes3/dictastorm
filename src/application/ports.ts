@@ -1,6 +1,6 @@
 // The application's outbound ports (ADR 0007).
 
-import type { Result } from "ts-results-es";
+import type { AsyncResult } from "ts-results-es";
 import type { Change, Model } from "../domain/model";
 import type { ModelRef, ModelRepository, RoomRepository } from "../domain/repositories";
 
@@ -19,8 +19,9 @@ export interface ForReading {
 
 export interface Transactions {
     /** Runs `work` in one transaction. An `Err` rolls it back, its events included (ADR 0010). */
-    run<T, E>(work: (tx: InTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>>;
-    read<T>(work: (repositories: ForReading) => Promise<T>): Promise<T>;
+    run<T, E>(work: (tx: InTransaction) => AsyncResult<T, E>): AsyncResult<T, E>;
+    /** Runs `work` on the repositories with no transaction. */
+    read<T, E>(work: (repositories: ForReading) => AsyncResult<T, E>): AsyncResult<T, E>;
 }
 
 /** Fired inside the open transaction: an event of a transaction that rolls back is never delivered. */
@@ -52,12 +53,12 @@ export type ProposeErrorKind = "noApiKey" | "apiKeyRefused" | "outOfCredit" | "c
 export type ProposeError = { kind: ProposeErrorKind; message: string };
 
 export interface ChangeProposer {
-    propose(apiKey: string, input: ProposeInput): Promise<Result<Proposal, ProposeError>>;
+    propose(apiKey: string, input: ProposeInput): AsyncResult<Proposal, ProposeError>;
 }
 
 export type RenderError = { kind: "renderFailed"; message: string };
 
 export interface DiagramRenderer {
     /** Draws `.puml` as SVG. */
-    render(puml: string): Promise<Result<string, RenderError>>;
+    render(puml: string): AsyncResult<string, RenderError>;
 }

@@ -170,6 +170,8 @@ Not built yet: `pgboss/`, drawings and `drawModel`, API Keys (`ApiKeyRepository`
 
 Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds.
 
+Errors follow the railway style (`.claude/skills/ts-results-es/SKILL.md`). Ports, adapters and application services return `AsyncResult`, and each service operation is one chain. A lookup returns an `Option`, which becomes `{ kind: "notFound" }` on the chain. Only the boundary looks inside a `Result`: the web adapter's handlers and the job handler `switch` on `error.kind`, checked for exhaustiveness. Until pg-boss comes, the in-process EventBus is the job handler.
+
 ## Words
 
 Dictastorm's own design and the event storming notation it edits are two models ([ADR 0008](../adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)). Architecture words follow DDD and ports and adapters: domain, application service and its operations, port, adapter, repository, event, page. Name an Element kind in full where a sentence could mean either.

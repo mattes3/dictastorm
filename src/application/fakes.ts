@@ -1,7 +1,7 @@
 // In-memory fakes of every port, for the application services' tests. A transaction works on a
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
-import { Err, Ok, type Result } from "ts-results-es";
+import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { ModelRef, ModelRepository, RoomRepository, StoredModel } from "../domain/repositories";
 import type { Room, Wall } from "../domain/room";
 import type { State } from "../domain/state";
@@ -31,6 +31,10 @@ const copy = (data: Data): Data => ({
     models: new Map(data.models),
 });
 
+/** What a lookup found, as a repository answers it. */
+const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
+    Ok(value === undefined ? None : Some(value)).toAsyncResult();
+
 export function fakeDatabase() {
     let data: Data = { rooms: new Map(), walls: new Map(), models: new Map() };
     /** Events published by committed transactions, in order. */
@@ -39,36 +43,30 @@ export function fakeDatabase() {
     let beforeSave: ((ref: ModelRef) => void) | null = null;
 
     const modelsOf = (d: Data): ModelRepository => ({
-        async find(ref) {
-            return d.models.get(key(ref)) ?? null;
-        },
+        find: (ref) => found(d.models.get(key(ref))),
         async create(ref, wall, state) {
             const position = [...d.models.values()].filter((m) => m.room === ref.room && m.wall === wall).length + 1;
             const stored = { ...ref, wall, state, version: 1, position };
             d.models.set(key(ref), stored);
             return stored;
         },
-        async save(ref, state, seenVersion) {
+        save(ref, state, seenVersion) {
             beforeSave?.(ref);
             // Another write may have committed meanwhile: check against the committed data too.
             const now = data.models.get(key(ref));
             const mine = d.models.get(key(ref));
             if (!now || !mine || now.version !== seenVersion || mine.version !== seenVersion) {
-                return Err({ kind: "versionConflict" as const });
+                return Err({ kind: "versionConflict" as const }).toAsyncResult();
             }
             const saved = { ...mine, state, version: seenVersion + 1 };
             d.models.set(key(ref), saved);
-            return Ok(saved);
+            return Ok(saved).toAsyncResult();
         },
     });
 
     const roomsOf = (d: Data): RoomRepository => ({
-        async find(id) {
-            return d.rooms.get(id) ?? null;
-        },
-        async findWall(room, wall) {
-            return d.walls.get(`${room}/${wall}`) ?? null;
-        },
+        find: (id) => found(d.rooms.get(id)),
+        findWall: (room, wall) => found(d.walls.get(`${room}/${wall}`)),
         async create(room, walls) {
             d.rooms.set(room.id, room);
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
@@ -81,7 +79,7 @@ export function fakeDatabase() {
     });
 
     const transactions: Transactions = {
-        async run(work) {
+        run(work) {
             const draft = copy(data);
             const events: FiredEvent[] = [];
             const record =
@@ -95,16 +93,14 @@ export function fakeDatabase() {
                 fireStatementRemoved: record("fireStatementRemoved"),
                 fireModelChanged: record("fireModelChanged"),
             };
-            const result = await work({ models: modelsOf(draft), rooms: roomsOf(draft), eventBus });
-            if (result.isOk()) {
+            // Only an `Ok` commits: the draft replaces the data and the events are published.
+            return work({ models: modelsOf(draft), rooms: roomsOf(draft), eventBus }).map((value) => {
                 data = draft;
                 fired.push(...events);
-            }
-            return result;
+                return value;
+            });
         },
-        async read(work) {
-            return work({ models: modelsOf(data), rooms: roomsOf(data) });
-        },
+        read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data) }),
     };
 
     return {
@@ -129,11 +125,11 @@ export function fakeDatabase() {
 export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
     const calls: { apiKey: string; input: ProposeInput }[] = [];
     const proposer: ChangeProposer = {
-        async propose(apiKey, input) {
+        propose(apiKey, input) {
             calls.push({ apiKey, input });
             const next = answers.shift();
             if (!next) throw new Error("the fake ChangeProposer has no answer left");
-            return next;
+            return next.toAsyncResult();
         },
     };
     return { proposer, calls };
@@ -141,5 +137,7 @@ export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
 
 /** A DiagramRenderer that draws everything, unless told to fail. */
 export function fakeDiagramRenderer(fail: RenderError | null = null): DiagramRenderer {
-    return { render: async (puml) => (fail ? Err(fail) : Ok(`<svg>${puml.length}</svg>`)) };
+    return {
+        render: (puml) => (fail ? Err(fail) : Ok(`<svg>${puml.length}</svg>`)).toAsyncResult(),
+    };
 }
