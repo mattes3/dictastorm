@@ -78,10 +78,15 @@ describe("dictating", () => {
 
     test("gives up after 3 conflicts, without saving or firing", async () => {
         const { db, models } = await setUp();
-        db.beforeEachSave((ref) => db.writeBehindTheBack(ref, (s) => s));
+        let saves = 0;
+        db.beforeEachSave((ref) => {
+            saves++;
+            db.writeBehindTheBack(ref, (s) => s);
+        });
         expect((await models.dictate(REF, "the customer orders a pizza", "Ann")).unwrapErr()).toEqual({
             kind: "versionConflict",
         });
+        expect(saves).toBe(3);
         expect(state(db).statements).toEqual([]);
         expect(db.fired).toEqual([]);
     });
@@ -211,10 +216,10 @@ describe("processing a Model", () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         let call = 0;
         const proposer: ChangeProposer = {
-            async propose() {
-                if (++call > 1) return Err({ kind: "claudeBusy", message: "busy" });
+            propose() {
+                if (++call > 1) return Err({ kind: "claudeBusy" as const, message: "busy" }).toAsyncResult();
                 db0.db!.writeBehindTheBack(REF, (s) => submit(s, { id: "late", text: "late", modeler: "Bea" }));
-                return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered"));
+                return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")).toAsyncResult();
             },
         };
         const { db, models } = await setUp({ proposer });
@@ -231,10 +236,10 @@ describe("processing a Model", () => {
     test("drops Claude's result when the Statement is no longer being processed", async () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         const proposer: ChangeProposer = {
-            async propose() {
+            propose() {
                 // As if another run had already finished this Statement.
                 db0.db!.writeBehindTheBack(REF, (s) => fail(s, s.statements[0]!.id, "taken over"));
-                return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered"));
+                return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")).toAsyncResult();
             },
         };
         const { db, models } = await setUp({ proposer });

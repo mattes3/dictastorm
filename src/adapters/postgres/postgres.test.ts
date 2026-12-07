@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SQL } from "bun";
-import { Err, Ok } from "ts-results-es";
+import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { applyChanges } from "../../domain/model";
@@ -27,6 +27,9 @@ async function aRoom(): Promise<ModelRef> {
     return { room: id, model: 1 };
 }
 
+/** The Model as it is stored now; a test fails if it is not found. */
+const stored = async (ref: ModelRef) => (await modelRepository(sql).find(ref)).unwrap().unwrap();
+
 const dictated = (state: State, id: string, text: string) => submit(state, { id, text, modeler: "Ann" });
 
 describe("the migrations", () => {
@@ -51,7 +54,7 @@ describe("a Model", () => {
         const saved = (await models.save(ref, state, 1)).unwrap();
 
         expect(saved.version).toBe(2);
-        expect(await models.find(ref)).toEqual({ ...ref, wall: 1, version: 2, state });
+        expect(await stored(ref)).toEqual({ ...ref, wall: 1, version: 2, state });
     });
 
     test("saved from a version another write has passed is a conflict, and stays as that write left it", async () => {
@@ -62,7 +65,7 @@ describe("a Model", () => {
         expect((await models.save(ref, dictated(emptyState(), "b", "second"), 1)).unwrapErr()).toEqual({
             kind: "versionConflict",
         });
-        expect((await models.find(ref))?.state).toEqual(first);
+        expect((await stored(ref)).state).toEqual(first);
     });
 
     test("loses the Statements a change took out", async () => {
@@ -72,12 +75,12 @@ describe("a Model", () => {
         await models.save(ref, two, 1);
         const one = { ...two, statements: two.statements.slice(1) };
         await models.save(ref, one, 2);
-        expect((await models.find(ref))?.state).toEqual(one);
+        expect((await stored(ref)).state).toEqual(one);
     });
 
     test("that does not exist is not found", async () => {
         const ref = await aRoom();
-        expect(await modelRepository(sql).find({ ...ref, model: 2 })).toBeNull();
+        expect((await modelRepository(sql).find({ ...ref, model: 2 })).unwrap()).toBe(None);
     });
 });
 
@@ -85,10 +88,12 @@ describe("a Room", () => {
     test("comes back with its Wall", async () => {
         const ref = await aRoom();
         const repo = roomRepository(sql);
-        expect(await repo.find(ref.room)).toEqual({ id: ref.room, name: "Pizza Shop", nextWall: 2, nextModel: 2 });
-        expect(await repo.findWall(ref.room, 1)).toEqual({ number: 1, name: "default", position: 1 });
-        expect(await repo.findWall(ref.room, 2)).toBeNull();
-        expect(await repo.find("nothing")).toBeNull();
+        expect((await repo.find(ref.room)).unwrap()).toEqual(
+            Some({ id: ref.room, name: "Pizza Shop", nextWall: 2, nextModel: 2 }),
+        );
+        expect((await repo.findWall(ref.room, 1)).unwrap()).toEqual(Some({ number: 1, name: "default", position: 1 }));
+        expect((await repo.findWall(ref.room, 2)).unwrap()).toBe(None);
+        expect((await repo.find("nothing")).unwrap()).toBe(None);
     });
 
     test("hands out each Model number once, and new Models hang last on the Wall", async () => {
@@ -121,37 +126,37 @@ describe("a transaction", () => {
     test("that returns Ok commits, and then lets the EventBus publish", async () => {
         const ref = await aRoom();
         const { log, transactions } = recordingBus();
-        await transactions.run(async ({ models, eventBus }) => {
-            await models.save(ref, dictated(emptyState(), "a", "first"), 1);
-            await eventBus.fireStatementDictated(ref);
-            return Ok(null);
-        });
+        await transactions.run(({ models, eventBus }) =>
+            models.save(ref, dictated(emptyState(), "a", "first"), 1).map(() => eventBus.fireStatementDictated(ref)),
+        );
         expect(log).toEqual(["dictated 1", "committed"]);
-        expect((await modelRepository(sql).find(ref))?.version).toBe(2);
+        expect((await stored(ref)).version).toBe(2);
     });
 
     test("that returns Err rolls back and gives the Err back", async () => {
         const ref = await aRoom();
         const { log, transactions } = recordingBus();
-        const result = await transactions.run(async ({ models }) => {
-            await models.save(ref, dictated(emptyState(), "a", "first"), 1);
-            return Err({ kind: "versionConflict" as const });
-        });
+        const result = await transactions.run(({ models }) =>
+            models
+                .save(ref, dictated(emptyState(), "a", "first"), 1)
+                .andThen(() => Err({ kind: "versionConflict" as const })),
+        );
         expect(result.unwrapErr()).toEqual({ kind: "versionConflict" });
         expect(log).toEqual([]);
-        expect(await modelRepository(sql).find(ref)).toMatchObject({ version: 1, state: emptyState() });
+        expect(await stored(ref)).toMatchObject({ version: 1, state: emptyState() });
     });
 
     test("that throws rolls back and throws", async () => {
         const ref = await aRoom();
         const { transactions } = recordingBus();
-        const failing = transactions.run(async ({ models }) => {
-            await models.save(ref, dictated(emptyState(), "a", "first"), 1);
-            throw new Error("the database went away");
-        });
+        const failing = transactions.run(({ models }) =>
+            models.save(ref, dictated(emptyState(), "a", "first"), 1).map(() => {
+                throw new Error("the database went away");
+            }),
+        ).promise;
         expect(failing).rejects.toThrow("the database went away");
         await failing.catch(() => {});
-        expect((await modelRepository(sql).find(ref))?.version).toBe(1);
+        expect((await stored(ref)).version).toBe(1);
     });
 });
 
@@ -168,8 +173,8 @@ describe("two Statements dictated into one Model at the same moment", () => {
         let ids = 0;
         const models = modelService({
             transactions: postgresTransactions(sql, () => ({ eventBus, afterCommit: () => {} })),
-            changeProposer: { propose: () => Promise.reject(new Error("not asked")) },
-            diagramRenderer: { render: () => Promise.reject(new Error("not asked")) },
+            changeProposer: { propose: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+            diagramRenderer: { render: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
             newStatementId: () => `s${++ids}`,
             hostApiKey: null,
         });
@@ -177,9 +182,9 @@ describe("two Statements dictated into one Model at the same moment", () => {
         const results = await Promise.all([models.dictate(ref, "a", "Ann"), models.dictate(ref, "b", "Bea")]);
 
         expect(results.every((r) => r.isOk())).toBe(true);
-        const saved = await modelRepository(sql).find(ref);
-        expect(saved?.state.statements.map((s) => s.text).sort()).toEqual(["a", "b"]);
-        expect(saved?.version).toBe(3);
+        const saved = await stored(ref);
+        expect(saved.state.statements.map((s) => s.text).sort()).toEqual(["a", "b"]);
+        expect(saved.version).toBe(3);
     });
 });
 

@@ -2,7 +2,7 @@
 // never opens a transaction itself.
 
 import type { SQL } from "bun";
-import { Err, Ok } from "ts-results-es";
+import { AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import type { Model } from "../../domain/model";
 import type { ModelRef, ModelRepository, RoomRepository, StoredModel } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
@@ -24,6 +24,11 @@ interface StatementRow {
     summary: string | null;
     error: string | null;
     model_before: Model | null;
+}
+
+/** The first row a query returned, as a lookup answers it. */
+function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<T>): AsyncResult<Option<T>, never> {
+    return new AsyncResult(rows.then(async ([row]) => Ok(row === undefined ? None : Some(await toValue(row)))));
 }
 
 export function modelRepository(sql: SQL): ModelRepository {
@@ -88,11 +93,11 @@ export function modelRepository(sql: SQL): ModelRepository {
     }
 
     return {
-        async find(ref) {
-            const [row]: ModelRow[] = await sql`
+        find(ref) {
+            const rows: Promise<ModelRow[]> = sql`
                 SELECT room, number, wall, model, version FROM models
                 WHERE room = ${ref.room} AND number = ${ref.model}`;
-            return row ? load(row) : null;
+            return first(rows, load);
         },
 
         async create(ref, wall, state) {
@@ -104,30 +109,39 @@ export function modelRepository(sql: SQL): ModelRepository {
             return { ...ref, wall, state, version: 1 };
         },
 
-        async save(ref, state: State, seenVersion) {
-            const [row]: { wall: number; version: number }[] = await sql`
+        save(ref, state: State, seenVersion) {
+            const rows: Promise<{ wall: number; version: number }[]> = sql`
                 UPDATE models SET model = ${state.model}::jsonb, version = version + 1
                 WHERE room = ${ref.room} AND number = ${ref.model} AND version = ${seenVersion}
                 RETURNING wall, version`;
-            if (!row) return Err({ kind: "versionConflict" });
-            await writeStatements(ref, state.statements);
-            return Ok({ ...ref, wall: row.wall, state, version: row.version });
+            // No row: another write raised the version first.
+            return first(rows, (row) => row)
+                .andThen((updated) => updated.toResult({ kind: "versionConflict" as const }))
+                .map(async (row) => {
+                    await writeStatements(ref, state.statements);
+                    return { ...ref, wall: row.wall, state, version: row.version };
+                });
         },
     };
 }
 
 export function roomRepository(sql: SQL): RoomRepository {
     return {
-        async find(id) {
-            const [row]: { id: string; name: string; next_wall: number; next_model: number }[] = await sql`
+        find(id) {
+            const rows: Promise<{ id: string; name: string; next_wall: number; next_model: number }[]> = sql`
                 SELECT id, name, next_wall, next_model FROM rooms WHERE id = ${id}`;
-            return row ? { id: row.id, name: row.name, nextWall: row.next_wall, nextModel: row.next_model } : null;
+            return first(rows, (row) => ({
+                id: row.id,
+                name: row.name,
+                nextWall: row.next_wall,
+                nextModel: row.next_model,
+            }));
         },
 
-        async findWall(room, wall) {
-            const [row]: Wall[] = await sql`
+        findWall(room, wall) {
+            const rows: Promise<Wall[]> = sql`
                 SELECT number, name, position FROM walls WHERE room = ${room} AND number = ${wall}`;
-            return row ?? null;
+            return first(rows, (row) => row);
         },
 
         async create(room: Room, walls: Wall[]) {

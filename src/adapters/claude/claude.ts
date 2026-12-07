@@ -4,7 +4,7 @@
 // status codes never leave this file (ADR 0010).
 
 import Anthropic from "@anthropic-ai/sdk";
-import { Err, Ok, type Result } from "ts-results-es";
+import { AsyncResult, Err, Ok, type Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeErrorKind, ProposeInput } from "../../application/ports";
 import { ELEMENT_KINDS } from "../../domain/model";
@@ -156,7 +156,7 @@ In the current Model, a Command's field "handledBy" is its Command → System or
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
 export function claudeChangeProposer(): ChangeProposer {
-    return { propose };
+    return { propose: (apiKey, input) => new AsyncResult<Proposal, ProposeError>(propose(apiKey, input)) };
 }
 
 const failed = (kind: ProposeErrorKind, message: string): Result<never, ProposeError> => Err({ kind, message });
@@ -180,7 +180,8 @@ function failure(e: unknown): Result<never, ProposeError> {
     throw e;
 }
 
-async function propose(apiKey: string, input: ProposeInput): Promise<Result<Proposal, ProposeError>> {
+/** One call to Claude; `failed` and `failure` sort what goes wrong into a `ProposeError`. */
+async function propose(apiKey: string, input: ProposeInput) {
     if (!apiKey) return failed("noApiKey", "Claude: no API Key");
     const client = new Anthropic({ apiKey, timeout: 120_000 });
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
