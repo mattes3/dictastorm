@@ -38,7 +38,7 @@ flowchart LR
     subgraph dictastorm["Dictastorm"]
         browser["<b>Page</b><br/>[HTML, HTMX, page.client.js]<br/>Shows a Wall or a Model and its Statements"]
         server["<b>Bun processes, any number</b><br/>[Bun, TypeScript, Hono, pg-boss]<br/>Serve every request and process Models"]
-        db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Models, Statements, API Keys, pg-boss jobs")]
+        db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Models, Statements, drawings, API Keys, pg-boss jobs")]
     end
 
     modeler -- "Dictates, clicks" --> browser
@@ -56,7 +56,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" handler and the daily API Key cleanup, and then serves HTTP. pg-boss decides which process works on which Model: at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, and then serves HTTP. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 
@@ -69,9 +69,15 @@ pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loo
                   model:           validate and apply the changes (one retry with the error)
                   generator:       Model ──▶ .puml (same output for the same Model, every time)
                   DiagramRenderer: .puml ──▶ SVG, so a PlantUML failure fails the Statement
-                  run { load; if still processing and version unchanged: complete or fail; save }
-page ◀──HTMX polling── web adapter ◀── Transactions.read
+                  run { load; if still processing and version unchanged: complete or fail; save;
+                        on complete: EventBus.fireModelChanged }
+pg-boss ──▶ "draw Model" job ──▶ ModelService.drawModel
+                  load the Model as it is now; generator ──▶ both Views' .puml
+                  DiagramRenderer: .puml ──▶ SVG; upsert drawings if the version is newer
+page, Wall ◀──HTMX polling── web adapter ◀── Transactions.read (Models, drawings)
 ```
+
+Undo and moving `state.json` fire `modelChanged` too. Pages never call PlantUML: they read `drawings`, the projection of `modelChanged` ([ADR 0009](../adr/0009-views-are-drawn-by-a-projection-of-model-changed.md)). The Wall shows each View as an `<img>` whose URL carries the drawing's version, so the browser fetches it again only after a change.
 
 Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore. The Claude call is never inside a transaction.
 
@@ -84,7 +90,7 @@ flowchart TB
         pgboss["<b>pgboss/</b><br/>EventBus, job handler, schedule"]
         postgres["<b>postgres/</b><br/>Repositories, Transactions, migrations"]
         claudeA["<b>claude/</b><br/>ChangeProposer"]
-        plantumlA["<b>plantuml/</b><br/>DiagramRenderer, cache"]
+        plantumlA["<b>plantuml/</b><br/>DiagramRenderer"]
     end
 
     subgraph application["Application"]
@@ -94,13 +100,13 @@ flowchart TB
 
     subgraph domain["Domain (pure)"]
         rules["<b>model, state, room,<br/>summary, generator, responsibility</b>"]
-        repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository"]
+        repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
     main["<b>main.ts</b><br/>Composition root"]
 
     web -- "calls" --> services
-    pgboss -- "calls processModel,<br/>deleteUnusedApiKeys" --> services
+    pgboss -- "calls processModel, drawModel,<br/>deleteUnusedApiKeys" --> services
     services --> rules
     services --> outPorts
     services --> repoPorts
@@ -134,27 +140,27 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `summary.ts`: the check on Claude's one-line summary.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
-- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict), `RoomRepository` (the Room, its Walls, where each Model hangs, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key).
+- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict), `RoomRepository` (the Room, its Walls, where each Model hangs, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version).
 
 ### Application: `src/application/`
 
-- `ModelService`: dictate, retry, remove, Undo, read for the page and Download, and `processModel(room, model)`.
+- `ModelService`: dictate, retry, remove, Undo, read for the page, the Wall and Download, `processModel(room, model)` and `drawModel(room, model)`.
 - `RoomService`: create a Room, rename it, add and rename Walls, New, take a Model off its Wall and undo that, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction. `read` hands out read-only repositories, with no transaction.
-    - `EventBus`: `fireStatementDictated`, `fireStatementRetried` and `fireStatementRemoved`, published inside the open transaction.
+    - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
     - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`.
     - `DiagramRenderer`: `render(puml)` → SVG.
 
-An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its pg-boss event included, and the service reads and decides again, up to 3 times.
+An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its event included, and the service reads and decides again, up to 3 times.
 
 ### Adapters: `src/adapters/`
 
 - `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Repositories assume a transaction is open. They never open one and never publish.
-- `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" handler that only calls `processModel`, and the daily schedule that calls `deleteUnusedApiKeys`.
+- `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`.
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
-- `plantuml/`: `DiagramRenderer`, with a small per-process cache. Losing it costs only a render.
-- `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall) are pure pages, unit-tested.
+- `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
+- `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested.
 
 ## Words
 
