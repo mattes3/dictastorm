@@ -147,12 +147,14 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `ModelService`: dictate, retry, remove, Undo, read for the page, the Wall and Download, `processModel(room, model)` and `drawModel(room, model)`.
 - `RoomService`: create a Room, rename it, add and rename Walls, New, take a Model off its Wall and undo that, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - Outbound ports:
-    - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction. `read` hands out read-only repositories, with no transaction.
+    - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
-    - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`.
+    - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`. A failed call returns `Err({ kind, message })`, its kind one of `noApiKey`, `apiKeyRefused`, `outOfCredit`, `claudeBusy` or `statement`.
     - `DiagramRenderer`: `render(puml)` → SVG.
 
 An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its event included, and the service reads and decides again, up to 3 times.
+
+A Statement that fails keeps the kind of its failure. Setting a new API Key retries, in every Model of the Room, the first failed Statement whose kind is `noApiKey`, `apiKeyRefused` or `outOfCredit`. `processModel` fails a Statement with `noApiKey` itself, without calling Claude, when the Room has no API Key.
 
 ### Adapters: `src/adapters/`
 
@@ -161,6 +163,10 @@ An application service opens each transaction, calls the pure functions and the 
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
 - `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested.
+
+## Errors
+
+Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds.
 
 ## Words
 
