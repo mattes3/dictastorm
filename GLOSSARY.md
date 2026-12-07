@@ -2,7 +2,9 @@
 
 Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source.
 
-## Language
+Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Models, Statements. **Event storming notation** is what a Modeler draws: Elements, Links and their kinds. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Element kinds, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
+
+## Dictastorm
 
 **Statement**:
 One dictated line the modeler submits; it either adds to the Model or corrects it.
@@ -32,6 +34,8 @@ _Avoid_: User, participant, member (Actor is an Element kind)
 The Model's name, set by Claude from the Statements and changeable by dictation.
 _Avoid_: Name, heading
 
+## Event storming notation
+
 **Element**:
 One sticky note in the Model, of exactly one kind: Domain Event, Command, Actor, Policy, Read Model, System, Component or Hot Spot.
 _Avoid_: Sticky, node, shape
@@ -60,7 +64,7 @@ _Avoid_: Design view, component view, aggregate view
 
 **Domain Event**:
 Something that happened in the domain that a domain expert cares about, phrased in the past tense (orange). Points in time are Domain Events too, not a separate kind.
-_Avoid_: Event (alone), fact, timer, time trigger
+_Avoid_: Event (alone, for this Element kind), fact, timer, time trigger
 
 **Command**:
 A decision or intention to do something, always addressed to one System or Component (blue).
@@ -80,7 +84,7 @@ _Avoid_: View, query, projection
 
 **System**:
 What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink).
-_Avoid_: External System, third party, Aggregate
+_Avoid_: External System, third party, Aggregate (for this Element kind)
 
 **System under Design**:
 The one System the Model is about; every Command whose System is not named goes to it.
@@ -88,7 +92,7 @@ _Avoid_: Our system, main system, the app
 
 **Component**:
 A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. In DDD terms an Aggregate: a dictated "aggregate" means a Component.
-_Avoid_: Aggregate (in code and prose), entity, object, module
+_Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:
 An open question, conflict or problem attached to the Model (red/magenta).

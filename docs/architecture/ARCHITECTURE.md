@@ -1,10 +1,12 @@
 # Architecture
 
-Dictastorm is one Bun process. It serves an HTMX page, keeps one Model, and processes Statements one at a time. Domain terms are defined in [`GLOSSARY.md`](../../GLOSSARY.md). The original behaviour is specified in [`SPEC.md`](../outdated/SPEC.md); changes since then are tracked in GitHub issues.
+Dictastorm serves Rooms, each with Models on its Walls. Any number of Bun processes serve any request and process Statements. All state lives in Postgres ([ADR 0006](../adr/0006-stateless-server-all-state-in-postgres.md)). The code is laid out as ports and adapters ([ADR 0007](../adr/0007-ports-and-adapters.md)). Domain terms are defined in [`GLOSSARY.md`](../../GLOSSARY.md). The original behaviour is specified in [`SPEC.md`](../outdated/SPEC.md); changes since then are tracked in GitHub issues.
+
+> **Target layout.** This document describes the layout decided in #20. Until the issues that build it are done, `src/` still has the old flat modules: `app.ts` holds one State in memory, `store.ts` writes `DATA_DIR/state.json`, and `server.tsx` starts the process.
 
 ## Context
 
-The modeler dictates Statements in the browser. Dictastorm sends them to Claude, which proposes changes to the Model, and sends the `.puml` to a PlantUML server, which draws it.
+Modelers dictate Statements in the browser. Dictastorm sends them to Claude, with the Room's API Key. Claude proposes changes to the Model, and Dictastorm sends the `.puml` to a PlantUML server, which draws it.
 
 ```mermaid
 flowchart LR
@@ -14,13 +16,12 @@ flowchart LR
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>Renders .puml as SVG"]
 
     modeler -- "Statements, Undo, Download<br/>[HTTPS]" --> dictastorm
-    dictastorm -- "Model + Statements<br/>[HTTPS]" --> claude
+    dictastorm -- "Model + Statements, Room's API Key<br/>[HTTPS]" --> claude
     dictastorm -- ".puml<br/>[HTTP]" --> plantuml
 
     classDef person fill:#08427b,stroke:#052e56,color:#fff
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
-    classDef pure fill:#85bbf0,stroke:#5d82a8,color:#000
     class modeler person
     class dictastorm system
     class claude,plantuml external
@@ -35,113 +36,137 @@ flowchart LR
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>plantuml/plantuml-server"]
 
     subgraph dictastorm["Dictastorm"]
-        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js]<br/>Shows the Model and the Statements"]
-        server["<b>Bun process</b><br/>[Bun, TypeScript, Hono]<br/>Serves the page and processes Statements one at a time"]
-        file[("<b>State file</b><br/>[JSON in DATA_DIR/state.json]<br/>Statements, Model and Undo snapshots")]
+        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js]<br/>Shows a Wall or a Model and its Statements"]
+        server["<b>Bun processes, any number</b><br/>[Bun, TypeScript, Hono, pg-boss]<br/>Serve every request and process Models"]
+        db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Models, Statements, API Keys, pg-boss jobs")]
     end
 
     modeler -- "Dictates, clicks" --> browser
     browser -- "POST, HTMX polling<br/>[HTTP]" --> server
-    server -- "Reads, writes atomically" --> file
+    server -- "Reads, writes with a version check;<br/>pg-boss jobs<br/>[Bun.sql]" --> db
     server -- "Proposes changes<br/>[Anthropic SDK]" --> claude
     server -- "Renders SVG<br/>[HTTP]" --> plantuml
 
     classDef person fill:#08427b,stroke:#052e56,color:#fff
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
-    classDef pure fill:#85bbf0,stroke:#5d82a8,color:#000
     class modeler person
-    class browser,server,file system
+    class browser,server,db system
     class claude,plantuml external
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" handler and the daily API Key cleanup, and then serves HTTP. pg-boss decides which process works on which Model: at most one job runs per Model (policy `stately`).
+
 ## How a Statement becomes a diagram
 
 ```
-page ──POST──▶ server ──▶ app (queue worker)
-                            │ 1. claude:    Model + Statements ──▶ Claude ──▶ change list + summary
-                            │ 2. model:     validate and apply the changes (one retry with the error)
-                            │ 3. state:     record the Statement, its summary and an Undo snapshot
-                            │ 4. generator: Model ──▶ .puml (same output for the same Model, every time)
-                            ▼ 5. plantuml:  .puml ──▶ SVG from the PlantUML server
-page ◀──HTMX polling── server
+web adapter ──▶ ModelService.dictate
+                  run { load Model, state.submit, save (version check), EventBus.fireStatementDictated }
+pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loops while a Statement waits)
+                  run { load, requeueInterrupted, startProcessing, save; read the API Key }
+                  ChangeProposer:  Model + Statements ──▶ Claude ──▶ change list + summary
+                  model:           validate and apply the changes (one retry with the error)
+                  generator:       Model ──▶ .puml (same output for the same Model, every time)
+                  DiagramRenderer: .puml ──▶ SVG, so a PlantUML failure fails the Statement
+                  run { load; if still processing and version unchanged: complete or fail; save }
+page ◀──HTMX polling── web adapter ◀── Transactions.read
 ```
 
-Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore.
+Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore. The Claude call is never inside a transaction.
 
-## Modules
-
-The diagram shows the modules inside the Bun process, in the style of a C4 component diagram. Here they are called modules, so they are not mistaken for the Component Element kind of the Model. Only the main dependencies are drawn.
+## Layers
 
 ```mermaid
 flowchart TB
-    subgraph io["With I/O"]
-        server["<b>server.tsx</b><br/>HTTP routes"]
-        app["<b>app.ts</b><br/>Queue worker"]
-        claudeTs["<b>claude.ts</b><br/>The Claude call"]
-        plantumlTs["<b>plantuml.ts</b><br/>Rendering, with a cache"]
-        store["<b>store.ts</b><br/>JSON persistence"]
+    subgraph adapters["Adapters"]
+        web["<b>web/</b><br/>Hono handlers, page.tsx, wall.tsx"]
+        pgboss["<b>pgboss/</b><br/>EventBus, job handler, schedule"]
+        postgres["<b>postgres/</b><br/>Repositories, Transactions, migrations"]
+        claudeA["<b>claude/</b><br/>ChangeProposer"]
+        plantumlA["<b>plantuml/</b><br/>DiagramRenderer, cache"]
     end
 
-    subgraph pure["Pure"]
-        page["<b>page.tsx</b><br/>Page and HTMX fragments"]
-        model["<b>model.ts</b><br/>Model, changes, domain rules"]
-        state["<b>state.ts</b><br/>Statements, queue, Undo"]
-        summary["<b>summary.ts</b><br/>Summary check"]
-        generator["<b>generator.ts</b><br/>Model to .puml"]
-        responsibility["<b>responsibility.ts</b><br/>Grouping by Component"]
+    subgraph application["Application"]
+        services["<b>ModelService, RoomService</b><br/>Application services"]
+        outPorts["<b>Outbound ports</b><br/>Transactions, EventBus,<br/>ChangeProposer, DiagramRenderer"]
     end
 
-    claude["<b>Claude API</b>"]
-    plantuml["<b>PlantUML server</b>"]
-    file[("<b>State file</b>")]
+    subgraph domain["Domain (pure)"]
+        rules["<b>model, state, room,<br/>summary, generator, responsibility</b>"]
+        repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository"]
+    end
 
-    server -- "queues Statements" --> app
-    server -- "renders" --> page
-    app -- "asks for changes" --> claudeTs
-    app -- "applies changes" --> model
-    app -- "records" --> state
-    app -- "checks summary" --> summary
-    app -- "generates .puml" --> generator
-    app -- "renders" --> plantumlTs
-    app -- "saves" --> store
-    page --> generator
-    generator --> responsibility
-    claudeTs --> claude
-    plantumlTs --> plantuml
-    store --> file
+    main["<b>main.ts</b><br/>Composition root"]
 
-    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    web -- "calls" --> services
+    pgboss -- "calls processModel,<br/>deleteUnusedApiKeys" --> services
+    services --> rules
+    services --> outPorts
+    services --> repoPorts
+    postgres -. "implements" .-> repoPorts
+    postgres -. "implements Transactions" .-> outPorts
+    pgboss -. "implements EventBus" .-> outPorts
+    claudeA -. "implements" .-> outPorts
+    plantumlA -. "implements" .-> outPorts
+    web --> rules
+    main --> adapters
+    main --> services
+
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
-    classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
     classDef pure fill:#85bbf0,stroke:#5d82a8,color:#000
-    class server,app,claudeTs,plantumlTs,store system
-    class page,model,state,summary,generator,responsibility pure
-    class claude,plantuml,file external
-    style io fill:none,stroke:#888,stroke-dasharray:5 5
-    style pure fill:none,stroke:#888,stroke-dasharray:5 5
+    class web,pgboss,postgres,claudeA,plantumlA,services,outPorts,main system
+    class rules,repoPorts pure
+    style adapters fill:none,stroke:#888,stroke-dasharray:5 5
+    style application fill:none,stroke:#888,stroke-dasharray:5 5
+    style domain fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Pure (no I/O, unit-tested next to the file as `*.test.ts`):
+Dependencies point inwards: adapters import the application and the domain, the application imports the domain, and the domain imports nothing with I/O. Functional style: the domain is immutable data and pure functions, ports are TypeScript interfaces, and an application service is a factory function that takes its ports. `main.ts` wires them by hand, without a DI container.
 
-- `src/model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). The domain core: every rule about what a valid Model is lives here.
-- `src/generator.ts`: Model → self-contained `.puml` for the Time-based View (boxes, System and Actor copies, colors) and the Responsibility-based View, and per View the aliases drawn for each Element, so the page can outline them ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
-- `src/responsibility.ts`: the Responsibility-based View's grouping by Component.
-- `src/state.ts`: Statements, queue order, Undo snapshots, and which Elements the last processed Statement changed.
-- `src/summary.ts`: the check on Claude's one-line summary.
-- `src/page.tsx`: the page and its HTMX fragments as Hono JSX components, drawn from the State, the open View and the rendered diagram. It also gives the diagram key, a short hash of what the diagram area shows, so the server renders and sends the diagram only when it would look different. It also gives the `.puml` file that the download route serves: as an attachment for Download, or inline for Copy .puml.
+### Domain: `src/domain/`
 
-With I/O, at the edges:
+Pure, unit-tested next to each file. IDs and the time come in as arguments.
 
-- `src/claude.ts`: the instructions and the Claude call (structured outputs, prompt caching, refusal fallbacks).
-- `src/app.ts`: the queue worker that ties the steps above together.
-- `src/plantuml.ts`: rendering on the PlantUML server, with a small cache.
-- `src/store.ts`: JSON persistence of the State, written atomically.
-- `src/server.tsx`: the HTTP routes, with Hono. It reads the request, renders the diagram and passes both to `page.tsx`.
+- `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). Every rule about what a valid Model is lives here.
+- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler.
+- `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
+- `summary.ts`: the check on Claude's one-line summary.
+- `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
+- `responsibility.ts`: the Responsibility-based View's grouping by Component.
+- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict), `RoomRepository` (the Room, its Walls, where each Model hangs, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key).
 
-Dependencies point inwards: the edge modules import the pure ones, and the pure ones import nothing with I/O. New domain rules go into `model.ts` with tests. New drawing goes into `generator.ts` with tests. Claude's instructions teach the same rules but don't replace them: `model.ts` checks every change Claude proposes.
+### Application: `src/application/`
+
+- `ModelService`: dictate, retry, remove, Undo, read for the page and Download, and `processModel(room, model)`.
+- `RoomService`: create a Room, rename it, add and rename Walls, New, take a Model off its Wall and undo that, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
+- Outbound ports:
+    - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction. `read` hands out read-only repositories, with no transaction.
+    - `EventBus`: `fireStatementDictated`, `fireStatementRetried` and `fireStatementRemoved`, published inside the open transaction.
+    - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`.
+    - `DiagramRenderer`: `render(puml)` → SVG.
+
+An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its pg-boss event included, and the service reads and decides again, up to 3 times.
+
+### Adapters: `src/adapters/`
+
+- `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Repositories assume a transaction is open. They never open one and never publish.
+- `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" handler that only calls `processModel`, and the daily schedule that calls `deleteUnusedApiKeys`.
+- `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
+- `plantuml/`: `DiagramRenderer`, with a small per-process cache. Losing it costs only a render.
+- `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall) are pure pages, unit-tested.
+
+## Words
+
+Dictastorm's own design and the event storming notation it edits are two models ([ADR 0008](../adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)). Architecture words follow DDD and ports and adapters: domain, application service and its operations, port, adapter, repository, event, page. Name an Element kind in full where a sentence could mean either.
+
+## Tests
+
+- Domain and pages: pure unit tests.
+- Application services: in-memory fakes of every port. No database and no network.
+- Postgres and pg-boss adapters: against a real database, failing without `DATABASE_URL`. CI runs a Postgres service container.
+- Web handlers: fake services, through `app.request()`.
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. Its one plain script, `src/page.client.js`, is served as is; it is checked by hand in the browser. `bun run build` puts htmx, that script and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. Its one plain script, `src/adapters/web/page.client.js`, is served as is; it is checked by hand in the browser. `bun run build` puts htmx, that script and `GLOSSARY.md` into the bundle as text imports.

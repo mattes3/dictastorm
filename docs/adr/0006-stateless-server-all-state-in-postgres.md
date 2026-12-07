@@ -26,7 +26,7 @@ Dictating, retrying and removing a Statement each publish a pg-boss event (`stat
 
 A failed Statement still stops the queue through `state.ts`'s rule. Its job completes normally. pg-boss retries a job only when a process crashes, and heartbeats every 30 s notice the crash. Delivery is at least once, so a Statement that is already `done` is skipped. LISTEN/NOTIFY is on, so a dictated Statement is picked up in milliseconds.
 
-In prose these are always "pg-boss events", and in code they are never named `Event`. The glossary uses Domain Event for an Element kind.
+In prose these are always "pg-boss events". _The rule that code never names them `Event` is superseded by [ADR 0008](0008-dictastorm-and-the-notation-it-edits-are-two-models.md): they are published through `EventBus` ([ADR 0007](0007-ports-and-adapters.md))._
 
 ## Jobs that run once
 
