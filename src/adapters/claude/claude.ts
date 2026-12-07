@@ -1,24 +1,15 @@
-// Asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001).
-// Claude returns a change list and a one-line summary, never PlantUML.
+// The ChangeProposer: asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001).
+// Claude returns a change list and a one-line summary, never PlantUML. A client is built per
+// call, with the API Key it is given. Every failure comes back as an `Err` with its kind; HTTP
+// status codes never leave this file (ADR 0010).
 
 import Anthropic from "@anthropic-ai/sdk";
-import glossary from "../GLOSSARY.md" with { type: "text" };
-import { type Change, ELEMENT_KINDS, type Model } from "./model";
-
-export interface Proposal {
-    summary: string;
-    /** Language of the dictation, as an ISO 639-1 code. */
-    language: string;
-    changes: Change[];
-}
-
-export class ClaudeError extends Error {
-    override name = "ClaudeError";
-}
+import { Err, Ok, type Result } from "ts-results-es";
+import glossary from "../../../GLOSSARY.md" with { type: "text" };
+import type { ChangeProposer, Proposal, ProposeError, ProposeErrorKind, ProposeInput } from "../../application/ports";
+import { ELEMENT_KINDS } from "../../domain/model";
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
-
-const client = new Anthropic({ timeout: 120_000 });
 
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
 const str = { type: "string" };
@@ -164,15 +155,34 @@ In the current Model, a Command's field "handledBy" is its Command → System or
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
-export interface ProposeInput {
-    model: Model;
-    earlierStatements: string[];
-    statement: string;
-    /** The rejected attempt and why, for the one retry after a validation error. */
-    rejected?: { changes: unknown; error: string };
+export function claudeChangeProposer(): ChangeProposer {
+    return { propose };
 }
 
-export async function proposeChanges(input: ProposeInput): Promise<Proposal> {
+const failed = (kind: ProposeErrorKind, message: string): Result<never, ProposeError> => Err({ kind, message });
+
+/** Sorts a failed call by what the Modeler or the Room can do about it. */
+function failure(e: unknown): Result<never, ProposeError> {
+    if (e instanceof Anthropic.AuthenticationError) return failed("apiKeyRefused", "Claude: the API Key was refused");
+    if (e instanceof Anthropic.PermissionDeniedError) return failed("apiKeyRefused", `Claude: ${e.message}`);
+    if (
+        e instanceof Anthropic.PaymentRequiredError ||
+        (e instanceof Anthropic.APIError && e.type === "billing_error")
+    ) {
+        return failed("outOfCredit", "Claude: the API Key is out of credit");
+    }
+    if (e instanceof Anthropic.RateLimitError) return failed("claudeBusy", "Claude: rate limited, try again later");
+    if (e instanceof Anthropic.APIConnectionTimeoutError) return failed("claudeBusy", "Claude: timeout");
+    if (e instanceof Anthropic.APIConnectionError) return failed("claudeBusy", "Claude: cannot be reached");
+    if (e instanceof Anthropic.InternalServerError)
+        return failed("claudeBusy", `Claude: ${e.status ?? "error"} ${e.message}`);
+    if (e instanceof Anthropic.APIError) return failed("statement", `Claude: ${e.status ?? "error"} ${e.message}`);
+    throw e;
+}
+
+async function propose(apiKey: string, input: ProposeInput): Promise<Result<Proposal, ProposeError>> {
+    if (!apiKey) return failed("noApiKey", "Claude: no API Key");
+    const client = new Anthropic({ apiKey, timeout: 120_000 });
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
     if (input.earlierStatements.length > 0) {
         content.push({
@@ -204,33 +214,29 @@ export async function proposeChanges(input: ProposeInput): Promise<Proposal> {
             messages: [{ role: "user", content }],
         });
     } catch (e) {
-        if (e instanceof Anthropic.AuthenticationError) throw new ClaudeError("Claude: invalid API key");
-        if (e instanceof Anthropic.RateLimitError) throw new ClaudeError("Claude: rate limited, try again later");
-        if (e instanceof Anthropic.APIConnectionTimeoutError) throw new ClaudeError("Claude: timeout");
-        if (e instanceof Anthropic.APIError) throw new ClaudeError(`Claude: ${e.status ?? "error"} ${e.message}`);
-        throw e;
+        return failure(e);
     }
 
     if (response.stop_reason === "refusal") {
         const category = response.stop_details?.category;
-        throw new ClaudeError(`Claude declined this Statement${category ? ` (${category})` : ""}`);
+        return failed("statement", `Claude declined this Statement${category ? ` (${category})` : ""}`);
     }
-    if (response.stop_reason === "max_tokens") throw new ClaudeError("Claude's answer was cut off");
+    if (response.stop_reason === "max_tokens") return failed("statement", "Claude's answer was cut off");
 
     const text = response.content.findLast((b) => b.type === "text");
-    if (text?.type !== "text") throw new ClaudeError("Claude returned no answer");
+    if (text?.type !== "text") return failed("statement", "Claude returned no answer");
     let parsed: Proposal;
     try {
         parsed = JSON.parse(text.text);
     } catch {
-        throw new ClaudeError("Claude returned invalid JSON");
+        return failed("statement", "Claude returned invalid JSON");
     }
     if (!parsed || typeof parsed.summary !== "string" || !Array.isArray(parsed.changes)) {
-        throw new ClaudeError("Claude's answer has the wrong shape");
+        return failed("statement", "Claude's answer has the wrong shape");
     }
     console.log(
         `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
             `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
     );
-    return { summary: parsed.summary, language: parsed.language || "en", changes: parsed.changes };
+    return Ok({ summary: parsed.summary, language: parsed.language || "en", changes: parsed.changes });
 }

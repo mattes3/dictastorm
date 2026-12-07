@@ -3,9 +3,9 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "start": "bun run src/server.tsx",
-        "dev": "PORT=3001 bun --watch src/server.tsx",
-        "build": "bun build src/server.tsx --target=bun --minify --outfile=dist/server.js",
+        "start": "bun run src/main.ts",
+        "dev": "PORT=3001 bun --watch src/main.ts",
+        "build": "bun build src/main.ts --target=bun --minify --outfile=dist/server.js",
         "test": "bun test",
         "typecheck": "tsc --noEmit",
         "lint": "biome lint .",
@@ -16,7 +16,8 @@
     "dependencies": {
         "@anthropic-ai/sdk": "^1.17.0",
         "hono": "^4.13.23",
-        "htmx.org": "^4.0.2"
+        "htmx.org": "^4.0.2",
+        "ts-results-es": "^7.1.0"
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.10",

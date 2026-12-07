@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { applyChanges, type Change } from "./model";
+import { applyChanges, type Change } from "../../domain/model";
+import {
+    complete,
+    emptyState,
+    fail,
+    nextToProcess,
+    submit as queue,
+    type State,
+    startProcessing,
+} from "../../domain/state";
 import {
     type Answered,
     diagramHint,
@@ -13,21 +22,29 @@ import {
     viewOf,
     viewPuml,
 } from "./page";
-import { complete, emptyState, fail, nextToProcess, type State, startNew, startProcessing, submit } from "./state";
 
 const SVG = { svg: "<svg><g>the diagram</g></svg>" };
 
+/** The Model's URL, which every request of the page hangs under. */
+const BASE = "/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
+/** Where New posts: the Model's own Wall. */
+const NEW_MODEL = "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
+const AT = { base: BASE, newModel: NEW_MODEL };
+
+let statementIds = 0;
+const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
+
 /** The whole page, as the server sends it. */
 const pageHtml = (state: State, view: View, rendered: Rendered | null) =>
-    String(<Page state={state} view={view} rendered={rendered} />);
+    String(<Page {...AT} state={state} view={view} rendered={rendered} />);
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, rendered: Rendered | null, withToolbar: boolean) =>
-    String(<Main state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
+    String(<Main {...AT} state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
 
 /** A response to polling, from a page showing the diagram `sentKey`. */
 const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Rendered | null = SVG) =>
-    String(<Fragment state={state} view={view} sentKey={sentKey} rendered={rendered} answers="polling" />);
+    String(<Fragment {...AT} state={state} view={view} sentKey={sentKey} rendered={rendered} answers="polling" />);
 
 const withModel = (state: State, changes: Change[]): State => ({
     ...state,
@@ -81,8 +98,10 @@ describe("the open View", () => {
 
     test("is marked in the tabs", () => {
         const html = mainHtml(withComponent, "responsibility", SVG, false);
-        expect(html).toMatch(/<a href="\/\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based/);
-        expect(html).toMatch(/<a href="\/\?view=time"(?![^>]*aria-current)[^>]*>Time-based/);
+        expect(html).toMatch(
+            new RegExp(`<a href="${BASE}\\?view=responsibility"[^>]*aria-current="page"[^>]*>Responsibility-based`),
+        );
+        expect(html).toMatch(new RegExp(`<a href="${BASE}\\?view=time"(?![^>]*aria-current)[^>]*>Time-based`));
     });
 });
 
@@ -135,7 +154,7 @@ describe("polling", () => {
 
     test("fetches and replaces the Statements, not the main area", () => {
         const html = pageHtml(submit(oneEvent, "the customer cancels"), "time", SVG);
-        expect(tagWithId(html, "statements")).toMatch(/hx-get="\/statements"/);
+        expect(tagWithId(html, "statements")).toContain(`hx-get="${BASE}/statements"`);
         expect(tagWithId(html, "main")).not.toContain("hx-get");
     });
 });
@@ -182,20 +201,19 @@ describe("a response to the page", () => {
         expect(html).not.toContain('id="picture"');
     });
 
-    test("always carries the Statements, the button bar and the message line", () => {
+    test("always carries the Statements and the button bar", () => {
         const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), null);
         expect(html).toStartWith('<ol id="statements"');
         expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
-        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
     });
 
-    test("is what the field, Undo, New, Retry and Remove ask for, in place of the Statements", () => {
+    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements", () => {
         const queued = submit(oneEvent, "this fails");
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
         const html = pageHtml(failed, "time", SVG);
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
         // Retry and Remove are offered twice: in the status line and in the side panel.
-        expect(requests.length).toBe(7);
+        expect(requests.length).toBe(6);
         for (const tag of requests) {
             expect(tag).toContain('hx-target="#statements"');
             expect(tag).toContain('hx-swap="outerHTML"');
@@ -207,7 +225,7 @@ describe("the field", () => {
     test("is cleared once htmx has read the Statement from it", () => {
         // htmx 4 only reads `hx-on:` names; htmx 2's dash form is silently ignored.
         expect(pageHtml(emptyState(), "time", null)).toMatch(
-            /<form [^>]*hx-post="\/statements"[^>]*hx-on::before:request="this\.reset\(\)"/,
+            new RegExp(`<form [^>]*hx-post="${BASE}/statements"[^>]*hx-on::before:request="this\\.reset\\(\\)"`),
         );
     });
 });
@@ -215,7 +233,7 @@ describe("the field", () => {
 describe("the button bar", () => {
     test("downloads the .puml of the open View", () => {
         expect(pageHtml(withComponent, "responsibility", SVG)).toMatch(
-            /<a href="\/download\?view=responsibility" download[ =>]/,
+            new RegExp(`<a href="${BASE}/download\\?view=responsibility" download[ =>]`),
         );
     });
 
@@ -228,21 +246,21 @@ describe("the button bar", () => {
         expect(button(pageHtml(submit(oneEvent, "next"), "time", SVG), "Undo")).toContain("disabled");
     });
 
-    test("clears the Model on New without asking first", () => {
-        const html = button(pageHtml(oneEvent, "time", SVG), "New");
-        expect(html).toContain('hx-post="/new"');
-        expect(html).not.toContain("hx-confirm");
-    });
-
-    test("enables Undo right after New", () => {
-        expect(button(pageHtml(startNew(oneEvent), "time", null), "Undo")).not.toContain("disabled");
+    test("opens a new, empty Model on the same Wall with New, without asking first", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html).toMatch(
+            new RegExp(
+                `<form method="post" action="${NEW_MODEL}"[^>]*>\\s*<button type="submit"[^>]*data-new-model[^>]*>New`,
+            ),
+        );
+        expect(button(html, "New")).not.toContain("hx-confirm");
     });
 
     test("copies the .puml of the open View, from the route Download uses, served inline", () => {
         const copy = button(pageHtml(withComponent, "responsibility", SVG), "Copy .puml");
-        expect(copy).toContain('data-copy-puml="/download?view=responsibility&amp;inline"');
+        expect(copy).toContain(`data-copy-puml="${BASE}/download?view=responsibility&amp;inline"`);
         expect(button(pageHtml(withComponent, "time", SVG), "Copy .puml")).toContain(
-            'data-copy-puml="/download?view=time&amp;inline"',
+            `data-copy-puml="${BASE}/download?view=time&amp;inline"`,
         );
     });
 
@@ -272,8 +290,8 @@ describe("the list of Statements", () => {
         const id = nextToProcess(queued)!.id;
         const html = mainHtml(fail(queued, id, "Claude refused"), "time", SVG, false);
         expect(html).toContain('<span class="detail">Claude refused</span>');
-        expect(html).toContain(`hx-post="/statements/${id}/retry"`);
-        expect(html).toContain(`hx-post="/statements/${id}/remove"`);
+        expect(html).toContain(`hx-post="${BASE}/statements/${id}/retry"`);
+        expect(html).toContain(`hx-post="${BASE}/statements/${id}/remove"`);
     });
 
     test("escapes Statement texts, summaries and errors", () => {
@@ -291,28 +309,6 @@ describe("the list of Statements", () => {
         expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
         expect(html).toContain("bad &lt;input&gt;");
         expect(html).not.toContain("<script>alert");
-    });
-});
-
-describe("after New", () => {
-    test("the response says the Model was cleared and offers Undo", () => {
-        const html = String(
-            <Fragment state={startNew(oneEvent)} view="time" sentKey={null} rendered={null} answers="new" />,
-        );
-        const notice = html.slice(html.indexOf('id="notice"'));
-        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
-        expect(notice).toMatch(/Model cleared[\s\S]*<button[^>]*hx-post="\/undo"[^>]*>Undo<\/button>/);
-    });
-
-    test("on an already empty Model with nothing to take back, says nothing", () => {
-        const html = String(<Fragment state={emptyState()} view="time" sentKey={null} rendered={null} answers="new" />);
-        expect(html).not.toContain("Model cleared");
-    });
-
-    test("other responses empty the message", () => {
-        const html = fragmentHtml(oneEvent, "time", null);
-        expect(tagWithId(html, "notice")).toContain('hx-swap-oob="true"');
-        expect(html).not.toContain("Model cleared");
     });
 });
 
@@ -370,7 +366,9 @@ describe("the key", () => {
 
 describe("the Responsibility-based View's tab", () => {
     const tab = (state: State) =>
-        pageHtml(state, "time", SVG).match(/<a href="\/\?view=responsibility"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+        pageHtml(state, "time", SVG).match(
+            new RegExp(`<a href="${BASE}\\?view=responsibility"[^>]*>[\\s\\S]*?</a>`),
+        )?.[0] ?? "";
 
     test("shows the number of Components", () => {
         expect(tab(withComponent)).toMatch(/Responsibility-based\s*<span[^>]*>1<\/span>/);
@@ -379,7 +377,7 @@ describe("the Responsibility-based View's tab", () => {
     test("looks dimmed while there are no Components, and stays a link", () => {
         expect(tab(oneEvent)).toMatch(/Responsibility-based\s*<span[^>]*>0<\/span>/);
         expect(tab(oneEvent)).toContain('class="empty"');
-        expect(tab(oneEvent)).toContain('hx-get="/main?view=responsibility"');
+        expect(tab(oneEvent)).toContain(`hx-get="${BASE}/main?view=responsibility"`);
         expect(tab(withComponent)).not.toContain('class="empty"');
     });
 
@@ -471,6 +469,7 @@ describe("the outline of the Elements the last Statement changed", () => {
     const response = (state: State, view: View, answers: Answered) =>
         String(
             <Fragment
+                {...AT}
                 state={state}
                 view={view}
                 sentKey={diagramKey(commands, view)}
@@ -500,9 +499,8 @@ describe("the outline of the Elements the last Statement changed", () => {
         expect(outlined(response(changed, "responsibility", "polling"))).toEqual(["e1", "e2", "e3"]);
     });
 
-    test("is left out after Undo and New", () => {
+    test("is left out after Undo", () => {
         expect(outlined(response(changed, "time", "undo"))).toBeNull();
-        expect(outlined(response(changed, "time", "new"))).toBeNull();
     });
 
     test("is left out right after the modeler submitted the next Statement, even if the last one finished meanwhile", () => {
@@ -586,19 +584,19 @@ describe("the menu", () => {
         expect(runs).toMatchObject({
             Download: '[data-shortcut="download"]',
             "Copy .puml": "[data-copy-puml]",
-            New: '[hx-post="/new"]',
+            New: "[data-new-model]",
             "Time-based View": '[data-shortcut="time"]',
             "Responsibility-based View": '[data-shortcut="responsibility"]',
             Fit: '[data-zoom="fit"]',
             "100%": '[data-zoom="1"]',
             "Show or hide the side panel": "#side-panel-toggle",
-            "Retry “the customer cancels”": `#status-line [hx-post="/statements/${id}/retry"]`,
-            "Remove “the customer cancels”": `#status-line [hx-post="/statements/${id}/remove"]`,
+            "Retry “the customer cancels”": `#status-line [hx-post="${BASE}/statements/${id}/retry"]`,
+            "Remove “the customer cancels”": `#status-line [hx-post="${BASE}/statements/${id}/remove"]`,
         });
-        for (const attribute of ['data-shortcut="download"', "data-copy-puml", 'hx-post="/new"', 'data-zoom="fit"']) {
+        for (const attribute of ['data-shortcut="download"', "data-copy-puml", "data-new-model", 'data-zoom="fit"']) {
             expect(html).toContain(attribute);
         }
-        expect(statusLine(html)).toContain(`hx-post="/statements/${id}/retry"`);
+        expect(statusLine(html)).toContain(`hx-post="${BASE}/statements/${id}/retry"`);
     });
 
     test("escapes the Statement's text in its entries", () => {
@@ -664,8 +662,8 @@ describe("the status line", () => {
         const id = failed.statements.at(-1)!.id;
         const line = statusLine(pageHtml(failed, "time", SVG));
         expect(line).toContain("Claude refused &lt;this&gt;");
-        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="/statements/${id}/retry"[^>]*>Retry</button>`));
-        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="/statements/${id}/remove"[^>]*>Remove</button>`));
+        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="${BASE}/statements/${id}/retry"[^>]*>Retry</button>`));
+        expect(line).toMatch(new RegExp(`<button[^>]*hx-post="${BASE}/statements/${id}/remove"[^>]*>Remove</button>`));
         expect(line).not.toContain("waiting");
     });
 

@@ -1,0 +1,145 @@
+// In-memory fakes of every port, for the application services' tests. A transaction works on a
+// copy of the data, which replaces the data only when the work returns `Ok`.
+
+import { Err, Ok, type Result } from "ts-results-es";
+import type { ModelRef, ModelRepository, RoomRepository, StoredModel } from "../domain/repositories";
+import type { Room, Wall } from "../domain/room";
+import type { State } from "../domain/state";
+import type {
+    ChangeProposer,
+    DiagramRenderer,
+    EventBus,
+    Proposal,
+    ProposeError,
+    ProposeInput,
+    RenderError,
+    Transactions,
+} from "./ports";
+
+interface Data {
+    rooms: Map<string, Room>;
+    walls: Map<string, Wall>;
+    models: Map<string, StoredModel & { position: number }>;
+}
+
+export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
+
+const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
+const copy = (data: Data): Data => ({
+    rooms: new Map(data.rooms),
+    walls: new Map(data.walls),
+    models: new Map(data.models),
+});
+
+export function fakeDatabase() {
+    let data: Data = { rooms: new Map(), walls: new Map(), models: new Map() };
+    /** Events published by committed transactions, in order. */
+    const fired: FiredEvent[] = [];
+    /** Runs before each save, e.g. to let another write come first. */
+    let beforeSave: ((ref: ModelRef) => void) | null = null;
+
+    const modelsOf = (d: Data): ModelRepository => ({
+        async find(ref) {
+            return d.models.get(key(ref)) ?? null;
+        },
+        async create(ref, wall, state) {
+            const position = [...d.models.values()].filter((m) => m.room === ref.room && m.wall === wall).length + 1;
+            const stored = { ...ref, wall, state, version: 1, position };
+            d.models.set(key(ref), stored);
+            return stored;
+        },
+        async save(ref, state, seenVersion) {
+            beforeSave?.(ref);
+            // Another write may have committed meanwhile: check against the committed data too.
+            const now = data.models.get(key(ref));
+            const mine = d.models.get(key(ref));
+            if (!now || !mine || now.version !== seenVersion || mine.version !== seenVersion) {
+                return Err({ kind: "versionConflict" as const });
+            }
+            const saved = { ...mine, state, version: seenVersion + 1 };
+            d.models.set(key(ref), saved);
+            return Ok(saved);
+        },
+    });
+
+    const roomsOf = (d: Data): RoomRepository => ({
+        async find(id) {
+            return d.rooms.get(id) ?? null;
+        },
+        async findWall(room, wall) {
+            return d.walls.get(`${room}/${wall}`) ?? null;
+        },
+        async create(room, walls) {
+            d.rooms.set(room.id, room);
+            for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
+        },
+        async takeModelNumber(id) {
+            const room = d.rooms.get(id)!;
+            d.rooms.set(id, { ...room, nextModel: room.nextModel + 1 });
+            return room.nextModel;
+        },
+    });
+
+    const transactions: Transactions = {
+        async run(work) {
+            const draft = copy(data);
+            const events: FiredEvent[] = [];
+            const record =
+                (name: keyof EventBus) =>
+                async (ref: ModelRef): Promise<void> => {
+                    events.push({ name, ref });
+                };
+            const eventBus: EventBus = {
+                fireStatementDictated: record("fireStatementDictated"),
+                fireStatementRetried: record("fireStatementRetried"),
+                fireStatementRemoved: record("fireStatementRemoved"),
+                fireModelChanged: record("fireModelChanged"),
+            };
+            const result = await work({ models: modelsOf(draft), rooms: roomsOf(draft), eventBus });
+            if (result.isOk()) {
+                data = draft;
+                fired.push(...events);
+            }
+            return result;
+        },
+        async read(work) {
+            return work({ models: modelsOf(data), rooms: roomsOf(data) });
+        },
+    };
+
+    return {
+        transactions,
+        fired,
+        /** Lets the next saves run `hook` first; `null` stops it. */
+        beforeEachSave(hook: ((ref: ModelRef) => void) | null) {
+            beforeSave = hook;
+        },
+        /** Writes a State directly, as another process would, and raises the version. */
+        writeBehindTheBack(ref: ModelRef, change: (state: State) => State) {
+            const m = data.models.get(key(ref))!;
+            data = copy(data);
+            data.models.set(key(ref), { ...m, state: change(m.state), version: m.version + 1 });
+        },
+        model: (ref: ModelRef) => data.models.get(key(ref)),
+        room: (id: string) => data.rooms.get(id),
+    };
+}
+
+/** A ChangeProposer that answers from a script, one answer per call, and remembers the calls. */
+export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
+    const calls: { apiKey: string; input: ProposeInput }[] = [];
+    const proposer: ChangeProposer = {
+        async propose(apiKey, input) {
+            calls.push({ apiKey, input });
+            const next = answers.shift();
+            if (!next) throw new Error("the fake ChangeProposer has no answer left");
+            return next;
+        },
+    };
+    return { proposer, calls };
+}
+
+/** A DiagramRenderer that draws everything, unless told to fail. */
+export function fakeDiagramRenderer(fail: RenderError | null = null): DiagramRenderer {
+    return { render: async (puml) => (fail ? Err(fail) : Ok(`<svg>${puml.length}</svg>`)) };
+}

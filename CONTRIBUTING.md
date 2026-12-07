@@ -7,6 +7,7 @@ Welcome! Dictastorm is small on purpose. These notes help you, and your coding a
 ```sh
 bun install
 cp .env.example .env    # your ANTHROPIC_API_KEY; PLANTUML_SERVER_URL when you run without Docker
+docker compose up -d db # Postgres on localhost:5432, as DATABASE_URL in .env.example expects
 bun run dev             # http://localhost:3001, restarts on change
 ```
 
@@ -20,15 +21,15 @@ Use an editor with the Biome extension (VS Code suggests it when you open the fo
 bun run check           # format + lint (with fixes), typecheck, tests
 ```
 
-CI runs `bun run ci`: the same checks without writing files, plus the build.
+The Postgres adapter's tests need `DATABASE_URL` and fail without it, so `bun run check` means the same everywhere. Each test file creates a database of its own through it and drops it afterwards. CI runs `bun run ci` against a Postgres service container: the same checks without writing files, plus the build.
 
 ## Ground rules
 
 - **Speak the domain language.** [`GLOSSARY.md`](GLOSSARY.md) is authoritative for names in code, tests, UI and commits. Each term has a list of words to avoid. If a concept is missing, add it to the glossary in the same pull request.
 - **Work starts from an issue.** Changes are planned and discussed in GitHub issues; a pull request names the issue it closes. The original [`SPEC.md`](docs/outdated/SPEC.md) is frozen: read it to learn why things are the way they are, but don't update it.
 - **Decisions get recorded.** A decision with real alternatives gets an ADR in [`docs/adr/`](docs/adr/) (copy the format of `0001`).
-- **Domain rules live in `src/model.ts`**, with tests. See [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) for where everything else goes.
-- **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude.
+- **Domain rules live in `src/domain/model.ts`**, with tests. See [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) for where everything else goes.
+- **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude; only the Postgres adapter's tests need a database.
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope from the code map: `feat(model): …`, `fix(generator): …`, `docs: …`. The subject says what the change does, in the imperative and in domain terms; the body explains why.
 - One concern per pull request. Formatting-only changes go in their own commit.
 

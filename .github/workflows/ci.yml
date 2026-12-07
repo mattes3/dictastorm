@@ -8,6 +8,23 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      # The Postgres adapter's tests run against a real database.
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: dictastorm
+          POSTGRES_PASSWORD: dictastorm
+          POSTGRES_DB: dictastorm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dictastorm -d dictastorm"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://dictastorm:dictastorm@localhost:5432/dictastorm
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2

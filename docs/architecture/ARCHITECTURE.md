@@ -2,8 +2,6 @@
 
 Dictastorm serves Rooms, each with Models on its Walls. Any number of Bun processes serve any request and process Statements. All state lives in Postgres ([ADR 0006](../adr/0006-stateless-server-all-state-in-postgres.md)). The code is laid out as ports and adapters ([ADR 0007](../adr/0007-ports-and-adapters.md)). Domain terms are defined in [`GLOSSARY.md`](../../GLOSSARY.md). The original behaviour is specified in [`SPEC.md`](../outdated/SPEC.md); changes since then are tracked in GitHub issues.
 
-> **Target layout.** This document describes the layout decided in #20. Until the issues that build it are done, `src/` still has the old flat modules: `app.ts` holds one State in memory, `store.ts` writes `DATA_DIR/state.json`, and `server.tsx` starts the process.
-
 ## Context
 
 Modelers dictate Statements in the browser. Dictastorm sends them to Claude, with the Room's API Key. Claude proposes changes to the Model, and Dictastorm sends the `.puml` to a PlantUML server, which draws it.
@@ -69,8 +67,8 @@ pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loo
                   model:           validate and apply the changes (one retry with the error)
                   generator:       Model ──▶ .puml (same output for the same Model, every time)
                   DiagramRenderer: .puml ──▶ SVG, so a PlantUML failure fails the Statement
-                  run { load; if still processing and version unchanged: complete or fail; save;
-                        on complete: EventBus.fireModelChanged }
+                  run { load; if still processing and the Model unchanged: complete or fail;
+                        save (version check); on complete: EventBus.fireModelChanged }
 pg-boss ──▶ "draw Model" job ──▶ ModelService.drawModel
                   load the Model as it is now; generator ──▶ both Views' .puml
                   DiagramRenderer: .puml ──▶ SVG; upsert drawings if the version is newer
@@ -162,6 +160,10 @@ A Statement that fails keeps the kind of its failure. Setting a new API Key retr
 - `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`.
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
+- `inprocess/`: interim, until `pgboss/` is built. An `EventBus` that runs `processModel` in the background of the process that committed, at most one run per Model and one more waiting.
+
+Not built yet: `pgboss/`, drawings and `drawModel`, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), the Wall page, and the Room operations beyond create and New. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`, and the page draws its diagram on each request, through a small cache in `plantuml/`.
+
 - `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested.
 
 ## Errors
@@ -175,9 +177,9 @@ Dictastorm's own design and the event storming notation it edits are two models 
 ## Tests
 
 - Domain and pages: pure unit tests.
-- Application services: in-memory fakes of every port. No database and no network.
-- Postgres and pg-boss adapters: against a real database, failing without `DATABASE_URL`. CI runs a Postgres service container.
-- Web handlers: fake services, through `app.request()`.
+- Application services: in-memory fakes of every port, in `src/application/fakes.ts`. No database and no network.
+- Postgres and pg-boss adapters: against a real database, failing without `DATABASE_URL`. Each test file creates a database of its own through it and drops it afterwards. CI runs a Postgres service container.
+- Web handlers: through `app.request()`, with services over the in-memory fakes, and operations replaced where a test needs a conflict or a failure.
 
 ## Frontend
 
