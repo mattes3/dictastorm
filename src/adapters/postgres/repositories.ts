@@ -164,13 +164,3 @@ export function roomRepository(sql: SQL): RoomRepository {
         },
     };
 }
-
-/**
- * Interim, until pg-boss keeps the jobs: the Models with a Statement waiting or left
- * `processing`, so that a restarted process picks up their queues again.
- */
-export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
-    const rows: { room: string; model: number }[] = await sql`
-        SELECT DISTINCT room, model FROM statements WHERE status IN ('pending', 'processing')`;
-    return rows.map((r) => ({ room: r.room, model: r.model }));
-}

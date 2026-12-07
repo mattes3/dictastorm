@@ -1,18 +1,16 @@
-// The composition root (ADR 0007): runs the migrations, wires the adapters to the application
-// services by hand, and serves HTTP. Nothing starts on import.
+// The composition root (ADR 0007): runs the migrations, starts pg-boss, wires the adapters to the
+// application services by hand, works on Models and serves HTTP. Every process does all of it.
+// Nothing starts on import.
 
 import { SQL } from "bun";
-import { Ok } from "ts-results-es";
 import { claudeChangeProposer } from "./adapters/claude/claude";
-import { inProcessEventBus } from "./adapters/inprocess/event-bus";
+import { pgBossEventBus, startPgBoss, workOnModels } from "./adapters/pgboss/pgboss";
 import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
-import { modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
 import { webApp } from "./adapters/web/app";
-import { type ModelService, modelService } from "./application/model-service";
+import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
-import type { ModelRef } from "./domain/repositories";
 
 /** 22 base64url characters from 128 random bits. */
 const newRoomId = () => crypto.getRandomValues(Buffer.alloc(16)).toString("base64url");
@@ -23,10 +21,8 @@ export async function main(): Promise<void> {
     const sql = new SQL(databaseUrl);
     await migrate(sql);
 
-    // Interim: Models are processed in this process until pg-boss takes over.
-    let processModel: ModelService["processModel"] = () => Ok.EMPTY.toAsyncResult();
-    const bus = inProcessEventBus((ref) => processModel(ref));
-    const transactions = postgresTransactions(sql, () => bus.forTransaction());
+    const boss = await startPgBoss(sql);
+    const transactions = postgresTransactions(sql, pgBossEventBus(boss));
 
     const diagramRenderer = plantumlRenderer(process.env.PLANTUML_SERVER_URL ?? "");
     const models = modelService({
@@ -37,11 +33,8 @@ export async function main(): Promise<void> {
         // Interim: the host's API Key, until each Room brings its own.
         hostApiKey: process.env.ANTHROPIC_API_KEY || null,
     });
-    processModel = models.processModel;
     const rooms = roomService({ transactions, newRoomId });
-
-    // Continue the queues an earlier process left behind.
-    for (const ref of await modelsWithWork(sql)) bus.process(ref);
+    await workOnModels(boss, models.processModel);
 
     const port = Number(process.env.PORT || 3000);
     Bun.serve({
