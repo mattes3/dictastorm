@@ -1,5 +1,5 @@
-// The app's state: the current Model and all Statements with their status and
-// Undo snapshot (SPEC §5.6, §6). All functions here are pure.
+// A Model with its Statements, their status and Undo snapshots (SPEC §5.6, §6). All functions
+// here are pure: IDs come in as arguments.
 
 import { type Element, emptyModel, type Model, sameLink } from "./model";
 
@@ -8,6 +8,8 @@ export type StatementStatus = "pending" | "processing" | "done" | "failed";
 export interface Statement {
     id: string;
     text: string;
+    /** The name of the Modeler who dictated it. */
+    modeler: string;
     status: StatementStatus;
     /** One-line summary from Claude, once processed. */
     summary: string | null;
@@ -20,23 +22,20 @@ export interface Statement {
 export interface State {
     model: Model;
     statements: Statement[];
-    /**
-     * The State from before the last New, for Undo once no processed Statement is left to take back.
-     * One level only. Optional, so that state files from before it load unchanged.
-     */
-    beforeNew?: Omit<State, "beforeNew"> | null;
 }
 
 export function emptyState(): State {
     return { model: emptyModel(), statements: [] };
 }
 
-export function submit(state: State, text: string): State {
-    const trimmed = text.trim();
+/** Queues a dictated Statement; an empty one changes nothing. */
+export function submit(state: State, dictated: { id: string; text: string; modeler: string }): State {
+    const trimmed = dictated.text.trim();
     if (!trimmed) return state;
     const statement: Statement = {
-        id: crypto.randomUUID(),
+        id: dictated.id,
         text: trimmed,
+        modeler: dictated.modeler,
         status: "pending",
         summary: null,
         error: null,
@@ -81,30 +80,15 @@ export function remove(state: State, id: string): State {
         : state;
 }
 
-/**
- * Clears the Model and the Statements, and keeps the State from before for Undo (replacing
- * what an earlier New kept). Already cleared, it changes nothing, so that what was kept stays.
- */
-export function startNew(state: State): State {
-    if (state.statements.length === 0 && isEmpty(state.model)) return state;
-    return { ...emptyState(), beforeNew: { model: state.model, statements: state.statements } };
-}
-
-/** Undo is possible when every Statement is processed and there is one, or a New, to take back. */
+/** Undo is possible when every Statement is processed and there is one to take back. */
 export function canUndo(state: State): boolean {
-    if (!state.statements.every((s) => s.status === "done")) return false;
-    return state.statements.length > 0 || !!state.beforeNew;
+    return state.statements.length > 0 && state.statements.every((s) => s.status === "done");
 }
 
-/**
- * Takes back the last processed Statement and restores the Model from before it. With none
- * left, takes back New: the State from before it returns, and its Statements that were being
- * processed are queued again.
- */
+/** Takes back the last processed Statement and restores the Model from before it. */
 export function undo(state: State): State {
     if (!canUndo(state)) return state;
-    const last = state.statements.at(-1);
-    if (!last) return requeueInterrupted({ ...state.beforeNew!, beforeNew: null });
+    const last = state.statements.at(-1)!;
     return { ...state, model: last.modelBefore ?? emptyModel(), statements: state.statements.slice(0, -1) };
 }
 
@@ -117,7 +101,7 @@ export function hasWork(state: State): boolean {
     return state.statements.some((s) => s.status === "pending" || s.status === "processing");
 }
 
-/** After a restart, a Statement that was being processed is queued again. */
+/** A Statement left `processing` by an interrupted run is queued again. */
 export function requeueInterrupted(state: State): State {
     return {
         ...state,
@@ -156,10 +140,6 @@ function sameElement(a: Element | undefined, b: Element): boolean {
         (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
         !!a.systemUnderDesign === !!b.systemUnderDesign
     );
-}
-
-function isEmpty(model: Model): boolean {
-    return model.elements.length === 0 && model.links.length === 0 && !model.title;
 }
 
 function update(state: State, id: string, patch: Partial<Statement>): State {

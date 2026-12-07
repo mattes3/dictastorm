@@ -8,15 +8,40 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       DATA_DIR: /data
+      # The bundled database below, whatever .env says for running without Docker.
+      DATABASE_URL: postgres://dictastorm:dictastorm@db:5432/dictastorm
       # The bundled server below, unless .env names another one.
       PLANTUML_SERVER_URL: ${PLANTUML_SERVER_URL:-http://plantuml:8080}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./dist:/app:ro
+      # Holds state.json from before Postgres; a later version moves it into the database.
       - data:/data
     depends_on:
-      - plantuml
+      db:
+        condition: service_healthy
+      plantuml:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: dictastorm
+      POSTGRES_PASSWORD: dictastorm
+      POSTGRES_DB: dictastorm
+    # Published on localhost only, for `bun run dev` and `bun run check` outside Docker.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # The layout since Postgres 18: a volume at .../data would not keep the data.
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dictastorm", "-d", "dictastorm"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     restart: unless-stopped
 
   plantuml:
@@ -26,3 +51,4 @@ services:
 
 volumes:
   data:
+  postgres:

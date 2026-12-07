@@ -1,5 +1,6 @@
-// The page and its HTMX fragments, as Hono JSX components (SPEC §6). Everything here is pure:
-// the server does the I/O (State, PlantUML) and passes the results in.
+// The Model page and its HTMX fragments, as Hono JSX components (SPEC §6). Everything here is
+// pure: the web adapter does the I/O (the Model, PlantUML) and passes the results in. Every
+// request the page sends goes to the Model's own URL, `base`.
 
 import { raw } from "hono/html";
 import {
@@ -10,9 +11,9 @@ import {
     pumlFileName,
     responsibilityPumlAliases,
     SHAPE,
-} from "./generator";
-import type { Element, ElementKind, Model } from "./model";
-import { componentGroups } from "./responsibility";
+} from "../../domain/generator";
+import type { Element, ElementKind, Model } from "../../domain/model";
+import { componentGroups } from "../../domain/responsibility";
 import {
     canUndo,
     changedElements,
@@ -21,7 +22,7 @@ import {
     processedStatements,
     type State,
     type Statement,
-} from "./state";
+} from "../../domain/state";
 
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
@@ -29,8 +30,15 @@ export type View = "time" | "responsibility";
 /** The open View's diagram as the PlantUML server returned it, or why rendering failed. */
 export type Rendered = { svg: string } | { error: string };
 
+/** Where the page is: the Model's URL, and where New posts (the Model's own Wall). */
+export interface At {
+    /** The Model's URL, e.g. `/rooms/<room>/models/3`, without a trailing slash. */
+    base: string;
+    newModel: string;
+}
+
 /** What the page and the main area are drawn from; `rendered` is null when `diagramHint` gives a hint. */
-interface Props {
+interface Props extends At {
     state: State;
     view: View;
     rendered: Rendered | null;
@@ -68,7 +76,7 @@ export function diagramHint(state: State, view: View): string | null {
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /** The whole page. */
-export const Page = ({ state, view, rendered }: Props) => (
+export const Page = ({ base, newModel, state, view, rendered }: Props) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -81,7 +89,12 @@ export const Page = ({ state, view, rendered }: Props) => (
             </head>
             <body>
                 <header>
-                    <form hx-post="/statements" hx-target="#statements" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
+                    <form
+                        hx-post={`${base}/statements`}
+                        hx-target="#statements"
+                        hx-swap="outerHTML"
+                        {...CLEAR_AFTER_SENDING}
+                    >
                         <input
                             id="statement"
                             name="text"
@@ -90,13 +103,12 @@ export const Page = ({ state, view, rendered }: Props) => (
                             placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
                         />
                     </form>
-                    <StatusLine state={state} />
-                    <Toolbar state={state} view={view} />
+                    <StatusLine base={base} state={state} />
+                    <Toolbar base={base} newModel={newModel} state={state} view={view} />
                     <KeyPopover />
-                    <Notice />
                     <Palette />
                 </header>
-                <Main state={state} view={view} rendered={rendered} />
+                <Main base={base} newModel={newModel} state={state} view={view} rendered={rendered} />
             </body>
         </html>
     </>
@@ -105,30 +117,36 @@ export const Page = ({ state, view, rendered }: Props) => (
 /**
  * The main area: tabs, diagram and Statements, as the page loads and as switching Views
  * replaces it (which starts the diagram at its top-left corner). With `withToolbar`, the
- * button bar and the message line follow out of band, so that Download gives the open View.
+ * button bar follows out of band, so that Download gives the open View.
  */
-export const Main = ({ state, view, rendered, withToolbar = false }: Props & { withToolbar?: boolean }) => (
+export const Main = ({
+    base,
+    newModel,
+    state,
+    view,
+    rendered,
+    withToolbar = false,
+}: Props & { withToolbar?: boolean }) => (
     <>
         <main id="main">
-            <Tabs state={state} view={view} />
+            <Tabs base={base} state={state} view={view} />
             <div id="workspace">
                 <div id="diagram">
                     <Picture state={state} view={view} rendered={rendered} />
                 </div>
-                <SidePanel state={state} />
+                <SidePanel base={base} state={state} />
             </div>
         </main>
-        {withToolbar && <Toolbar state={state} view={view} oob />}
-        {withToolbar && <Notice oob />}
+        {withToolbar && <Toolbar base={base} newModel={newModel} state={state} view={view} oob />}
     </>
 );
 
-/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo or New. */
-export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "new";
+/** The request a fragment answers: a submitted Statement, polling, Retry, Remove or Undo. */
+export type Answered = "statement" | "polling" | "retry" | "remove" | "undo";
 
 /**
  * The requests whose new diagram outlines what the last Statement changed. Their new diagram can
- * only come from a processed Statement. Undo and New bring an older Model back or clear it. A
+ * only come from a processed Statement. Undo brings an older Model back. A
  * submitted Statement clears the outline: a Statement that finished meanwhile shows its outline
  * only until the modeler dictates the next one.
  */
@@ -136,11 +154,13 @@ const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"])
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the status line, the button bar, the message line ("Model cleared" after New) and, only if the
+ * the status line, the button bar and, only if the
  * page shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with
  * it its scroll position.
  */
 export const Fragment = ({
+    base,
+    newModel,
     state,
     view,
     sentKey,
@@ -148,11 +168,10 @@ export const Fragment = ({
     answers,
 }: Props & { sentKey: string | null; answers: Answered }) => (
     <>
-        <Statements state={state} />
-        <StatusLine state={state} oob />
-        <Toolbar state={state} view={view} oob />
-        <Notice cleared={answers === "new" && canUndo(state)} oob />
-        <Tabs state={state} view={view} oob />
+        <Statements base={base} state={state} />
+        <StatusLine base={base} state={state} oob />
+        <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
+        <Tabs base={base} state={state} view={view} oob />
         {diagramKey(state, view) !== sentKey && (
             <Picture state={state} view={view} rendered={rendered} outline={OUTLINING.has(answers)} oob />
         )}
@@ -236,7 +255,7 @@ const Picture = ({
     rendered,
     outline = false,
     oob = false,
-}: Props & { outline?: boolean; oob?: boolean }) => {
+}: Omit<Props, keyof At> & { outline?: boolean; oob?: boolean }) => {
     const hint = diagramHint(state, view);
     const failed = !hint && rendered !== null && "error" in rendered;
     const outlined = outline && !hint && !failed ? outlineAliases(state, view) : [];
@@ -262,12 +281,14 @@ const Picture = ({
 };
 
 /** The Statements, oldest first; polling while one is queued or being processed. */
-const Statements = ({ state }: { state: State }) => {
-    const polling = hasWork(state) ? { "hx-get": "/statements", "hx-trigger": "every 1s", "hx-swap": "outerHTML" } : {};
+const Statements = ({ base, state }: { base: string; state: State }) => {
+    const polling = hasWork(state)
+        ? { "hx-get": `${base}/statements`, "hx-trigger": "every 1s", "hx-swap": "outerHTML" }
+        : {};
     return (
         <ol id="statements" {...polling}>
             {state.statements.map((s) => (
-                <StatementItem statement={s} />
+                <StatementItem base={base} statement={s} />
             ))}
         </ol>
     );
@@ -277,12 +298,12 @@ const Statements = ({ state }: { state: State }) => {
  * The history of Statements next to the diagram. The page script collapses and expands it,
  * remembers the choice in this browser, and starts it collapsed on a narrow window.
  */
-const SidePanel = ({ state }: { state: State }) => (
+const SidePanel = ({ base, state }: { base: string; state: State }) => (
     <aside id="side-panel" aria-label="Statements">
         <button type="button" id="side-panel-toggle" aria-controls="side-panel" aria-expanded="true">
             Statements
         </button>
-        <Statements state={state} />
+        <Statements base={base} state={state} />
     </aside>
 );
 
@@ -291,15 +312,15 @@ const SidePanel = ({ state }: { state: State }) => (
  * error with Retry and Remove. A failed Statement blocks the queue, so the first failed one is
  * shown instead, with the number of Statements waiting behind it.
  */
-const StatusLine = ({ state, oob = false }: { state: State; oob?: boolean }) => (
+const StatusLine = ({ base, state, oob = false }: { base: string; state: State; oob?: boolean }) => (
     <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "true" : undefined}>
-        <StatusText state={state} />
+        <StatusText base={base} state={state} />
     </output>
 );
 
 const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} ${what}`;
 
-const StatusText = ({ state }: { state: State }) => {
+const StatusText = ({ base, state }: { base: string; state: State }) => {
     const { statements } = state;
     const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
@@ -341,7 +362,7 @@ const StatusText = ({ state }: { state: State }) => {
                         <q>{s.text}</q> failed: {s.error}
                         {waiting > 0 && `. ${count(waiting, "waiting")}`}
                     </span>
-                    <StatementActions id={s.id} />
+                    <StatementActions base={base} id={s.id} />
                 </>
             );
         }
@@ -349,12 +370,12 @@ const StatusText = ({ state }: { state: State }) => {
 };
 
 /** Retry and Remove for a failed Statement. */
-const StatementActions = ({ id }: { id: string }) => (
+const StatementActions = ({ base, id }: { base: string; id: string }) => (
     <span class="actions">
-        <button type="button" hx-post={`/statements/${id}/retry`} hx-target="#statements" hx-swap="outerHTML">
+        <button type="button" hx-post={`${base}/statements/${id}/retry`} hx-target="#statements" hx-swap="outerHTML">
             Retry
         </button>
-        <button type="button" hx-post={`/statements/${id}/remove`} hx-target="#statements" hx-swap="outerHTML">
+        <button type="button" hx-post={`${base}/statements/${id}/remove`} hx-target="#statements" hx-swap="outerHTML">
             Remove
         </button>
     </span>
@@ -370,19 +391,22 @@ const StatusIcon = ({ status }: { status: Statement["status"] }) => (
     </span>
 );
 
-/** The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the open View. New stands apart. */
-const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => (
+/**
+ * The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the
+ * open View. New stands apart: it opens a new, empty Model on the same Wall.
+ */
+const Toolbar = ({ base, newModel, state, view, oob = false }: At & { state: State; view: View; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "true" : undefined}>
-        <a href={`/download?view=${view}`} download {...shortcut("download", "ctrl", "S")}>
+        <a href={`${base}/download?view=${view}`} download {...shortcut("download", "ctrl", "S")}>
             Download
             <Keys mod="ctrl" keyName="S" />
         </a>
-        <button type="button" data-copy-puml={`/download?view=${view}&inline`}>
+        <button type="button" data-copy-puml={`${base}/download?view=${view}&inline`}>
             Copy .puml
         </button>
         <button
             type="button"
-            hx-post="/undo"
+            hx-post={`${base}/undo`}
             hx-target="#statements"
             hx-swap="outerHTML"
             disabled={!canUndo(state)}
@@ -396,14 +420,16 @@ const Toolbar = ({ state, view, oob = false }: { state: State; view: View; oob?:
             Menu
             <Keys mod="ctrl" keyName="K" />
         </button>
-        <PaletteEntries state={state} />
+        <PaletteEntries base={base} state={state} />
         <Key id="key" kinds={kindsIn(state, view)} />
         <button type="button" popovertarget="key-all">
             Key
         </button>
-        <button type="button" class="danger" hx-post="/new" hx-target="#statements" hx-swap="outerHTML">
-            New
-        </button>
+        <form method="post" action={newModel} class="new-model">
+            <button type="submit" class="danger" data-new-model>
+                New
+            </button>
+        </form>
     </div>
 );
 
@@ -468,22 +494,22 @@ const Palette = () => (
  * follows the same link. They travel with the button bar, so they follow the State; an action
  * whose button is disabled is left out.
  */
-const PaletteEntries = ({ state }: { state: State }) => (
+const PaletteEntries = ({ base, state }: { base: string; state: State }) => (
     <ul id="palette-entries" hidden>
-        {paletteEntries(state).map(([label, runs]) => (
+        {paletteEntries(base, state).map(([label, runs]) => (
             <li data-runs={runs}>{label}</li>
         ))}
     </ul>
 );
 
-function paletteEntries(state: State): [label: string, runs: string][] {
+function paletteEntries(base: string, state: State): [label: string, runs: string][] {
     const failed = firstFailed(state);
-    const statementAction = (action: string) => `#status-line [hx-post="/statements/${failed?.id}/${action}"]`;
+    const statementAction = (action: string) => `#status-line [hx-post="${base}/statements/${failed?.id}/${action}"]`;
     return [
         ["Download", '[data-shortcut="download"]'],
         ["Copy .puml", "[data-copy-puml]"],
         ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
-        ["New", '[hx-post="/new"]'],
+        ["New", "[data-new-model]"],
         ["Time-based View", '[data-shortcut="time"]'],
         ["Responsibility-based View", '[data-shortcut="responsibility"]'],
         ["Fit", '[data-zoom="fit"]'],
@@ -498,31 +524,17 @@ function paletteEntries(state: State): [label: string, runs: string][] {
     ];
 }
 
-/** A short message under the button bar; after New, "Model cleared" with Undo, fading out after a few seconds. */
-const Notice = ({ cleared = false, oob = false }: { cleared?: boolean; oob?: boolean }) => (
-    <div id="notice" role="status" hx-swap-oob={oob ? "true" : undefined}>
-        {cleared && (
-            <p class="cleared">
-                Model cleared
-                <button type="button" hx-post="/undo" hx-target="#statements" hx-swap="outerHTML">
-                    Undo
-                </button>
-            </p>
-        )}
-    </div>
-);
-
 /** The two Views; the Responsibility-based View's tab counts the Components and is dimmed while there are none. */
-const Tabs = ({ state, view, oob = false }: { state: State; view: View; oob?: boolean }) => {
+const Tabs = ({ base, state, view, oob = false }: { base: string; state: State; view: View; oob?: boolean }) => {
     const components = state.model.elements.filter((e) => e.kind === "component").length;
     const Tab = ({ value, children, empty = false }: { value: View; children: unknown; empty?: boolean }) => (
         <a
-            href={`/?view=${value}`}
+            href={`${base}?view=${value}`}
             {...shortcut(value, "alt", value === "time" ? "1" : "2")}
-            hx-get={`/main?view=${value}`}
+            hx-get={`${base}/main?view=${value}`}
             hx-target="#main"
             hx-swap="outerHTML"
-            hx-push-url={`/?view=${value}`}
+            hx-push-url={`${base}?view=${value}`}
             aria-current={value === view ? "page" : undefined}
             class={empty ? "empty" : undefined}
         >
@@ -613,14 +625,14 @@ const STATUS_ICON: Record<Statement["status"], string> = {
     failed: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M8 4.5v4.5M8 11v.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
 };
 
-const StatementItem = ({ statement: s }: { statement: Statement }) => {
+const StatementItem = ({ base, statement: s }: { base: string; statement: Statement }) => {
     const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
     return (
         <li class={s.status}>
             <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
             {detail && <span class="detail">{detail}</span>}
-            {s.status === "failed" && <StatementActions id={s.id} />}
+            {s.status === "failed" && <StatementActions base={base} id={s.id} />}
         </li>
     );
 };
@@ -646,6 +658,8 @@ button, #toolbar a { font: inherit; font-size: .875rem; padding: 3px 10px; borde
 button:hover:not(:disabled), #toolbar a:hover { border-color: var(--line); }
 button:disabled { color: var(--muted); opacity: .6; cursor: default; }
 button.danger { color: var(--danger); margin-left: 16px; }
+/* New is a plain form, so the browser follows the redirect to the new Model; it lays out like a button. */
+form.new-model { display: contents; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; font-size: .8rem; color: var(--muted); list-style: none; }
 #key { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-right: 4px; flex-wrap: nowrap; overflow: hidden; }
 #key li { flex: none; }
@@ -665,8 +679,6 @@ button.danger { color: var(--danger); margin-left: 16px; }
 #palette-list { max-height: 50vh; overflow: auto; margin: 0; padding: 4px; list-style: none; }
 #palette-list [role="option"] { padding: 6px 10px; border-radius: 4px; font-size: .875rem; cursor: pointer; }
 #palette-list [role="option"][aria-selected="true"] { background: color-mix(in srgb, var(--accent) 15%, transparent); }
-#notice .cleared { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: .875rem; animation: vanish .3s ease-in 6s forwards; }
-@keyframes vanish { to { opacity: 0; visibility: hidden; } }
 #status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 1.75rem; margin-top: 6px; font-size: .875rem; }
 #status-line .status { display: flex; color: var(--muted); }
 #status-line .muted { color: var(--muted); }

@@ -1,0 +1,26 @@
+// Runs the numbered plain `.sql` migrations that have not run yet, each in its own transaction
+// (ADR 0006). They are imported as text, so that `bun run build` puts them into the bundle.
+
+import type { SQL } from "bun";
+import m001 from "./migrations/001-rooms-and-models.sql" with { type: "text" };
+
+/** In order. A migration, once released, is never changed: add a new one. */
+const MIGRATIONS: [version: number, sql: string][] = [[1, m001]];
+
+/** Any constant: every process takes this lock, so only one migrates at a time. */
+const LOCK = 7_204_118_903;
+
+export async function migrate(sql: SQL): Promise<void> {
+    for (const [version, text] of MIGRATIONS) {
+        await sql.begin(async (tx) => {
+            await tx`SELECT pg_advisory_xact_lock(${LOCK})`;
+            await tx`CREATE TABLE IF NOT EXISTS schema_migrations (
+                version integer PRIMARY KEY,
+                applied_at timestamptz NOT NULL DEFAULT now())`;
+            const [done] = await tx`SELECT 1 FROM schema_migrations WHERE version = ${version}`;
+            if (done) return;
+            await tx.unsafe(text);
+            await tx`INSERT INTO schema_migrations (version) VALUES (${version})`;
+        });
+    }
+}

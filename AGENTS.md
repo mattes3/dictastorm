@@ -12,8 +12,8 @@ Dictastorm turns dictated Statements into an event storming Model, drawn with Pl
 
 ## Conventions the code won't tell you
 
-- Ports and adapters ([ADR 0007](docs/adr/0007-ports-and-adapters.md)). Everything in `src/domain/` stays pure, and so do the pages `page.tsx` and `wall.tsx`, so they can be unit-tested. I/O lives in `src/adapters/`. Application services open transactions; repositories never do, and never publish. Until the move to this layout is built, the flat modules in `src/` follow the old rule: `model.ts`, `generator.ts`, `state.ts`, `responsibility.ts`, `summary.ts`, `page.tsx` are pure.
-- Domain rules are enforced in `model.ts`, whatever Claude's instructions in the Claude adapter say. A new rule gets both, plus a test in `model.test.ts`.
+- Ports and adapters ([ADR 0007](docs/adr/0007-ports-and-adapters.md)). Everything in `src/domain/` stays pure, and so do the pages `page.tsx` and `wall.tsx`, so they can be unit-tested. I/O lives in `src/adapters/`. Application services open transactions; repositories never do, and never publish.
+- Domain rules are enforced in `src/domain/model.ts`, whatever Claude's instructions in the Claude adapter say. A new rule gets both, plus a test in `model.test.ts`.
 - The generator is deterministic: the same Model gives byte-identical `.puml`. Its tests compare output strings.
 - Before editing `claude.ts`, load the `claude-api` skill or read the current Anthropic SDK docs. The model and API parameters there were chosen deliberately (`docs/outdated/SPEC.md` §5.5).
 - A new or changed term updates `GLOSSARY.md`, a decision between real alternatives gets an ADR, and a change in module layout updates `ARCHITECTURE.md`, each in the same commit. `docs/outdated/SPEC.md` stays as it is.

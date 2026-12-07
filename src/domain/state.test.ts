@@ -12,13 +12,17 @@ import {
     remove,
     retry,
     type State,
-    startNew,
     startProcessing,
     submit,
     undo,
 } from "./state";
 
-const withStatements = (...texts: string[]): State => texts.reduce((s, t) => submit(s, t), emptyState());
+let ids = 0;
+/** Dictates a Statement as Modeler Ann, with a fresh ID. */
+const dictate = (state: State, text: string, modeler = "Ann"): State =>
+    submit(state, { id: `s${++ids}`, text, modeler });
+
+const withStatements = (...texts: string[]): State => texts.reduce((s, t) => dictate(s, t), emptyState());
 
 function processNext(state: State, label: string): State {
     const next = nextToProcess(state)!;
@@ -37,7 +41,12 @@ describe("submitting", () => {
     });
 
     test("ignores an empty Statement", () => {
-        expect(submit(emptyState(), "   ").statements).toHaveLength(0);
+        expect(dictate(emptyState(), "   ").statements).toHaveLength(0);
+    });
+
+    test("keeps the given ID and the Modeler who dictated it", () => {
+        const s = submit(emptyState(), { id: "abc", text: " the customer books a ticket ", modeler: "Bea" });
+        expect(s.statements[0]).toMatchObject({ id: "abc", text: "the customer books a ticket", modeler: "Bea" });
     });
 });
 
@@ -109,79 +118,12 @@ describe("Undo", () => {
     test("is disabled while a Statement is queued, being processed, or failed", () => {
         let s = processNext(withStatements("a"), "A");
         expect(canUndo(s)).toBe(true);
-        s = submit(s, "b");
+        s = dictate(s, "b");
         expect(canUndo(s)).toBe(false);
         const id = s.statements[1]!.id;
         s = startProcessing(s, id);
         expect(canUndo(s)).toBe(false);
         s = fail(s, id, "boom");
-        expect(canUndo(s)).toBe(false);
-        expect(undo(s)).toBe(s);
-    });
-});
-
-describe("New", () => {
-    const twoProcessed = () => processNext(processNext(withStatements("a", "b"), "A"), "B");
-    const texts = (s: State) => s.statements.map((x) => x.text);
-    const ids = (s: State) => s.model.elements.map((e) => e.id);
-
-    test("clears the Model and the Statements", () => {
-        const s = startNew(twoProcessed());
-        expect(s.model).toEqual(emptyModel());
-        expect(s.statements).toEqual([]);
-    });
-
-    test("can be taken back by Undo right after it", () => {
-        const before = twoProcessed();
-        const s = startNew(before);
-        expect(canUndo(s)).toBe(true);
-        const restored = undo(s);
-        expect(restored.model).toEqual(before.model);
-        expect(restored.statements).toEqual(before.statements);
-        expect(canUndo(restored)).toBe(true);
-        expect(texts(undo(restored))).toEqual(["a"]);
-    });
-
-    test("is taken back after the Statements dictated since, by repeated Undo", () => {
-        let s = processNext(submit(startNew(twoProcessed()), "c"), "C");
-        s = undo(s);
-        expect(s.statements).toEqual([]);
-        expect(s.model).toEqual(emptyModel());
-        expect(canUndo(s)).toBe(true);
-        s = undo(s);
-        expect(texts(s)).toEqual(["a", "b"]);
-        expect(ids(s)).toEqual(["A", "B"]);
-    });
-
-    test("keeps one level: a second New replaces the State kept by the first", () => {
-        let s = processNext(submit(startNew(twoProcessed()), "c"), "C");
-        s = undo(startNew(s));
-        expect(texts(s)).toEqual(["c"]);
-        expect(ids(s)).toEqual(["C"]);
-        s = undo(s);
-        expect(canUndo(s)).toBe(false);
-        expect(undo(s)).toBe(s);
-    });
-
-    test("on an empty Model with no Statements changes nothing, so the State kept for Undo stays", () => {
-        const once = startNew(twoProcessed());
-        expect(startNew(once)).toBe(once);
-    });
-
-    test("Undo queues again the Statements that were being processed, and the queue goes on", () => {
-        let s = processNext(withStatements("a", "b", "c"), "A");
-        s = startProcessing(s, s.statements[1]!.id);
-        s = undo(startNew(s));
-        expect(s.statements.map((x) => [x.text, x.status])).toEqual([
-            ["a", "done"],
-            ["b", "pending"],
-            ["c", "pending"],
-        ]);
-        expect(nextToProcess(s)?.text).toBe("b");
-    });
-
-    test("Undo is disabled while a Statement dictated after New is queued", () => {
-        const s = submit(startNew(twoProcessed()), "c");
         expect(canUndo(s)).toBe(false);
         expect(undo(s)).toBe(s);
     });
