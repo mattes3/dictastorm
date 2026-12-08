@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isRoomId, newRoom, roomName } from "./room";
+import { hangBack, isRoomId, newRoom, roomName, takeOff } from "./room";
 
 describe("a Room name", () => {
     test("is trimmed", () => {
@@ -43,5 +43,27 @@ describe("a new Room", () => {
     test("has no Model yet, and hands out Wall 2 and Model 1 next", () => {
         expect(created).not.toHaveProperty("firstModel");
         expect(created.room).toEqual({ id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza Shop", nextWall: 2, nextModel: 1 });
+    });
+});
+
+describe("taking a Model off its Wall", () => {
+    const hanging = { wall: 1, position: 3, takenOffAt: null };
+    const at = new Date("2026-12-08T10:00:00Z");
+
+    test("keeps its Wall and its position, and notes when", () => {
+        expect(takeOff(hanging, at)).toEqual({ wall: 1, position: 3, takenOffAt: at });
+    });
+
+    test("a second time keeps the first time", () => {
+        const later = new Date("2026-12-08T11:00:00Z");
+        expect(takeOff(takeOff(hanging, at), later)).toEqual({ wall: 1, position: 3, takenOffAt: at });
+    });
+
+    test("and hanging it back puts it where it hung before", () => {
+        expect(hangBack(takeOff(hanging, at))).toEqual(hanging);
+    });
+
+    test("hanging back a Model that hangs changes nothing", () => {
+        expect(hangBack(hanging)).toEqual(hanging);
     });
 });

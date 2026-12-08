@@ -11,7 +11,7 @@ import type {
     StoredModel,
     WallRef,
 } from "../domain/repositories";
-import type { Room, Wall } from "../domain/room";
+import type { Hanging, Room, Wall } from "../domain/room";
 import type { State } from "../domain/state";
 import { VIEWS, type View } from "../domain/views";
 import type {
@@ -28,7 +28,7 @@ import type {
 interface Data {
     rooms: Map<string, Room>;
     walls: Map<string, Wall>;
-    models: Map<string, StoredModel & { position: number }>;
+    models: Map<string, StoredModel & Hanging>;
     drawings: Map<string, Drawing>;
 }
 
@@ -45,7 +45,9 @@ const copy = (data: Data): Data => ({
 
 /** The Models hanging on the Wall, in the order they were made. */
 const hangingOn = (d: Data, ref: WallRef) =>
-    [...d.models.values()].filter((m) => m.room === ref.room && m.wall === ref.wall).sort((a, b) => a.model - b.model);
+    [...d.models.values()]
+        .filter((m) => m.room === ref.room && m.wall === ref.wall && m.takenOffAt === null)
+        .sort((a, b) => a.model - b.model);
 
 /** What a lookup found, as a repository answers it. */
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
@@ -69,9 +71,24 @@ export function fakeDatabase() {
                     statementCount: m.state.statements.filter((s) => s.status !== "failed").length,
                 })),
             ).toAsyncResult(),
+        takenOff: (ref) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === ref.room && m.wall === ref.wall && m.takenOffAt !== null)
+                    .sort((a, b) => b.takenOffAt!.getTime() - a.takenOffAt!.getTime() || b.model - a.model)
+                    .map((m) => ({ number: m.model, title: m.state.model.title, takenOffAt: m.takenOffAt! })),
+            ).toAsyncResult(),
+        hanging(ref) {
+            const m = d.models.get(key(ref));
+            return found(m && { wall: m.wall, position: m.position, takenOffAt: m.takenOffAt });
+        },
+        async hang(ref, hanging) {
+            const m = d.models.get(key(ref))!;
+            d.models.set(key(ref), { ...m, ...hanging });
+        },
         async create(ref, wall, state) {
             const position = [...d.models.values()].filter((m) => m.room === ref.room && m.wall === wall).length + 1;
-            const stored = { ...ref, wall, state, version: 1, position };
+            const stored = { ...ref, wall, state, version: 1, position, takenOffAt: null };
             d.models.set(key(ref), stored);
             return stored;
         },

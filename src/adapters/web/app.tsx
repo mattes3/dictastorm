@@ -62,6 +62,25 @@ const SVG_FILES = new Map<string, View>([
 ]);
 
 export function webApp({ models, rooms }: WebDeps) {
+    /** What a Wall shows: the Models hanging on it, and those taken off. Pages never call PlantUML (ADR 0009). */
+    async function shownOn(ref: WallRef) {
+        const [modelsOnWall, takenOff] = await Promise.all([models.modelsOnWall(ref), rooms.takenOff(ref)]);
+        return { modelsOnWall: modelsOnWall.unwrap(), takenOff: takenOff.unwrap() };
+    }
+
+    /** Answers taking a Model off its Wall or hanging it back: the Models on its Wall, or a 404. */
+    async function rehung(
+        c: Context,
+        moved: AsyncResult<WallRef, NotFound>,
+        shown: { tookOff?: { number: number; title: string | null }; foldOpen?: boolean },
+    ) {
+        const found = await moved.andThen((ref) => rooms.wall(ref));
+        if (found.isErr()) return notFoundFor(c, found.error);
+        const { room, wall } = found.value;
+        const onWall = await shownOn({ room: room.id, wall: wall.number });
+        return c.html(<ModelsOnWall room={room} wall={wall} {...onWall} {...shown} />);
+    }
+
     /** The open View's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
     async function drawingOf(ref: ModelRef, view: View) {
         return (await models.drawing(ref, view)).unwrap();
@@ -167,6 +186,16 @@ export function webApp({ models, rooms }: WebDeps) {
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
+        .post("/take-off", (c) =>
+            rehung(c, rooms.takeOff(c.var.ref), {
+                tookOff: { number: c.var.ref.model, title: c.var.stored.state.model.title },
+            }),
+        )
+        // From the fold of the Models taken off, the answer keeps the fold open.
+        .post("/hang-back", async (c) => {
+            const { from } = await c.req.parseBody();
+            return rehung(c, rooms.hangBack(c.var.ref), { foldOpen: from === "fold" });
+        })
         .get("/download", (c) => {
             // `?inline` serves the same text for Copy .puml.
             const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
@@ -187,23 +216,20 @@ export function webApp({ models, rooms }: WebDeps) {
 
     const wallRefOf = (c: Context<WallEnv>): WallRef => ({ room: c.var.room.id, wall: c.var.wall.number });
 
-    /** The Models hanging on the Wall. Pages never call PlantUML (ADR 0009). */
-    async function modelsOnWallOf(c: Context<WallEnv>) {
-        return (await models.modelsOnWall(wallRefOf(c))).unwrap();
-    }
-
     const wall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) =>
-            c.html(<WallPage room={c.var.room} wall={c.var.wall} modelsOnWall={await modelsOnWallOf(c)} />),
+            c.html(<WallPage room={c.var.room} wall={c.var.wall} {...(await shownOn(wallRefOf(c)))} />),
         )
         // The Wall's poll: 204 while the fingerprint it sent is still that of its Models, so that
         // htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
-            const modelsOnWall = await modelsOnWallOf(c);
-            if (c.req.query("fingerprint") === wallFingerprint(modelsOnWall)) return c.body(null, 204);
-            return c.html(<ModelsOnWall room={c.var.room} wall={c.var.wall} modelsOnWall={modelsOnWall} />);
+            const shown = await shownOn(wallRefOf(c));
+            if (c.req.query("fingerprint") === wallFingerprint(shown.modelsOnWall, shown.takenOff)) {
+                return c.body(null, 204);
+            }
+            return c.html(<ModelsOnWall room={c.var.room} wall={c.var.wall} {...shown} />);
         })
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {

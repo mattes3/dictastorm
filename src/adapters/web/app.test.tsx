@@ -331,6 +331,70 @@ describe("New", () => {
     });
 });
 
+describe("taking a Model off its Wall", () => {
+    const TAKE_OFF = `${MODEL_URL}/take-off`;
+    const HANG_BACK = `${MODEL_URL}/hang-back`;
+    const PAINTING = `<a class="title untitled" href="${MODEL_URL}">Untitled</a>`;
+
+    test("answers with the Wall without it, saying so with Undo, and folds it away at the foot", async () => {
+        const { post } = await withRoom();
+        const res = await post(TAKE_OFF);
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toStartWith('<div id="models-on-wall"');
+        expect(html).toContain("“Untitled” taken off default.");
+        expect(html).toContain(`hx-post="${HANG_BACK}"`);
+        expect(html).not.toContain(PAINTING);
+        expect(html).toContain('<details class="taken-off"><summary>Taken off (1)</summary>');
+    });
+
+    test("Undo hangs it back where it hung, and the fold goes away", async () => {
+        const { app, post } = await withRoom();
+        await post(TAKE_OFF);
+        // Undo sends no values, so htmx may send no body at all.
+        const html = await (await app.request(HANG_BACK, { method: "POST", headers: HTMX })).text();
+        expect(html).toContain(PAINTING);
+        expect(html).not.toContain("Taken off");
+        expect(html).not.toContain("taken off default");
+    });
+
+    test("Hang back from the fold keeps the fold open", async () => {
+        const { post } = await withRoom();
+        await post(`/rooms/${ROOM}/walls/1/models`, {}, {});
+        await post(TAKE_OFF);
+        await post(`/rooms/${ROOM}/models/2/take-off`);
+        const html = await (await post(HANG_BACK, { from: "fold" })).text();
+        expect(html).toContain(PAINTING);
+        expect(html).toContain('<details class="taken-off" open="">');
+    });
+
+    test("reaches every browser in the Room, which can hang it back too", async () => {
+        const { app, post } = await withRoom();
+        const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+        await post(TAKE_OFF);
+
+        const polled = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+        expect(polled.status).toBe(200);
+        expect(await polled.text()).toContain("Taken off (1)");
+        expect(await (await app.request(WALL_URL)).text()).toContain("Taken off (1)");
+        expect(await (await post(HANG_BACK, { from: "fold" })).text()).toContain(PAINTING);
+    });
+
+    test("leaves its link working", async () => {
+        const { app, post } = await withRoom();
+        await post(TAKE_OFF);
+        const res = await app.request(MODEL_URL);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain(`href="${WALL_URL}"`);
+    });
+
+    test("of an unknown Model gets the plain 404", async () => {
+        const { post } = await withRoom();
+        expect((await post(`/rooms/${ROOM}/models/2/take-off`)).status).toBe(404);
+        expect((await post(`/rooms/${ROOM}/models/2/hang-back`)).status).toBe(404);
+    });
+});
+
 describe("anything unknown", () => {
     test("gets the same plain 404", async () => {
         const { app, post } = await withRoom();

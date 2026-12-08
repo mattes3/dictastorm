@@ -9,12 +9,13 @@ import type {
     DrawingRepository,
     ModelRef,
     ModelRepository,
+    ModelTakenOff,
     RoomRepository,
     StoredDrawingOnWall,
     StoredModel,
     StoredModelOnWall,
 } from "../../domain/repositories";
-import type { Room, Wall } from "../../domain/room";
+import type { Hanging, Room, Wall } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
 import { VIEWS, type View } from "../../domain/views";
 
@@ -120,6 +121,28 @@ export function modelRepository(sql: SQL): ModelRepository {
                 WHERE m.room = ${ref.room} AND m.wall = ${ref.wall} AND m.taken_off_at IS NULL
                 ORDER BY m.number`;
             return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        takenOff(ref) {
+            const rows: Promise<ModelTakenOff[]> = sql`
+                SELECT number, model->>'title' AS title, taken_off_at AS "takenOffAt" FROM models
+                WHERE room = ${ref.room} AND wall = ${ref.wall} AND taken_off_at IS NOT NULL
+                ORDER BY taken_off_at DESC, number DESC`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        hanging(ref) {
+            const rows: Promise<Hanging[]> = sql`
+                SELECT wall, position, taken_off_at AS "takenOffAt" FROM models
+                WHERE room = ${ref.room} AND number = ${ref.model}`;
+            return first(rows, (row) => ({ wall: row.wall, position: row.position, takenOffAt: row.takenOffAt }));
+        },
+
+        async hang(ref, hanging) {
+            await sql`
+                UPDATE models SET wall = ${hanging.wall}, position = ${hanging.position},
+                                  taken_off_at = ${hanging.takenOffAt}
+                WHERE room = ${ref.room} AND number = ${ref.model}`;
         },
 
         async create(ref, wall, state) {
