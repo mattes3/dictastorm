@@ -84,7 +84,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                     .andThen((room) => room.toResult(NOT_FOUND))
                     .andThen((room) =>
                         rooms
-                            .findWall(ref.room, ref.wall)
+                            .findWall(ref)
                             .andThen((wall) => wall.toResult(NOT_FOUND))
                             .map((wall) => ({ room, wall })),
                     ),
@@ -104,10 +104,10 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .andThen(() => rooms.walls(room))
                     .andThen((walls) => wallName(rawName, walls).map((name) => ({ name, walls })))
-                    .map(async ({ name, walls }) => {
-                        const wall = newWall(await rooms.takeWallNumber(room), name, walls);
-                        await rooms.createWall(room, wall);
-                        return { room, wall: wall.number };
+                    .map(async ({ name, walls }) => newWall(await rooms.takeWallNumber(room), name, walls))
+                    .andThen(({ number, ...wall }) => {
+                        const ref = { room, wall: number };
+                        return rooms.createWall(ref, wall).map(() => ref);
                     }),
             );
         },
@@ -116,7 +116,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
         setWallOrder(ref: WallRef, order: WallOrder): AsyncResult<Wall, NotFound> {
             return transactions.run(({ rooms }) =>
                 rooms
-                    .findWall(ref.room, ref.wall)
+                    .findWall(ref)
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .map(async (wall) => {
                         await rooms.setWallOrder(ref, order);
@@ -144,7 +144,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
         newModel(wall: WallRef): AsyncResult<ModelRef, NotFound> {
             return transactions.run(({ rooms, models }) =>
                 rooms
-                    .findWall(wall.room, wall.wall)
+                    .findWall(wall)
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .map(async () => {
                         const ref = { room: wall.room, model: await rooms.takeModelNumber(wall.room) };

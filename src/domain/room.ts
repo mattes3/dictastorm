@@ -29,7 +29,12 @@ export const WALL_ORDERS: readonly WallOrder[] = ["alphabetic", "oldestFirst", "
 
 export type RoomNameError = { kind: "invalidRoomName"; reason: "empty" | "tooLong" };
 
-export type WallNameError = { kind: "invalidWallName"; reason: "empty" | "tooLong" | "taken" };
+export type WallNameError = { kind: "invalidWallName"; reason: "empty" | "tooLong" } | WallNameTaken;
+
+/** The Room has a Wall of that name already, ignoring case. */
+export type WallNameTaken = { kind: "invalidWallName"; reason: "taken" };
+
+export const WALL_NAME_TAKEN: WallNameTaken = { kind: "invalidWallName", reason: "taken" };
 
 export type InvalidWallOrder = { kind: "invalidWallOrder" };
 
@@ -69,7 +74,7 @@ export function wallName(raw: string, walls: Wall[]): Result<string, WallNameErr
     if (!name) return Err({ kind: "invalidWallName", reason: "empty" });
     if (name.length > WALL_NAME_MAX) return Err({ kind: "invalidWallName", reason: "tooLong" });
     const lower = name.toLowerCase();
-    if (walls.some((w) => w.name.toLowerCase() === lower)) return Err({ kind: "invalidWallName", reason: "taken" });
+    if (walls.some((w) => w.name.toLowerCase() === lower)) return Err(WALL_NAME_TAKEN);
     return Ok(name);
 }
 
