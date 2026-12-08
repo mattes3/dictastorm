@@ -18,7 +18,14 @@ import type {
     WallInRoom,
     WallRef,
 } from "../../domain/repositories";
-import { type Hanging, type Room, WALL_NAME_TAKEN, type Wall, type WallNameTaken } from "../../domain/room";
+import {
+    type Hanging,
+    type Room,
+    type RoomApiKey,
+    WALL_NAME_TAKEN,
+    type Wall,
+    type WallNameTaken,
+} from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
 import { VIEWS, type View } from "../../domain/views";
 
@@ -40,6 +47,9 @@ interface StatementRow {
     failure: Statement["failure"];
     model_before: Model | null;
 }
+
+/** A Room as `rooms` keeps it: what it shows of its API Key in columns of its own. */
+type RoomRow = Omit<Room, "apiKey"> & RoomApiKey;
 
 /** The first row a query returned, as a lookup answers it. */
 function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<T>): AsyncResult<Option<T>, never> {
@@ -229,12 +239,18 @@ export function roomRepository(sql: SQL): RoomRepository {
     return {
         find(id) {
             // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
-            const rows: Promise<Room[]> = sql`
+            const rows: Promise<RoomRow[]> = sql`
                 SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
-                       api_key_hint AS "apiKeyHint", api_key_deleted_at AS "apiKeyDeletedAt",
-                       api_key_refused AS "apiKeyRefused"
+                       api_key_hint AS "hint", api_key_deleted_at AS "deletedAt",
+                       api_key_refused AS "refused"
                 FROM rooms WHERE id = ${id}`;
-            return first(rows, (row) => ({ ...row }));
+            return first(
+                rows,
+                ({ hint, deletedAt, refused, ...room }): Room => ({
+                    ...room,
+                    apiKey: { hint, deletedAt, refused },
+                }),
+            );
         },
 
         findWall(ref) {

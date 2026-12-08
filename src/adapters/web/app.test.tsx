@@ -473,7 +473,7 @@ describe("a View as SVG", () => {
 describe("the Room's API Key", () => {
     const dialogOf = async (app: ReturnType<typeof setUp>["app"]) =>
         (await app.request(`/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
-    const REFUSED = { kind: "apiKeyRefused", message: "Claude: the API Key was refused" } as const;
+    const REFUSED = { kind: "apiKeyRefused" } as const;
 
     test("a new Room has none: both pages show the red badge", async () => {
         const { app } = await withRoom({}, { apiKey: false });
@@ -671,7 +671,10 @@ describe("a failed Statement, Undo and Download", () => {
     async function withFailed() {
         const setup = await withRoom();
         setup.db.writeBehindTheBack(REF, (s) =>
-            fail(startProcessing(submit(s, { id: "a", text: "a", modeler: "Ann" }), "a"), "a", "boom"),
+            fail(startProcessing(submit(s, { id: "a", text: "a", modeler: "Ann" }), "a"), "a", {
+                kind: "statement",
+                reason: "boom",
+            }),
         );
         return setup;
     }

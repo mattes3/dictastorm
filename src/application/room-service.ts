@@ -11,6 +11,7 @@ import {
     type ModelTakenOff,
     NOT_FOUND,
     type NotFound,
+    type RoomRepository,
     type StoredDrawingOnWall,
     type StoredModel,
     type StoredModelOnWall,
@@ -96,14 +97,9 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
     function keepApiKey(id: string, key: string, attempt = 1): AsyncResult<Room, NotFound | VersionConflict> {
         return transactions
             .run(({ rooms, apiKeys, models, eventBus }) =>
-                rooms
-                    .find(id)
-                    .andThen((found) => found.toResult(NOT_FOUND))
-                    .map(async (room): Promise<Room> => {
-                        const hint = apiKeyHint(key);
-                        await apiKeys.set(id, { key, hint }, now());
-                        return { ...room, apiKeyHint: hint, apiKeyDeletedAt: null, apiKeyRefused: false };
-                    })
+                roomIn(rooms, id)
+                    .map(() => apiKeys.set(id, { key, hint: apiKeyHint(key) }, now()))
+                    .andThen(() => roomIn(rooms, id))
                     .andThen((room) =>
                         models
                             .stoppedInRoom(id)
@@ -135,7 +131,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
     }
 
     function read(id: string): AsyncResult<Room, NotFound> {
-        return transactions.read(({ rooms }) => rooms.find(id).andThen((room) => room.toResult(NOT_FOUND)));
+        return transactions.read(({ rooms }) => roomIn(rooms, id));
     }
 
     return {
@@ -162,13 +158,10 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
                 .toAsyncResult()
                 .andThen((name) =>
                     transactions.run(({ rooms }) =>
-                        rooms
-                            .find(id)
-                            .andThen((found) => found.toResult(NOT_FOUND))
-                            .map(async (room) => {
-                                await rooms.rename(id, name);
-                                return { ...room, name };
-                            }),
+                        roomIn(rooms, id).map(async (room) => {
+                            await rooms.rename(id, name);
+                            return { ...room, name };
+                        }),
                     ),
                 );
         },
@@ -191,13 +184,9 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
         /** Removes the Room's API Key. Any Modeler may remove it (ADR 0004). */
         removeApiKey(id: string): AsyncResult<Room, NotFound> {
             return transactions.run(({ rooms, apiKeys }) =>
-                rooms
-                    .find(id)
-                    .andThen((found) => found.toResult(NOT_FOUND))
-                    .map(async (room): Promise<Room> => {
-                        await apiKeys.remove(id);
-                        return { ...room, apiKeyHint: null, apiKeyDeletedAt: null, apiKeyRefused: false };
-                    }),
+                roomIn(rooms, id)
+                    .map(() => apiKeys.remove(id))
+                    .andThen(() => roomIn(rooms, id)),
             );
         },
 
@@ -216,15 +205,12 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
         /** The Wall and the Room it is in. */
         wall(ref: WallRef): AsyncResult<{ room: Room; wall: Wall }, NotFound> {
             return transactions.read(({ rooms }) =>
-                rooms
-                    .find(ref.room)
-                    .andThen((room) => room.toResult(NOT_FOUND))
-                    .andThen((room) =>
-                        rooms
-                            .findWall(ref)
-                            .andThen((wall) => wall.toResult(NOT_FOUND))
-                            .map((wall) => ({ room, wall })),
-                    ),
+                roomIn(rooms, ref.room).andThen((room) =>
+                    rooms
+                        .findWall(ref)
+                        .andThen((wall) => wall.toResult(NOT_FOUND))
+                        .map((wall) => ({ room, wall })),
+                ),
             );
         },
 
@@ -236,9 +222,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
         /** Adds a named Wall, last among the Room's Walls, under the Room's next Wall number. */
         addWall(room: string, rawName: string): AsyncResult<WallRef, NotFound | WallNameError> {
             return transactions.run(({ rooms }) =>
-                rooms
-                    .find(room)
-                    .andThen((found) => found.toResult(NOT_FOUND))
+                roomIn(rooms, room)
                     .andThen(() => rooms.walls(room))
                     .andThen((walls) => wallName(rawName, walls).map((name) => ({ name, walls })))
                     .map(async ({ name, walls }) => newWall(await rooms.takeWallNumber(room), name, walls))
@@ -350,6 +334,11 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             );
         },
     };
+}
+
+/** The Room as its repository reads it now, or NotFound. */
+function roomIn(rooms: Pick<RoomRepository, "find">, id: string): AsyncResult<Room, NotFound> {
+    return rooms.find(id).andThen((found) => found.toResult(NOT_FOUND));
 }
 
 /** Each View's drawing of the Model, from the drawings on its Wall. */

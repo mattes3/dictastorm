@@ -4,7 +4,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import { PASTE_LINK } from "../../domain/failure";
+import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
@@ -189,7 +189,7 @@ export const Dictation = ({ base, modeler, oob = false }: { base: string; modele
     </div>
 );
 
-const NAME_PROBLEM: Record<ModelerNameError["reason"], string> = {
+const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
     empty: "Give yourself a name.",
     tooLong: `A name has at most ${MODELER_NAME_MAX} characters.`,
 };
@@ -203,12 +203,12 @@ export const NameField = ({
     base,
     text,
     name,
-    problem,
+    reason,
 }: {
     base: string;
     text: string;
     name: string;
-    problem: ModelerNameError["reason"] | null;
+    reason: ModelerNameError["reason"] | null;
 }) => (
     <form id="dictation" class="asking-name" hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML">
         <label for="modeler">
@@ -224,7 +224,7 @@ export const NameField = ({
             placeholder="Your name, then Enter"
         />
         <input type="hidden" name="text" value={text} />
-        {problem && <p class="error">{NAME_PROBLEM[problem]}</p>}
+        {reason && <p class="error">{NAME_REFUSED[reason]}</p>}
     </form>
 );
 
@@ -406,27 +406,22 @@ const StatusText = ({ base, room, state }: { base: string; room: string; state: 
     const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
     switch (s.status) {
-        case "pending": {
+        // The queue is described by its newest Statement, whoever dictated it (#19): it is being
+        // processed while any Statement is, with those ahead of the newest counted.
+        case "pending":
+        case "processing": {
             const ahead = statements.slice(0, statements.indexOf(s)).filter((t) => t.status !== "done").length;
+            const processing = statements.some((t) => t.status === "processing");
             return (
                 <>
-                    <StatusIcon status="pending" />
+                    <StatusIcon status={processing ? "processing" : "pending"} />
                     <span>
-                        {s.modeler}'s Statement is queued: <q>{s.text}</q>
+                        {s.modeler}'s Statement is {processing ? "being processed" : "queued"}: <q>{s.text}</q>
                         {ahead > 0 && `, ${count(ahead, "ahead")} of it`}
                     </span>
                 </>
             );
         }
-        case "processing":
-            return (
-                <>
-                    <StatusIcon status="processing" />
-                    <span>
-                        {s.modeler}'s Statement is being processed: <q>{s.text}</q>
-                    </span>
-                </>
-            );
         case "done":
             return (
                 <>
@@ -451,21 +446,27 @@ const StatusText = ({ base, room, state }: { base: string; room: string; state: 
 };
 
 /**
- * A failed Statement's message. In a key failure's, "Paste one" or "Paste a new one" opens the
+ * The words that become a link in the message of a failure a pasted API Key cures. They open the
  * Room dialog at the API Key section, as the badge does (#32).
  */
+const PASTE_LINK: Partial<Record<FailureKind, string>> = {
+    noApiKey: "Paste one",
+    apiKeyRefused: "Paste a new one",
+};
+
+/** A failed Statement's message, with the link its kind has, if it has one. */
 const FailureText = ({ room, statement }: { room: string; statement: Statement }) => {
     const error = statement.error ?? "";
     const link = statement.failure ? PASTE_LINK[statement.failure] : undefined;
-    const at = link ? error.indexOf(link) : -1;
-    if (!link || at < 0) return <>{error}</>;
+    const [before, ...after] = link ? error.split(link) : [error];
+    if (!link || after.length === 0) return <>{error}</>;
     return (
         <>
-            {error.slice(0, at)}
+            {before}
             <OpensApiKey room={room} class="paste-api-key">
                 {link}
             </OpensApiKey>
-            {error.slice(at + link.length)}
+            {after.join(link)}
         </>
     );
 };

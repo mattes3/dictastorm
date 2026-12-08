@@ -63,9 +63,7 @@ describe("a new Room", () => {
             name: "Pizza Shop",
             nextWall: 2,
             nextModel: 1,
-            apiKeyHint: null,
-            apiKeyDeletedAt: null,
-            apiKeyRefused: false,
+            apiKey: { hint: null, deletedAt: null, refused: false },
         });
     });
 });

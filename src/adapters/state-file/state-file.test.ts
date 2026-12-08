@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,15 +50,25 @@ describe("moving state.json on start-up", () => {
         expect(await readdir(dataDir)).toEqual([`state.json.moved-to-${ROOM_ID}`]);
     });
 
-    test("moved by a process that stopped before renaming it, is renamed without a second Room", async () => {
+    test("showing up after First Room Ever exists, stays where it is, and the log says it was not imported", async () => {
         const { db, rooms } = setUp();
         await rooms.importFirstRoom({ model: PIZZA_SHOP, statements: [] });
         await Bun.write(join(dataDir, "state.json"), JSON.stringify({ model: emptyModel(), statements: [] }));
+        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            expect(await moveStateFile(dataDir, rooms)).toEqual(None);
 
-        expect(await moveStateFile(dataDir, rooms)).toEqual(Some(ROOM_ID));
-
+            expect(warn.mock.calls).toEqual([
+                [
+                    `${join(dataDir, "state.json")} was not imported, because First Room Ever already exists ` +
+                        `(Room ${ROOM_ID}). It stays where it is.`,
+                ],
+            ]);
+        } finally {
+            warn.mockRestore();
+        }
         expect(db.room("another")).toBeUndefined();
         expect(db.model({ room: ROOM_ID, model: 1 })?.state.model).toEqual(PIZZA_SHOP);
-        expect(await readdir(dataDir)).toEqual([`state.json.moved-to-${ROOM_ID}`]);
+        expect(await readdir(dataDir)).toEqual(["state.json"]);
     });
 });

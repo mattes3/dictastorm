@@ -10,13 +10,21 @@ export interface Room {
     nextWall: number;
     /** The number the next new Model gets. */
     nextModel: number;
-    /** The Room's API Key as the Claude Console shows it, or null when the Room has none. Never the key itself. */
-    apiKeyHint: string | null;
-    /** When the API Key was deleted after 30 days without use, until a Modeler pastes a new one. */
-    apiKeyDeletedAt: Date | null;
-    /** Whether Claude refused the API Key when a Statement used it, until a Modeler sets or removes one. */
-    apiKeyRefused: boolean;
+    apiKey: RoomApiKey;
 }
+
+/** What a Room shows of its API Key: never the key itself (ADR 0004). */
+export interface RoomApiKey {
+    /** The key as the Claude Console shows it, or null when the Room has none. */
+    hint: string | null;
+    /** When the key was deleted after 30 days without use, until a Modeler pastes a new one. */
+    deletedAt: Date | null;
+    /** Whether Claude refused the key when a Statement used it, until a Modeler sets or removes one. */
+    refused: boolean;
+}
+
+/** A Room that never had an API Key, or whose key a Modeler removed. */
+export const NO_API_KEY: RoomApiKey = { hint: null, deletedAt: null, refused: false };
 
 export interface Wall {
     number: number;
@@ -75,9 +83,7 @@ export function newRoom(id: string, name: string): { room: Room; walls: [Wall] }
             name,
             nextWall: FIRST_WALL + 1,
             nextModel: 1,
-            apiKeyHint: null,
-            apiKeyDeletedAt: null,
-            apiKeyRefused: false,
+            apiKey: NO_API_KEY,
         },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
     };

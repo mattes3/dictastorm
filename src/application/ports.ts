@@ -1,7 +1,7 @@
 // The application's outbound ports (ADR 0007).
 
 import type { AsyncResult } from "ts-results-es";
-import type { FailureKind } from "../domain/failure";
+import type { Failure } from "../domain/failure";
 import type { Change, Model } from "../domain/model";
 import type {
     ApiKeyRepository,
@@ -58,17 +58,12 @@ export interface ProposeInput {
     rejected?: { changes: unknown; error: string };
 }
 
-export type ProposeErrorKind = FailureKind;
-
 /**
- * Why a call to Claude failed, sorted by what the Modeler or the Room can do about it (#31).
- * `message` is for the server log and holds Claude's own words; only for `statement` is it the
- * reason the Modeler reads. `tierSpendCap` says the organization reached its usage tier's monthly
- * spend cap, which lifts on the 1st of the month.
+ * Why a call to Claude failed, sorted by what the Modeler or the Room can do about it (#31): a
+ * Failure, less `noApiKey`, which only the Room knows of. A refused key carries no hint: the
+ * service names the key. Claude's own words go to the server log only.
  */
-export type ProposeError =
-    | { kind: Exclude<ProposeErrorKind, "outOfCredit">; message: string }
-    | { kind: "outOfCredit"; message: string; tierSpendCap: boolean };
+export type ProposeError = Exclude<Failure, { kind: "noApiKey" | "apiKeyRefused" }> | { kind: "apiKeyRefused" };
 
 export interface ChangeProposer {
     propose(apiKey: string, input: ProposeInput): AsyncResult<Proposal, ProposeError>;

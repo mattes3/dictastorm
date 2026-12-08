@@ -84,10 +84,9 @@ export function complete(state: State, id: string, model: Model, summary: string
     return { ...next, model };
 }
 
-/** Fails the Statement, keeping the failure's kind and its message. A reason alone is the Statement's own failure. */
-export function fail(state: State, id: string, failure: Failure | string): State {
-    const f: Failure = typeof failure === "string" ? { kind: "statement", reason: failure } : failure;
-    return update(state, id, { status: "failed", error: failureMessage(f), failure: f.kind });
+/** Fails the Statement, keeping the failure's kind and its message. */
+export function fail(state: State, id: string, failure: Failure): State {
+    return update(state, id, { status: "failed", error: failureMessage(failure), failure: failure.kind });
 }
 
 export function retry(state: State, id: string): State {

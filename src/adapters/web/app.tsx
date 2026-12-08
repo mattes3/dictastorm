@@ -26,7 +26,7 @@ import {
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
-import { type RefusedName, RoomDialogBody } from "./room-dialog";
+import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
 import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
@@ -50,8 +50,8 @@ const keepModeler = (c: Context, name: string) =>
     setCookie(c, MODELER_COOKIE, name, { path: "/", maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
 
 /** Asks for the Modeler's name in place of the field, keeping the Statement to send along. */
-const askForName = (c: Context<ModelEnv>, text: string, name: string, problem: ModelerNameError["reason"] | null) =>
-    c.html(<NameField base={c.var.at.base} text={text} name={name} problem={problem} />, problem ? 400 : 200, {
+const askForName = (c: Context<ModelEnv>, text: string, name: string, reason: ModelerNameError["reason"] | null) =>
+    c.html(<NameField base={c.var.at.base} text={text} name={name} reason={reason} />, reason ? 400 : 200, {
         "HX-Retarget": "#dictation",
         "HX-Reswap": "outerHTML",
     });
@@ -97,6 +97,11 @@ type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Wher
 
 type WallEnv = { Variables: { room: Room; wall: Wall } };
 
+type RoomEnv = { Variables: { id: string } };
+
+/** A name the Room dialog refused, for any of its names. */
+type NameRefused<R> = { kind: "invalidRoomName" | "invalidWallName"; reason: R };
+
 /** A View's SVG file name in its URL. */
 const SVG_FILES = new Map<string, View>([
     ["time.svg", "time"],
@@ -106,21 +111,45 @@ const SVG_FILES = new Map<string, View>([
 export function webApp({ models, rooms }: WebDeps) {
     /**
      * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
-     * name it refused, if it did. A change makes the page poll at once.
+     * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
      */
     async function answerFromRoomDialog(
         c: Context,
         id: string,
-        { refused, changed = false }: { refused?: RefusedName; changed?: boolean } = {},
+        {
+            refused,
+            notKept,
+            changed = false,
+        }: { refused?: RefusedName; notKept?: ApiKeyNotKept; changed?: boolean } = {},
     ) {
         const found = await rooms.read(id);
         if (found.isErr()) return notFoundFor(c, found.error);
         const walls = (await rooms.walls(id)).unwrap();
         return c.html(
-            <RoomDialogBody room={found.value} walls={walls} refused={refused} />,
-            refused ? 400 : 200,
+            <RoomDialogBody room={found.value} walls={walls} refused={refused} notKept={notKept} />,
+            refused || notKept ? 400 : 200,
             changed ? ROOM_CHANGED : {},
         );
+    }
+
+    /** Answers renaming the Room or a Wall from the Room dialog: its body, saying why if the name was refused. */
+    async function answerRenamed<R>(
+        c: Context,
+        id: string,
+        renamed: AsyncResult<unknown, NotFound | NameRefused<R>>,
+        refusedAs: (reason: R) => RefusedName,
+    ) {
+        const result = await renamed;
+        if (result.isOk()) return answerFromRoomDialog(c, id, { changed: true });
+        switch (result.error.kind) {
+            case "notFound":
+                return notFound(c);
+            case "invalidRoomName":
+            case "invalidWallName":
+                return answerFromRoomDialog(c, id, { refused: refusedAs(result.error.reason) });
+            default:
+                return result.error satisfies never;
+        }
     }
 
     /**
@@ -345,18 +374,12 @@ export function webApp({ models, rooms }: WebDeps) {
         // Renames the Wall from the Room dialog, and answers with the dialog's body.
         .post("/name", async (c) => {
             const name = textOf((await c.req.formData()).get("name"));
-            const renamed = await rooms.renameWall(wallRefOf(c), name);
-            if (renamed.isOk()) return answerFromRoomDialog(c, c.var.room.id, { changed: true });
-            switch (renamed.error.kind) {
-                case "notFound":
-                    return notFoundFor(c, renamed.error);
-                case "invalidWallName":
-                    return answerFromRoomDialog(c, c.var.room.id, {
-                        refused: { what: "wall", wall: c.var.wall.number, name, problem: renamed.error.reason },
-                    });
-                default:
-                    return renamed.error satisfies never;
-            }
+            return answerRenamed(c, c.var.room.id, rooms.renameWall(wallRefOf(c), name), (reason) => ({
+                what: "wall",
+                wall: c.var.wall.number,
+                name,
+                reason,
+            }));
         })
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {
@@ -365,66 +388,55 @@ export function webApp({ models, rooms }: WebDeps) {
             return c.redirect(modelUrl(created.value), 303);
         });
 
-    const room = new Hono()
-        // The Room dialog's body, fetched fresh when the dialog opens.
-        .get("/dialog", async (c) => {
+    const room = new Hono<RoomEnv>()
+        // One check for every route under a Room: an ID that cannot be a Room's gets the 404.
+        .use(async (c, next) => {
             const id = c.req.param("room") ?? "";
             if (!isRoomId(id)) return notFound(c);
-            return answerFromRoomDialog(c, id);
+            c.set("id", id);
+            await next();
         })
+        // The Room dialog's body, fetched fresh when the dialog opens.
+        .get("/dialog", (c) => answerFromRoomDialog(c, c.var.id))
         // Renames the Room from the Room dialog, and answers with the dialog's body.
         .post("/name", async (c) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
             const name = textOf((await c.req.formData()).get("name"));
-            const renamed = await rooms.rename(id, name);
-            if (renamed.isOk()) return answerFromRoomDialog(c, id, { changed: true });
-            switch (renamed.error.kind) {
-                case "notFound":
-                    return notFoundFor(c, renamed.error);
-                case "invalidRoomName":
-                    return answerFromRoomDialog(c, id, {
-                        refused: { what: "room", name, problem: renamed.error.reason },
-                    });
-                default:
-                    return renamed.error satisfies never;
-            }
+            return answerRenamed(c, c.var.id, rooms.rename(c.var.id, name), (reason) => ({
+                what: "room",
+                name,
+                reason,
+            }));
         })
         // Sets the Room's API Key from the Room dialog, once Claude has taken it, and answers with
         // the dialog's body. Neither the answer nor a log line ever holds the key (ADR 0004).
         .post("/api-key", async (c) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
+            const { id } = c.var;
             const set = await rooms.setApiKey(id, textOf((await c.req.formData()).get("apiKey")));
             if (set.isOk()) return answerFromRoomDialog(c, id, { changed: true });
             switch (set.error.kind) {
                 case "notFound":
                     return notFoundFor(c, set.error);
                 case "invalidApiKey":
-                    return answerFromRoomDialog(c, id, { refused: { what: "apiKey", problem: set.error.reason } });
-                case "noApiKey":
+                    return answerFromRoomDialog(c, id, { notKept: set.error.reason });
                 case "apiKeyRefused":
                 case "outOfCredit":
                 case "claudeBusy":
                 case "statement":
                 case "versionConflict":
-                    return answerFromRoomDialog(c, id, { refused: { what: "apiKey", problem: set.error.kind } });
+                    return answerFromRoomDialog(c, id, { notKept: set.error.kind });
                 default:
                     return set.error satisfies never;
             }
         })
         // Removes the Room's API Key from the Room dialog, and answers with the dialog's body.
         .post("/api-key/remove", async (c) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
-            const removed = await rooms.removeApiKey(id);
+            const removed = await rooms.removeApiKey(c.var.id);
             if (removed.isErr()) return notFoundFor(c, removed.error);
-            return answerFromRoomDialog(c, id, { changed: true });
+            return answerFromRoomDialog(c, c.var.id, { changed: true });
         })
         // A Room's link opens its first Wall, which every Room has.
         .get("/", async (c) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
+            const { id } = c.var;
             const found = await rooms.read(id);
             if (found.isErr()) return notFoundFor(c, found.error);
             return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
@@ -432,8 +444,7 @@ export function webApp({ models, rooms }: WebDeps) {
         // Adds a Wall. The + tab opens it, or shows the Wall it was asked on again with why a name
         // was refused. The Room dialog stays open and answers with its body.
         .post("/walls", async (c) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
+            const { id } = c.var;
             const form = await c.req.formData();
             const name = textOf(form.get("name"));
             const added = await rooms.addWall(id, name);
@@ -446,13 +457,13 @@ export function webApp({ models, rooms }: WebDeps) {
                 case "notFound":
                     return notFoundFor(c, added.error);
                 case "invalidWallName": {
-                    const problem = added.error.reason;
-                    if (fromDialog) return answerFromRoomDialog(c, id, { refused: { what: "newWall", name, problem } });
+                    const reason = added.error.reason;
+                    if (fromDialog) return answerFromRoomDialog(c, id, { refused: { what: "newWall", name, reason } });
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
                     const shown = await shownOn(found.value.room, found.value.wall);
-                    return c.html(<WallPage {...shown} addWall={{ name, problem }} />, 400);
+                    return c.html(<WallPage {...shown} addWall={{ name, reason }} />, 400);
                 }
                 default:
                     return added.error satisfies never;
@@ -467,7 +478,7 @@ export function webApp({ models, rooms }: WebDeps) {
             if (created.isErr()) {
                 switch (created.error.kind) {
                     case "invalidRoomName":
-                        return c.html(<Landing name={name} problem={created.error.reason} />, 400);
+                        return c.html(<Landing name={name} reason={created.error.reason} />, 400);
                     default:
                         return created.error.kind satisfies never;
                 }

@@ -1,6 +1,6 @@
 // The Claude adapter against a stand-in for Claude's HTTP API: no test calls the real API.
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ChangeProposer } from "../../application/ports";
 import { emptyModel } from "../../domain/model";
 import { claudeChangeProposer } from "./claude";
@@ -49,12 +49,6 @@ describe("checking an API Key", () => {
         });
         expect((await proposer.checkApiKey(KEY)).unwrapErr()).toMatchObject({ kind: "apiKeyRefused" });
     });
-
-    test("of an empty key asks nobody", async () => {
-        const { requests, proposer } = fakeClaude(200, { input_tokens: 12 });
-        expect((await proposer.checkApiKey("")).unwrapErr()).toMatchObject({ kind: "noApiKey" });
-        expect(requests).toEqual([]);
-    });
 });
 
 /** A Statement to propose changes for; what it says does not matter to a failed call. */
@@ -101,11 +95,7 @@ describe("sorting a failed call to Claude", () => {
         const error = await failureOf(
             failingClaude(429, "rate_limit_error", "monthly limit reached", { code: "enforced_spend_limit_reached" }),
         );
-        expect(error).toEqual({
-            kind: "outOfCredit",
-            tierSpendCap: true,
-            message: "Claude 429 rate_limit_error: monthly limit reached",
-        });
+        expect(error).toEqual({ kind: "outOfCredit", tierSpendCap: true });
     });
 
     test("400 for the organization's own spend limit: out of credit", async () => {
@@ -180,11 +170,30 @@ describe("sorting a failed call to Claude", () => {
 
     test("any other failed call fails the Statement, without Claude's own words", async () => {
         const error = await failureOf(failingClaude(400, "invalid_request_error", "prompt is too long"));
-        expect(error).toEqual({ kind: "statement", message: "Claude could not take this Statement (400)." });
+        expect(error).toEqual({ kind: "statement", reason: "Claude could not take this Statement (400)." });
     });
 
-    test("keeps Claude's own words in the message, for the server log", async () => {
-        const error = await failureOf(failingClaude(401, "authentication_error", "invalid x-api-key"));
-        expect(error.message).toBe("Claude 401 authentication_error: invalid x-api-key");
+    test("logs Claude's own words once, for the server log", async () => {
+        const log = spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await failureOf(failingClaude(401, "authentication_error", "invalid x-api-key"));
+            expect(log.mock.calls).toEqual([
+                ["Asking Claude failed (apiKeyRefused): Claude 401 authentication_error: invalid x-api-key"],
+            ]);
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    test("logs a failed check of an API Key too", async () => {
+        const log = spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await failingClaude(529, "overloaded_error", "Overloaded").checkApiKey(KEY);
+            expect(log.mock.calls).toEqual([
+                ["Asking Claude failed (claudeBusy): Claude 529 overloaded_error: Overloaded"],
+            ]);
+        } finally {
+            log.mockRestore();
+        }
     });
 });

@@ -12,7 +12,7 @@ import type {
     StoredModel,
     WallRef,
 } from "../domain/repositories";
-import { type Hanging, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
+import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
 import type { State } from "../domain/state";
 import { VIEWS, type View } from "../domain/views";
 import type {
@@ -224,18 +224,19 @@ export function fakeDatabase() {
             find: (room) => found(d.apiKeys.get(room)?.key),
             async set(room, { key, hint }, at) {
                 d.apiKeys.set(room, { key, lastUsedAt: at });
-                setRoom(room, { apiKeyHint: hint, apiKeyDeletedAt: null, apiKeyRefused: false });
+                setRoom(room, { apiKey: { ...NO_API_KEY, hint } });
             },
             async remove(room) {
                 d.apiKeys.delete(room);
-                setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: null, apiKeyRefused: false });
+                setRoom(room, { apiKey: NO_API_KEY });
             },
             async markUsed(room, at) {
                 const stored = d.apiKeys.get(room);
                 if (stored) d.apiKeys.set(room, { ...stored, lastUsedAt: at });
             },
             async markRefused(room, key) {
-                if (d.apiKeys.get(room)?.key === key) setRoom(room, { apiKeyRefused: true });
+                if (d.apiKeys.get(room)?.key === key)
+                    setRoom(room, { apiKey: { ...d.rooms.get(room)!.apiKey, refused: true } });
             },
             async deleteUnused(unusedSince, at) {
                 const unused = [...d.apiKeys.entries()]
@@ -243,7 +244,7 @@ export function fakeDatabase() {
                     .map(([room]) => room);
                 for (const room of unused) {
                     d.apiKeys.delete(room);
-                    setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: at, apiKeyRefused: false });
+                    setRoom(room, { apiKey: { ...NO_API_KEY, deletedAt: at } });
                 }
                 return unused;
             },

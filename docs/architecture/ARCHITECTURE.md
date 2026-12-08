@@ -100,7 +100,7 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, state-file, room,<br/>summary, generator, responsibility</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
@@ -167,7 +167,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
 - `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`. pg-boss shares the `Bun.sql` pool through `fromBunSql` and migrates its own schema. "process Model" is subscribed to `statementDictated`, `statementRetried` and `statementRemoved`, with heartbeats every 30 s, expiry after 30 min, and NOTIFY to wake the workers. A job that waited while another ran for its Model gets no NOTIFY, so polling finds it within 5 s.
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key given explicitly, so that the SDK never reads the host's `ANTHROPIC_API_KEY` ([ADR 0004](../adr/0004-each-room-brings-its-own-api-key-kept-on-the-server.md)). `checkApiKey` counts the tokens of one word on the model. It sorts a failed call into its kind by status, `error.type` and `error_code`; only an empty credit balance and the organization's own spend limit, both a 400 without a code of their own, are told apart by their message.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
-- `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link.
+- `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link. A `state.json` that shows up once First Room Ever exists is not imported: it stays as it is, and the server log warns about it.
 
 - `web/`: the web adapter.
     - Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
@@ -186,7 +186,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
 
 ## Errors
 
-Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds.
+Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds, and it logs each failed call to Claude, once, with Claude's own words.
 
 Errors follow the railway style (`.claude/skills/ts-results-es/SKILL.md`). Ports, adapters and application services return `AsyncResult`, and each service operation is one chain. A lookup returns an `Option`, which becomes `{ kind: "notFound" }` on the chain. Only the boundary looks inside a `Result`: the web adapter's handlers and the job handler `switch` on `error.kind`, checked for exhaustiveness.
 

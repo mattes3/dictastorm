@@ -25,15 +25,6 @@ export function isKeyFailure(kind: FailureKind): boolean {
     return KEY_FAILURES.has(kind);
 }
 
-/**
- * The words in a key failure's message that open the Room dialog at the API Key section, as the
- * badge does (#32).
- */
-export const PASTE_LINK: Partial<Record<FailureKind, string>> = {
-    noApiKey: "Paste one",
-    apiKeyRefused: "Paste a new one",
-};
-
 const GOES_ON = "and this Model goes on by itself.";
 
 const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });

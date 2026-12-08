@@ -16,14 +16,14 @@ describe("the landing page", () => {
     });
 
     test("says why a name was not taken, and keeps what was typed", () => {
-        const html = String(<Landing name={"x".repeat(81)} problem="tooLong" />);
+        const html = String(<Landing name={"x".repeat(81)} reason="tooLong" />);
         expect(html).toContain("A Room name has at most 80 characters.");
         expect(html).toContain(`value="${"x".repeat(81)}"`);
-        expect(String(<Landing name=" " problem="empty" />)).toContain("Give the Room a name.");
+        expect(String(<Landing name=" " reason="empty" />)).toContain("Give the Room a name.");
     });
 
     test("escapes what was typed", () => {
-        expect(String(<Landing name={'"><script>'} problem="tooLong" />)).not.toContain("<script>");
+        expect(String(<Landing name={'"><script>'} reason="tooLong" />)).not.toContain("<script>");
     });
 });
 
@@ -40,9 +40,7 @@ const ROOM: Room = {
     name: "Pizza <Shop>",
     nextWall: 2,
     nextModel: 3,
-    apiKeyHint: "sk-ant-api03-R2D…igAA",
-    apiKeyDeletedAt: null,
-    apiKeyRefused: false,
+    apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
 const WALLS: WallInRoom[] = [
@@ -95,7 +93,7 @@ describe("a Wall", () => {
     });
 
     test("without an API Key has the red badge beside the Room's name, also in what its poll brings", () => {
-        const noKey = { ...ROOM, apiKeyHint: null };
+        const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
         const html = String(<WallPage room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);
         expect(html).toMatch(
             /<h1 id="room-heading"><button[^>]*>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"/,
@@ -165,17 +163,15 @@ describe("the Walls of a Room", () => {
                 wall={WALL}
                 walls={WALLS}
                 modelsOnWall={[]}
-                addWall={{ name: "ideas", problem: "taken" }}
+                addWall={{ name: "ideas", reason: "taken" }}
             />,
         );
         expect(html).toContain("This Room has a Wall of that name already.");
         expect(html).toContain('value="ideas"');
         expect(html).toMatch(/<details[^>]* open/);
         expect(wallHtml([])).not.toMatch(/<details[^>]* open/);
-        const refused = (problem: "empty" | "tooLong") =>
-            String(
-                <WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", problem }} />,
-            );
+        const refused = (reason: "empty" | "tooLong") =>
+            String(<WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", reason }} />);
         expect(refused("empty")).toContain("Give the Wall a name.");
         expect(refused("tooLong")).toContain("A Wall name has at most 80 characters.");
     });
@@ -244,12 +240,12 @@ describe("the fingerprint of the Models on a Wall", () => {
     });
 
     test("changes when the Room's API Key is removed, so that the badge shows", () => {
-        const noKey = { ...ROOM, apiKeyHint: null };
+        const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
         expect(wallFingerprint({ room: noKey, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
     test("changes when Claude refuses the Room's API Key, so that the badge shows", () => {
-        const refused = { ...ROOM, apiKeyRefused: true };
+        const refused = { ...ROOM, apiKey: { ...ROOM.apiKey, refused: true } };
         expect(wallFingerprint({ room: refused, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
