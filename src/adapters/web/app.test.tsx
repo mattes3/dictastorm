@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { AsyncResult, Err, Ok } from "ts-results-es";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
 import { type ModelService, modelService } from "../../application/model-service";
+import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
 import { fail, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
@@ -12,6 +13,15 @@ const HTMX = { "HX-Request": "true" };
 
 function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomService> } = {}) {
     const db = fakeDatabase();
+    // Processing and drawing may call PlantUML; a page request never may (ADR 0009).
+    let mayRender = true;
+    const drawing = fakeDiagramRenderer();
+    const renderer: DiagramRenderer = {
+        render(puml) {
+            if (!mayRender) throw new Error("a page request called PlantUML");
+            return drawing.render(puml);
+        },
+    };
     const proposer = fakeChangeProposer([
         Ok({
             summary: "Added Pizza Ordered",
@@ -23,7 +33,7 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
     const models = modelService({
         transactions: db.transactions,
         changeProposer: proposer.proposer,
-        diagramRenderer: fakeDiagramRenderer(),
+        diagramRenderer: renderer,
         newStatementId: () => `s${++ids}`,
         hostApiKey: "sk-host",
     });
@@ -31,11 +41,14 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
     const app = webApp({
         models: { ...models, ...override.models },
         rooms: { ...rooms, ...override.rooms },
-        diagramRenderer: fakeDiagramRenderer(),
     });
     const post = (path: string, form: Record<string, string> = {}, headers: Record<string, string> = HTMX) =>
         app.request(path, { method: "POST", body: new URLSearchParams(form), headers });
-    return { db, models, app, post };
+    /** From here on, a call to PlantUML fails the test. */
+    const forbidRendering = () => {
+        mayRender = false;
+    };
+    return { db, models, app, post, forbidRendering };
 }
 
 /** A set-up with a Room "Pizza Shop" and its Model 1. */
@@ -88,6 +101,83 @@ describe("the Model page", () => {
         const { app } = await withRoom();
         const res = await app.request(`${MODEL_URL}/main?view=responsibility`, { headers: HTMX });
         expect(await res.text()).toStartWith('<main id="main"');
+    });
+});
+
+/** A Model with one processed Statement and its drawing. */
+async function withDrawing() {
+    const setup = await withRoom();
+    await setup.models.dictate(REF, "a pizza gets ordered", "Ann");
+    await setup.models.processModel(REF);
+    await setup.models.drawModel(REF, { lastAttempt: false });
+    return setup;
+}
+
+describe("the diagram", () => {
+    test("comes from the stored drawing: no page request calls PlantUML", async () => {
+        const { app, db, post, forbidRendering } = await withDrawing();
+        forbidRendering();
+        const version = db.model(REF)!.version;
+        const responses = [
+            await app.request(MODEL_URL),
+            await app.request(`${MODEL_URL}?view=responsibility`),
+            await app.request(`${MODEL_URL}/main?view=time`, { headers: HTMX }),
+            await app.request(`${MODEL_URL}/statements`, { headers: { ...HTMX, "Diagram-Key": "stale" } }),
+            await app.request(`${MODEL_URL}/views/time.svg?v=${version}`),
+            await app.request(`${MODEL_URL}/download?view=time`),
+            await post(`${MODEL_URL}/statements`, { text: "it gets baked" }),
+            await post(`${MODEL_URL}/undo`),
+        ];
+        for (const res of responses) expect(res.status).toBe(200);
+        expect(await responses[0]!.text()).toContain("<svg>");
+    });
+
+    test("shows “Drawing…” while the Model has no drawing yet", async () => {
+        const { app, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        expect(await (await app.request(MODEL_URL)).text()).toContain("Drawing…");
+    });
+
+    test("reaches a second browser by polling, once what another Modeler dictated is drawn", async () => {
+        const { app, models } = await withRoom();
+        const before = await app.request(`${MODEL_URL}/statements`, { headers: HTMX });
+        const key = (await before.text()).match(/data-diagram-key="([^"]*)"/)?.[1] ?? "";
+
+        await models.dictate(REF, "a pizza gets ordered", "Bea");
+        await models.processModel(REF);
+        await models.drawModel(REF, { lastAttempt: false });
+
+        const after = await app.request(`${MODEL_URL}/statements`, { headers: { ...HTMX, "Diagram-Key": key } });
+        const html = await after.text();
+        expect(html).toContain("a pizza gets ordered");
+        expect(html).toContain("<svg>");
+    });
+});
+
+describe("a View as SVG", () => {
+    test("is the stored drawing, cached for good under its version", async () => {
+        const { app, db } = await withDrawing();
+        const version = db.model(REF)!.version;
+        const res = await app.request(`${MODEL_URL}/views/time.svg?v=${version}`);
+        expect(res.headers.get("Content-Type")).toStartWith("image/svg+xml");
+        expect(res.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+        expect(await res.text()).toStartWith("<svg>");
+    });
+
+    test("is not cached under another version than the drawing's", async () => {
+        const { app } = await withDrawing();
+        const res = await app.request(`${MODEL_URL}/views/time.svg?v=1`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Cache-Control")).toBe("no-cache");
+    });
+
+    test("is not found for an unknown View, or a View without an SVG", async () => {
+        const { app } = await withDrawing();
+        for (const path of ["views/other.svg", "views/time", "views/responsibility.svg"]) {
+            const res = await app.request(`${MODEL_URL}/${path}`);
+            expect(res.status).toBe(404);
+        }
     });
 });
 

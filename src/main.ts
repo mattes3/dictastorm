@@ -4,10 +4,17 @@
 
 import { SQL } from "bun";
 import { claudeChangeProposer } from "./adapters/claude/claude";
-import { pgBossEventBus, processModelsWithWork, startPgBoss, workOnModels } from "./adapters/pgboss/pgboss";
+import {
+    drawModelsWithoutDrawings,
+    pgBossEventBus,
+    processModelsWithWork,
+    startPgBoss,
+    workOnDrawings,
+    workOnModels,
+} from "./adapters/pgboss/pgboss";
 import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
-import { modelsWithWork } from "./adapters/postgres/repositories";
+import { modelsWithoutDrawings, modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
 import { webApp } from "./adapters/web/app";
 import { modelService } from "./application/model-service";
@@ -25,25 +32,26 @@ export async function main(): Promise<void> {
     const boss = await startPgBoss(sql);
     const transactions = postgresTransactions(sql, pgBossEventBus(boss));
 
-    const diagramRenderer = plantumlRenderer(process.env.PLANTUML_SERVER_URL ?? "");
     const models = modelService({
         transactions,
         changeProposer: claudeChangeProposer(),
-        diagramRenderer,
+        diagramRenderer: plantumlRenderer(process.env.PLANTUML_SERVER_URL ?? ""),
         newStatementId: () => crypto.randomUUID(),
         // Interim: the host's API Key, until each Room brings its own.
         hostApiKey: process.env.ANTHROPIC_API_KEY || null,
     });
     const rooms = roomService({ transactions, newRoomId });
     await workOnModels(boss, models.processModel);
+    await workOnDrawings(boss, models.drawModel);
     await processModelsWithWork(boss, await modelsWithWork(sql));
+    await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
 
     const port = Number(process.env.PORT || 3000);
     Bun.serve({
         port,
         hostname: process.env.HOST || "127.0.0.1",
         idleTimeout: 60,
-        fetch: webApp({ models, rooms, diagramRenderer }).fetch,
+        fetch: webApp({ models, rooms }).fetch,
     });
     console.log(`Dictastorm on http://localhost:${port}`);
 }

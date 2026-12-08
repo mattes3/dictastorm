@@ -8,15 +8,25 @@ import type { ChangeProposer, Transactions } from "../../application/ports";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { emptyState, startProcessing, submit } from "../../domain/state";
-import { modelRepository, modelsWithWork, roomRepository } from "../postgres/repositories";
+import {
+    drawingRepository,
+    modelRepository,
+    modelsWithoutDrawings,
+    modelsWithWork,
+    roomRepository,
+} from "../postgres/repositories";
 import { testDatabase } from "../postgres/test-database";
 import { postgresTransactions } from "../postgres/transactions";
 import {
+    DRAW_MODEL,
+    drawModelJob,
+    drawModelsWithoutDrawings,
     PROCESS_MODEL,
     pgBossEventBus,
     processModelsWithWork,
     singletonKey,
     startPgBoss,
+    workOnDrawings,
     workOnModels,
 } from "./pgboss";
 
@@ -34,7 +44,10 @@ beforeAll(async () => {
     transactions = postgresTransactions(sql, pgBossEventBus(boss));
 });
 // The tests share one queue: no test sees the jobs of another.
-beforeEach(() => boss.deleteAllJobs(PROCESS_MODEL));
+beforeEach(async () => {
+    await boss.deleteAllJobs(PROCESS_MODEL);
+    await boss.deleteAllJobs(DRAW_MODEL);
+});
 afterEach(async () => {
     for (const stop of toStop.splice(0)) await stop();
 });
@@ -55,6 +68,17 @@ async function aRoom(): Promise<ModelRef> {
 
 /** The Model's "process Model" jobs that wait or run. */
 const jobsFor = (ref: ModelRef) => boss.findJobs<ModelRef>(PROCESS_MODEL, { key: singletonKey(ref), queued: true });
+
+/** The Model's "draw Model" jobs that wait or run. */
+const drawJobsFor = (ref: ModelRef) => boss.findJobs<ModelRef>(DRAW_MODEL, { key: singletonKey(ref), queued: true });
+
+/** Fires modelChanged in a transaction of its own, which `outcome` commits or rolls back. */
+const fireChanged = (ref: ModelRef, outcome: "commit" | "rollback" = "commit") =>
+    transactions.run(({ eventBus }) =>
+        new AsyncResult(eventBus.fireModelChanged(ref).then(() => Ok.EMPTY)).andThen(() =>
+            outcome === "commit" ? Ok.EMPTY : Err({ kind: "versionConflict" as const }),
+        ),
+    );
 
 /** Fires statementDictated in a transaction of its own, which `outcome` commits or rolls back. */
 const fireDictated = (ref: ModelRef, outcome: "commit" | "rollback" = "commit") =>
@@ -100,9 +124,33 @@ describe("the EventBus", () => {
         expect((await modelRepository(sql).find(ref)).unwrap().unwrap().version).toBe(2);
         expect(await jobsFor(ref)).toHaveLength(1);
     });
+
+    test("leaves one draw Model job for modelChanged, and none when the transaction rolls back", async () => {
+        const ref = await aRoom();
+        const other = await aRoom();
+        await fireChanged(ref);
+        await fireChanged(ref);
+        await fireChanged(other, "rollback");
+        expect((await drawJobsFor(ref)).map((j) => j.data)).toEqual([ref]);
+        expect(await jobsFor(ref)).toEqual([]);
+        expect(await drawJobsFor(other)).toEqual([]);
+    });
 });
 
 describe("at startup", () => {
+    test("each Model without a drawing gets one draw Model job", async () => {
+        const undrawn = await aRoom();
+        const drawn = await aRoom();
+        await drawingRepository(sql).save(drawn, "time", 1, { svg: null });
+        await drawingRepository(sql).save(drawn, "responsibility", 1, { svg: null });
+
+        await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
+        await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
+
+        expect(await drawJobsFor(undrawn)).toHaveLength(1);
+        expect(await drawJobsFor(drawn)).toEqual([]);
+    });
+
     test("each Model with work gets one job, whether it had one or not, however many processes start", async () => {
         const withoutJob = await aRoom();
         const withJob = await aRoom();
@@ -221,4 +269,52 @@ describe("two processes on one database", () => {
         await eventually(async () => (await statuses(ref)).every((s) => s === "done"));
         expect(calls).toEqual(["a pizza gets ordered"]);
     }, 20_000);
+});
+
+describe("the draw Model queue", () => {
+    test("is retried 3 times with backoff", async () => {
+        expect(await boss.getQueue(DRAW_MODEL)).toMatchObject({ policy: "stately", retryLimit: 3, retryBackoff: true });
+    });
+
+    test("draws the Model once a Statement is processed", async () => {
+        const ref = await aRoom();
+        const process = await aProcess([]);
+        await workOnModels(process.boss, process.models.processModel, 1);
+        await workOnDrawings(process.boss, process.models.drawModel, 1);
+
+        (await process.models.dictate(ref, "a pizza gets ordered", "Ann")).unwrap();
+
+        const drawing = async () => (await drawingRepository(sql).find(ref, "time")).unwrap();
+        await eventually(async () => (await drawing()).isSome());
+        const version = (await modelRepository(sql).find(ref)).unwrap().unwrap().version;
+        expect((await drawing()).unwrap()).toMatchObject({ version, error: null });
+        expect((await drawing()).unwrap().svg).toStartWith("<svg>");
+    }, 20_000);
+});
+
+describe("a draw Model job", () => {
+    /** PlantUML fails, so drawModel fails, except on the last attempt, which stores the failure. */
+    const failsUntilTheLastAttempt = (_ref: ModelRef, { lastAttempt }: { lastAttempt: boolean }) =>
+        (lastAttempt
+            ? Ok.EMPTY
+            : Err({ kind: "renderFailed" as const, message: "PlantUML server: timeout" })
+        ).toAsyncResult();
+
+    test("throws while PlantUML fails before the last attempt, so that pg-boss retries it", async () => {
+        const ref = await aRoom();
+        const job = { data: ref, retryCount: 1, retryLimit: 3 };
+        await expect(drawModelJob(failsUntilTheLastAttempt, job)).rejects.toThrow("PlantUML server: timeout");
+    });
+
+    test("tells the last attempt so, which stores the failure instead", async () => {
+        const ref = await aRoom();
+        const job = { data: ref, retryCount: 3, retryLimit: 3 };
+        expect(await drawModelJob(failsUntilTheLastAttempt, job)).toBeUndefined();
+    });
+
+    test("of a Model that is gone ends quietly", async () => {
+        const job = { data: { room: "gone", model: 1 }, retryCount: 0, retryLimit: 3 };
+        const gone = () => Err({ kind: "notFound" as const }).toAsyncResult();
+        expect(await drawModelJob(gone, job)).toBeUndefined();
+    });
 });

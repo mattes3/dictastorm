@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SQL } from "bun";
-import { AsyncResult, Err, None, Some } from "ts-results-es";
+import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { applyChanges } from "../../domain/model";
@@ -8,7 +8,13 @@ import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
 import { migrate } from "./migrate";
-import { modelRepository, modelsWithWork, roomRepository } from "./repositories";
+import {
+    drawingRepository,
+    modelRepository,
+    modelsWithoutDrawings,
+    modelsWithWork,
+    roomRepository,
+} from "./repositories";
 import { testDatabase } from "./test-database";
 import { postgresTransactions } from "./transactions";
 
@@ -36,7 +42,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(1);
+        expect(row.n).toBe(2);
     });
 });
 
@@ -196,5 +202,74 @@ describe("the Models with work", () => {
         const found = await modelsWithWork(sql);
         expect(found).toContainEqual(waiting);
         expect(found).not.toContainEqual(idle);
+    });
+});
+
+describe("a drawing", () => {
+    const drawingOf = async (ref: ModelRef) => (await drawingRepository(sql).find(ref, "time")).unwrap();
+
+    test("comes back as saved, per View, and is not there before", async () => {
+        const ref = await aRoom();
+        const drawings = drawingRepository(sql);
+        expect(await drawingOf(ref)).toEqual(None);
+
+        await drawings.save(ref, "time", 3, { svg: "<svg>3</svg>" });
+        await drawings.save(ref, "responsibility", 3, { svg: null });
+
+        expect(await drawingOf(ref)).toEqual(Some({ version: 3, svg: "<svg>3</svg>", error: null }));
+        expect((await drawings.find(ref, "responsibility")).unwrap()).toEqual(
+            Some({ version: 3, svg: null, error: null }),
+        );
+    });
+
+    test("is never replaced by one of the same or an older version", async () => {
+        const ref = await aRoom();
+        const drawings = drawingRepository(sql);
+        await drawings.save(ref, "time", 5, { svg: "<svg>5</svg>" });
+
+        await drawings.save(ref, "time", 4, { svg: "<svg>4</svg>" });
+        await drawings.save(ref, "time", 5, { error: "late" });
+
+        expect(await drawingOf(ref)).toEqual(Some({ version: 5, svg: "<svg>5</svg>", error: null }));
+    });
+
+    test("after a failure keeps the last good SVG, with the error and the new version, until a good one comes", async () => {
+        const ref = await aRoom();
+        const drawings = drawingRepository(sql);
+        await drawings.save(ref, "time", 2, { svg: "<svg>2</svg>" });
+
+        await drawings.save(ref, "time", 3, { error: "PlantUML server: timeout" });
+        expect(await drawingOf(ref)).toEqual(
+            Some({ version: 3, svg: "<svg>2</svg>", error: "PlantUML server: timeout" }),
+        );
+
+        await drawings.save(ref, "time", 4, { svg: "<svg>4</svg>" });
+        expect(await drawingOf(ref)).toEqual(Some({ version: 4, svg: "<svg>4</svg>", error: null }));
+    });
+
+    test("is read through a transaction's repositories, and without one", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        await transactions.run(
+            ({ drawings }) => new AsyncResult(drawings.save(ref, "time", 2, { svg: "<svg/>" }).then(() => Ok.EMPTY)),
+        );
+        const read = await transactions.read(({ drawings }) => drawings.find(ref, "time"));
+        expect(read.unwrap().unwrap().version).toBe(2);
+    });
+});
+
+describe("the Models without drawings", () => {
+    test("are those with a View no drawing was stored for yet", async () => {
+        const drawn = await aRoom();
+        const halfDrawn = await aRoom();
+        const undrawn = await aRoom();
+        const drawings = drawingRepository(sql);
+        await drawings.save(drawn, "time", 1, { svg: null });
+        await drawings.save(drawn, "responsibility", 1, { svg: null });
+        await drawings.save(halfDrawn, "time", 1, { svg: null });
+        const found = await modelsWithoutDrawings(sql);
+        expect(found).toContainEqual(undrawn);
+        expect(found).toContainEqual(halfDrawn);
+        expect(found).not.toContainEqual(drawn);
     });
 });

@@ -2,9 +2,17 @@
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
-import type { ModelRef, ModelRepository, RoomRepository, StoredModel } from "../domain/repositories";
+import type {
+    Drawing,
+    DrawingRepository,
+    ModelRef,
+    ModelRepository,
+    RoomRepository,
+    StoredModel,
+} from "../domain/repositories";
 import type { Room, Wall } from "../domain/room";
 import type { State } from "../domain/state";
+import type { View } from "../domain/views";
 import type {
     ChangeProposer,
     DiagramRenderer,
@@ -20,15 +28,18 @@ interface Data {
     rooms: Map<string, Room>;
     walls: Map<string, Wall>;
     models: Map<string, StoredModel & { position: number }>;
+    drawings: Map<string, Drawing>;
 }
 
 export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
 
 const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
+const drawingKey = (ref: ModelRef, view: View) => `${key(ref)}/${view}`;
 const copy = (data: Data): Data => ({
     rooms: new Map(data.rooms),
     walls: new Map(data.walls),
     models: new Map(data.models),
+    drawings: new Map(data.drawings),
 });
 
 /** What a lookup found, as a repository answers it. */
@@ -36,7 +47,7 @@ const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
 
 export function fakeDatabase() {
-    let data: Data = { rooms: new Map(), walls: new Map(), models: new Map() };
+    let data: Data = { rooms: new Map(), walls: new Map(), models: new Map(), drawings: new Map() };
     /** Events published by committed transactions, in order. */
     const fired: FiredEvent[] = [];
     /** Runs before each save, e.g. to let another write come first. */
@@ -78,6 +89,20 @@ export function fakeDatabase() {
         },
     });
 
+    const drawingsOf = (d: Data): DrawingRepository => ({
+        find: (ref, view) => found(d.drawings.get(drawingKey(ref, view))),
+        async save(ref, view, version, drawn) {
+            const stored = d.drawings.get(drawingKey(ref, view));
+            if (stored && stored.version >= version) return;
+            d.drawings.set(
+                drawingKey(ref, view),
+                "error" in drawn
+                    ? { version, svg: stored?.svg ?? null, error: drawn.error }
+                    : { version, svg: drawn.svg, error: null },
+            );
+        },
+    });
+
     const transactions: Transactions = {
         run(work) {
             const draft = copy(data);
@@ -94,13 +119,15 @@ export function fakeDatabase() {
                 fireModelChanged: record("fireModelChanged"),
             };
             // Only an `Ok` commits: the draft replaces the data and the events are published.
-            return work({ models: modelsOf(draft), rooms: roomsOf(draft), eventBus }).map((value) => {
-                data = draft;
-                fired.push(...events);
-                return value;
-            });
+            return work({ models: modelsOf(draft), rooms: roomsOf(draft), drawings: drawingsOf(draft), eventBus }).map(
+                (value) => {
+                    data = draft;
+                    fired.push(...events);
+                    return value;
+                },
+            );
         },
-        read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data) }),
+        read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data), drawings: drawingsOf(data) }),
     };
 
     return {

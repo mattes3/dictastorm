@@ -4,9 +4,17 @@
 import type { SQL } from "bun";
 import { AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import type { Model } from "../../domain/model";
-import type { ModelRef, ModelRepository, RoomRepository, StoredModel } from "../../domain/repositories";
+import type {
+    Drawing,
+    DrawingRepository,
+    ModelRef,
+    ModelRepository,
+    RoomRepository,
+    StoredModel,
+} from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
+import { VIEWS } from "../../domain/views";
 
 interface ModelRow {
     room: string;
@@ -165,6 +173,30 @@ export function roomRepository(sql: SQL): RoomRepository {
     };
 }
 
+export function drawingRepository(sql: SQL): DrawingRepository {
+    return {
+        find(ref, view) {
+            const rows: Promise<Drawing[]> = sql`
+                SELECT version, svg, error FROM drawings
+                WHERE room = ${ref.room} AND model = ${ref.model} AND view = ${view}`;
+            return first(rows, (row) => ({ version: row.version, svg: row.svg, error: row.error }));
+        },
+
+        async save(ref, view, version, drawn) {
+            const [svg, error] = "error" in drawn ? [null, drawn.error] : [drawn.svg, null];
+            // Only a newer version is written. A failure keeps the last good SVG.
+            await sql`
+                INSERT INTO drawings (room, model, view, version, svg, error)
+                VALUES (${ref.room}, ${ref.model}, ${view}, ${version}, ${svg}, ${error})
+                ON CONFLICT (room, model, view) DO UPDATE SET
+                    version = excluded.version,
+                    svg = CASE WHEN excluded.error IS NULL THEN excluded.svg ELSE drawings.svg END,
+                    error = excluded.error
+                WHERE drawings.version < excluded.version`;
+        },
+    };
+}
+
 /**
  * The Models with a Statement waiting or left `processing`. A job for them may be missing: it
  * failed for good, or the Statements came before pg-boss did.
@@ -172,5 +204,16 @@ export function roomRepository(sql: SQL): RoomRepository {
 export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
     const rows: { room: string; model: number }[] = await sql`
         SELECT DISTINCT room, model FROM statements WHERE status IN ('pending', 'processing')`;
+    return rows.map((r) => ({ room: r.room, model: r.model }));
+}
+
+/**
+ * The Models with a View no drawing was stored for yet. A Model that existed before drawings did,
+ * or whose "draw Model" job got lost, would show "Drawing…" until its next change.
+ */
+export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
+    const rows: { room: string; model: number }[] = await sql`
+        SELECT m.room, m.number AS model FROM models m
+        WHERE (SELECT count(*) FROM drawings d WHERE d.room = m.room AND d.model = m.number) < ${VIEWS.length}`;
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }
