@@ -62,6 +62,32 @@ const SVG_FILES = new Map<string, View>([
 ]);
 
 export function webApp({ models, rooms }: WebDeps) {
+    /**
+     * What a Wall shows: the Room's Walls, the Models hanging on it in the Wall's order, and those
+     * taken off. Pages never call PlantUML (ADR 0009).
+     */
+    async function shownOn(room: Room, wall: Wall) {
+        const ref = { room: room.id, wall: wall.number };
+        const [walls, modelsOnWall, takenOff] = await Promise.all([
+            rooms.walls(room.id),
+            models.modelsOnWall(ref, wall.order),
+            rooms.takenOff(ref),
+        ]);
+        return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap(), takenOff: takenOff.unwrap() };
+    }
+
+    /** Answers taking a Model off its Wall or hanging it back: the Models on its Wall, or a 404. */
+    async function rehung(
+        c: Context,
+        moved: AsyncResult<WallRef, NotFound>,
+        shown: { tookOff?: { number: number; title: string | null }; foldOpen?: boolean },
+    ) {
+        const found = await moved.andThen((ref) => rooms.wall(ref));
+        if (found.isErr()) return notFoundFor(c, found.error);
+        const onWall = await shownOn(found.value.room, found.value.wall);
+        return c.html(<WallUpdate {...onWall} {...shown} />);
+    }
+
     /** The open View's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
     async function drawingOf(ref: ModelRef, view: View) {
         return (await models.drawing(ref, view)).unwrap();
@@ -167,6 +193,16 @@ export function webApp({ models, rooms }: WebDeps) {
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
+        .post("/take-off", (c) =>
+            rehung(c, rooms.takeOff(c.var.ref), {
+                tookOff: { number: c.var.ref.model, title: c.var.stored.state.model.title },
+            }),
+        )
+        // From the fold of the Models taken off, the answer keeps the fold open.
+        .post("/hang-back", async (c) => {
+            const { from } = await c.req.parseBody();
+            return rehung(c, rooms.hangBack(c.var.ref), { foldOpen: from === "fold" });
+        })
         .get("/download", (c) => {
             // `?inline` serves the same text for Copy .puml.
             const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
@@ -187,18 +223,6 @@ export function webApp({ models, rooms }: WebDeps) {
 
     const wallRefOf = (c: Context<WallEnv>): WallRef => ({ room: c.var.room.id, wall: c.var.wall.number });
 
-    /**
-     * What a Wall shows: the Room's Walls, and the Models hanging on it in the Wall's order. Pages
-     * never call PlantUML (ADR 0009).
-     */
-    async function shownOn(room: Room, wall: Wall) {
-        const [walls, modelsOnWall] = await Promise.all([
-            rooms.walls(room.id),
-            models.modelsOnWall({ room: room.id, wall: wall.number }, wall.order),
-        ]);
-        return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap() };
-    }
-
     const wall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
@@ -207,7 +231,10 @@ export function webApp({ models, rooms }: WebDeps) {
         // that htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
             const shown = await shownOn(c.var.room, c.var.wall);
-            if (c.req.query("fingerprint") === wallFingerprint(shown.modelsOnWall, shown.wall, shown.walls)) {
+            if (
+                c.req.query("fingerprint") ===
+                wallFingerprint(shown.modelsOnWall, shown.wall, shown.walls, shown.takenOff)
+            ) {
                 return c.body(null, 204);
             }
             return c.html(<WallUpdate {...shown} />);

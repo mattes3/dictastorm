@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { emptyState } from "../domain/state";
-import { fakeDatabase } from "./fakes";
+import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
+import { modelService } from "./model-service";
 import { roomService } from "./room-service";
 
 const ROOM_ID = "AbCdEfGhIjKlMnOpQr-_09";
@@ -8,8 +9,23 @@ const WALL = { room: ROOM_ID, wall: 1 };
 
 function setUp() {
     const db = fakeDatabase();
-    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM_ID });
+    let minutes = 0;
+    /** Each call is one minute later than the one before. */
+    const now = () => new Date(Date.UTC(2026, 11, 8, 10, minutes++));
+    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM_ID, now });
     return { db, rooms };
+}
+
+/** The numbers of the Models hanging on Wall 1, as the Wall shows them. */
+async function hangingOnWall(db: ReturnType<typeof fakeDatabase>) {
+    const models = modelService({
+        transactions: db.transactions,
+        changeProposer: fakeChangeProposer([]).proposer,
+        diagramRenderer: fakeDiagramRenderer(),
+        newStatementId: () => "s",
+        hostApiKey: null,
+    });
+    return (await models.modelsOnWall(WALL, "oldestFirst")).unwrap().map((m) => m.number);
 }
 
 describe("creating a Room", () => {
@@ -137,5 +153,60 @@ describe("setting a Wall's order", () => {
         expect((await rooms.setWallOrder({ room: ROOM_ID, wall: 2 }, "oldestFirst")).unwrapErr()).toEqual({
             kind: "notFound",
         });
+    });
+});
+
+describe("taking a Model off its Wall", () => {
+    /** A Room with Models 1, 2 and 3 on Wall 1; Model 2 has the Title "Pizza Delivery". */
+    async function withThreeModels() {
+        const setup = setUp();
+        await setup.rooms.create("Pizza Shop");
+        for (let i = 0; i < 3; i++) await setup.rooms.newModel(WALL);
+        setup.db.writeBehindTheBack({ room: ROOM_ID, model: 2 }, (s) => ({
+            ...s,
+            model: { ...s.model, title: "Pizza Delivery" },
+        }));
+        return setup;
+    }
+
+    test("takes it off the Wall, keeps it with its position, and lists it as taken off", async () => {
+        const { db, rooms } = await withThreeModels();
+        expect((await rooms.takeOff({ room: ROOM_ID, model: 2 })).unwrap()).toEqual(WALL);
+        expect(await hangingOnWall(db)).toEqual([1, 3]);
+        expect(db.model({ room: ROOM_ID, model: 2 })).toMatchObject({ wall: 1, position: 2, version: 2 });
+        expect((await rooms.takenOff(WALL)).unwrap()).toEqual([
+            { number: 2, title: "Pizza Delivery", takenOffAt: new Date(Date.UTC(2026, 11, 8, 10, 0)) },
+        ]);
+    });
+
+    test("lists the Models taken off, newest first", async () => {
+        const { rooms } = await withThreeModels();
+        await rooms.takeOff({ room: ROOM_ID, model: 3 });
+        await rooms.takeOff({ room: ROOM_ID, model: 1 });
+        await rooms.takeOff({ room: ROOM_ID, model: 2 });
+        expect((await rooms.takenOff(WALL)).unwrap().map((m) => m.number)).toEqual([2, 1, 3]);
+    });
+
+    test("and hanging it back puts it where it hung before", async () => {
+        const { db, rooms } = await withThreeModels();
+        await rooms.takeOff({ room: ROOM_ID, model: 2 });
+        expect((await rooms.hangBack({ room: ROOM_ID, model: 2 })).unwrap()).toEqual(WALL);
+        expect(await hangingOnWall(db)).toEqual([1, 2, 3]);
+        expect(db.model({ room: ROOM_ID, model: 2 })).toMatchObject({ wall: 1, position: 2 });
+        expect((await rooms.takenOff(WALL)).unwrap()).toEqual([]);
+    });
+
+    test("fires no modelChanged, neither does hanging it back: the Model is as it was", async () => {
+        const { db, rooms } = await withThreeModels();
+        await rooms.takeOff({ room: ROOM_ID, model: 2 });
+        await rooms.hangBack({ room: ROOM_ID, model: 2 });
+        expect(db.fired).toEqual([]);
+    });
+
+    test("of an unknown Model is not found", async () => {
+        const { rooms } = await withThreeModels();
+        const unknown = { room: ROOM_ID, model: 4 };
+        expect((await rooms.takeOff(unknown)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await rooms.hangBack(unknown)).unwrapErr()).toEqual({ kind: "notFound" });
     });
 });

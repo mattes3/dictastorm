@@ -1,14 +1,24 @@
 // The application service for Rooms: create a Room, read it and its Walls, add a Wall, set a
-// Wall's order, and New (ADR 0007).
+// Wall's order, New, and take a Model off its Wall and hang it back (ADR 0007).
 
 import { type AsyncResult, Ok } from "ts-results-es";
-import { type ModelRef, NOT_FOUND, type NotFound, type WallInRoom, type WallRef } from "../domain/repositories";
 import {
+    type ModelRef,
+    type ModelTakenOff,
+    NOT_FOUND,
+    type NotFound,
+    type WallInRoom,
+    type WallRef,
+} from "../domain/repositories";
+import {
+    type Hanging,
+    hangBack,
     newRoom,
     newWall,
     type Room,
     type RoomNameError,
     roomName,
+    takeOff,
     type Wall,
     type WallNameError,
     type WallOrder,
@@ -21,11 +31,29 @@ export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
+    /** The time a Model is taken off its Wall. */
+    now?: () => Date;
 }
 
 export type RoomService = ReturnType<typeof roomService>;
 
-export function roomService({ transactions, newRoomId }: RoomServiceDeps) {
+export function roomService({ transactions, newRoomId, now = () => new Date() }: RoomServiceDeps) {
+    /**
+     * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
+     * itself, its version and its drawings stay as they were.
+     */
+    function rehang(ref: ModelRef, move: (hanging: Hanging) => Hanging): AsyncResult<WallRef, NotFound> {
+        return transactions.run(({ models }) =>
+            models
+                .hanging(ref)
+                .andThen((found) => found.toResult(NOT_FOUND))
+                .map(async (hanging) => {
+                    await models.hang(ref, move(hanging));
+                    return { room: ref.room, wall: hanging.wall };
+                }),
+        );
+    }
+
     return {
         /** Creates a Room with its first Wall, "default", empty; the Room opens there. */
         create(rawName: string): AsyncResult<WallRef, RoomNameError> {
@@ -95,6 +123,21 @@ export function roomService({ transactions, newRoomId }: RoomServiceDeps) {
                         return { ...wall, order };
                     }),
             );
+        },
+
+        /** Takes the Model off its Wall. Nothing is deleted, and its link keeps working (#18). */
+        takeOff(ref: ModelRef): AsyncResult<WallRef, NotFound> {
+            return rehang(ref, (hanging) => takeOff(hanging, now()));
+        },
+
+        /** Hangs a Model taken off back on its Wall, where it hung before. */
+        hangBack(ref: ModelRef): AsyncResult<WallRef, NotFound> {
+            return rehang(ref, hangBack);
+        },
+
+        /** Every Model ever taken off the Wall and not hung back, newest first. */
+        takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never> {
+            return transactions.read(({ models }) => models.takenOff(ref));
         },
 
         /** New: hangs a new, empty Model on the Wall. */

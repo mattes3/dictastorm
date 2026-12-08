@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { inWallOrder, isRoomId, newRoom, newWall, roomName, type Wall, wallName, wallOrder } from "./room";
+import {
+    hangBack,
+    inWallOrder,
+    isRoomId,
+    newRoom,
+    newWall,
+    roomName,
+    takeOff,
+    type Wall,
+    wallName,
+    wallOrder,
+} from "./room";
 
 describe("a Room name", () => {
     test("is trimmed", () => {
@@ -117,5 +128,27 @@ describe("the Models on a Wall, in its order", () => {
         const given = [m(2, "b"), m(1, "a")];
         inWallOrder(given, "alphabetic");
         expect(numbers(given)).toEqual([2, 1]);
+    });
+});
+
+describe("taking a Model off its Wall", () => {
+    const hanging = { wall: 1, position: 3, takenOffAt: null };
+    const at = new Date("2026-12-08T10:00:00Z");
+
+    test("keeps its Wall and its position, and notes when", () => {
+        expect(takeOff(hanging, at)).toEqual({ wall: 1, position: 3, takenOffAt: at });
+    });
+
+    test("a second time keeps the first time", () => {
+        const later = new Date("2026-12-08T11:00:00Z");
+        expect(takeOff(takeOff(hanging, at), later)).toEqual({ wall: 1, position: 3, takenOffAt: at });
+    });
+
+    test("and hanging it back puts it where it hung before", () => {
+        expect(hangBack(takeOff(hanging, at))).toEqual(hanging);
+    });
+
+    test("hanging back a Model that hangs changes nothing", () => {
+        expect(hangBack(hanging)).toEqual(hanging);
     });
 });

@@ -152,6 +152,37 @@ describe("a Room", () => {
     });
 });
 
+describe("a Model taken off its Wall", () => {
+    test("keeps its Wall and position, is listed newest first with its Title, and hangs back where it was", async () => {
+        const ref = await aRoom();
+        const models = modelRepository(sql);
+        const rooms = roomRepository(sql);
+        const second = { room: ref.room, model: await rooms.takeModelNumber(ref.room) };
+        await models.create(second, 1, emptyState());
+        const titled = applyChanges(emptyState().model, [{ op: "set_title", title: "Pizza Delivery" }]);
+        await models.save(second, { ...emptyState(), model: titled }, 1);
+        const wall = { room: ref.room, wall: 1 };
+        const first = new Date("2026-12-08T10:00:00Z");
+        const later = new Date("2026-12-08T11:00:00Z");
+
+        await models.hang(ref, { wall: 1, position: 1, takenOffAt: first });
+        await models.hang(second, { wall: 1, position: 2, takenOffAt: later });
+
+        expect((await models.hanging(second)).unwrap()).toEqual(Some({ wall: 1, position: 2, takenOffAt: later }));
+        expect((await models.onWall(wall)).unwrap()).toEqual([]);
+        expect((await models.takenOff(wall)).unwrap()).toEqual([
+            { number: 2, title: "Pizza Delivery", takenOffAt: later },
+            { number: 1, title: null, takenOffAt: first },
+        ]);
+        expect((await stored(second)).version).toBe(2);
+
+        await models.hang(second, { wall: 1, position: 2, takenOffAt: null });
+        expect((await models.onWall(wall)).unwrap().map((m) => m.number)).toEqual([2]);
+        expect((await models.takenOff(wall)).unwrap().map((m) => m.number)).toEqual([1]);
+        expect((await models.hanging({ ...ref, model: 9 })).unwrap()).toBe(None);
+    });
+});
+
 describe("a transaction", () => {
     /** Records what the EventBus fired. */
     function recordingBus() {

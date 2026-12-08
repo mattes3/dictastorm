@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import type { ModelOnWall } from "../../application/model-service";
 import { applyChanges, emptyModel, type Model } from "../../domain/model";
-import type { DrawingOnWall, WallInRoom } from "../../domain/repositories";
+import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
 import { ErrorPage, Landing, ModelsOnWall, WallPage, WallUpdate, wallFingerprint } from "./wall";
 
@@ -229,6 +229,85 @@ describe("a Model on the Wall", () => {
     test("hangs in the order given", () => {
         const html = modelsHtml([onWall({ number: 2 }), onWall({ number: 1 })]);
         expect(html.indexOf("/models/2")).toBeLessThan(html.indexOf("/models/1"));
+    });
+});
+
+describe("taking a Model off its Wall", () => {
+    const takenOff = (number: number, title: string | null): ModelTakenOff => ({
+        number,
+        title,
+        takenOffAt: new Date(Date.UTC(2026, 11, 8, 10, number)),
+    });
+    const foldOf = (html: string) => html.match(/<details class="taken-off"[\s\S]*?<\/details>/)?.[0] ?? "";
+
+    test("each painting has a Take off button, which answers with the Wall", () => {
+        const html = modelsHtml([onWall()]);
+        expect(html).toMatch(
+            new RegExp(
+                `<button class="take-off" hx-post="${MODEL_URL}/take-off" hx-target="#models-on-wall" hx-swap="outerHTML"[^>]*>Take off</button>`,
+            ),
+        );
+    });
+
+    test("afterwards says which Model was taken off which Wall, with Undo, which hangs it back", () => {
+        const html = String(
+            <ModelsOnWall
+                room={ROOM}
+                wall={WALL}
+                walls={WALLS}
+                modelsOnWall={[]}
+                takenOff={[takenOff(1, "Pizza <Delivery>")]}
+                tookOff={takenOff(1, "Pizza <Delivery>")}
+            />,
+        );
+        expect(html).toContain("“Pizza &lt;Delivery&gt;” taken off default.");
+        expect(html).toMatch(new RegExp(`<button hx-post="${MODEL_URL}/hang-back"[^>]*>Undo</button>`));
+        const untitled = String(
+            <ModelsOnWall room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} tookOff={takenOff(1, null)} />,
+        );
+        expect(untitled).toContain("“Untitled” taken off default.");
+    });
+
+    test("folds the Models taken off away under one line at the foot of the Wall, closed", () => {
+        const html = String(
+            <ModelsOnWall
+                room={ROOM}
+                wall={WALL}
+                walls={WALLS}
+                modelsOnWall={[onWall({ number: 3 })]}
+                takenOff={[takenOff(2, "Pizza Delivery"), takenOff(1, null)]}
+            />,
+        );
+        const fold = foldOf(html);
+        expect(fold).toStartWith('<details class="taken-off"><summary>Taken off (2)</summary>');
+        expect(html.indexOf("/models/3")).toBeLessThan(html.indexOf(fold));
+        expect(fold).toContain(`href="/rooms/${ROOM.id}/models/2">Pizza Delivery</a>`);
+        expect(fold.indexOf("/models/2")).toBeLessThan(fold.indexOf("/models/1"));
+        expect(fold).toMatch(
+            new RegExp(`<button hx-post="/rooms/${ROOM.id}/models/1/hang-back"[^>]*>Hang back</button>`),
+        );
+    });
+
+    test("opens the fold when asked, after Hang back from it", () => {
+        const html = String(
+            <ModelsOnWall
+                room={ROOM}
+                wall={WALL}
+                walls={WALLS}
+                modelsOnWall={[]}
+                takenOff={[takenOff(1, null)]}
+                foldOpen
+            />,
+        );
+        expect(foldOf(html)).toStartWith('<details class="taken-off" open="">');
+    });
+
+    test("shows no fold while nothing is taken off", () => {
+        expect(modelsHtml([onWall()])).not.toContain("Taken off");
+    });
+
+    test("changes the fingerprint, so that every browser in the Room sees it", () => {
+        expect(wallFingerprint([], WALL, WALLS, [takenOff(1, null)])).not.toBe(fp([]));
     });
 });
 

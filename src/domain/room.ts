@@ -114,3 +114,24 @@ export function inWallOrder<M extends { number: number; model: { title: string |
             return order satisfies never;
     }
 }
+
+/**
+ * Where a Model hangs: its Wall, its position there, and since when it is taken off, if it is.
+ * A Model taken off keeps its Wall and its position, so that it can be hung back there. Nothing
+ * is ever deleted (#18).
+ */
+export interface Hanging {
+    wall: number;
+    position: number;
+    takenOffAt: Date | null;
+}
+
+/** Takes a Model off its Wall at `at`. A Model taken off already keeps the time it was taken off first. */
+export function takeOff(hanging: Hanging, at: Date): Hanging {
+    return hanging.takenOffAt ? hanging : { ...hanging, takenOffAt: at };
+}
+
+/** Hangs a Model back on its Wall, at its former position. */
+export function hangBack(hanging: Hanging): Hanging {
+    return { ...hanging, takenOffAt: null };
+}
