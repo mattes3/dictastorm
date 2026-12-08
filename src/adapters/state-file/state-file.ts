@@ -23,6 +23,8 @@ export async function moveStateFile(
     // Moved once only, however many processes get here (RoomService.importFirstRoom).
     const { room, moved } = (await rooms.importFirstRoom((await file.json()) as StateFile)).unwrap();
     if (!moved) {
+        // Another process starting at the same moment moved it and renamed the file: nothing to say.
+        if (!(await file.exists())) return None;
         console.warn(
             `${path} was not imported, because First Room Ever already exists (Room ${room}). It stays where it is.`,
         );
