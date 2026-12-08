@@ -18,15 +18,7 @@ import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
 import { drawsNothing, VIEWS, type View, viewPuml } from "../domain/views";
-import type {
-    ChangeProposer,
-    DiagramRenderer,
-    EventBus,
-    Proposal,
-    ProposeError,
-    RenderError,
-    Transactions,
-} from "./ports";
+import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
 
 export type ModelError = NotFound | VersionConflict;
 
@@ -129,8 +121,8 @@ export function modelService({
 
     /**
      * Asks Claude for the changes, with the Room's API Key as set at this moment; the one retry
-     * passes the rejected changes and why. Claude's own words about a failure go to the server log
-     * only (#31). A refused key is marked on the Room, for its badge.
+     * passes the rejected changes and why. The adapter logs a failed call with Claude's own words
+     * (#31). A refused key is named by its hint, and marked on the Room, for its badge.
      */
     function ask(
         room: string,
@@ -141,12 +133,10 @@ export function modelService({
     ): AsyncResult<Proposal, Failure> {
         return useApiKey(room).andThen((apiKey) =>
             changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }).orElse((error) => {
-                console.error(`Asking Claude failed (${error.kind}): ${error.message}`);
-                const failure = failureOf(error, apiKey);
-                if (error.kind !== "apiKeyRefused") return Err(failure);
+                if (error.kind !== "apiKeyRefused") return Err(error);
                 return transactions
                     .run(({ apiKeys }) => Ok.EMPTY.toAsyncResult().map(() => apiKeys.markRefused(room, apiKey)))
-                    .andThen(() => Err(failure));
+                    .andThen((): Result<never, Failure> => Err({ kind: "apiKeyRefused", hint: apiKeyHint(apiKey) }));
             }),
         );
     }
@@ -354,24 +344,6 @@ function apply(model: Model, proposal: Proposal): Result<Applied, InvalidChanges
     } catch (e) {
         if (e instanceof ValidationError) return Err({ kind: "invalidChanges", reason: e.message });
         throw e;
-    }
-}
-
-/** The Failure of a call to Claude with `apiKey`, with what its message needs. */
-function failureOf(error: ProposeError, apiKey: string): Failure {
-    switch (error.kind) {
-        case "noApiKey":
-            return { kind: "noApiKey", deletedAt: null };
-        case "apiKeyRefused":
-            return { kind: "apiKeyRefused", hint: apiKeyHint(apiKey) };
-        case "outOfCredit":
-            return { kind: "outOfCredit", tierSpendCap: error.tierSpendCap };
-        case "claudeBusy":
-            return { kind: "claudeBusy" };
-        case "statement":
-            return { kind: "statement", reason: error.message };
-        default:
-            return error satisfies never;
     }
 }
 

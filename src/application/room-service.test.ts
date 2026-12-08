@@ -420,7 +420,7 @@ describe("moving state.json into First Room Ever", () => {
 
 const KEY = `sk-ant-api03-R2D${"x".repeat(84)}igAA`;
 const OTHER_KEY = `sk-ant-api03-Zz9${"y".repeat(84)}k0Ok`;
-const REFUSED = { kind: "apiKeyRefused", message: "Claude: the API Key was refused" } as const;
+const REFUSED = { kind: "apiKeyRefused" } as const;
 
 describe("setting the API Key", () => {
     test("checks it with Claude, keeps it, and shows only its hint; pasting it is its first use", async () => {

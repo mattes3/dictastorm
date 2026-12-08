@@ -473,7 +473,7 @@ describe("a View as SVG", () => {
 describe("the Room's API Key", () => {
     const dialogOf = async (app: ReturnType<typeof setUp>["app"]) =>
         (await app.request(`/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
-    const REFUSED = { kind: "apiKeyRefused", message: "Claude: the API Key was refused" } as const;
+    const REFUSED = { kind: "apiKeyRefused" } as const;
 
     test("a new Room has none: both pages show the red badge", async () => {
         const { app } = await withRoom({}, { apiKey: false });
