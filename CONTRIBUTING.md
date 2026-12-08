@@ -28,7 +28,7 @@ The Postgres and pg-boss adapters' tests need `DATABASE_URL` and fail without it
 - **Speak the domain language.** [`GLOSSARY.md`](GLOSSARY.md) is authoritative for names in code, tests, UI and commits. Each term has a list of words to avoid. If a concept is missing, add it to the glossary in the same pull request.
 - **Work starts from an issue.** Changes are planned and discussed in GitHub issues; a pull request names the issue it closes. The original [`SPEC.md`](docs/outdated/SPEC.md) is frozen: read it to learn why things are the way they are, but don't update it.
 - **Decisions get recorded.** A decision with real alternatives gets an ADR in [`docs/adr/`](docs/adr/) (copy the format of `0001`).
-- **Domain rules live in `src/domain/model.ts`**, with tests. See [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) for where everything else goes.
+- **Domain rules live in `src/domain/`**, with tests: rules about a valid Model in `model.ts`, rules about Rooms and Walls in `room.ts`. See [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) for where everything else goes.
 - **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude; only the Postgres and pg-boss adapters' tests need a database.
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope from the code map: `feat(model): …`, `fix(generator): …`, `docs: …`. The subject says what the change does, in the imperative and in domain terms; the body explains why.
 - One concern per pull request. Formatting-only changes go in their own commit.
