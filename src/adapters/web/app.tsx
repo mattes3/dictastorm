@@ -7,12 +7,13 @@ import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import type { AsyncResult } from "ts-results-es";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
-import type { ModelRef, NotFound, StoredModel } from "../../domain/repositories";
-import { isRoomId, type Room, type Wall } from "../../domain/room";
+import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
+import { FIRST_WALL, isRoomId, type Room, type Wall } from "../../domain/room";
 import type { View } from "../../domain/views";
 import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewOfUrls, type Where } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
-import { ErrorPage, Landing, Paintings, WallPage } from "./wall";
+import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
+import { ErrorPage, Landing, ModelsOnWall, WallPage, wallFingerprint } from "./wall";
 
 export interface WebDeps {
     models: ModelService;
@@ -113,13 +114,13 @@ export function webApp({ models, rooms }: WebDeps) {
                 .andThen((stored) => rooms.wall({ room, wall: stored.wall }).map((where) => ({ stored, ...where })));
             if (found.isErr()) return notFoundFor(c, found.error);
             const { stored, wall } = found.value;
-            const wallUrl = `/rooms/${room}/walls/${wall.number}`;
+            const itsWall = { room, wall: wall.number };
             c.set("ref", ref);
             c.set("stored", stored);
             c.set("at", {
-                base: `/rooms/${room}/models/${num}`,
-                newModel: `${wallUrl}/models`,
-                wall: { url: wallUrl, name: wall.name },
+                base: modelUrl(ref),
+                newModel: modelsOnWallUrl(itsWall),
+                wall: { url: wallUrl(itsWall), name: wall.name },
                 roomName: found.value.room.name,
             });
             await next();
@@ -184,34 +185,40 @@ export function webApp({ models, rooms }: WebDeps) {
         await next();
     }
 
+    const wallRefOf = (c: Context<WallEnv>): WallRef => ({ room: c.var.room.id, wall: c.var.wall.number });
+
     /** The Models hanging on the Wall. Pages never call PlantUML (ADR 0009). */
-    async function paintingsOf(c: Context<WallEnv>) {
-        return (await models.paintings({ room: c.var.room.id, wall: c.var.wall.number })).unwrap();
+    async function modelsOnWallOf(c: Context<WallEnv>) {
+        return (await models.modelsOnWall(wallRefOf(c))).unwrap();
     }
 
     const wall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) =>
-            c.html(<WallPage room={c.var.room} wall={c.var.wall} paintings={await paintingsOf(c)} />),
+            c.html(<WallPage room={c.var.room} wall={c.var.wall} modelsOnWall={await modelsOnWallOf(c)} />),
         )
-        .get("/paintings", async (c) =>
-            c.html(<Paintings room={c.var.room} wall={c.var.wall} paintings={await paintingsOf(c)} />),
-        )
+        // The Wall's poll: 204 while the fingerprint it sent is still that of its Models, so that
+        // htmx swaps nothing and no thumbnail is built again.
+        .get("/models", async (c) => {
+            const modelsOnWall = await modelsOnWallOf(c);
+            if (c.req.query("fingerprint") === wallFingerprint(modelsOnWall)) return c.body(null, 204);
+            return c.html(<ModelsOnWall room={c.var.room} wall={c.var.wall} modelsOnWall={modelsOnWall} />);
+        })
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {
-            const created = await rooms.newModel(c.var.room.id, c.var.wall.number);
+            const created = await rooms.newModel(wallRefOf(c));
             if (created.isErr()) return notFoundFor(c, created.error);
-            return c.redirect(`/rooms/${c.var.room.id}/models/${created.value.model}`, 303);
+            return c.redirect(modelUrl(created.value), 303);
         });
 
-    // A Room's link opens its Wall 1.
+    // A Room's link opens its first Wall, which every Room has.
     const room = new Hono().get("/", async (c) => {
         const id = c.req.param("room") ?? "";
         if (!isRoomId(id)) return notFound(c);
         const found = await rooms.read(id);
         if (found.isErr()) return notFoundFor(c, found.error);
-        return c.redirect(`/rooms/${id}/walls/1`, 302);
+        return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
     });
 
     return new Hono()
@@ -230,7 +237,7 @@ export function webApp({ models, rooms }: WebDeps) {
                         return created.error.kind satisfies never;
                 }
             }
-            return c.redirect(`/rooms/${created.value.room}/walls/${created.value.wall}`, 303);
+            return c.redirect(wallUrl(created.value), 303);
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))

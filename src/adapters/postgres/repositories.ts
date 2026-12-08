@@ -7,11 +7,12 @@ import type { Model } from "../../domain/model";
 import type {
     Drawing,
     DrawingRepository,
-    ModelOnWall,
     ModelRef,
     ModelRepository,
     RoomRepository,
+    StoredDrawingOnWall,
     StoredModel,
+    StoredModelOnWall,
 } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
@@ -110,10 +111,11 @@ export function modelRepository(sql: SQL): ModelRepository {
         },
 
         onWall(ref) {
-            const rows: Promise<ModelOnWall[]> = sql`
-                SELECT m.number, m.model,
+            // The Wall shows nothing about failed Statements, so they are not counted.
+            const rows: Promise<StoredModelOnWall[]> = sql`
+                SELECT m.number, m.version, m.model,
                        (SELECT count(*)::int FROM statements s
-                        WHERE s.room = m.room AND s.model = m.number AND s.status = 'done') AS processed
+                        WHERE s.room = m.room AND s.model = m.number AND s.status <> 'failed') AS "statementCount"
                 FROM models m
                 WHERE m.room = ${ref.room} AND m.wall = ${ref.wall} AND m.taken_off_at IS NULL
                 ORDER BY m.number`;
@@ -205,11 +207,13 @@ export function drawingRepository(sql: SQL): DrawingRepository {
             return new AsyncResult(
                 rows.then((found) =>
                     Ok(
-                        found.map((row) => ({
-                            model: row.model,
-                            view: row.view,
-                            drawing: { version: row.version, hasSvg: row.has_svg, error: row.error },
-                        })),
+                        found.map(
+                            (row): StoredDrawingOnWall => ({
+                                model: row.model,
+                                view: row.view,
+                                drawing: { version: row.version, hasSvg: row.has_svg, error: row.error },
+                            }),
+                        ),
                     ),
                 ),
             );

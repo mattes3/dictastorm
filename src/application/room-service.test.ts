@@ -4,6 +4,7 @@ import { fakeDatabase } from "./fakes";
 import { roomService } from "./room-service";
 
 const ROOM_ID = "AbCdEfGhIjKlMnOpQr-_09";
+const WALL = { room: ROOM_ID, wall: 1 };
 
 function setUp() {
     const db = fakeDatabase();
@@ -31,11 +32,11 @@ describe("New", () => {
     test("hangs a new, empty Model on the Wall and leaves the others as they are", async () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.newModel(ROOM_ID, 1);
+        await rooms.newModel(WALL);
         db.writeBehindTheBack({ room: ROOM_ID, model: 1 }, (s) => ({ ...s, model: { ...s.model, title: "Kept" } }));
 
-        expect((await rooms.newModel(ROOM_ID, 1)).unwrap()).toEqual({ room: ROOM_ID, model: 2 });
-        expect((await rooms.newModel(ROOM_ID, 1)).unwrap()).toEqual({ room: ROOM_ID, model: 3 });
+        expect((await rooms.newModel(WALL)).unwrap()).toEqual({ room: ROOM_ID, model: 2 });
+        expect((await rooms.newModel(WALL)).unwrap()).toEqual({ room: ROOM_ID, model: 3 });
         expect(db.model({ room: ROOM_ID, model: 2 })).toMatchObject({ wall: 1, state: emptyState() });
         expect(db.model({ room: ROOM_ID, model: 1 })?.state.model.title).toBe("Kept");
     });
@@ -43,8 +44,10 @@ describe("New", () => {
     test("on an unknown Room or Wall is not found", async () => {
         const { rooms } = setUp();
         await rooms.create("Pizza Shop");
-        expect((await rooms.newModel(ROOM_ID, 2)).unwrapErr()).toEqual({ kind: "notFound" });
-        expect((await rooms.newModel("BbCdEfGhIjKlMnOpQr-_09", 1)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await rooms.newModel({ room: ROOM_ID, wall: 2 })).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await rooms.newModel({ room: "BbCdEfGhIjKlMnOpQr-_09", wall: 1 })).unwrapErr()).toEqual({
+            kind: "notFound",
+        });
     });
 });
 

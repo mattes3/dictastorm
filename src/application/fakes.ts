@@ -44,7 +44,7 @@ const copy = (data: Data): Data => ({
 });
 
 /** The Models hanging on the Wall, in the order they were made. */
-const onWall = (d: Data, ref: WallRef) =>
+const hangingOn = (d: Data, ref: WallRef) =>
     [...d.models.values()].filter((m) => m.room === ref.room && m.wall === ref.wall).sort((a, b) => a.model - b.model);
 
 /** What a lookup found, as a repository answers it. */
@@ -62,10 +62,11 @@ export function fakeDatabase() {
         find: (ref) => found(d.models.get(key(ref))),
         onWall: (ref) =>
             Ok(
-                onWall(d, ref).map((m) => ({
+                hangingOn(d, ref).map((m) => ({
                     number: m.model,
+                    version: m.version,
                     model: m.state.model,
-                    processed: m.state.statements.filter((s) => s.status === "done").length,
+                    statementCount: m.state.statements.filter((s) => s.status !== "failed").length,
                 })),
             ).toAsyncResult(),
         async create(ref, wall, state) {
@@ -106,7 +107,7 @@ export function fakeDatabase() {
         find: (ref, view) => found(d.drawings.get(drawingKey(ref, view))),
         onWall: (ref) =>
             Ok(
-                onWall(d, ref).flatMap((m) =>
+                hangingOn(d, ref).flatMap((m) =>
                     VIEWS.flatMap((view) => {
                         const drawing = d.drawings.get(drawingKey(m, view));
                         if (!drawing) return [];

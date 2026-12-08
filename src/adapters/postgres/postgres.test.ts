@@ -260,7 +260,10 @@ describe("a drawing", () => {
 });
 
 describe("a Wall", () => {
-    /** Model 2 on Wall 1 with a Title, a processed and a failed Statement; Model 3 on Wall 2; Model 4 taken off. */
+    /**
+     * Model 2 on Wall 1 with a Title and a processed, a failed and a waiting Statement; Model 3 on
+     * Wall 2; Model 4 taken off.
+     */
     async function aFullWall(): Promise<ModelRef> {
         const ref = await aRoom();
         const models = modelRepository(sql);
@@ -272,6 +275,7 @@ describe("a Wall", () => {
         state = startProcessing(state, "a");
         const model = applyChanges(state.model, [{ op: "set_title", title: "Pizza Delivery" }]);
         state = fail(startProcessing(complete(state, "a", model, "Named it"), "b"), "b", "Claude is busy");
+        state = dictated(state, "c", "it gets delivered");
         await models.save(second, state, 1);
         await models.create({ room: ref.room, model: await rooms.takeModelNumber(ref.room) }, 2, emptyState());
         const takenOff = await rooms.takeModelNumber(ref.room);
@@ -280,12 +284,12 @@ describe("a Wall", () => {
         return ref;
     }
 
-    test("has its Models in the order they were made, each with its Model and processed Statements", async () => {
+    test("has its Models in the order they were made, each with its version, Model and Statements but the failed ones", async () => {
         const ref = await aFullWall();
-        const onWall = (await modelRepository(sql).onWall({ room: ref.room, wall: 1 })).unwrap();
-        expect(onWall.map((m) => [m.number, m.model.title, m.processed])).toEqual([
-            [1, null, 0],
-            [2, "Pizza Delivery", 1],
+        const modelsOnWall = (await modelRepository(sql).onWall({ room: ref.room, wall: 1 })).unwrap();
+        expect(modelsOnWall.map((m) => [m.number, m.version, m.model.title, m.statementCount])).toEqual([
+            [1, 1, null, 0],
+            [2, 2, "Pizza Delivery", 2],
         ]);
         expect((await modelRepository(sql).onWall({ room: ref.room, wall: 2 })).unwrap().map((m) => m.number)).toEqual([
             3,
@@ -300,16 +304,20 @@ describe("a Wall", () => {
         await drawings.save({ room: ref.room, model: 2 }, "time", 2, { error: "PlantUML server: timeout" });
         await drawings.save({ room: ref.room, model: 3 }, "time", 1, { svg: "<svg>other Wall</svg>" });
 
-        const onWall = (await drawings.onWall({ room: ref.room, wall: 1 })).unwrap();
+        const drawingsOnWall = (await drawings.onWall({ room: ref.room, wall: 1 })).unwrap();
 
-        expect(onWall).toHaveLength(3);
-        expect(onWall).toContainEqual({ model: 1, view: "time", drawing: { version: 3, hasSvg: true, error: null } });
-        expect(onWall).toContainEqual({
+        expect(drawingsOnWall).toHaveLength(3);
+        expect(drawingsOnWall).toContainEqual({
+            model: 1,
+            view: "time",
+            drawing: { version: 3, hasSvg: true, error: null },
+        });
+        expect(drawingsOnWall).toContainEqual({
             model: 1,
             view: "responsibility",
             drawing: { version: 3, hasSvg: false, error: null },
         });
-        expect(onWall).toContainEqual({
+        expect(drawingsOnWall).toContainEqual({
             model: 2,
             view: "time",
             drawing: { version: 2, hasSvg: false, error: "PlantUML server: timeout" },

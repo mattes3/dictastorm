@@ -52,6 +52,9 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
     return { db, models, app, post, forbidRendering };
 }
 
+/** The fingerprint the Models on a Wall send back when they poll. */
+const fingerprintOf = (html: string) => html.match(/hx-vals="\{&quot;fingerprint&quot;:&quot;([^&]+)&quot;\}"/)?.[1];
+
 /** A set-up with a Room "Pizza Shop" and, hung on its Wall with New Model, its Model 1. */
 async function withRoom(override: Parameters<typeof setUp>[0] = {}) {
     const setup = setUp(override);
@@ -121,10 +124,10 @@ describe("a Wall", () => {
         expect(html).toContain(`<a class="title untitled" href="${MODEL_URL}">Untitled</a>`);
     });
 
-    test("polling brings a processed Statement onto its painting, and never calls PlantUML", async () => {
+    test("polling brings a processed Statement onto its Model, and never calls PlantUML", async () => {
         const { app, db, models, forbidRendering } = await withRoom();
-        const before = await (await app.request(`${WALL_URL}/paintings`, { headers: HTMX })).text();
-        expect(before).toStartWith('<div id="paintings"');
+        const before = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+        expect(before).toStartWith('<div id="models-on-wall"');
         expect(before).toContain("0 Statements");
 
         await models.dictate(REF, "a pizza gets ordered", "Ann");
@@ -132,13 +135,25 @@ describe("a Wall", () => {
         await models.drawModel(REF, { lastAttempt: false });
         forbidRendering();
 
-        const res = await app.request(`${WALL_URL}/paintings`, { headers: HTMX });
+        const res = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(before)}`, { headers: HTMX });
         expect(res.status).toBe(200);
         const after = await res.text();
         expect(after).toContain("1 Statement<");
         expect(after).toContain(`<img src="${MODEL_URL}/views/time.svg?v=${db.model(REF)!.version}"`);
-        // Nothing changed: the same thumbnail URLs, which the browser keeps cached for good.
-        expect(await (await app.request(`${WALL_URL}/paintings`, { headers: HTMX })).text()).toBe(after);
+        expect(fingerprintOf(after)).not.toBe(fingerprintOf(before));
+    });
+
+    test("polling while nothing changed answers 204, so htmx swaps nothing and no thumbnail reloads", async () => {
+        const { app, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        await models.drawModel(REF, { lastAttempt: false });
+        const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+
+        const res = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+
+        expect(res.status).toBe(204);
+        expect(await res.text()).toBe("");
     });
 });
 
@@ -149,7 +164,7 @@ describe("the Model page", () => {
         expect(res.status).toBe(200);
         const html = await res.text();
         expect(html).toContain(`hx-post="${MODEL_URL}/statements"`);
-        expect(html).toContain(`action="/rooms/${ROOM}/walls/1/models"`);
+        expect(html).toContain(`action="${WALL_URL}/models"`);
     });
 
     test("links back to its Wall, in its Room", async () => {
@@ -331,7 +346,7 @@ describe("anything unknown", () => {
             post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1/models`, {}, {}),
             app.request("/statements"),
             app.request(`/rooms/${ROOM}/walls/2`),
-            app.request(`/rooms/${ROOM}/walls/2/paintings`),
+            app.request(`/rooms/${ROOM}/walls/2/models`),
             app.request(`/rooms/${ROOM}/walls/x`),
             app.request(`/rooms/${ROOM}/walls/01`),
             app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1`),

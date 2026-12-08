@@ -8,11 +8,12 @@ import {
     type Drawing,
     type DrawingOnWall,
     type Drawn,
-    type ModelOnWall,
     type ModelRef,
     NOT_FOUND,
     type NotFound,
+    type StoredDrawingOnWall,
     type StoredModel,
+    type StoredModelOnWall,
     type VersionConflict,
     type WallRef,
 } from "../domain/repositories";
@@ -44,7 +45,7 @@ type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
 export type DrawError = NotFound | RenderError;
 
 /** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
-export interface Painting extends ModelOnWall {
+export interface ModelOnWall extends StoredModelOnWall {
     drawings: Record<View, Option<DrawingOnWall>>;
 }
 
@@ -257,19 +258,19 @@ export function modelService({
          * The Models hanging on the Wall, in the order they were made, each with its drawings but
          * not their SVGs: the Wall's thumbnails fetch those on their own.
          */
-        paintings(ref: WallRef): AsyncResult<Painting[], never> {
+        modelsOnWall(ref: WallRef): AsyncResult<ModelOnWall[], never> {
             return transactions.read(({ models, drawings }) =>
-                models.onWall(ref).andThen((onWall) =>
-                    drawings.onWall(ref).map((drawn) =>
-                        onWall.map((m): Painting => {
-                            const of = (view: View): Option<DrawingOnWall> => {
-                                const found = drawn.find((d) => d.model === m.number && d.view === view);
-                                return found ? Some(found.drawing) : None;
-                            };
-                            return { ...m, drawings: { time: of("time"), responsibility: of("responsibility") } };
-                        }),
+                models
+                    .onWall(ref)
+                    .andThen((storedModels) =>
+                        drawings
+                            .onWall(ref)
+                            .map((storedDrawings) =>
+                                storedModels.map(
+                                    (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
+                                ),
+                            ),
                     ),
-                ),
             );
         },
 
@@ -328,6 +329,15 @@ export function modelService({
             return change(ref, S.requeueInterrupted, fireNothing).andThen(() => processNext(ref));
         },
     };
+}
+
+/** Each View's drawing of the Model, from the drawings on its Wall. */
+function drawingsOf(m: StoredModelOnWall, onWall: StoredDrawingOnWall[]): Record<View, Option<DrawingOnWall>> {
+    const drawingOfView = (view: View): Option<DrawingOnWall> => {
+        const found = onWall.find((d) => d.model === m.number && d.view === view);
+        return found ? Some(found.drawing) : None;
+    };
+    return Object.fromEntries(VIEWS.map((view) => [view, drawingOfView(view)])) as Record<View, Option<DrawingOnWall>>;
 }
 
 function apply(model: Model, proposal: Proposal): Result<Applied, InvalidChanges> {

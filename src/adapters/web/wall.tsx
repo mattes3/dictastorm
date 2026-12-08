@@ -1,13 +1,14 @@
-// The landing page, where a Modeler starts a Room; a Wall, where a Room's Models hang like
-// paintings; and the plain error page. Pure, like page.tsx: the web adapter does the I/O.
+// The landing page, where a Modeler starts a Room; a Wall, where a Room's Models hang side by
+// side; and the plain error page. Pure, like page.tsx: the web adapter does the I/O.
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import type { Painting as PaintingData } from "../../application/model-service";
+import type { ModelOnWall as ModelOnWallData } from "../../application/model-service";
 import type { DrawingOnWall } from "../../domain/repositories";
 import { ROOM_NAME_MAX, type Room, type RoomNameError, type Wall } from "../../domain/room";
 import { VIEWS, type View } from "../../domain/views";
 import { diagramHint } from "./page";
+import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 
 const PROBLEM: Record<RoomNameError["reason"], string> = {
     empty: "Give the Room a name.",
@@ -73,67 +74,84 @@ interface WallProps {
     room: Room;
     wall: Wall;
     /** The Models hanging on the Wall, in the order they hang. */
-    paintings: PaintingData[];
+    modelsOnWall: ModelOnWallData[];
 }
 
-const wallUrl = (room: Room, wall: Wall) => `/rooms/${room.id}/walls/${wall.number}`;
-const modelUrl = (room: Room, model: number) => `/rooms/${room.id}/models/${model}`;
+const wallRef = (room: Room, wall: Wall) => ({ room: room.id, wall: wall.number });
 
-/** A Wall: the Room's name as its heading, New Model, and the paintings. */
-export const WallPage = ({ room, wall, paintings }: WallProps) => (
+/** A Wall: the Room's name as its heading, New Model, and the Models hanging on it. */
+export const WallPage = ({ room, wall, modelsOnWall }: WallProps) => (
     <Shell title={`${room.name} – Dictastorm`} htmx>
         <header>
             <h1>{room.name}</h1>
             {/* A plain form, so the browser follows the redirect to the new Model. */}
-            <form method="post" action={`${wallUrl(room, wall)}/models`}>
+            <form method="post" action={modelsOnWallUrl(wallRef(room, wall))}>
                 <button type="submit">New Model</button>
             </form>
         </header>
         <main>
-            <Paintings room={room} wall={wall} paintings={paintings} />
+            <ModelsOnWall room={room} wall={wall} modelsOnWall={modelsOnWall} />
         </main>
     </Shell>
 );
 
 /**
- * The paintings. They poll every 5 s while the tab is visible, so that each Modeler sees what
- * the others dictate. A thumbnail's URL changes only with its drawing, so the browser fetches
- * only the thumbnails that changed.
+ * What the Wall shows of its Models, as a short string that changes whenever any of it does: each
+ * Model's number, version, Title and Statement count, and its drawings.
  */
-export const Paintings = ({ room, wall, paintings }: WallProps) => (
+export function wallFingerprint(modelsOnWall: ModelOnWallData[]): string {
+    const shown = modelsOnWall.map((m) => [
+        m.number,
+        m.version,
+        m.model.title,
+        m.statementCount,
+        VIEWS.map((view) => m.drawings[view].unwrapOr(null)),
+    ]);
+    return Bun.hash(JSON.stringify(shown)).toString(36);
+}
+
+/**
+ * The Models hanging on the Wall. They poll every 5 s while the tab is visible, so that each
+ * Modeler sees what the others dictate. Each poll sends back the fingerprint of what is shown;
+ * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
+ * with its drawing, so after a change the browser fetches only the thumbnails that changed.
+ */
+export const ModelsOnWall = ({ room, wall, modelsOnWall }: WallProps) => (
     <div
-        id="paintings"
-        hx-get={`${wallUrl(room, wall)}/paintings`}
+        id="models-on-wall"
+        hx-get={modelsOnWallUrl(wallRef(room, wall))}
+        hx-vals={JSON.stringify({ fingerprint: wallFingerprint(modelsOnWall) })}
         hx-trigger="every 5s [document.visibilityState === 'visible']"
         hx-swap="outerHTML"
     >
-        {paintings.length === 0 ? (
+        {modelsOnWall.length === 0 ? (
             <p class="empty">No Model hangs on this Wall yet.</p>
         ) : (
             <ul>
-                {paintings.map((p) => (
-                    <Painting room={room} painting={p} />
+                {modelsOnWall.map((m) => (
+                    <ModelOnWall room={room} modelOnWall={m} />
                 ))}
             </ul>
         )}
     </div>
 );
 
-/** One Model: its Title, how many Statements were processed, and both Views in small. */
-const Painting = ({ room, painting }: { room: Room; painting: PaintingData }) => {
-    const url = modelUrl(room, painting.number);
-    const title = painting.model.title;
+/** One Model: its Title, how many Statements it has, and both Views in small. */
+const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWallData }) => {
+    const url = modelUrl({ room: room.id, model: modelOnWall.number });
+    const title = modelOnWall.model.title;
+    const count = modelOnWall.statementCount;
     return (
-        <li class="painting">
+        <li class="model-on-wall">
             <a class={title ? "title" : "title untitled"} href={url}>
                 {title ?? "Untitled"}
             </a>
             <p class="count">
-                {painting.processed} {painting.processed === 1 ? "Statement" : "Statements"}
+                {count} {count === 1 ? "Statement" : "Statements"}
             </p>
             <div class="views">
                 {VIEWS.map((view) => (
-                    <Thumbnail painting={painting} url={url} view={view} drawing={painting.drawings[view]} />
+                    <Thumbnail model={modelOnWall} url={url} view={view} drawing={modelOnWall.drawings[view]} />
                 ))}
             </div>
         </li>
@@ -150,17 +168,17 @@ const VIEW_NAMES: Record<View, string> = {
  * there is none, or "Can't draw" after a failure with no good SVG to show.
  */
 const Thumbnail = ({
-    painting,
+    model,
     url,
     view,
     drawing,
 }: {
-    painting: PaintingData;
+    model: ModelOnWallData;
     url: string;
     view: View;
     drawing: Option<DrawingOnWall>;
 }) => {
-    const hint = diagramHint(painting.model, view);
+    const hint = diagramHint(model.model, view);
     const shown = drawing.unwrapOr(null);
     return (
         <a class="thumbnail" data-view={view} href={`${url}?view=${view}`} title={VIEW_NAMES[view]}>
@@ -190,13 +208,13 @@ button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-rad
 .error { color: #b00020; flex-basis: 100%; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; border-bottom: 1px solid #dcdcdc; }
 header h1 { margin: 0; }
-#paintings { padding: 24px; }
-#paintings ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
-.painting { padding: 12px; border: 1px solid #dcdcdc; border-radius: 6px; box-shadow: 0 2px 8px rgb(0 0 0 / .06); }
-.painting .title { font-weight: 600; color: inherit; text-decoration: none; }
-.painting .title:hover { text-decoration: underline; }
-.painting .title.untitled { color: #6b6b6b; font-style: italic; }
-.painting .count { margin: 2px 0 8px; font-size: .8rem; color: #6b6b6b; }
+#models-on-wall { padding: 24px; }
+#models-on-wall ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
+.model-on-wall { padding: 12px; border: 1px solid #dcdcdc; border-radius: 6px; box-shadow: 0 2px 8px rgb(0 0 0 / .06); }
+.model-on-wall .title { font-weight: 600; color: inherit; text-decoration: none; }
+.model-on-wall .title:hover { text-decoration: underline; }
+.model-on-wall .title.untitled { color: #6b6b6b; font-style: italic; }
+.model-on-wall .count { margin: 2px 0 8px; font-size: .8rem; color: #6b6b6b; }
 .views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 /* The full SVG, scaled down to fit. */
 .thumbnail { display: flex; align-items: center; justify-content: center; height: 9rem; padding: 4px; border: 1px solid #eee; border-radius: 4px; color: #6b6b6b; text-decoration: none; overflow: hidden; }

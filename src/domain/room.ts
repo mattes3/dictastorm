@@ -38,10 +38,13 @@ export function isRoomId(id: string): boolean {
 
 const DEFAULT_WALL = "default";
 
-/** A new Room: Wall 1 named "default", empty. New hangs the first Model on it. */
-export function newRoom(id: string, name: string): { room: Room; walls: Wall[] } {
+/** The number of a Room's first Wall, "default". Every Room has it. */
+export const FIRST_WALL = 1;
+
+/** A new Room: its first Wall, named "default", empty. New hangs the first Model on it. */
+export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
     return {
-        room: { id, name, nextWall: 2, nextModel: 1 },
-        walls: [{ number: 1, name: DEFAULT_WALL, position: 1 }],
+        room: { id, name, nextWall: FIRST_WALL + 1, nextModel: 1 },
+        walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1 }],
     };
 }

@@ -34,17 +34,21 @@ export type NotFound = { kind: "notFound" };
 /** The one `NotFound`, for turning a `None` into an `Err` with `toResult`. */
 export const NOT_FOUND: NotFound = { kind: "notFound" };
 
-/** A Model as its Wall shows it: its number, the Model, and how many Statements were processed. */
-export interface ModelOnWall {
+/**
+ * A Model as its Wall reads it: its number, its version, the Model, and how many Statements it
+ * has, failed ones left out.
+ */
+export interface StoredModelOnWall {
     number: number;
+    version: number;
     model: Model;
-    processed: number;
+    statementCount: number;
 }
 
 export interface ModelRepository {
     find(ref: ModelRef): AsyncResult<Option<StoredModel>, never>;
     /** The Models hanging on the Wall, in the order they were made. */
-    onWall(ref: WallRef): AsyncResult<ModelOnWall[], never>;
+    onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** Hangs a new Model last on its Wall, at version 1. */
     create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
     /**
@@ -79,13 +83,20 @@ export interface DrawingOnWall {
     error: string | null;
 }
 
+/** A drawing as the Wall reads it: which Model and View it is of, without its SVG. */
+export interface StoredDrawingOnWall {
+    model: number;
+    view: View;
+    drawing: DrawingOnWall;
+}
+
 /** What drawing one View gave: its SVG, null when it had nothing to draw, or why it failed. */
 export type Drawn = { svg: string | null } | { error: string };
 
 export interface DrawingRepository {
     find(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never>;
     /** The drawings of the Models hanging on the Wall, each with its Model and View. */
-    onWall(ref: WallRef): AsyncResult<{ model: number; view: View; drawing: DrawingOnWall }[], never>;
+    onWall(ref: WallRef): AsyncResult<StoredDrawingOnWall[], never>;
     /**
      * Stores what drawing the View of the Model at `version` gave, unless a drawing of the same or
      * a newer version is stored already. A failure keeps the last good SVG.
