@@ -7,7 +7,16 @@ import type { Option } from "ts-results-es";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
-import { canUndo, changedElements, firstFailed, hasWork, type State, type Statement } from "../../domain/state";
+import {
+    canUndo,
+    changedElements,
+    firstFailed,
+    hasWork,
+    MODELER_NAME_MAX,
+    type ModelerNameError,
+    type State,
+    type Statement,
+} from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
 
 export type { View } from "../../domain/views";
@@ -62,8 +71,18 @@ export function diagramHint(model: Model, view: View): string | null {
  */
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
-/** The whole page. */
-export const Page = ({ base, newModel, wall, roomName, state, version, view, drawing }: Props & Where) => (
+/** The whole page; `modeler` is the name this browser dictates as, if it has given one. */
+export const Page = ({
+    base,
+    newModel,
+    wall,
+    roomName,
+    state,
+    version,
+    view,
+    drawing,
+    modeler,
+}: Props & Where & { modeler: Option<string> }) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -79,20 +98,7 @@ export const Page = ({ base, newModel, wall, roomName, state, version, view, dra
                     <p id="where">
                         <a href={wall.url}>← {wall.name}</a> in <span class="room-name">{roomName}</span>
                     </p>
-                    <form
-                        hx-post={`${base}/statements`}
-                        hx-target="#statements"
-                        hx-swap="outerHTML"
-                        {...CLEAR_AFTER_SENDING}
-                    >
-                        <input
-                            id="statement"
-                            name="text"
-                            autocomplete="off"
-                            autofocus
-                            placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
-                        />
-                    </form>
+                    <Dictation base={base} modeler={modeler} />
                     <StatusLine base={base} state={state} />
                     <Toolbar base={base} newModel={newModel} state={state} view={view} />
                     <KeyPopover />
@@ -130,6 +136,79 @@ export const Main = ({
         </main>
         {withToolbar && <Toolbar base={base} newModel={newModel} state={state} view={view} oob />}
     </>
+);
+
+/**
+ * The field a Statement is dictated into and, once this browser has given a name, “you are:
+ * <name> ✎”, which changes it. Without a name the field still takes the Statement; the web
+ * adapter then asks for the name in its place (#19).
+ */
+export const Dictation = ({ base, modeler, oob = false }: { base: string; modeler: Option<string>; oob?: boolean }) => (
+    <div id="dictation" hx-swap-oob={oob ? "true" : undefined}>
+        <form hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
+            <input
+                id="statement"
+                name="text"
+                autocomplete="off"
+                autofocus
+                placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
+            />
+        </form>
+        {modeler.isSome() && (
+            <span class="you-are">
+                you are: <span class="modeler">{modeler.value}</span>
+                <button
+                    type="button"
+                    hx-get={`${base}/modeler`}
+                    hx-target="#dictation"
+                    hx-swap="outerHTML"
+                    aria-label="Change your name"
+                    title="Change your name"
+                >
+                    ✎
+                </button>
+            </span>
+        )}
+    </div>
+);
+
+const NAME_PROBLEM: Record<ModelerNameError["reason"], string> = {
+    empty: "Give yourself a name.",
+    tooLong: `A name has at most ${MODELER_NAME_MAX} characters.`,
+};
+
+/**
+ * The field asking for the Modeler's name, in place of the field for Statements: before the first
+ * Statement, which it keeps and sends along, or to change the name, which it offers to edit. The
+ * name comes back as the answer's cookie, together with the Statements.
+ */
+export const NameField = ({
+    base,
+    text,
+    name,
+    problem,
+}: {
+    base: string;
+    text: string;
+    name: string;
+    problem: ModelerNameError["reason"] | null;
+}) => (
+    <form id="dictation" class="asking-name" hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML">
+        <label for="modeler">
+            {text ? "What's your name? The others see it next to your Statements." : "Change your name"}
+        </label>
+        <input
+            id="modeler"
+            name="modeler"
+            value={name}
+            maxlength={MODELER_NAME_MAX}
+            autocomplete="nickname"
+            autofocus
+            placeholder="Your name, then Enter"
+        />
+        <input type="hidden" name="text" value={text} />
+        {problem && <p class="error">{NAME_PROBLEM[problem]}</p>}
+    </form>
 );
 
 /** The request a fragment answers: a submitted Statement, polling, Retry, Remove or Undo. */
@@ -303,8 +382,8 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
                 <>
                     <StatusIcon status="pending" />
                     <span>
-                        Queued: <q>{s.text}</q>
-                        {ahead > 0 && `, ${count(ahead, "ahead")}`}
+                        {s.modeler}'s Statement is queued: <q>{s.text}</q>
+                        {ahead > 0 && `, ${count(ahead, "ahead")} of it`}
                     </span>
                 </>
             );
@@ -314,7 +393,7 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
                 <>
                     <StatusIcon status="processing" />
                     <span>
-                        Processing <q>{s.text}</q>
+                        {s.modeler}'s Statement is being processed: <q>{s.text}</q>
                     </span>
                 </>
             );
@@ -331,7 +410,7 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
                 <>
                     <StatusIcon status="failed" />
                     <span class="error">
-                        <q>{s.text}</q> failed: {s.error}
+                        {s.modeler}'s Statement <q>{s.text}</q> failed: {s.error}
                         {waiting > 0 && `. ${count(waiting, "waiting")}`}
                     </span>
                     <StatementActions base={base} id={s.id} />
@@ -603,6 +682,7 @@ const StatementItem = ({ base, statement: s }: { base: string; statement: Statem
         <li class={s.status} data-statement-id={s.id}>
             <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
+            <span class="modeler">{s.modeler}</span>
             {detail && <span class="detail">{detail}</span>}
             {s.status === "failed" && <StatementActions base={base} id={s.id} />}
         </li>
@@ -626,6 +706,16 @@ header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-
 #where { margin: 0 0 6px; font-size: .875rem; color: var(--muted); }
 #where a { color: var(--accent); text-decoration: none; }
 #where a:hover { text-decoration: underline; }
+#dictation { display: flex; align-items: center; gap: 12px; }
+#dictation form { flex: 1; min-width: 0; }
+.you-are { flex: none; font-size: .875rem; color: var(--muted); }
+.you-are .modeler { color: var(--text); }
+.you-are button { padding: 3px 6px; }
+form.asking-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+form.asking-name label { flex-basis: 100%; font-size: .875rem; }
+form.asking-name .error { margin: 0; font-size: .875rem; color: var(--danger); }
+#modeler { flex: 1; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 6px; }
+#modeler:focus { outline: none; box-shadow: var(--focus-ring); }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
@@ -690,6 +780,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #statements .status { display: flex; padding-top: 2px; color: var(--muted); }
 #statements .done .status { color: var(--accent); }
 #statements .failed .status, #statements .failed .detail { color: var(--danger); }
+#statements .modeler { grid-column: 2; font-size: .75rem; color: var(--muted); }
 #statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
 #statements .actions { grid-column: 2; }
 kbd { margin-left: 6px; font: inherit; font-size: .75rem; color: var(--muted); }

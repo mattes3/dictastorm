@@ -1,6 +1,7 @@
 // A Model with its Statements, their status and Undo snapshots (SPEC §5.6, §6). All functions
 // here are pure: IDs come in as arguments.
 
+import { Err, Ok, type Result } from "ts-results-es";
 import { type Element, emptyModel, type Model, sameLink } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
@@ -22,6 +23,21 @@ export interface Statement {
 export interface State {
     model: Model;
     statements: Statement[];
+}
+
+export type ModelerNameError = { kind: "invalidModelerName"; reason: "empty" | "tooLong" };
+
+export const MODELER_NAME_MAX = 40;
+
+/**
+ * A Modeler's name as kept: trimmed, 1 to 40 characters (#19). It is a label, not an identity,
+ * so two Modelers may share a name.
+ */
+export function modelerName(raw: string): Result<string, ModelerNameError> {
+    const name = raw.trim();
+    if (!name) return Err({ kind: "invalidModelerName", reason: "empty" });
+    if (name.length > MODELER_NAME_MAX) return Err({ kind: "invalidModelerName", reason: "tooLong" });
+    return Ok(name);
 }
 
 export function emptyState(): State {
