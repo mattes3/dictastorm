@@ -4,7 +4,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import { PASTE_LINK } from "../../domain/failure";
+import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
@@ -451,21 +451,27 @@ const StatusText = ({ base, room, state }: { base: string; room: string; state: 
 };
 
 /**
- * A failed Statement's message. In a key failure's, "Paste one" or "Paste a new one" opens the
+ * The words that become a link in the message of a failure a pasted API Key cures. They open the
  * Room dialog at the API Key section, as the badge does (#32).
  */
+const PASTE_LINK: Partial<Record<FailureKind, string>> = {
+    noApiKey: "Paste one",
+    apiKeyRefused: "Paste a new one",
+};
+
+/** A failed Statement's message, with the link its kind has, if it has one. */
 const FailureText = ({ room, statement }: { room: string; statement: Statement }) => {
     const error = statement.error ?? "";
     const link = statement.failure ? PASTE_LINK[statement.failure] : undefined;
-    const at = link ? error.indexOf(link) : -1;
-    if (!link || at < 0) return <>{error}</>;
+    const [before, ...after] = link ? error.split(link) : [error];
+    if (!link || after.length === 0) return <>{error}</>;
     return (
         <>
-            {error.slice(0, at)}
+            {before}
             <OpensApiKey room={room} class="paste-api-key">
                 {link}
             </OpensApiKey>
-            {error.slice(at + link.length)}
+            {after.join(link)}
         </>
     );
 };
