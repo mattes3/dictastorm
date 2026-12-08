@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { None, Some } from "ts-results-es";
-import { fakeDatabase } from "../../application/fakes";
+import { fakeChangeProposer, fakeDatabase } from "../../application/fakes";
 import { roomService } from "../../application/room-service";
 import { emptyModel } from "../../domain/model";
 import { moveStateFile } from "./state-file";
@@ -20,7 +20,11 @@ afterEach(() => rm(dataDir, { recursive: true }));
 function setUp() {
     const db = fakeDatabase();
     let made = 0;
-    const rooms = roomService({ transactions: db.transactions, newRoomId: () => (made++ ? "another" : ROOM_ID) });
+    const rooms = roomService({
+        transactions: db.transactions,
+        newRoomId: () => (made++ ? "another" : ROOM_ID),
+        changeProposer: fakeChangeProposer([]).proposer,
+    });
     return { db, rooms };
 }
 

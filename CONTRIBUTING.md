@@ -6,7 +6,7 @@ Welcome! Dictastorm is small on purpose. These notes help you, and your coding a
 
 ```sh
 bun install
-cp .env.example .env    # your ANTHROPIC_API_KEY; PLANTUML_SERVER_URL when you run without Docker
+cp .env.example .env    # PLANTUML_SERVER_URL when you run without Docker; API Keys go into each Room
 docker compose up -d db # Postgres on localhost:5432, as DATABASE_URL in .env.example expects
 bun run dev             # http://localhost:3001, restarts on change
 ```

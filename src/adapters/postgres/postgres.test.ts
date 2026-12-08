@@ -10,6 +10,7 @@ import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
 import { migrate } from "./migrate";
 import {
+    apiKeyRepository,
     drawingRepository,
     modelRepository,
     modelsWithoutDrawings,
@@ -97,7 +98,14 @@ describe("a Room", () => {
         const ref = await aRoom();
         const repo = roomRepository(sql);
         expect((await repo.find(ref.room)).unwrap()).toEqual(
-            Some({ id: ref.room, name: "Pizza Shop", nextWall: 2, nextModel: 2 }),
+            Some({
+                id: ref.room,
+                name: "Pizza Shop",
+                nextWall: 2,
+                nextModel: 2,
+                apiKeyHint: null,
+                apiKeyDeletedAt: null,
+            }),
         );
         expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(
             Some({ number: 1, name: "default", position: 1, order: "alphabetic" as const }),
@@ -148,6 +156,7 @@ describe("a Room", () => {
         const rooms = roomService({
             transactions: postgresTransactions(sql, () => ({}) as EventBus),
             newRoomId: () => "",
+            changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
         });
 
         const added = await Promise.all([rooms.addWall(ref.room, "Ideas"), rooms.addWall(ref.room, "ideas")]);
@@ -188,6 +197,7 @@ describe("a Room", () => {
         const rooms = roomService({
             transactions: postgresTransactions(sql, () => ({}) as EventBus),
             newRoomId: () => "",
+            changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
         });
         (await rooms.addWall(ref.room, "Ideas")).unwrap();
 
@@ -211,6 +221,65 @@ describe("a Room", () => {
             { number: 1, position: 1 },
             { number: 3, position: 2 },
         ]);
+    });
+});
+
+describe("a Room's API Key", () => {
+    const KEY = { key: "sk-ant-api03-R2D-the-rest-of-the-key-igAA", hint: "sk-ant-api03-R2D…igAA" };
+    const pasted = new Date("2026-12-08T10:00:00Z");
+    const days30 = 30 * 24 * 60 * 60 * 1000;
+
+    test("is kept apart from the Room, which reads only its hint", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        expect((await keys.find(ref.room)).unwrap()).toBe(None);
+        await keys.set(ref.room, KEY, pasted);
+        expect((await keys.find(ref.room)).unwrap()).toEqual(Some(KEY.key));
+        const room = (await roomRepository(sql).find(ref.room)).unwrap().unwrap();
+        expect(room).toMatchObject({ apiKeyHint: KEY.hint, apiKeyDeletedAt: null });
+        expect(JSON.stringify(room)).not.toContain(KEY.key);
+    });
+
+    test("replaced by another keeps only the other", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, KEY, pasted);
+        await keys.set(ref.room, { key: "sk-ant-api03-Zz9-other-k0Ok", hint: "sk-ant-api03-Zz9…k0Ok" }, pasted);
+        expect((await keys.find(ref.room)).unwrap()).toEqual(Some("sk-ant-api03-Zz9-other-k0Ok"));
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyHint).toBe("sk-ant-api03-Zz9…k0Ok");
+    });
+
+    test("removed is gone, with its hint", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, KEY, pasted);
+        await keys.remove(ref.room);
+        expect((await keys.find(ref.room)).unwrap()).toBe(None);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyHint).toBeNull();
+    });
+
+    test("used a moment less than 30 days ago is kept; unused a moment more is deleted, and when is recorded", async () => {
+        const recent = await aRoom();
+        const stale = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(recent.room, KEY, pasted);
+        await keys.set(stale.room, KEY, pasted);
+        const now = new Date(pasted.getTime() + days30 + 1000);
+        await keys.markUsed(recent.room, new Date(pasted.getTime() + 2000));
+
+        // Rooms of other tests may lose their keys too: only these two are looked at.
+        const deleted = await keys.deleteUnused(new Date(now.getTime() - days30), now);
+        expect(deleted).toContain(stale.room);
+        expect(deleted).not.toContain(recent.room);
+
+        expect((await keys.find(recent.room)).unwrap()).toEqual(Some(KEY.key));
+        expect((await keys.find(stale.room)).unwrap()).toBe(None);
+        expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap()).toMatchObject({
+            apiKeyHint: null,
+            apiKeyDeletedAt: now,
+        });
+        await keys.set(stale.room, KEY, now);
+        expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap().apiKeyDeletedAt).toBeNull();
     });
 });
 
@@ -306,10 +375,12 @@ describe("two Statements dictated into one Model at the same moment", () => {
         let ids = 0;
         const models = modelService({
             transactions: postgresTransactions(sql, () => eventBus),
-            changeProposer: { propose: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+            changeProposer: {
+                propose: () => new AsyncResult(Promise.reject(new Error("not asked"))),
+                checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))),
+            },
             diagramRenderer: { render: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
             newStatementId: () => `s${++ids}`,
-            hostApiKey: null,
         });
 
         const results = await Promise.all([models.dictate(ref, "a", "Ann"), models.dictate(ref, "b", "Bea")]);
@@ -490,7 +561,11 @@ describe("moving state.json into First Room Ever", () => {
         // A pool of its own for each process.
         const [first, second] = [new SQL(own.url), new SQL(own.url)];
         const processIn = (pool: SQL, id: string) =>
-            roomService({ transactions: postgresTransactions(pool, () => eventBus), newRoomId: () => id });
+            roomService({
+                transactions: postgresTransactions(pool, () => eventBus),
+                newRoomId: () => id,
+                changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+            });
 
         const moves = await Promise.all([
             processIn(first, "first".padEnd(22, "x")).importFirstRoom(file),

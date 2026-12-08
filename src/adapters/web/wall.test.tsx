@@ -35,7 +35,14 @@ describe("the error page", () => {
     });
 });
 
-const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 2, nextModel: 3 };
+const ROOM: Room = {
+    id: "AbCdEfGhIjKlMnOpQr-_09",
+    name: "Pizza <Shop>",
+    nextWall: 2,
+    nextModel: 3,
+    apiKeyHint: "sk-ant-api03-R2D…igAA",
+    apiKeyDeletedAt: null,
+};
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
 const WALLS: WallInRoom[] = [
     { ...WALL, modelCount: 2 },
@@ -70,6 +77,9 @@ const modelsHtml = (modelsOnWall: ModelOnWall[]) =>
 const fp = (modelsOnWall: ModelOnWall[], wall: Wall = WALL, walls: WallInRoom[] = WALLS) =>
     wallFingerprint({ room: ROOM, wall, walls, modelsOnWall });
 
+/** The element with the id, cut out of the markup up to its end tag. */
+const tagOf = (html: string, id: string) => html.match(new RegExp(`<(\\w+) id="${id}"[^]*?</\\1>`))?.[0] ?? "";
+
 /** The thumbnail of one View, cut out of the Model on the Wall. */
 const thumbnail = (m: ModelOnWall, view: "time" | "responsibility") =>
     modelsHtml([m]).match(new RegExp(`<a class="thumbnail" data-view="${view}"[^]*?</a>`))?.[0] ?? "";
@@ -81,6 +91,17 @@ describe("a Wall", () => {
         expect(html).toMatch(
             /<h1 id="room-heading"><button type="button" class="room-button" data-open-room[^>]*>Pizza &lt;Shop&gt;<\/button><\/h1>/,
         );
+    });
+
+    test("without an API Key has the red badge beside the Room's name, also in what its poll brings", () => {
+        const noKey = { ...ROOM, apiKeyHint: null };
+        const html = String(<WallPage room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);
+        expect(html).toMatch(
+            /<h1 id="room-heading"><button[^>]*>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"/,
+        );
+        expect(wallHtml([])).not.toContain('class="no-api-key"');
+        const update = String(<WallUpdate room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);
+        expect(tagOf(update, "room-heading")).toContain(">No API Key</button>");
     });
 
     test("opens the Room dialog with a Room… button too, and has the dialog with the Room's Walls", () => {
@@ -219,6 +240,11 @@ describe("the fingerprint of the Models on a Wall", () => {
     test("changes with the Room's name", () => {
         const renamed = { ...ROOM, name: "Pizza Place" };
         expect(wallFingerprint({ room: renamed, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
+    });
+
+    test("changes when the Room's API Key is removed, so that the badge shows", () => {
+        const noKey = { ...ROOM, apiKeyHint: null };
+        expect(wallFingerprint({ room: noKey, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
     test("changes with the Wall's order, and with the Room's Walls, their names and numbers of Models", () => {

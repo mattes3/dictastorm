@@ -1,6 +1,7 @@
-// The ChangeProposer: asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001).
-// Claude returns a change list and a one-line summary, never PlantUML. A client is built per
-// call, with the API Key it is given. Every failure comes back as an `Err` with its kind; HTTP
+// The ChangeProposer: asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001),
+// and checks a pasted API Key. Claude returns a change list and a one-line summary, never
+// PlantUML. A client is built per call, with the Room's API Key: the SDK would otherwise read the
+// host's `ANTHROPIC_API_KEY` (ADR 0004). Every failure comes back as an `Err` with its kind; HTTP
 // status codes never leave this file (ADR 0010).
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -155,8 +156,40 @@ In the current Model, a Command's field "handledBy" is its Command → System or
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
-export function claudeChangeProposer(): ChangeProposer {
-    return { propose: (apiKey, input) => new AsyncResult<Proposal, ProposeError>(propose(apiKey, input)) };
+export interface ClaudeOptions {
+    /** Stands in for Claude's HTTP API in tests. */
+    fetch?: typeof globalThis.fetch;
+}
+
+export function claudeChangeProposer({ fetch }: ClaudeOptions = {}): ChangeProposer {
+    /** A client for one call, with the Room's API Key given explicitly, never one from the host's environment. */
+    const clientFor = (apiKey: string) => new Anthropic({ apiKey, timeout: 120_000, fetch });
+    return {
+        propose: (apiKey, input) => new AsyncResult<Proposal, ProposeError>(propose(clientFor, apiKey, input)),
+        checkApiKey: (apiKey) => new AsyncResult<void, ProposeError>(checkApiKey(clientFor, apiKey)),
+    };
+}
+
+/**
+ * Checks the API Key by counting the tokens of a word on the model Dictastorm uses. Counting
+ * tokens costs nothing, and it fails as a request with the key would: a key Claude does not take,
+ * or one that may not use the model, is refused.
+ */
+async function checkApiKey(
+    clientFor: (apiKey: string) => Anthropic,
+    apiKey: string,
+): Promise<Result<void, ProposeError>> {
+    if (!apiKey) return failed("noApiKey", "Claude: no API Key");
+    try {
+        // A Modeler waits for the answer in the Room dialog: a short timeout, one retry.
+        await clientFor(apiKey).messages.countTokens(
+            { model: MODEL, messages: [{ role: "user", content: "Hello" }] },
+            { timeout: 15_000, maxRetries: 1 },
+        );
+    } catch (e) {
+        return failure(e);
+    }
+    return Ok.EMPTY;
 }
 
 const failed = (kind: ProposeErrorKind, message: string): Result<never, ProposeError> => Err({ kind, message });
@@ -181,9 +214,9 @@ function failure(e: unknown): Result<never, ProposeError> {
 }
 
 /** One call to Claude; `failed` and `failure` sort what goes wrong into a `ProposeError`. */
-async function propose(apiKey: string, input: ProposeInput) {
+async function propose(clientFor: (apiKey: string) => Anthropic, apiKey: string, input: ProposeInput) {
     if (!apiKey) return failed("noApiKey", "Claude: no API Key");
-    const client = new Anthropic({ apiKey, timeout: 120_000 });
+    const client = clientFor(apiKey);
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
     if (input.earlierStatements.length > 0) {
         content.push({

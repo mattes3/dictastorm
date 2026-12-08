@@ -12,6 +12,12 @@ export const roomDialogUrl = (room: string) => `${roomUrl(room)}/dialog`;
 /** Renames a Room. */
 export const roomNameUrl = (room: string) => `${roomUrl(room)}/name`;
 
+/** Sets a Room's API Key. */
+export const apiKeyUrl = (room: string) => `${roomUrl(room)}/api-key`;
+
+/** Removes a Room's API Key. */
+export const apiKeyRemoveUrl = (room: string) => `${apiKeyUrl(room)}/remove`;
+
 /** A Room's Walls: adding a Wall posts here. */
 export const wallsUrl = (room: string) => `${roomUrl(room)}/walls`;
 

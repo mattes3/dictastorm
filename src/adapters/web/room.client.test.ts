@@ -14,10 +14,13 @@ interface Control {
  * name or Copy invite link, and the browser opens the dialog or writes to the clipboard.
  */
 function aPage(href = "https://dictastorm.example/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1") {
-    const dialog = { open: false, showModal: () => (dialog.open = true) };
+    const dialog = { open: false, showModal: () => (dialog.open = true), querySelector: () => null };
+    /** The field an API Key is pasted into, in the dialog's body as it is now. */
+    const apiKeyField = { focused: 0, focus: () => apiKeyField.focused++, scrollIntoView: () => {} };
     const copied: string[] = [];
     const document = new EventTarget() as EventTarget & { getElementById: (id: string) => unknown };
-    document.getElementById = (id) => (id === "room-dialog" ? dialog : null);
+    document.getElementById = (id) =>
+        id === "room-dialog" ? dialog : id === "room-dialog-api-key" ? apiKeyField : null;
     const navigator = { clipboard: { writeText: async (text: string) => void copied.push(text) } };
     const location = { href };
     new Function("document", "navigator", "location", "setTimeout", SCRIPT)(document, navigator, location, () => 0);
@@ -29,6 +32,7 @@ function aPage(href = "https://dictastorm.example/rooms/AbCdEfGhIjKlMnOpQr-_09/w
             classList: new Set(),
             matches: (selector) =>
                 (selector === "[data-open-room]" && "openRoom" in dataset) ||
+                (selector === "[data-open-api-key]" && "openApiKey" in dataset) ||
                 (selector === "[data-copy-invite]" && "copyInvite" in dataset),
         };
         return it;
@@ -40,7 +44,9 @@ function aPage(href = "https://dictastorm.example/rooms/AbCdEfGhIjKlMnOpQr-_09/w
         });
         document.dispatchEvent(event);
     };
-    return { dialog, copied, control, click };
+    /** htmx swapped the dialog's body fresh. */
+    const swapped = () => document.dispatchEvent(new Event("htmx:after:swap"));
+    return { dialog, apiKeyField, copied, control, click, swapped };
 }
 
 describe("the Room dialog's script", () => {
@@ -58,6 +64,24 @@ describe("the Room dialog's script", () => {
         await Promise.resolve();
         expect(page.copied).toEqual(["https://dictastorm.example/rooms/AbCdEfGhIjKlMnOpQr-_09"]);
         expect(button.textContent).toBe("Copied");
+    });
+
+    test("opens the dialog at the API Key when the No API Key badge is clicked, with the cursor in its field", () => {
+        const page = aPage();
+        page.click(page.control({ openRoom: "true", openApiKey: "true" }));
+        expect(page.dialog.open).toBe(true);
+        page.swapped();
+        expect(page.apiKeyField.focused).toBe(1);
+        // Only once: a later swap, such as after Rename, leaves the cursor where it is.
+        page.swapped();
+        expect(page.apiKeyField.focused).toBe(1);
+    });
+
+    test("opened by the Room's name, leaves the cursor alone", () => {
+        const page = aPage();
+        page.click(page.control({ openRoom: "true" }));
+        page.swapped();
+        expect(page.apiKeyField.focused).toBe(0);
     });
 
     test("leaves other clicks alone", () => {

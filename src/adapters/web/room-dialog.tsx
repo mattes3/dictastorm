@@ -1,8 +1,10 @@
-// The Room dialog (#32): the Room's name, its invite link and its Walls, in one dialog that the
-// Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the web adapter does
-// the I/O. Its script, room.client.js, opens it and copies the invite link.
+// The Room dialog (#32): the Room's name, its invite link, its API Key and its Walls, in one
+// dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
+// web adapter does the I/O. Its script, room.client.js, opens it and copies the invite link.
 
+import type { ProposeErrorKind } from "../../application/ports";
 import {
+    type ApiKeyError,
     ROOM_NAME_MAX,
     type Room,
     type RoomNameError,
@@ -10,7 +12,7 @@ import {
     type Wall,
     type WallNameError,
 } from "../../domain/room";
-import { roomDialogUrl, roomNameUrl, roomUrl, wallNameUrl, wallsUrl } from "./urls";
+import { apiKeyRemoveUrl, apiKeyUrl, roomDialogUrl, roomNameUrl, roomUrl, wallNameUrl, wallsUrl } from "./urls";
 
 export const ROOM_NAME_PROBLEM: Record<RoomNameError["reason"], string> = {
     empty: "Give the Room a name.",
@@ -23,11 +25,28 @@ export const WALL_NAME_PROBLEM: Record<WallNameError["reason"], string> = {
     taken: "This Room has a Wall of that name already.",
 };
 
-/** A name the dialog refused: whose it was, what was typed, and why. */
+/** Why a pasted API Key was refused: it was empty, or Claude did not take it. */
+export type ApiKeyProblem = ApiKeyError["reason"] | ProposeErrorKind;
+
+export const API_KEY_PROBLEM: Record<ApiKeyProblem, string> = {
+    empty: "Paste an API Key.",
+    noApiKey: "Paste an API Key.",
+    apiKeyRefused: "Claude refused this API Key. The old one stays.",
+    outOfCredit: "This API Key is out of credit. The old one stays.",
+    claudeBusy:
+        "Claude can't be reached right now, so the API Key was not checked. The old one stays. Try again in a moment.",
+    statement: "Claude could not check this API Key. The old one stays.",
+};
+
+/**
+ * A name or API Key the dialog refused: whose it was, what was typed, and why. A refused API Key
+ * is never shown again: the full key never goes back to a browser (ADR 0004).
+ */
 export type RefusedName =
     | { what: "room"; name: string; problem: RoomNameError["reason"] }
     | { what: "wall"; wall: number; name: string; problem: WallNameError["reason"] }
-    | { what: "newWall"; name: string; problem: WallNameError["reason"] };
+    | { what: "newWall"; name: string; problem: WallNameError["reason"] }
+    | { what: "apiKey"; problem: ApiKeyProblem };
 
 export interface RoomDialogProps {
     room: Room;
@@ -50,6 +69,35 @@ export const RoomButton = ({ room, children }: { room: Room; children?: unknown 
     </button>
 );
 
+/** The id of the field an API Key is pasted into; the badge opens the dialog with the cursor there. */
+export const API_KEY_FIELD = "room-dialog-api-key";
+
+/**
+ * The Room's name, which opens the Room dialog. Without an API Key a red badge beside it says so,
+ * and opens the dialog at the API Key section.
+ */
+export const RoomName = ({ room }: { room: Room }) => (
+    <>
+        <RoomButton room={room} />
+        {room.apiKeyHint === null && (
+            <>
+                {" "}
+                <button
+                    type="button"
+                    class="no-api-key"
+                    data-open-room
+                    data-open-api-key
+                    hx-get={roomDialogUrl(room.id)}
+                    hx-target="#room-dialog-body"
+                    hx-swap="outerHTML"
+                >
+                    No API Key
+                </button>
+            </>
+        )}
+    </>
+);
+
 /** The dialog, closed. The Close button stays while requests swap the body. */
 export const RoomDialog = (props: RoomDialogProps) => (
     <dialog id="room-dialog" aria-labelledby="room-dialog-title">
@@ -65,7 +113,7 @@ export const RoomDialog = (props: RoomDialogProps) => (
 /** Each form in the dialog answers with the dialog's body again: with the new names, or saying why not. */
 const SWAPS_BODY = { "hx-target": "#room-dialog-body", "hx-swap": "outerHTML" };
 
-/** The dialog's sections: Name, Invite and Walls. The API Key section comes with its own slice. */
+/** The dialog's sections: Name, Invite, API Key and Walls. */
 export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
     <div id="room-dialog-body">
         <h2 id="room-dialog-title">Room</h2>
@@ -90,6 +138,7 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
                 </button>
             </p>
         </section>
+        <ApiKeySection room={room} refused={refused?.what === "apiKey" ? API_KEY_PROBLEM[refused.problem] : null} />
         <section>
             <h3>Walls</h3>
             <ul>
@@ -122,6 +171,48 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
             />
         </section>
     </div>
+);
+
+/**
+ * The Room's API Key: its hint or "No API Key", a field to paste a new one into, and Remove the API
+ * Key. Any Modeler may replace or remove it (ADR 0004). The field never shows a key.
+ */
+const ApiKeySection = ({ room, refused }: { room: Room; refused: string | null }) => (
+    <section id="room-dialog-api-key-section">
+        <h3>API Key</h3>
+        <p>
+            {room.apiKeyHint === null ? (
+                <span class="no-api-key-text">No API Key</span>
+            ) : (
+                <code>{room.apiKeyHint}</code>
+            )}
+        </p>
+        {room.apiKeyDeletedAt && <p>The API Key was deleted after 30 days without use.</p>}
+        <form hx-post={apiKeyUrl(room.id)} {...SWAPS_BODY}>
+            <input
+                id={API_KEY_FIELD}
+                name="apiKey"
+                type="password"
+                required
+                autocomplete="off"
+                aria-label="API Key"
+                placeholder="Paste an API Key"
+                aria-invalid={refused ? "true" : undefined}
+                aria-describedby={refused ? `${API_KEY_FIELD}-problem` : undefined}
+            />
+            <button type="submit">Save</button>
+            {refused && (
+                <p id={`${API_KEY_FIELD}-problem`} class="error">
+                    {refused}
+                </p>
+            )}
+        </form>
+        {room.apiKeyHint !== null && (
+            <form hx-post={apiKeyRemoveUrl(room.id)} {...SWAPS_BODY}>
+                <button type="submit">Remove the API Key</button>
+            </form>
+        )}
+    </section>
 );
 
 /** One name and its button. A refused name stays in the field, with why it was refused beside it. */
@@ -182,4 +273,6 @@ export const ROOM_DIALOG_STYLE = `
 #room-dialog form:not(.close) button { font: inherit; font-size: .875rem; padding: 4px 10px; border: 1px solid #5B8DB8; border-radius: 4px; background: #fff; color: #5B8DB8; cursor: pointer; }
 #room-dialog .error { flex-basis: 100%; color: #b00020; font-size: .875rem; }
 [data-copy-invite].copied { color: #222; }
+.no-api-key { font: inherit; font-size: .75rem; font-weight: 600; vertical-align: middle; padding: 2px 8px; border: none; border-radius: 10px; background: #b00020; color: #fff; cursor: pointer; }
+#room-dialog .no-api-key-text { color: #b00020; font-weight: 600; }
 `;

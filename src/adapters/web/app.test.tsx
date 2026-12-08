@@ -38,9 +38,12 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
         changeProposer: proposer.proposer,
         diagramRenderer: renderer,
         newStatementId: () => `s${++ids}`,
-        hostApiKey: "sk-host",
     });
-    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM });
+    const rooms = roomService({
+        transactions: db.transactions,
+        newRoomId: () => ROOM,
+        changeProposer: proposer.proposer,
+    });
     const app = webApp({
         models: { ...models, ...override.models },
         rooms: { ...rooms, ...override.rooms },
@@ -51,17 +54,24 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
     const forbidRendering = () => {
         mayRender = false;
     };
-    return { db, models, app, post, forbidRendering };
+    return { db, models, app, post, forbidRendering, proposer };
 }
 
 /** The fingerprint the Models on a Wall send back when they poll. */
 const fingerprintOf = (html: string) => html.match(/hx-vals="\{&quot;fingerprint&quot;:&quot;([^&]+)&quot;\}"/)?.[1];
 
-/** A set-up with a Room "Pizza Shop" and, hung on its Wall with New Model, its Model 1. */
-async function withRoom(override: Parameters<typeof setUp>[0] = {}) {
+/** An API Key as a Modeler pastes it. */
+const KEY = `sk-ant-api03-R2D${"x".repeat(84)}igAA`;
+
+/**
+ * A set-up with a Room "Pizza Shop" and, hung on its Wall with New Model, its Model 1. A Modeler
+ * pasted the Room's API Key, unless `apiKey` is false.
+ */
+async function withRoom(override: Parameters<typeof setUp>[0] = {}, { apiKey = true } = {}) {
     const setup = setUp(override);
     await setup.post("/rooms", { name: "Pizza Shop" }, {});
     await setup.post(`${WALL_URL}/models`, {}, {});
+    if (apiKey) await setup.post(`/rooms/${ROOM}/api-key`, { apiKey: KEY });
     return setup;
 }
 
@@ -105,13 +115,15 @@ describe("a Room's link", () => {
 });
 
 describe("a Wall", () => {
-    test("of a new Room is empty, with the Room's name as its heading and New Model", async () => {
+    test("of a new Room is empty, with the Room's name as its heading, no API Key yet, and New Model", async () => {
         const { app, post } = setUp();
         await post("/rooms", { name: "Pizza Shop" }, {});
         const res = await app.request(WALL_URL);
         expect(res.status).toBe(200);
         const html = await res.text();
-        expect(html).toMatch(/<h1 id="room-heading"><button[^>]*>Pizza Shop<\/button><\/h1>/);
+        expect(html).toMatch(
+            /<h1 id="room-heading"><button[^>]*>Pizza Shop<\/button> <button[^>]*>No API Key<\/button><\/h1>/,
+        );
         expect(html).toContain("No Model hangs on this Wall yet.");
         expect(html).toContain(`action="${WALL_URL}/models"`);
     });
@@ -458,6 +470,78 @@ describe("a View as SVG", () => {
     });
 });
 
+describe("the Room's API Key", () => {
+    const dialogOf = async (app: ReturnType<typeof setUp>["app"]) =>
+        (await app.request(`/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
+    const REFUSED = { kind: "apiKeyRefused", message: "Claude: the API Key was refused" } as const;
+
+    test("a new Room has none: both pages show the red badge", async () => {
+        const { app } = await withRoom({}, { apiKey: false });
+        expect(await (await app.request(WALL_URL)).text()).toContain(">No API Key</button>");
+        expect(await (await app.request(MODEL_URL)).text()).toContain(">No API Key</button>");
+        expect(await dialogOf(app)).toContain('<span class="no-api-key-text">No API Key</span>');
+    });
+
+    test("pasted, is checked and kept: the dialog shows only its hint, and the badge goes on every page's next poll", async () => {
+        const { app, post, proposer } = await withRoom({}, { apiKey: false });
+        const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
+        const res = await post(`/rooms/${ROOM}/api-key`, { apiKey: ` ${KEY} ` });
+        expect(res.status).toBe(200);
+        expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
+        const html = await res.text();
+        expect(html).toStartWith('<div id="room-dialog-body"');
+        expect(html).toContain("sk-ant-api03-R2D…igAA");
+        expect(html).not.toContain(KEY);
+        expect(proposer.checked).toEqual([KEY]);
+
+        const wallPoll = await app.request(`${WALL_URL}/models?fingerprint=${fingerprint}`, { headers: HTMX });
+        expect(wallPoll.status).toBe(200);
+        expect(await wallPoll.text()).not.toContain("No API Key");
+        const modelPoll = await (await app.request(`${MODEL_URL}/statements`, { headers: HTMX })).text();
+        expect(modelPoll).not.toContain("No API Key");
+    });
+
+    test("never reaches a browser: no page or fragment of the Room contains it", async () => {
+        const { app } = await withRoom();
+        const pages = await Promise.all(
+            [WALL_URL, MODEL_URL, `${WALL_URL}/models`, `${MODEL_URL}/statements`, `/rooms/${ROOM}/dialog`].map(
+                async (url) => (await app.request(url, { headers: HTMX })).text(),
+            ),
+        );
+        for (const html of pages) expect(html).not.toContain(KEY);
+    });
+
+    test("refused by Claude, is not kept: the dialog says why, without the key, and the old key stays", async () => {
+        const { app, post, proposer } = await withRoom();
+        proposer.answerChecks(Err(REFUSED));
+        const other = `sk-ant-api03-Zz9${"y".repeat(84)}k0Ok`;
+        const res = await post(`/rooms/${ROOM}/api-key`, { apiKey: other });
+        expect(res.status).toBe(400);
+        expect(res.headers.get("HX-Trigger")).toBeNull();
+        const html = await res.text();
+        expect(html).toContain("Claude refused this API Key. The old one stays.");
+        expect(html).not.toContain(other);
+        expect(await dialogOf(app)).toContain("sk-ant-api03-R2D…igAA");
+    });
+
+    test("pasted empty is refused without asking Claude", async () => {
+        const { post, proposer } = await withRoom({}, { apiKey: false });
+        const res = await post(`/rooms/${ROOM}/api-key`, { apiKey: "  " });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain("Paste an API Key.");
+        expect(proposer.checked).toEqual([]);
+    });
+
+    test("removed, is gone, and the badge shows again", async () => {
+        const { app, post } = await withRoom();
+        const res = await post(`/rooms/${ROOM}/api-key/remove`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
+        expect(await res.text()).toContain('<span class="no-api-key-text">No API Key</span>');
+        expect(await (await app.request(WALL_URL)).text()).toContain(">No API Key</button>");
+    });
+});
+
 describe("dictating", () => {
     test("queues the Statement as the Modeler named in the cookie, and answers with the Statements", async () => {
         const { db, post } = await withRoom();
@@ -728,6 +812,9 @@ describe("anything unknown", () => {
             post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/name`, { name: "Pizza Place" }),
             post(`/rooms/${ROOM}/walls/2/name`, { name: "Ideas" }),
             post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas" }),
+            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/api-key`, { apiKey: KEY }),
+            post(`/rooms/not-a-room-id/api-key`, { apiKey: KEY }),
+            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/api-key/remove`),
         ]);
         for (const res of responses) {
             expect(res.status).toBe(404);

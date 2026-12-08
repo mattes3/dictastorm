@@ -12,10 +12,10 @@ You speak a Statement into a text field ("the customer books a ticket") with you
 
 ## Run
 
-You need [Bun](https://bun.sh), Docker and an [Anthropic API key](https://console.anthropic.com/).
+You need [Bun](https://bun.sh) and Docker. Each Room brings its own API Key: a Modeler pastes an [Anthropic API key](https://console.anthropic.com/) into the Room dialog, and every Model in that Room uses it. Dictastorm never uses a key of the host's.
 
 ```sh
-cp .env.example .env      # then put your ANTHROPIC_API_KEY in it
+cp .env.example .env
 bun install
 bun run build             # bundles everything into dist/server.js
 docker compose up
@@ -25,7 +25,9 @@ Open <http://localhost:3000> and start a Room. Whoever has the link to a Room ma
 
 docker compose runs three containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary, htmx and the database migrations included), a stock `postgres:19` keeps the data, and a stock `plantuml/plantuml-server` renders the diagrams. The app creates its tables when it starts. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
 
-Without Docker for the app: `docker compose up -d db` (or any Postgres), then `bun start` with `DATABASE_URL`, `ANTHROPIC_API_KEY` and `PLANTUML_SERVER_URL` set; `.env.example` has a `DATABASE_URL` for that database. For development, `bun run dev` serves on port 3001, next to the container on 3000, and restarts on every code change.
+The database and its backups hold every Room's API Key, in plain text. Guard them as you would the keys themselves. An API Key unused for 30 days is deleted, and a leaked one can be revoked in the Claude Console.
+
+Without Docker for the app: `docker compose up -d db` (or any Postgres), then `bun start` with `DATABASE_URL` and `PLANTUML_SERVER_URL` set; `.env.example` has a `DATABASE_URL` for that database. For development, `bun run dev` serves on port 3001, next to the container on 3000, and restarts on every code change.
 
 ## Documentation
 

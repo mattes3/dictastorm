@@ -2,13 +2,20 @@
 
 import type { AsyncResult } from "ts-results-es";
 import type { Change, Model } from "../domain/model";
-import type { DrawingRepository, ModelRef, ModelRepository, RoomRepository } from "../domain/repositories";
+import type {
+    ApiKeyRepository,
+    DrawingRepository,
+    ModelRef,
+    ModelRepository,
+    RoomRepository,
+} from "../domain/repositories";
 
 /** The repositories and the EventBus, bound to one open transaction. */
 export interface InTransaction {
     models: ModelRepository;
     rooms: RoomRepository;
     drawings: DrawingRepository;
+    apiKeys: ApiKeyRepository;
     eventBus: EventBus;
 }
 
@@ -56,6 +63,8 @@ export type ProposeError = { kind: ProposeErrorKind; message: string };
 
 export interface ChangeProposer {
     propose(apiKey: string, input: ProposeInput): AsyncResult<Proposal, ProposeError>;
+    /** Checks that Claude takes the API Key, through a request that costs nothing. */
+    checkApiKey(apiKey: string): AsyncResult<void, ProposeError>;
 }
 
 export type RenderError = { kind: "renderFailed"; message: string };

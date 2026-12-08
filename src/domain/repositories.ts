@@ -108,6 +108,29 @@ export interface RoomRepository {
 }
 
 /**
+ * A Room's API Key (ADR 0004, ADR 0006). It is kept apart from the Room, so that reading a Room
+ * never reads the key. Its hint is kept with the Room, and `RoomRepository.find` reads that.
+ */
+export interface ApiKeyRepository {
+    /** The Room's API Key, if it has one. Only the worker that calls Claude reads it. */
+    find(room: string): AsyncResult<Option<string>, never>;
+    /**
+     * Keeps the key and its hint, with `at` as its last use, in place of any key the Room had. The
+     * Room forgets that an earlier key was deleted.
+     */
+    set(room: string, apiKey: { key: string; hint: string }, at: Date): Promise<void>;
+    /** Forgets the Room's key and its hint. */
+    remove(room: string): Promise<void>;
+    /** Notes a request to Claude made with the Room's key at `at`. */
+    markUsed(room: string, at: Date): Promise<void>;
+    /**
+     * Deletes every key last used before `unusedSince`, forgets its hint, and records `at` as when
+     * it was deleted. Gives the Rooms whose key it deleted.
+     */
+    deleteUnused(unusedSince: Date, at: Date): Promise<string[]>;
+}
+
+/**
  * One View of a Model as drawn from the Model at `version` (ADR 0009). `svg` is null when the View
  * had nothing to draw. After a failed drawing, `error` says why and `svg` is the last good one.
  */
