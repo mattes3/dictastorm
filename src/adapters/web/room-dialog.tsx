@@ -2,7 +2,7 @@
 // dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
 // web adapter does the I/O. Its script, room.client.js, opens it and copies the invite link.
 
-import type { ProposeErrorKind } from "../../application/ports";
+import type { ProposeError } from "../../application/ports";
 import {
     type ApiKeyError,
     ROOM_NAME_MAX,
@@ -14,12 +14,12 @@ import {
 } from "../../domain/room";
 import { apiKeyRemoveUrl, apiKeyUrl, roomDialogUrl, roomNameUrl, roomUrl, wallNameUrl, wallsUrl } from "./urls";
 
-export const ROOM_NAME_PROBLEM: Record<RoomNameError["reason"], string> = {
+export const ROOM_NAME_REFUSED: Record<RoomNameError["reason"], string> = {
     empty: "Give the Room a name.",
     tooLong: `A Room name has at most ${ROOM_NAME_MAX} characters.`,
 };
 
-export const WALL_NAME_PROBLEM: Record<WallNameError["reason"], string> = {
+export const WALL_NAME_REFUSED: Record<WallNameError["reason"], string> = {
     empty: "Give the Wall a name.",
     tooLong: `A Wall name has at most ${WALL_NAME_MAX} characters.`,
     taken: "This Room has a Wall of that name already.",
@@ -29,34 +29,31 @@ export const WALL_NAME_PROBLEM: Record<WallNameError["reason"], string> = {
  * Why a pasted API Key was not kept: it was empty, Claude did not take it, or Models of the Room
  * kept changing while it was set.
  */
-export type ApiKeyProblem = ApiKeyError["reason"] | ProposeErrorKind | "versionConflict";
+export type ApiKeyNotKept = ApiKeyError["reason"] | ProposeError["kind"] | "versionConflict";
 
-export const API_KEY_PROBLEM: Record<ApiKeyProblem, string> = {
+export const API_KEY_NOT_KEPT: Record<ApiKeyNotKept, string> = {
     empty: "Paste an API Key.",
-    noApiKey: "Paste an API Key.",
     apiKeyRefused: "Claude refused this API Key. The old one stays.",
-    outOfCredit: "This API Key is out of credit. The old one stays.",
+    outOfCredit: "The organization behind this API Key can't pay for Claude right now. The old one stays.",
     claudeBusy:
         "Claude can't be reached right now, so the API Key was not checked. The old one stays. Try again in a moment.",
     statement: "Claude could not check this API Key. The old one stays.",
     versionConflict: "Someone changed a Model of this Room at the same moment. The old API Key stays. Try again.",
 };
 
-/**
- * A name or API Key the dialog refused: whose it was, what was typed, and why. A refused API Key
- * is never shown again: the full key never goes back to a browser (ADR 0004).
- */
+/** A name the dialog refused: whose it was, what was typed, and why. */
 export type RefusedName =
-    | { what: "room"; name: string; problem: RoomNameError["reason"] }
-    | { what: "wall"; wall: number; name: string; problem: WallNameError["reason"] }
-    | { what: "newWall"; name: string; problem: WallNameError["reason"] }
-    | { what: "apiKey"; problem: ApiKeyProblem };
+    | { what: "room"; name: string; reason: RoomNameError["reason"] }
+    | { what: "wall"; wall: number; name: string; reason: WallNameError["reason"] }
+    | { what: "newWall"; name: string; reason: WallNameError["reason"] };
 
 export interface RoomDialogProps {
     room: Room;
     /** The Room's Walls, in the order they stand. */
     walls: Wall[];
     refused?: RefusedName;
+    /** Why a pasted API Key was not kept. The key is never shown again: it never goes back to a browser (ADR 0004). */
+    notKept?: ApiKeyNotKept;
 }
 
 /** The Room's name as a button that opens the Room dialog, fetching its body fresh. */
@@ -140,7 +137,7 @@ export const RoomDialog = (props: RoomDialogProps) => (
 const SWAPS_BODY = { "hx-target": "#room-dialog-body", "hx-swap": "outerHTML" };
 
 /** The dialog's sections: Name, Invite, API Key and Walls. */
-export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
+export const RoomDialogBody = ({ room, walls, refused, notKept }: RoomDialogProps) => (
     <div id="room-dialog-body">
         <h2 id="room-dialog-title">Room</h2>
         <section>
@@ -152,7 +149,7 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
                 name={room.name}
                 maxlength={ROOM_NAME_MAX}
                 button="Rename"
-                refused={refused?.what === "room" ? { ...refused, text: ROOM_NAME_PROBLEM[refused.problem] } : null}
+                refused={refused?.what === "room" ? { ...refused, text: ROOM_NAME_REFUSED[refused.reason] } : null}
             />
         </section>
         <section>
@@ -164,7 +161,7 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
                 </button>
             </p>
         </section>
-        <ApiKeySection room={room} refused={refused?.what === "apiKey" ? API_KEY_PROBLEM[refused.problem] : null} />
+        <ApiKeySection room={room} notKept={notKept ? API_KEY_NOT_KEPT[notKept] : null} />
         <section>
             <h3>Walls</h3>
             <ul>
@@ -179,7 +176,7 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
                             button="Rename"
                             refused={
                                 refused?.what === "wall" && refused.wall === w.number
-                                    ? { ...refused, text: WALL_NAME_PROBLEM[refused.problem] }
+                                    ? { ...refused, text: WALL_NAME_REFUSED[refused.reason] }
                                     : null
                             }
                         />
@@ -193,7 +190,7 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
                 name=""
                 maxlength={WALL_NAME_MAX}
                 button="Add Wall"
-                refused={refused?.what === "newWall" ? { ...refused, text: WALL_NAME_PROBLEM[refused.problem] } : null}
+                refused={refused?.what === "newWall" ? { ...refused, text: WALL_NAME_REFUSED[refused.reason] } : null}
             />
         </section>
     </div>
@@ -203,7 +200,7 @@ export const RoomDialogBody = ({ room, walls, refused }: RoomDialogProps) => (
  * The Room's API Key: its hint or "No API Key", a field to paste a new one into, and Remove the API
  * Key. Any Modeler may replace or remove it (ADR 0004). The field never shows a key.
  */
-const ApiKeySection = ({ room, refused }: { room: Room; refused: string | null }) => (
+const ApiKeySection = ({ room, notKept }: { room: Room; notKept: string | null }) => (
     <section id="room-dialog-api-key-section">
         <h3>API Key</h3>
         <p>
@@ -223,13 +220,13 @@ const ApiKeySection = ({ room, refused }: { room: Room; refused: string | null }
                 autocomplete="off"
                 aria-label="API Key"
                 placeholder="Paste an API Key"
-                aria-invalid={refused ? "true" : undefined}
-                aria-describedby={refused ? `${API_KEY_FIELD}-problem` : undefined}
+                aria-invalid={notKept ? "true" : undefined}
+                aria-describedby={notKept ? `${API_KEY_FIELD}-not-kept` : undefined}
             />
             <button type="submit">Save</button>
-            {refused && (
-                <p id={`${API_KEY_FIELD}-problem`} class="error">
-                    {refused}
+            {notKept && (
+                <p id={`${API_KEY_FIELD}-not-kept`} class="error">
+                    {notKept}
                 </p>
             )}
         </form>
@@ -270,11 +267,11 @@ const NameForm = ({
             aria-label={label}
             placeholder={name ? undefined : label}
             aria-invalid={refused ? "true" : undefined}
-            aria-describedby={refused ? `${id}-problem` : undefined}
+            aria-describedby={refused ? `${id}-refused` : undefined}
         />
         <button type="submit">{button}</button>
         {refused && (
-            <p id={`${id}-problem`} class="error">
+            <p id={`${id}-refused`} class="error">
                 {refused.text}
             </p>
         )}

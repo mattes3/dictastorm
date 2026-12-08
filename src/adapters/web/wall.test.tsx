@@ -16,14 +16,14 @@ describe("the landing page", () => {
     });
 
     test("says why a name was not taken, and keeps what was typed", () => {
-        const html = String(<Landing name={"x".repeat(81)} problem="tooLong" />);
+        const html = String(<Landing name={"x".repeat(81)} reason="tooLong" />);
         expect(html).toContain("A Room name has at most 80 characters.");
         expect(html).toContain(`value="${"x".repeat(81)}"`);
-        expect(String(<Landing name=" " problem="empty" />)).toContain("Give the Room a name.");
+        expect(String(<Landing name=" " reason="empty" />)).toContain("Give the Room a name.");
     });
 
     test("escapes what was typed", () => {
-        expect(String(<Landing name={'"><script>'} problem="tooLong" />)).not.toContain("<script>");
+        expect(String(<Landing name={'"><script>'} reason="tooLong" />)).not.toContain("<script>");
     });
 });
 
@@ -163,17 +163,15 @@ describe("the Walls of a Room", () => {
                 wall={WALL}
                 walls={WALLS}
                 modelsOnWall={[]}
-                addWall={{ name: "ideas", problem: "taken" }}
+                addWall={{ name: "ideas", reason: "taken" }}
             />,
         );
         expect(html).toContain("This Room has a Wall of that name already.");
         expect(html).toContain('value="ideas"');
         expect(html).toMatch(/<details[^>]* open/);
         expect(wallHtml([])).not.toMatch(/<details[^>]* open/);
-        const refused = (problem: "empty" | "tooLong") =>
-            String(
-                <WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", problem }} />,
-            );
+        const refused = (reason: "empty" | "tooLong") =>
+            String(<WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", reason }} />);
         expect(refused("empty")).toContain("Give the Wall a name.");
         expect(refused("tooLong")).toContain("A Wall name has at most 80 characters.");
     });

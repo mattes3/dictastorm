@@ -189,7 +189,7 @@ export const Dictation = ({ base, modeler, oob = false }: { base: string; modele
     </div>
 );
 
-const NAME_PROBLEM: Record<ModelerNameError["reason"], string> = {
+const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
     empty: "Give yourself a name.",
     tooLong: `A name has at most ${MODELER_NAME_MAX} characters.`,
 };
@@ -203,12 +203,12 @@ export const NameField = ({
     base,
     text,
     name,
-    problem,
+    reason,
 }: {
     base: string;
     text: string;
     name: string;
-    problem: ModelerNameError["reason"] | null;
+    reason: ModelerNameError["reason"] | null;
 }) => (
     <form id="dictation" class="asking-name" hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML">
         <label for="modeler">
@@ -224,7 +224,7 @@ export const NameField = ({
             placeholder="Your name, then Enter"
         />
         <input type="hidden" name="text" value={text} />
-        {problem && <p class="error">{NAME_PROBLEM[problem]}</p>}
+        {reason && <p class="error">{NAME_REFUSED[reason]}</p>}
     </form>
 );
 

@@ -389,8 +389,8 @@ describe("the field", () => {
 });
 
 describe("the field asking for a name", () => {
-    const asking = (text: string, name: string, problem: "empty" | "tooLong" | null = null) =>
-        String(<NameField base={BASE} text={text} name={name} problem={problem} />);
+    const asking = (text: string, name: string, reason: "empty" | "tooLong" | null = null) =>
+        String(<NameField base={BASE} text={text} name={name} reason={reason} />);
 
     test("asks for the name in place of the Statement, and keeps the Statement to send with it", () => {
         const html = asking("a pizza <gets> ordered", "");

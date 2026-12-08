@@ -60,7 +60,7 @@ describe("the Room dialog", () => {
     });
 
     test("says why a Room name was refused, beside it, and keeps what was typed", () => {
-        const html = body({ refused: { what: "room", name: "  ", problem: "empty" } });
+        const html = body({ refused: { what: "room", name: "  ", reason: "empty" } });
         const form = formFor(html, `/rooms/${ROOM.id}/name`);
         expect(form).toContain("Give the Room a name.");
         expect(form).toContain('value="  "');
@@ -68,7 +68,7 @@ describe("the Room dialog", () => {
     });
 
     test("says why a Wall name was refused, beside that Wall, and keeps what was typed", () => {
-        const html = body({ refused: { what: "wall", wall: 3, name: "DEFAULT", problem: "taken" } });
+        const html = body({ refused: { what: "wall", wall: 3, name: "DEFAULT", reason: "taken" } });
         const ideas = formFor(html, `/rooms/${ROOM.id}/walls/3/name`);
         expect(ideas).toContain("This Room has a Wall of that name already.");
         expect(ideas).toContain('value="DEFAULT"');
@@ -76,7 +76,7 @@ describe("the Room dialog", () => {
     });
 
     test("says why a new Wall's name was refused", () => {
-        const html = body({ refused: { what: "newWall", name: "x".repeat(81), problem: "tooLong" } });
+        const html = body({ refused: { what: "newWall", name: "x".repeat(81), reason: "tooLong" } });
         expect(formFor(html, `/rooms/${ROOM.id}/walls`)).toContain("A Wall name has at most 80 characters.");
     });
 });
@@ -110,11 +110,18 @@ describe("the Room dialog's API Key section", () => {
     });
 
     test("says why a pasted key was refused, without ever showing the key", () => {
-        const html = body({ refused: { what: "apiKey", problem: "apiKeyRefused" } });
+        const html = body({ notKept: "apiKeyRefused" });
         const save = formFor(html, `/rooms/${ROOM.id}/api-key`);
         expect(save).toContain("Claude refused this API Key. The old one stays.");
         expect(save).toContain('aria-invalid="true"');
         expect(html).not.toContain(KEY);
+    });
+
+    test("says a pasted key's organization can't pay, as the Failure does", () => {
+        const save = formFor(body({ notKept: "outOfCredit" }), `/rooms/${ROOM.id}/api-key`);
+        expect(save).toContain(
+            "The organization behind this API Key can&#39;t pay for Claude right now. The old one stays.",
+        );
     });
 });
 

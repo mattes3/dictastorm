@@ -19,11 +19,11 @@ import { VIEWS, type View } from "../../domain/views";
 import { diagramHint } from "./page";
 import {
     ROOM_DIALOG_STYLE,
-    ROOM_NAME_PROBLEM,
+    ROOM_NAME_REFUSED,
     RoomButton,
     RoomDialog,
     RoomName,
-    WALL_NAME_PROBLEM,
+    WALL_NAME_REFUSED,
 } from "./room-dialog";
 import { hangBackUrl, modelsOnWallUrl, modelUrl, takeOffUrl, wallOrderUrl, wallsUrl, wallUrl } from "./urls";
 
@@ -46,7 +46,7 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
 );
 
 /** Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. */
-export const Landing = ({ name = "", problem }: { name?: string; problem?: RoomNameError["reason"] }) => (
+export const Landing = ({ name = "", reason }: { name?: string; reason?: RoomNameError["reason"] }) => (
     <Shell title="Dictastorm">
         <main class="narrow">
             <h1>Dictastorm</h1>
@@ -61,13 +61,13 @@ export const Landing = ({ name = "", problem }: { name?: string; problem?: RoomN
                     maxlength={ROOM_NAME_MAX}
                     autocomplete="off"
                     autofocus
-                    aria-invalid={problem ? "true" : undefined}
-                    aria-describedby={problem ? "room-name-problem" : undefined}
+                    aria-invalid={reason ? "true" : undefined}
+                    aria-describedby={reason ? "room-name-refused" : undefined}
                 />
                 <button type="submit">Start a Room</button>
-                {problem && (
-                    <p id="room-name-problem" class="error">
-                        {ROOM_NAME_PROBLEM[problem]}
+                {reason && (
+                    <p id="room-name-refused" class="error">
+                        {ROOM_NAME_REFUSED[reason]}
                     </p>
                 )}
             </form>
@@ -104,7 +104,7 @@ interface ModelsOnWallProps extends WallProps {
 /** A Wall name that was refused: what was typed, and why. */
 export interface RefusedWallName {
     name: string;
-    problem: WallNameError["reason"];
+    reason: WallNameError["reason"];
 }
 
 const wallRef = (room: Room, wall: Wall) => ({ room: room.id, wall: wall.number });
@@ -197,12 +197,12 @@ const AddWall = ({ room, wall, refused }: { room: Room; wall: Wall; refused?: Re
                 autocomplete="off"
                 aria-label="Wall name"
                 aria-invalid={refused ? "true" : undefined}
-                aria-describedby={refused ? "wall-name-problem" : undefined}
+                aria-describedby={refused ? "wall-name-refused" : undefined}
             />
             <button type="submit">Add Wall</button>
             {refused && (
-                <p id="wall-name-problem" class="error">
-                    {WALL_NAME_PROBLEM[refused.problem]}
+                <p id="wall-name-refused" class="error">
+                    {WALL_NAME_REFUSED[refused.reason]}
                 </p>
             )}
         </form>
