@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Room, Wall } from "../../domain/room";
-import { RoomButton, RoomDialog, RoomDialogBody } from "./room-dialog";
+import { RoomButton, RoomDialog, RoomDialogBody, RoomName } from "./room-dialog";
 
-const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 4, nextModel: 3 };
+const ROOM: Room = {
+    id: "AbCdEfGhIjKlMnOpQr-_09",
+    name: "Pizza <Shop>",
+    nextWall: 4,
+    nextModel: 3,
+    apiKeyHint: "sk-ant-api03-R2D…igAA",
+    apiKeyDeletedAt: null,
+};
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
     { number: 3, name: "Ideas &", position: 2, order: "newestFirst" },
@@ -72,6 +79,54 @@ describe("the Room dialog", () => {
     test("says why a new Wall's name was refused", () => {
         const html = body({ refused: { what: "newWall", name: "x".repeat(81), problem: "tooLong" } });
         expect(formFor(html, `/rooms/${ROOM.id}/walls`)).toContain("A Wall name has at most 80 characters.");
+    });
+});
+
+describe("the Room dialog's API Key section", () => {
+    const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
+    const NO_KEY: Room = { ...ROOM, apiKeyHint: null };
+
+    test("shows the API Key only as its hint, and offers to replace or remove it", () => {
+        const html = body();
+        expect(html).toContain("sk-ant-api03-R2D…igAA");
+        const save = formFor(html, `/rooms/${ROOM.id}/api-key`);
+        expect(save).toMatch(/<input [^>]*id="room-dialog-api-key"[^>]*name="apiKey"/);
+        expect(save).toContain(">Save</button>");
+        expect(formFor(html, `/rooms/${ROOM.id}/api-key/remove`)).toContain(">Remove the API Key</button>");
+    });
+
+    test("without an API Key says so, and offers nothing to remove", () => {
+        const html = body({ room: NO_KEY });
+        expect(html).toContain("No API Key");
+        expect(formFor(html, `/rooms/${ROOM.id}/api-key`)).toContain(">Save</button>");
+        expect(formFor(html, `/rooms/${ROOM.id}/api-key/remove`)).toBe("");
+    });
+
+    test("says in one line when the API Key was deleted after 30 days without use", () => {
+        const html = body({ room: { ...NO_KEY, apiKeyDeletedAt: new Date("2026-12-08T10:00:00Z") } });
+        expect(html).toContain("The API Key was deleted after 30 days without use.");
+        expect(body({ room: NO_KEY })).not.toContain("deleted");
+    });
+
+    test("says why a pasted key was refused, without ever showing the key", () => {
+        const html = body({ refused: { what: "apiKey", problem: "apiKeyRefused" } });
+        const save = formFor(html, `/rooms/${ROOM.id}/api-key`);
+        expect(save).toContain("Claude refused this API Key. The old one stays.");
+        expect(save).toContain('aria-invalid="true"');
+        expect(html).not.toContain(KEY);
+    });
+});
+
+describe("the Room's name", () => {
+    test("with an API Key is the button alone", () => {
+        expect(String(<RoomName room={ROOM} />)).toBe(String(<RoomButton room={ROOM} />));
+    });
+
+    test("without an API Key has a badge that says so and opens the Room dialog at the API Key", () => {
+        const html = String(<RoomName room={{ ...ROOM, apiKeyHint: null }} />);
+        expect(html).toMatch(/<button type="button" class="no-api-key"[^>]* data-open-room[^>]* data-open-api-key/);
+        expect(html).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+        expect(html).toContain(">No API Key</button>");
     });
 });
 

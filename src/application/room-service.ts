@@ -1,6 +1,7 @@
 // The application service for Rooms: create and rename a Room, read it and its Walls, read what
 // hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
-// a Model off its Wall and hang it back, and move `state.json` into First Room Ever (ADR 0007).
+// a Model off its Wall and hang it back, set and remove the Room's API Key, delete API Keys unused
+// for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import {
@@ -15,6 +16,9 @@ import {
     type WallRef,
 } from "../domain/repositories";
 import {
+    type ApiKeyError,
+    apiKeyHint,
+    apiKeyUnusedSince,
     FIRST_ROOM_EVER,
     FIRST_WALL,
     type Hanging,
@@ -22,6 +26,7 @@ import {
     inWallOrder,
     newRoom,
     newWall,
+    pastedApiKey,
     type Room,
     type RoomNameError,
     roomName,
@@ -35,7 +40,7 @@ import {
 import { emptyState, hasWork } from "../domain/state";
 import { type StateFile, stateFromFile } from "../domain/state-file";
 import { VIEWS, type View } from "../domain/views";
-import type { Transactions } from "./ports";
+import type { ChangeProposer, ProposeError, Transactions } from "./ports";
 
 /** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
 export interface ModelOnWall extends StoredModelOnWall {
@@ -52,13 +57,15 @@ export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
-    /** The time a Model is taken off its Wall. */
+    /** The time a Model is taken off its Wall, or an API Key is pasted. */
     now?: () => Date;
+    /** Checks a pasted API Key before it is kept. */
+    changeProposer: Pick<ChangeProposer, "checkApiKey">;
 }
 
 export type RoomService = ReturnType<typeof roomService>;
 
-export function roomService({ transactions, newRoomId, now = () => new Date() }: RoomServiceDeps) {
+export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
      * itself, its version and its drawings stay as they were.
@@ -73,6 +80,10 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                     return { room: ref.room, wall: hanging.wall };
                 }),
         );
+    }
+
+    function read(id: string): AsyncResult<Room, NotFound> {
+        return transactions.read(({ rooms }) => rooms.find(id).andThen((room) => room.toResult(NOT_FOUND)));
     }
 
     return {
@@ -110,8 +121,54 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                 );
         },
 
-        read(id: string): AsyncResult<Room, NotFound> {
-            return transactions.read(({ rooms }) => rooms.find(id).andThen((room) => room.toResult(NOT_FOUND)));
+        read,
+
+        /**
+         * Sets the Room's API Key, once Claude has taken it. A key that is refused leaves the old
+         * one. Pasting the key is its first use. Any Modeler may set it (ADR 0004).
+         */
+        setApiKey(id: string, raw: string): AsyncResult<Room, NotFound | ApiKeyError | ProposeError> {
+            return pastedApiKey(raw)
+                .toAsyncResult()
+                .andThen((key) => read(id).map(() => key))
+                .andThen((key) => changeProposer.checkApiKey(key).map(() => key))
+                .andThen((key) =>
+                    transactions.run(({ rooms, apiKeys }) =>
+                        rooms
+                            .find(id)
+                            .andThen((found) => found.toResult(NOT_FOUND))
+                            .map(async (room): Promise<Room> => {
+                                const hint = apiKeyHint(key);
+                                await apiKeys.set(id, { key, hint }, now());
+                                return { ...room, apiKeyHint: hint, apiKeyDeletedAt: null };
+                            }),
+                    ),
+                );
+        },
+
+        /** Removes the Room's API Key. Any Modeler may remove it (ADR 0004). */
+        removeApiKey(id: string): AsyncResult<Room, NotFound> {
+            return transactions.run(({ rooms, apiKeys }) =>
+                rooms
+                    .find(id)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .map(async (room): Promise<Room> => {
+                        await apiKeys.remove(id);
+                        return { ...room, apiKeyHint: null, apiKeyDeletedAt: null };
+                    }),
+            );
+        },
+
+        /**
+         * Deletes every API Key unused for 30 days at `now`, and records when, so that the Room
+         * dialog can say so (#24). Gives the Rooms whose key it deleted.
+         */
+        deleteUnusedApiKeys(at: Date): AsyncResult<string[], never> {
+            return transactions.run(({ apiKeys }) =>
+                Ok(apiKeyUnusedSince(at))
+                    .toAsyncResult()
+                    .map((unusedSince) => apiKeys.deleteUnused(unusedSince, at)),
+            );
         },
 
         /** The Wall and the Room it is in. */

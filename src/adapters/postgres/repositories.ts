@@ -5,6 +5,7 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { Model } from "../../domain/model";
 import type {
+    ApiKeyRepository,
     Drawing,
     DrawingRepository,
     ModelRef,
@@ -212,14 +213,12 @@ export function roomRepository(sql: SQL): RoomRepository {
 
     return {
         find(id) {
-            const rows: Promise<{ id: string; name: string; next_wall: number; next_model: number }[]> = sql`
-                SELECT id, name, next_wall, next_model FROM rooms WHERE id = ${id}`;
-            return first(rows, (row) => ({
-                id: row.id,
-                name: row.name,
-                nextWall: row.next_wall,
-                nextModel: row.next_model,
-            }));
+            // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
+            const rows: Promise<Room[]> = sql`
+                SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
+                       api_key_hint AS "apiKeyHint", api_key_deleted_at AS "apiKeyDeletedAt"
+                FROM rooms WHERE id = ${id}`;
+            return first(rows, (row) => ({ ...row }));
         },
 
         findWall(ref) {
@@ -293,6 +292,41 @@ export function roomRepository(sql: SQL): RoomRepository {
                 RETURNING next_model - 1 AS number`;
             if (!row) throw new Error(`Room ${room} vanished while handing out a Model number`);
             return row.number;
+        },
+    };
+}
+
+export function apiKeyRepository(sql: SQL): ApiKeyRepository {
+    return {
+        find(room) {
+            const rows: Promise<{ api_key: string }[]> = sql`SELECT api_key FROM api_keys WHERE room = ${room}`;
+            return first(rows, (row) => row.api_key);
+        },
+
+        async set(room, { key, hint }, at) {
+            await sql`
+                INSERT INTO api_keys (room, api_key, last_used_at) VALUES (${room}, ${key}, ${at})
+                ON CONFLICT (room) DO UPDATE SET api_key = excluded.api_key, last_used_at = excluded.last_used_at`;
+            await sql`UPDATE rooms SET api_key_hint = ${hint}, api_key_deleted_at = NULL WHERE id = ${room}`;
+        },
+
+        async remove(room) {
+            await sql`DELETE FROM api_keys WHERE room = ${room}`;
+            await sql`UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = NULL WHERE id = ${room}`;
+        },
+
+        async markUsed(room, at) {
+            // Two requests may end out of order: the later use stays.
+            await sql`UPDATE api_keys SET last_used_at = greatest(last_used_at, ${at}) WHERE room = ${room}`;
+        },
+
+        async deleteUnused(unusedSince, at) {
+            const rows: { room: string }[] = await sql`
+                WITH deleted AS (DELETE FROM api_keys WHERE last_used_at < ${unusedSince} RETURNING room)
+                UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = ${at}
+                FROM deleted WHERE rooms.id = deleted.room
+                RETURNING rooms.id AS room`;
+            return rows.map((r) => r.room).sort();
         },
     };
 }

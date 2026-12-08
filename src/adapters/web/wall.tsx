@@ -17,7 +17,14 @@ import {
 } from "../../domain/room";
 import { VIEWS, type View } from "../../domain/views";
 import { diagramHint } from "./page";
-import { ROOM_DIALOG_STYLE, ROOM_NAME_PROBLEM, RoomButton, RoomDialog, WALL_NAME_PROBLEM } from "./room-dialog";
+import {
+    ROOM_DIALOG_STYLE,
+    ROOM_NAME_PROBLEM,
+    RoomButton,
+    RoomDialog,
+    RoomName,
+    WALL_NAME_PROBLEM,
+} from "./room-dialog";
 import { hangBackUrl, modelsOnWallUrl, modelUrl, takeOffUrl, wallOrderUrl, wallsUrl, wallUrl } from "./urls";
 
 /** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
@@ -149,10 +156,10 @@ export const WallPage = ({ addWall, ...props }: WallProps & { addWall?: RefusedW
     );
 };
 
-/** The Room's name, which opens the Room dialog. */
+/** The Room's name, which opens the Room dialog, with the badge when the Room has no API Key. */
 const RoomHeading = ({ room, oob = false }: { room: Room; oob?: boolean }) => (
     <h1 id="room-heading" hx-swap-oob={oob ? "true" : undefined}>
-        <RoomButton room={room} />
+        <RoomName room={room} />
     </h1>
 );
 
@@ -226,7 +233,8 @@ export const WallUpdate = (props: ModelsOnWallProps) => (
 );
 
 /**
- * What the Wall shows, as a short string that changes whenever any of it does: the Room's name; each Model's
+ * What the Wall shows, as a short string that changes whenever any of it does: the Room's name and
+ * whether it has an API Key; each Model's
  * number, version, Title and Statement count, and its drawings, in the order they hang; the Wall's
  * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
  */
@@ -240,7 +248,8 @@ export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = []
     ]);
     const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
     const listedTakenOff = takenOff.map((m) => [m.number, m.title]);
-    return Bun.hash(JSON.stringify([room.name, shown, wall.order, tabs, listedTakenOff])).toString(36);
+    const hasApiKey = room.apiKeyHint !== null;
+    return Bun.hash(JSON.stringify([room.name, hasApiKey, shown, wall.order, tabs, listedTakenOff])).toString(36);
 }
 
 /**

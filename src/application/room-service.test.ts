@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { None, Ok } from "ts-results-es";
+import { Err, None, Ok } from "ts-results-es";
 import { applyChanges, emptyModel } from "../domain/model";
 import { emptyState, fail, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
@@ -9,18 +9,27 @@ import { roomService } from "./room-service";
 const ROOM_ID = "AbCdEfGhIjKlMnOpQr-_09";
 const WALL = { room: ROOM_ID, wall: 1 };
 
-function setUp() {
+function setUp(proposer = fakeChangeProposer([])) {
     const db = fakeDatabase();
     let minutes = 0;
     /** Each call is one minute later than the one before. */
     const now = () => new Date(Date.UTC(2026, 11, 8, 10, minutes++));
-    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM_ID, now });
-    return { db, rooms };
+    const rooms = roomService({
+        transactions: db.transactions,
+        newRoomId: () => ROOM_ID,
+        now,
+        changeProposer: proposer.proposer,
+    });
+    return { db, rooms, proposer };
 }
 
 /** The numbers of the Models hanging on Wall 1, as the Wall shows them. */
 async function hangingOnWall(db: ReturnType<typeof fakeDatabase>) {
-    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM_ID });
+    const rooms = roomService({
+        transactions: db.transactions,
+        newRoomId: () => ROOM_ID,
+        changeProposer: fakeChangeProposer([]).proposer,
+    });
     return (await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap().map((m) => m.number);
 }
 
@@ -102,7 +111,14 @@ describe("finding a Wall", () => {
         const { rooms } = setUp();
         await rooms.create("Pizza Shop");
         expect((await rooms.wall({ room: ROOM_ID, wall: 1 })).unwrap()).toEqual({
-            room: { id: ROOM_ID, name: "Pizza Shop", nextWall: 2, nextModel: 1 },
+            room: {
+                id: ROOM_ID,
+                name: "Pizza Shop",
+                nextWall: 2,
+                nextModel: 1,
+                apiKeyHint: null,
+                apiKeyDeletedAt: null,
+            },
             wall: { number: 1, name: "default", position: 1, order: "alphabetic" },
         });
         expect((await rooms.wall({ room: ROOM_ID, wall: 2 })).unwrapErr()).toEqual({ kind: "notFound" });
@@ -310,6 +326,7 @@ describe("the Models on a Wall", () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
         const ref = (await rooms.newModel(WALL)).unwrap();
+        await rooms.setApiKey(ROOM_ID, KEY);
         const models = modelService({
             transactions: db.transactions,
             changeProposer: fakeChangeProposer([
@@ -321,7 +338,6 @@ describe("the Models on a Wall", () => {
             ]).proposer,
             diagramRenderer: fakeDiagramRenderer(),
             newStatementId: () => "s",
-            hostApiKey: "sk-host",
         });
         await models.dictate(ref, "a pizza gets ordered", "Ann");
         await models.processModel(ref);
@@ -386,7 +402,11 @@ describe("moving state.json into First Room Ever", () => {
     test("a second time changes nothing and gives the Room it was moved into", async () => {
         const db = fakeDatabase();
         let made = 0;
-        const rooms = roomService({ transactions: db.transactions, newRoomId: () => `room${++made}` });
+        const rooms = roomService({
+            transactions: db.transactions,
+            newRoomId: () => `room${++made}`,
+            changeProposer: fakeChangeProposer([]).proposer,
+        });
         await rooms.importFirstRoom({ model: PIZZA_SHOP, statements: [done] });
 
         const again = await rooms.importFirstRoom({ model: emptyModel(), statements: [] });
@@ -395,5 +415,96 @@ describe("moving state.json into First Room Ever", () => {
         expect(db.room("room2")).toBeUndefined();
         expect(db.model({ room: "room1", model: 1 })?.state.model).toEqual(PIZZA_SHOP);
         expect(db.fired).toHaveLength(1);
+    });
+});
+
+const KEY = `sk-ant-api03-R2D${"x".repeat(84)}igAA`;
+const OTHER_KEY = `sk-ant-api03-Zz9${"y".repeat(84)}k0Ok`;
+const REFUSED = { kind: "apiKeyRefused", message: "Claude: the API Key was refused" } as const;
+
+describe("setting the API Key", () => {
+    test("checks it with Claude, keeps it, and shows only its hint; pasting it is its first use", async () => {
+        const { db, rooms, proposer } = setUp();
+        await rooms.create("Pizza Shop");
+        const room = (await rooms.setApiKey(ROOM_ID, `  ${KEY}\n`)).unwrap();
+        expect(proposer.checked).toEqual([KEY]);
+        expect(room.apiKeyHint).toBe("sk-ant-api03-R2D…igAA");
+        expect((await rooms.read(ROOM_ID)).unwrap().apiKeyHint).toBe("sk-ant-api03-R2D…igAA");
+        expect(db.apiKey(ROOM_ID)).toEqual({ key: KEY, lastUsedAt: new Date(Date.UTC(2026, 11, 8, 10, 0)) });
+    });
+
+    test("a key Claude refuses is not kept, and the old key stays", async () => {
+        const { db, rooms, proposer } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.setApiKey(ROOM_ID, KEY);
+        proposer.answerChecks(Err(REFUSED));
+        expect((await rooms.setApiKey(ROOM_ID, OTHER_KEY)).unwrapErr()).toEqual(REFUSED);
+        expect(db.apiKey(ROOM_ID)?.key).toBe(KEY);
+        expect((await rooms.read(ROOM_ID)).unwrap().apiKeyHint).toBe("sk-ant-api03-R2D…igAA");
+    });
+
+    test("an empty paste is refused without asking Claude", async () => {
+        const { rooms, proposer } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.setApiKey(ROOM_ID, " \n")).unwrapErr()).toEqual({ kind: "invalidApiKey", reason: "empty" });
+        expect(proposer.checked).toEqual([]);
+    });
+
+    test("of an unknown Room is not found, without asking Claude", async () => {
+        const { rooms, proposer } = setUp();
+        expect((await rooms.setApiKey(ROOM_ID, KEY)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect(proposer.checked).toEqual([]);
+    });
+});
+
+describe("removing the API Key", () => {
+    test("forgets the key and its hint", async () => {
+        const { db, rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.setApiKey(ROOM_ID, KEY);
+        expect((await rooms.removeApiKey(ROOM_ID)).unwrap().apiKeyHint).toBeNull();
+        expect(db.apiKey(ROOM_ID)).toBeUndefined();
+        expect((await rooms.read(ROOM_ID)).unwrap()).toMatchObject({ apiKeyHint: null, apiKeyDeletedAt: null });
+    });
+
+    test("of an unknown Room is not found", async () => {
+        const { rooms } = setUp();
+        expect((await rooms.removeApiKey(ROOM_ID)).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+describe("deleting API Keys unused for 30 days", () => {
+    // setUp's clock: the key is pasted, and so last used, at 10:00 on 8 December 2026.
+    const pasted = Date.UTC(2026, 11, 8, 10, 0);
+    const days30 = 30 * 24 * 60 * 60 * 1000;
+
+    test("keeps a key used a moment less than 30 days ago", async () => {
+        const { db, rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.setApiKey(ROOM_ID, KEY);
+        expect((await rooms.deleteUnusedApiKeys(new Date(pasted + days30 - 1000))).unwrap()).toEqual([]);
+        expect(db.apiKey(ROOM_ID)?.key).toBe(KEY);
+    });
+
+    test("deletes a key unused for a moment more than 30 days, and records when", async () => {
+        const { db, rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.setApiKey(ROOM_ID, KEY);
+        const now = new Date(pasted + days30 + 1000);
+        expect((await rooms.deleteUnusedApiKeys(now)).unwrap()).toEqual([ROOM_ID]);
+        expect(db.apiKey(ROOM_ID)).toBeUndefined();
+        expect((await rooms.read(ROOM_ID)).unwrap()).toMatchObject({ apiKeyHint: null, apiKeyDeletedAt: now });
+    });
+
+    test("a new key pasted after that forgets that the old one was deleted", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.deleteUnusedApiKeys(new Date(pasted + 2 * days30));
+        await rooms.setApiKey(ROOM_ID, OTHER_KEY);
+        expect((await rooms.read(ROOM_ID)).unwrap()).toMatchObject({
+            apiKeyHint: "sk-ant-api03-Zz9…k0Ok",
+            apiKeyDeletedAt: null,
+        });
     });
 });

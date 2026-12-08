@@ -19,7 +19,7 @@ import {
     type Statement,
 } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
-import { ROOM_DIALOG_STYLE, RoomButton, RoomDialog } from "./room-dialog";
+import { ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 
 export type { View } from "../../domain/views";
 
@@ -122,7 +122,7 @@ export const Page = ({
  */
 const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
     <p id="where" hx-swap-oob={oob ? "true" : undefined}>
-        <a href={wall.url}>← {wall.name}</a> in <RoomButton room={room} />
+        <a href={wall.url}>← {wall.name}</a> in <RoomName room={room} />
     </p>
 );
 

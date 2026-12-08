@@ -3,6 +3,7 @@
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type {
+    ApiKeyRepository,
     Drawing,
     DrawingRepository,
     ModelRef,
@@ -30,8 +31,16 @@ interface Data {
     walls: Map<string, Wall>;
     models: Map<string, StoredModel & Hanging>;
     drawings: Map<string, Drawing>;
+    /** Each Room's API Key, kept apart from the Room, as in Postgres. */
+    apiKeys: Map<string, StoredApiKey>;
     /** The Room `state.json` was moved into, if it was. */
     stateFileMovedTo: string | null;
+}
+
+/** A Room's API Key and when it was last used. */
+export interface StoredApiKey {
+    key: string;
+    lastUsedAt: Date;
 }
 
 export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
@@ -43,6 +52,7 @@ const copy = (data: Data): Data => ({
     walls: new Map(data.walls),
     models: new Map(data.models),
     drawings: new Map(data.drawings),
+    apiKeys: new Map(data.apiKeys),
     stateFileMovedTo: data.stateFileMovedTo,
 });
 
@@ -70,6 +80,7 @@ export function fakeDatabase() {
         walls: new Map(),
         models: new Map(),
         drawings: new Map(),
+        apiKeys: new Map(),
         stateFileMovedTo: null,
     };
     /** Events published by committed transactions, in order. */
@@ -198,6 +209,38 @@ export function fakeDatabase() {
         },
     });
 
+    const apiKeysOf = (d: Data): ApiKeyRepository => {
+        const setRoom = (id: string, change: Partial<Room>) => {
+            const room = d.rooms.get(id);
+            if (room) d.rooms.set(id, { ...room, ...change });
+        };
+        return {
+            find: (room) => found(d.apiKeys.get(room)?.key),
+            async set(room, { key, hint }, at) {
+                d.apiKeys.set(room, { key, lastUsedAt: at });
+                setRoom(room, { apiKeyHint: hint, apiKeyDeletedAt: null });
+            },
+            async remove(room) {
+                d.apiKeys.delete(room);
+                setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: null });
+            },
+            async markUsed(room, at) {
+                const stored = d.apiKeys.get(room);
+                if (stored) d.apiKeys.set(room, { ...stored, lastUsedAt: at });
+            },
+            async deleteUnused(unusedSince, at) {
+                const unused = [...d.apiKeys.entries()]
+                    .filter(([, stored]) => stored.lastUsedAt < unusedSince)
+                    .map(([room]) => room);
+                for (const room of unused) {
+                    d.apiKeys.delete(room);
+                    setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: at });
+                }
+                return unused;
+            },
+        };
+    };
+
     const transactions: Transactions = {
         run(work) {
             const draft = copy(data);
@@ -214,13 +257,17 @@ export function fakeDatabase() {
                 fireModelChanged: record("fireModelChanged"),
             };
             // Only an `Ok` commits: the draft replaces the data and the events are published.
-            return work({ models: modelsOf(draft), rooms: roomsOf(draft), drawings: drawingsOf(draft), eventBus }).map(
-                (value) => {
-                    data = draft;
-                    fired.push(...events);
-                    return value;
-                },
-            );
+            return work({
+                models: modelsOf(draft),
+                rooms: roomsOf(draft),
+                drawings: drawingsOf(draft),
+                apiKeys: apiKeysOf(draft),
+                eventBus,
+            }).map((value) => {
+                data = draft;
+                fired.push(...events);
+                return value;
+            });
         },
         read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data), drawings: drawingsOf(data) }),
     };
@@ -240,12 +287,20 @@ export function fakeDatabase() {
         },
         model: (ref: ModelRef) => data.models.get(key(ref)),
         room: (id: string) => data.rooms.get(id),
+        /** The Room's API Key as kept, which no page ever reads. */
+        apiKey: (room: string) => data.apiKeys.get(room),
     };
 }
 
-/** A ChangeProposer that answers from a script, one answer per call, and remembers the calls. */
+/**
+ * A ChangeProposer that answers from a script, one answer per call, and remembers the calls. It
+ * takes every API Key, until told to answer its checks otherwise.
+ */
 export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
     const calls: { apiKey: string; input: ProposeInput }[] = [];
+    /** The API Keys checked, in order. */
+    const checked: string[] = [];
+    let check: Result<void, ProposeError> = Ok.EMPTY;
     const proposer: ChangeProposer = {
         propose(apiKey, input) {
             calls.push({ apiKey, input });
@@ -253,8 +308,20 @@ export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
             if (!next) throw new Error("the fake ChangeProposer has no answer left");
             return next.toAsyncResult();
         },
+        checkApiKey(apiKey) {
+            checked.push(apiKey);
+            return check.toAsyncResult();
+        },
     };
-    return { proposer, calls };
+    return {
+        proposer,
+        calls,
+        checked,
+        /** Answers every later check of an API Key with `answer`. */
+        answerChecks(answer: Result<void, ProposeError>) {
+            check = answer;
+        },
+    };
 }
 
 /** A DiagramRenderer that draws everything, unless told to fail. */

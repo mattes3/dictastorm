@@ -390,6 +390,36 @@ export function webApp({ models, rooms }: WebDeps) {
                     return renamed.error satisfies never;
             }
         })
+        // Sets the Room's API Key from the Room dialog, once Claude has taken it, and answers with
+        // the dialog's body. Neither the answer nor a log line ever holds the key (ADR 0004).
+        .post("/api-key", async (c) => {
+            const id = c.req.param("room") ?? "";
+            if (!isRoomId(id)) return notFound(c);
+            const set = await rooms.setApiKey(id, textOf((await c.req.formData()).get("apiKey")));
+            if (set.isOk()) return answerFromRoomDialog(c, id, { changed: true });
+            switch (set.error.kind) {
+                case "notFound":
+                    return notFoundFor(c, set.error);
+                case "invalidApiKey":
+                    return answerFromRoomDialog(c, id, { refused: { what: "apiKey", problem: set.error.reason } });
+                case "noApiKey":
+                case "apiKeyRefused":
+                case "outOfCredit":
+                case "claudeBusy":
+                case "statement":
+                    return answerFromRoomDialog(c, id, { refused: { what: "apiKey", problem: set.error.kind } });
+                default:
+                    return set.error satisfies never;
+            }
+        })
+        // Removes the Room's API Key from the Room dialog, and answers with the dialog's body.
+        .post("/api-key/remove", async (c) => {
+            const id = c.req.param("room") ?? "";
+            if (!isRoomId(id)) return notFound(c);
+            const removed = await rooms.removeApiKey(id);
+            if (removed.isErr()) return notFoundFor(c, removed.error);
+            return answerFromRoomDialog(c, id, { changed: true });
+        })
         // A Room's link opens its first Wall, which every Room has.
         .get("/", async (c) => {
             const id = c.req.param("room") ?? "";

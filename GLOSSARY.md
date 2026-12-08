@@ -31,7 +31,7 @@ Puts a Model that was taken off back on its Wall, where it hung before. The "Tak
 _Avoid_: Restore, undelete, unarchive, put back
 
 **API Key**:
-The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it.
+The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it. Pages show only its hint, as the Claude Console does. Unused for 30 days, it is deleted.
 _Avoid_: Token, credential, secret, host key
 
 **Modeler**:

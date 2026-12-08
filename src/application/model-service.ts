@@ -49,15 +49,18 @@ type Outcome = (state: S.State) => S.State;
 /** How often a change is read and decided again after another write came first. */
 const ATTEMPTS = 3;
 
-const NO_API_KEY: ProposeError = { kind: "noApiKey", message: "Dictastorm has no API Key to ask Claude with." };
+const NO_API_KEY: ProposeError = {
+    kind: "noApiKey",
+    message: "This Room has no API Key. Paste one, and this Model goes on by itself.",
+};
 
 export interface ModelServiceDeps {
     transactions: Transactions;
     changeProposer: ChangeProposer;
     diagramRenderer: DiagramRenderer;
     newStatementId: () => string;
-    /** Interim: the host's API Key, until each Room brings its own. */
-    hostApiKey: string | null;
+    /** The time a request to Claude uses the Room's API Key. */
+    now?: () => Date;
 }
 
 export type ModelService = ReturnType<typeof modelService>;
@@ -67,7 +70,7 @@ export function modelService({
     changeProposer,
     diagramRenderer,
     newStatementId,
-    hostApiKey,
+    now = () => new Date(),
 }: ModelServiceDeps) {
     /**
      * Loads the Model, applies `decide` and saves it with a version check, then `fire`s with the
@@ -101,15 +104,36 @@ export function modelService({
             );
     }
 
-    /** Asks Claude for the changes; the one retry passes the rejected changes and why. */
+    /**
+     * The Room's API Key as set now, noted as used: every request to Claude made with it counts,
+     * whether it succeeds or fails. Without one, the Statement fails at once (ADR 0004).
+     */
+    function useApiKey(room: string): AsyncResult<string, ProposeError> {
+        return transactions.run(({ apiKeys }) =>
+            apiKeys
+                .find(room)
+                .andThen((found) => found.toResult(NO_API_KEY))
+                .map(async (key) => {
+                    await apiKeys.markUsed(room, now());
+                    return key;
+                }),
+        );
+    }
+
+    /**
+     * Asks Claude for the changes, with the Room's API Key as set at this moment; the one retry
+     * passes the rejected changes and why.
+     */
     function ask(
+        room: string,
         model: Model,
         earlierStatements: string[],
         statement: string,
         rejected?: { changes: unknown; error: string },
     ): AsyncResult<Proposal, ProposeError> {
-        if (!hostApiKey) return Err(NO_API_KEY).toAsyncResult();
-        return changeProposer.propose(hostApiKey, { model, earlierStatements, statement, rejected });
+        return useApiKey(room).andThen((apiKey) =>
+            changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }),
+        );
     }
 
     /**
@@ -117,15 +141,16 @@ export function modelService({
      * Then draws the new Model, so a PlantUML failure fails the Statement.
      */
     function proposeAndDraw(
+        room: string,
         model: Model,
         earlierStatements: string[],
         statement: string,
     ): AsyncResult<Applied, StatementError> {
-        return ask(model, earlierStatements, statement)
+        return ask(room, model, earlierStatements, statement)
             .andThen((proposal) =>
                 new AsyncResult(apply(model, proposal)).orElse((invalid) => {
                     console.warn(`Change list rejected, asking again: ${invalid.reason}`);
-                    return ask(model, earlierStatements, statement, {
+                    return ask(room, model, earlierStatements, statement, {
                         changes: proposal.changes,
                         error: invalid.reason,
                     }).andThen((second) => apply(model, second));
@@ -160,7 +185,7 @@ export function modelService({
         // A Statement is processed only when none is, so the one `processing` is the one claimed.
         const statement = state.statements.find((s) => s.status === "processing");
         if (!statement) return Ok.EMPTY.toAsyncResult();
-        return proposeAndDraw(state.model, S.processedStatements(state), statement.text)
+        return proposeAndDraw(ref.room, state.model, S.processedStatements(state), statement.text)
             .map(
                 (done): Outcome =>
                     (s) =>

@@ -62,7 +62,8 @@ Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, re
 web adapter ──▶ ModelService.dictate
                   run { load Model, state.submit, save (version check), EventBus.fireStatementDictated }
 pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loops while a Statement waits)
-                  run { load, requeueInterrupted, startProcessing, save; read the API Key }
+                  run { load, requeueInterrupted, startProcessing, save }
+                  run { read the Room's API Key as set now, note its use }   (before each request)
                   ChangeProposer:  Model + Statements ──▶ Claude ──▶ change list + summary
                   model:           validate and apply the changes (one retry with the error)
                   generator:       Model ──▶ .puml (same output for the same Model, every time)
@@ -148,7 +149,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 ### Application: `src/application/`
 
 - `ModelService`: dictate, retry, remove, Undo, read for the page and Download, `processModel(room, model)` and `drawModel(room, model)`.
-- `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
+- `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`, which counts tokens and costs nothing) and remove it, `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
@@ -157,17 +158,17 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 
 An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its event included, and the service reads and decides again, up to 3 times.
 
-A Statement that fails keeps the kind of its failure. Setting a new API Key retries, in every Model of the Room, the first failed Statement whose kind is `noApiKey`, `apiKeyRefused` or `outOfCredit`. `processModel` fails a Statement with `noApiKey` itself, without calling Claude, when the Room has no API Key.
+A Statement that fails keeps the kind of its failure. Setting a new API Key retries, in every Model of the Room, the first failed Statement whose kind is `noApiKey`, `apiKeyRefused` or `outOfCredit`. `processModel` fails a Statement with `noApiKey` itself, without calling Claude, when the Room has no API Key. It reads the key set at the moment it asks Claude, and every request made with it counts as a use, whether it succeeds or fails. Pasting a key counts as its first use.
 
 ### Adapters: `src/adapters/`
 
-- `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Repositories assume a transaction is open. They never open one and never publish.
+- `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Only `ApiKeyRepository` reads `api_keys`; it also writes the hint and when a key was deleted into `rooms`. Repositories assume a transaction is open. They never open one and never publish.
 - `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`. pg-boss shares the `Bun.sql` pool through `fromBunSql` and migrates its own schema. "process Model" is subscribed to `statementDictated`, `statementRetried` and `statementRemoved`, with heartbeats every 30 s, expiry after 30 min, and NOTIFY to wake the workers. A job that waited while another ran for its Model gets no NOTIFY, so polling finds it within 5 s.
-- `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
+- `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key given explicitly, so that the SDK never reads the host's `ANTHROPIC_API_KEY` ([ADR 0004](../adr/0004-each-room-brings-its-own-api-key-kept-on-the-server.md)). `checkApiKey` counts the tokens of one word on the model.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
 - `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link.
 
-Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), and the Room operations beyond create, renaming, adding and renaming a Wall, setting its order, New, taking a Model off its Wall and hanging it back, and moving `state.json`. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`.
+Not built yet: a failure's kind kept on the Statement, and retrying the key failures when a new API Key is set (#44).
 
 - `web/`: the web adapter.
     - Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
@@ -180,7 +181,8 @@ Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, 
     - `POST …/walls/:wall/order` sets the Wall's order. `POST …/models/:model/take-off` takes a Model off its Wall, and `…/hang-back` hangs it back. Each answers like the poll.
     - `wall.client.js`, served as `/wall.js`, keeps the "Taken off" list open across swaps in the browser that opened it.
     - The Room dialog: the Room's name, and Room… on the Wall page, open it, and `GET /rooms/:room/dialog` brings its body fresh. `POST /rooms/:room/name` renames the Room, `POST …/walls/:wall/name` renames a Wall, and `POST /rooms/:room/walls` from htmx adds a Wall there. Each answers with the dialog's body, a refused name with its message and a 400. A change sends `HX-Trigger: roomChanged` on `<body>`, so the page polls at once. The Wall's fingerprint holds the Room's name, and the Model page's poll brings the line above the field out of band, so every page of the Room shows a new name on its next poll. Names are never part of a URL.
-    - `room.client.js`, served as `/room.js` on both pages, opens the Room dialog and copies the invite link, the Room's absolute URL.
+    - The Room dialog's API Key section shows the key's hint, or "No API Key", and says in one line when the key was deleted after 30 days without use. `POST /rooms/:room/api-key` sets the key once Claude took it, and `POST /rooms/:room/api-key/remove` removes it. Each answers with the dialog's body, a refused key with why and a 400, never with the key. Without an API Key, a red "No API Key" badge stands next to the Room's name on both pages. The Wall's fingerprint holds whether the Room has a key, so the badge comes and goes with the next poll.
+    - `room.client.js`, served as `/room.js` on both pages, opens the Room dialog, puts the cursor into the API Key's field when the badge opened it, and copies the invite link, the Room's absolute URL.
     - `/rooms/:room/models/:model/views/<view>.svg?v=<version>` serves a stored SVG. It is cached for good when `v` is the drawing's version. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
 
 ## Errors
@@ -202,4 +204,4 @@ Dictastorm's own design and the event storming notation it edits are two models 
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. It has three plain scripts, served as is. `src/adapters/web/page.client.js` serves the Model page; it is checked by hand in the browser. `src/adapters/web/wall.client.js` serves the Wall: it keeps the "Taken off" list open across swaps. `src/adapters/web/room.client.js` serves both pages: it opens the Room dialog and copies the invite link. The tests of the last two run them against a stand-in `document`. `bun run build` puts htmx, the scripts and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. It has three plain scripts, served as is. `src/adapters/web/page.client.js` serves the Model page; it is checked by hand in the browser. `src/adapters/web/wall.client.js` serves the Wall: it keeps the "Taken off" list open across swaps. `src/adapters/web/room.client.js` serves both pages: it opens the Room dialog, at the API Key when the badge opened it, and copies the invite link. The tests of the last two run them against a stand-in `document`. `bun run build` puts htmx, the scripts and `GLOSSARY.md` into the bundle as text imports.

@@ -40,7 +40,14 @@ const NEW_MODEL = "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
 /** The Model's Wall and Room, for the line above the field. */
 const WALL = { url: "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1", name: "default" };
 /** The Model's Room and its Walls, for the Room dialog. */
-const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 3, nextModel: 4 };
+const ROOM: Room = {
+    id: "AbCdEfGhIjKlMnOpQr-_09",
+    name: "Pizza <Shop>",
+    nextWall: 3,
+    nextModel: 4,
+    apiKeyHint: "sk-ant-api03-R2D…igAA",
+    apiKeyDeletedAt: null,
+};
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
     { number: 2, name: "Ideas", position: 2, order: "alphabetic" },
@@ -285,6 +292,9 @@ describe("a response to the page", () => {
     });
 });
 
+/** The line above the field, cut out of the markup. */
+const whereLine = (html: string) => html.match(/<p id="where"[\s\S]*?<\/p>/)?.[0] ?? "";
+
 describe("the line above the field", () => {
     test("links back to the Model's Wall and names the Room, escaped, which opens the Room dialog", () => {
         const html = pageHtml(emptyState(), "time", None);
@@ -294,6 +304,25 @@ describe("the line above the field", () => {
             ),
         );
         expect(html.indexOf('id="where"')).toBeLessThan(html.indexOf('id="statement"'));
+    });
+
+    test("without an API Key has the red badge beside the Room's name, also with each poll", () => {
+        const where = whereLine(
+            String(
+                <Fragment
+                    {...AT}
+                    room={{ ...ROOM, apiKeyHint: null }}
+                    state={emptyState()}
+                    version={VERSION}
+                    view="time"
+                    sentKey={null}
+                    drawing={None}
+                    answers="polling"
+                />,
+            ),
+        );
+        expect(where).toMatch(/>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"[^>]*>No API Key<\/button>/);
+        expect(pageHtml(emptyState(), "time", None)).not.toContain('class="no-api-key"');
     });
 
     test("comes with the Room dialog, with the Room's Walls, and its script", () => {
