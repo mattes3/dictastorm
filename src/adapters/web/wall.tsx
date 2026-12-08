@@ -3,7 +3,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import type { ModelOnWall as ModelOnWallData } from "../../application/model-service";
+import type { ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
     ROOM_NAME_MAX,
@@ -24,6 +24,7 @@ const PROBLEM: Record<RoomNameError["reason"], string> = {
     tooLong: `A Room name has at most ${ROOM_NAME_MAX} characters.`,
 };
 
+/** A page; with `htmx`, it loads htmx and the Wall's own script. */
 const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolean; children: unknown }) => (
     <>
         {raw("<!DOCTYPE html>")}
@@ -32,6 +33,7 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
                 <meta charset="utf-8" />
                 <title>{title}</title>
                 {htmx && <script src="/htmx.min.js"></script>}
+                {htmx && <script src="/wall.js" defer></script>}
                 <style>{raw(STYLE)}</style>
             </head>
             <body>{children}</body>
@@ -93,8 +95,6 @@ interface WallProps {
 interface ModelsOnWallProps extends WallProps {
     /** The Model just taken off, for the message with Undo. */
     tookOff?: Pick<ModelTakenOff, "number" | "title">;
-    /** Shows the fold of the Models taken off open, after Hang back from it. */
-    foldOpen?: boolean;
 }
 
 /** A Wall name that was refused: what was typed, and why. */
@@ -228,12 +228,7 @@ export const WallUpdate = (props: ModelsOnWallProps) => (
  * number, version, Title and Statement count, and its drawings, in the order they hang; the Wall's
  * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
  */
-export function wallFingerprint(
-    modelsOnWall: ModelOnWallData[],
-    wall: Wall,
-    walls: WallInRoom[],
-    takenOff: ModelTakenOff[] = [],
-): string {
+export function wallFingerprint({ modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
     const shown = modelsOnWall.map((m) => [
         m.number,
         m.version,
@@ -242,8 +237,8 @@ export function wallFingerprint(
         VIEWS.map((view) => m.drawings[view].unwrapOr(null)),
     ]);
     const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
-    const gone = takenOff.map((m) => [m.number, m.title]);
-    return Bun.hash(JSON.stringify([shown, wall.order, tabs, gone])).toString(36);
+    const listedTakenOff = takenOff.map((m) => [m.number, m.title]);
+    return Bun.hash(JSON.stringify([shown, wall.order, tabs, listedTakenOff])).toString(36);
 }
 
 /**
@@ -252,19 +247,11 @@ export function wallFingerprint(
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
  * with its drawing, so after a change the browser fetches only the thumbnails that changed.
  */
-export const ModelsOnWall = ({
-    room,
-    wall,
-    walls,
-    modelsOnWall,
-    takenOff = [],
-    tookOff,
-    foldOpen,
-}: ModelsOnWallProps) => (
+export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], tookOff }: ModelsOnWallProps) => (
     <div
         id="models-on-wall"
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
-        hx-vals={JSON.stringify({ fingerprint: wallFingerprint(modelsOnWall, wall, walls, takenOff) })}
+        hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
         hx-trigger="every 5s [document.visibilityState === 'visible']"
         hx-swap="outerHTML"
     >
@@ -286,7 +273,8 @@ export const ModelsOnWall = ({
             </ul>
         )}
         {takenOff.length > 0 && (
-            <details class="taken-off" open={foldOpen}>
+            // Closed; the Wall's script keeps it open in the browser that opened it.
+            <details class="taken-off">
                 <summary>Taken off ({takenOff.length})</summary>
                 <ul>
                     {takenOff.map((m) => (
@@ -297,7 +285,7 @@ export const ModelsOnWall = ({
                             >
                                 {m.title ?? "Untitled"}
                             </a>{" "}
-                            <HangBack room={room} model={m.number} fromFold>
+                            <HangBack room={room} model={m.number}>
                                 Hang back
                             </HangBack>
                         </li>
@@ -308,26 +296,12 @@ export const ModelsOnWall = ({
     </div>
 );
 
-/**
- * Hangs a Model taken off back where it hung, and answers with its Wall. From the fold, the
- * answer keeps the fold open.
- */
-const HangBack = ({
-    room,
-    model,
-    fromFold = false,
-    children,
-}: {
-    room: Room;
-    model: number;
-    fromFold?: boolean;
-    children: unknown;
-}) => (
+/** Hangs a Model taken off back where it hung, and answers with its Wall. */
+const HangBack = ({ room, model, children }: { room: Room; model: number; children: unknown }) => (
     <button
         hx-post={hangBackUrl({ room: room.id, model })}
         hx-target="#models-on-wall"
         hx-swap="outerHTML"
-        hx-vals={fromFold ? JSON.stringify({ from: "fold" }) : undefined}
         type="button"
     >
         {children}

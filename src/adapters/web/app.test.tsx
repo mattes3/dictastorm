@@ -114,6 +114,13 @@ describe("a Wall", () => {
         expect(html).toContain(`action="${WALL_URL}/models"`);
     });
 
+    test("has a script of its own, which keeps the “Taken off” list open across swaps", async () => {
+        const res = await setUp().app.request("/wall.js");
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("text/javascript");
+        expect(await res.text()).toContain(".taken-off");
+    });
+
     test("New Model hangs a Model there and opens it", async () => {
         const { app, post } = setUp();
         await post("/rooms", { name: "Pizza Shop" }, {});
@@ -426,7 +433,7 @@ describe("taking a Model off its Wall", () => {
     const HANG_BACK = `${MODEL_URL}/hang-back`;
     const PAINTING = `<a class="title untitled" href="${MODEL_URL}">Untitled</a>`;
 
-    test("answers with the Wall without it, saying so with Undo, and folds it away at the foot", async () => {
+    test("answers with the Wall without it, saying so with Undo, and lists it under “Taken off” at the foot", async () => {
         const { post } = await withRoom();
         const res = await post(TAKE_OFF);
         expect(res.status).toBe(200);
@@ -445,7 +452,7 @@ describe("taking a Model off its Wall", () => {
         expect(html).toContain(`aria-current="page">default <span class="count">0</span>`);
     });
 
-    test("Undo hangs it back where it hung, and the fold goes away", async () => {
+    test("Undo hangs it back where it hung, and the “Taken off” list goes away", async () => {
         const { app, post } = await withRoom();
         await post(TAKE_OFF);
         // Undo sends no values, so htmx may send no body at all.
@@ -453,16 +460,6 @@ describe("taking a Model off its Wall", () => {
         expect(html).toContain(PAINTING);
         expect(html).not.toContain("Taken off");
         expect(html).not.toContain("taken off default");
-    });
-
-    test("Hang back from the fold keeps the fold open", async () => {
-        const { post } = await withRoom();
-        await post(`/rooms/${ROOM}/walls/1/models`, {}, {});
-        await post(TAKE_OFF);
-        await post(`/rooms/${ROOM}/models/2/take-off`);
-        const html = await (await post(HANG_BACK, { from: "fold" })).text();
-        expect(html).toContain(PAINTING);
-        expect(html).toContain('<details class="taken-off" open="">');
     });
 
     test("reaches every browser in the Room, which can hang it back too", async () => {
@@ -474,7 +471,7 @@ describe("taking a Model off its Wall", () => {
         expect(polled.status).toBe(200);
         expect(await polled.text()).toContain("Taken off (1)");
         expect(await (await app.request(WALL_URL)).text()).toContain("Taken off (1)");
-        expect(await (await post(HANG_BACK, { from: "fold" })).text()).toContain(PAINTING);
+        expect(await (await post(HANG_BACK)).text()).toContain(PAINTING);
     });
 
     test("leaves its link working", async () => {

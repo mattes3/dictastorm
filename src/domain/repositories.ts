@@ -3,7 +3,7 @@
 
 import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
-import type { Hanging, Room, Wall, WallOrder } from "./room";
+import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { State } from "./state";
 import type { View } from "./views";
 
@@ -59,9 +59,9 @@ export interface ModelRepository {
     /** The Models taken off the Wall, newest first. */
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
-    hanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
+    findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
-    hang(ref: ModelRef, hanging: Hanging): Promise<void>;
+    saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
     create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
     /**
@@ -78,7 +78,7 @@ export interface WallInRoom extends Wall {
 
 export interface RoomRepository {
     find(id: string): AsyncResult<Option<Room>, never>;
-    findWall(room: string, wall: number): AsyncResult<Option<Wall>, never>;
+    findWall(ref: WallRef): AsyncResult<Option<Wall>, never>;
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
@@ -86,7 +86,11 @@ export interface RoomRepository {
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */
     takeWallNumber(room: string): Promise<number>;
-    createWall(room: string, wall: Wall): Promise<void>;
+    /**
+     * Adds the Wall under the number `ref` names. Its name may have been taken meanwhile, by
+     * another Modeler adding the same name at the same moment.
+     */
+    createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
 }
 

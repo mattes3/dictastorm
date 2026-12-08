@@ -14,6 +14,7 @@ import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewO
 import SCRIPT from "./page.client.js" with { type: "text" };
 import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
+import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
 export interface WebDeps {
     models: ModelService;
@@ -39,6 +40,9 @@ function notFoundFor(c: Context, error: NotFound) {
             return error.kind satisfies never;
     }
 }
+
+/** A form field's text; a missing field, or a file, is empty. */
+const textOf = (value: FormDataEntryValue | null): string => (typeof value === "string" ? value : "");
 
 /** A Model or Wall number as it appears in a URL: a positive integer, without leading zeros. */
 function number(param: string | undefined): number | null {
@@ -70,17 +74,17 @@ export function webApp({ models, rooms }: WebDeps) {
         const ref = { room: room.id, wall: wall.number };
         const [walls, modelsOnWall, takenOff] = await Promise.all([
             rooms.walls(room.id),
-            models.modelsOnWall(ref, wall.order),
+            rooms.modelsOnWall(ref, wall.order),
             rooms.takenOff(ref),
         ]);
         return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap(), takenOff: takenOff.unwrap() };
     }
 
     /** Answers taking a Model off its Wall or hanging it back: the Models on its Wall, or a 404. */
-    async function rehung(
+    async function answerWithItsWall(
         c: Context,
         moved: AsyncResult<WallRef, NotFound>,
-        shown: { tookOff?: { number: number; title: string | null }; foldOpen?: boolean },
+        shown: { tookOff?: { number: number; title: string | null } } = {},
     ) {
         const found = await moved.andThen((ref) => rooms.wall(ref));
         if (found.isErr()) return notFoundFor(c, found.error);
@@ -194,15 +198,11 @@ export function webApp({ models, rooms }: WebDeps) {
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
         .post("/take-off", (c) =>
-            rehung(c, rooms.takeOff(c.var.ref), {
+            answerWithItsWall(c, rooms.takeOff(c.var.ref), {
                 tookOff: { number: c.var.ref.model, title: c.var.stored.state.model.title },
             }),
         )
-        // From the fold of the Models taken off, the answer keeps the fold open.
-        .post("/hang-back", async (c) => {
-            const { from } = await c.req.parseBody();
-            return rehung(c, rooms.hangBack(c.var.ref), { foldOpen: from === "fold" });
-        })
+        .post("/hang-back", (c) => answerWithItsWall(c, rooms.hangBack(c.var.ref)))
         .get("/download", (c) => {
             // `?inline` serves the same text for Copy .puml.
             const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
@@ -231,18 +231,12 @@ export function webApp({ models, rooms }: WebDeps) {
         // that htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
             const shown = await shownOn(c.var.room, c.var.wall);
-            if (
-                c.req.query("fingerprint") ===
-                wallFingerprint(shown.modelsOnWall, shown.wall, shown.walls, shown.takenOff)
-            ) {
-                return c.body(null, 204);
-            }
+            if (c.req.query("fingerprint") === wallFingerprint(shown)) return c.body(null, 204);
             return c.html(<WallUpdate {...shown} />);
         })
         // Sets the Wall's order for everyone in the Room, and answers with the Models in it.
         .post("/order", async (c) => {
-            const raw = (await c.req.formData()).get("order");
-            const set = await wallOrder(typeof raw === "string" ? raw : "")
+            const set = await wallOrder(textOf((await c.req.formData()).get("order")))
                 .toAsyncResult()
                 .andThen((order) => rooms.setWallOrder(wallRefOf(c), order));
             if (set.isErr()) {
@@ -279,8 +273,7 @@ export function webApp({ models, rooms }: WebDeps) {
             const id = c.req.param("room") ?? "";
             if (!isRoomId(id)) return notFound(c);
             const form = await c.req.formData();
-            const typed = form.get("name");
-            const name = typeof typed === "string" ? typed : "";
+            const name = textOf(form.get("name"));
             const added = await rooms.addWall(id, name);
             if (added.isOk()) return c.redirect(wallUrl(added.value), 303);
             switch (added.error.kind) {
@@ -288,11 +281,8 @@ export function webApp({ models, rooms }: WebDeps) {
                     return notFoundFor(c, added.error);
                 case "invalidWallName": {
                     const problem = added.error.reason;
-                    const from = form.get("from");
-                    const found = await rooms.wall({
-                        room: id,
-                        wall: number(typeof from === "string" ? from : undefined) ?? FIRST_WALL,
-                    });
+                    const from = number(textOf(form.get("from")));
+                    const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
                     const shown = await shownOn(found.value.room, found.value.wall);
                     return c.html(<WallPage {...shown} addWall={{ name, problem }} />, 400);
@@ -305,15 +295,12 @@ export function webApp({ models, rooms }: WebDeps) {
     return new Hono()
         .get("/", (c) => c.html(<Landing />))
         .post("/rooms", async (c) => {
-            const name = (await c.req.formData()).get("name");
-            const created = await rooms.create(typeof name === "string" ? name : "");
+            const name = textOf((await c.req.formData()).get("name"));
+            const created = await rooms.create(name);
             if (created.isErr()) {
                 switch (created.error.kind) {
                     case "invalidRoomName":
-                        return c.html(
-                            <Landing name={typeof name === "string" ? name : ""} problem={created.error.reason} />,
-                            400,
-                        );
+                        return c.html(<Landing name={name} problem={created.error.reason} />, 400);
                     default:
                         return created.error.kind satisfies never;
                 }
@@ -321,6 +308,7 @@ export function webApp({ models, rooms }: WebDeps) {
             return c.redirect(wallUrl(created.value), 303);
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
+        .get("/wall.js", (c) => c.body(WALL_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)

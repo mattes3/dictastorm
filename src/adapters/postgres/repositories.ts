@@ -1,8 +1,8 @@
 // The repositories on Bun.sql (ADR 0006, ADR 0007). Each takes the open transaction's `sql` and
 // never opens a transaction itself.
 
-import type { SQL } from "bun";
-import { AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
+import { SQL } from "bun";
+import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { Model } from "../../domain/model";
 import type {
     Drawing,
@@ -15,8 +15,9 @@ import type {
     StoredModel,
     StoredModelOnWall,
     WallInRoom,
+    WallRef,
 } from "../../domain/repositories";
-import type { Hanging, Room, Wall } from "../../domain/room";
+import { type Hanging, type Room, WALL_NAME_TAKEN, type Wall, type WallNameTaken } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
 import { VIEWS, type View } from "../../domain/views";
 
@@ -132,14 +133,14 @@ export function modelRepository(sql: SQL): ModelRepository {
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
-        hanging(ref) {
+        findHanging(ref) {
             const rows: Promise<Hanging[]> = sql`
                 SELECT wall, position, taken_off_at AS "takenOffAt" FROM models
                 WHERE room = ${ref.room} AND number = ${ref.model}`;
             return first(rows, (row) => ({ wall: row.wall, position: row.position, takenOffAt: row.takenOffAt }));
         },
 
-        async hang(ref, hanging) {
+        async saveHanging(ref, hanging) {
             await sql`
                 UPDATE models SET wall = ${hanging.wall}, position = ${hanging.position},
                                   taken_off_at = ${hanging.takenOffAt}
@@ -171,11 +172,35 @@ export function modelRepository(sql: SQL): ModelRepository {
     };
 }
 
+/** Whether Postgres refused a row because its Room has a Wall of that name already (migration 003). */
+function isWallNameTaken(thrown: unknown): boolean {
+    return (
+        thrown instanceof SQL.PostgresError &&
+        thrown.errno === UNIQUE_VIOLATION &&
+        thrown.constraint === "walls_name_unique_in_room"
+    );
+}
+
+const UNIQUE_VIOLATION = "23505";
+
 export function roomRepository(sql: SQL): RoomRepository {
-    async function createWall(room: string, wall: Wall): Promise<void> {
-        await sql`
+    /**
+     * Adds a Wall. RoomService checks its name first; when another Modeler added the same name at
+     * the same moment, the unique index refuses it, and the name is taken.
+     */
+    function createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken> {
+        const inserted = sql`
             INSERT INTO walls (room, number, name, position, model_order)
-            VALUES (${room}, ${wall.number}, ${wall.name}, ${wall.position}, ${wall.order})`;
+            VALUES (${ref.room}, ${ref.wall}, ${wall.name}, ${wall.position}, ${wall.order})`;
+        return new AsyncResult(
+            inserted.then(
+                (): Result<void, WallNameTaken> => Ok.EMPTY,
+                (thrown: unknown) => {
+                    if (isWallNameTaken(thrown)) return Err(WALL_NAME_TAKEN);
+                    throw thrown;
+                },
+            ),
+        );
     }
 
     return {
@@ -190,10 +215,10 @@ export function roomRepository(sql: SQL): RoomRepository {
             }));
         },
 
-        findWall(room, wall) {
+        findWall(ref) {
             const rows: Promise<Wall[]> = sql`
                 SELECT number, name, position, model_order AS "order"
-                FROM walls WHERE room = ${room} AND number = ${wall}`;
+                FROM walls WHERE room = ${ref.room} AND number = ${ref.wall}`;
             return first(rows, (row) => row);
         },
 
@@ -212,7 +237,8 @@ export function roomRepository(sql: SQL): RoomRepository {
             await sql`
                 INSERT INTO rooms (id, name, next_wall, next_model)
                 VALUES (${room.id}, ${room.name}, ${room.nextWall}, ${room.nextModel})`;
-            for (const w of walls) await createWall(room.id, w);
+            // A new Room's Walls have names of their own, so none is taken.
+            for (const { number, ...wall } of walls) (await createWall({ room: room.id, wall: number }, wall)).unwrap();
         },
 
         createWall,

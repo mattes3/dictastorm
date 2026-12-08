@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
+import { roomService } from "../../application/room-service";
 import { applyChanges } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
@@ -98,10 +99,10 @@ describe("a Room", () => {
         expect((await repo.find(ref.room)).unwrap()).toEqual(
             Some({ id: ref.room, name: "Pizza Shop", nextWall: 2, nextModel: 2 }),
         );
-        expect((await repo.findWall(ref.room, 1)).unwrap()).toEqual(
+        expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(
             Some({ number: 1, name: "default", position: 1, order: "alphabetic" as const }),
         );
-        expect((await repo.findWall(ref.room, 2)).unwrap()).toBe(None);
+        expect((await repo.findWall({ room: ref.room, wall: 2 })).unwrap()).toBe(None);
         expect((await repo.find("nothing")).unwrap()).toBe(None);
     });
 
@@ -110,7 +111,7 @@ describe("a Room", () => {
         const repo = roomRepository(sql);
         expect(await repo.takeWallNumber(ref.room)).toBe(2);
         expect(await repo.takeWallNumber(ref.room)).toBe(3);
-        await repo.createWall(ref.room, { number: 3, name: "Ideas", position: 2, order: "newestFirst" });
+        await repo.createWall({ room: ref.room, wall: 3 }, { name: "Ideas", position: 2, order: "newestFirst" });
         const takenOff = await repo.takeModelNumber(ref.room);
         await modelRepository(sql).create({ room: ref.room, model: takenOff }, 1, emptyState());
         await sql`UPDATE models SET taken_off_at = now() WHERE room = ${ref.room} AND number = ${takenOff}`;
@@ -126,16 +127,37 @@ describe("a Room", () => {
         const ref = await aRoom();
         const repo = roomRepository(sql);
         await repo.setWallOrder({ room: ref.room, wall: 1 }, "oldestFirst");
-        expect((await repo.findWall(ref.room, 1)).unwrap().unwrap().order).toBe("oldestFirst");
+        expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap().unwrap().order).toBe("oldestFirst");
     });
 
-    test("never has two Walls whose names differ only in case", async () => {
+    test("never has two Walls whose names differ only in case: the second name is taken", async () => {
         const ref = await aRoom();
         const repo = roomRepository(sql);
-        await repo.createWall(ref.room, { number: 2, name: "Ideas", position: 2, order: "alphabetic" });
-        await expect(
-            repo.createWall(ref.room, { number: 3, name: "IDEAS", position: 3, order: "alphabetic" }),
-        ).rejects.toThrow();
+        (
+            await repo.createWall({ room: ref.room, wall: 2 }, { name: "Ideas", position: 2, order: "alphabetic" })
+        ).unwrap();
+        expect(
+            (
+                await repo.createWall({ room: ref.room, wall: 3 }, { name: "IDEAS", position: 3, order: "alphabetic" })
+            ).unwrapErr(),
+        ).toEqual({ kind: "invalidWallName", reason: "taken" });
+    });
+
+    test("added with the same name by two Modelers at the same moment is added once; the other name is taken", async () => {
+        const ref = await aRoom();
+        const rooms = roomService({
+            transactions: postgresTransactions(sql, () => ({}) as EventBus),
+            newRoomId: () => "",
+        });
+
+        const added = await Promise.all([rooms.addWall(ref.room, "Ideas"), rooms.addWall(ref.room, "ideas")]);
+
+        expect(added.filter((a) => a.isOk())).toHaveLength(1);
+        expect(added.find((a) => a.isErr())?.unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
+        expect((await roomRepository(sql).walls(ref.room)).unwrap().map((w) => w.name.toLowerCase())).toEqual([
+            "default",
+            "ideas",
+        ]);
     });
 
     test("hands out each Model number once, and new Models hang last on the Wall", async () => {
@@ -165,10 +187,10 @@ describe("a Model taken off its Wall", () => {
         const first = new Date("2026-12-08T10:00:00Z");
         const later = new Date("2026-12-08T11:00:00Z");
 
-        await models.hang(ref, { wall: 1, position: 1, takenOffAt: first });
-        await models.hang(second, { wall: 1, position: 2, takenOffAt: later });
+        await models.saveHanging(ref, { wall: 1, position: 1, takenOffAt: first });
+        await models.saveHanging(second, { wall: 1, position: 2, takenOffAt: later });
 
-        expect((await models.hanging(second)).unwrap()).toEqual(Some({ wall: 1, position: 2, takenOffAt: later }));
+        expect((await models.findHanging(second)).unwrap()).toEqual(Some({ wall: 1, position: 2, takenOffAt: later }));
         expect((await models.onWall(wall)).unwrap()).toEqual([]);
         expect((await models.takenOff(wall)).unwrap()).toEqual([
             { number: 2, title: "Pizza Delivery", takenOffAt: later },
@@ -176,10 +198,10 @@ describe("a Model taken off its Wall", () => {
         ]);
         expect((await stored(second)).version).toBe(2);
 
-        await models.hang(second, { wall: 1, position: 2, takenOffAt: null });
+        await models.saveHanging(second, { wall: 1, position: 2, takenOffAt: null });
         expect((await models.onWall(wall)).unwrap().map((m) => m.number)).toEqual([2]);
         expect((await models.takenOff(wall)).unwrap().map((m) => m.number)).toEqual([1]);
-        expect((await models.hanging({ ...ref, model: 9 })).unwrap()).toBe(None);
+        expect((await models.findHanging({ ...ref, model: 9 })).unwrap()).toBe(None);
     });
 });
 

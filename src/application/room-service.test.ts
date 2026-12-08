@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { emptyState } from "../domain/state";
+import { None, Ok } from "ts-results-es";
+import { applyChanges } from "../domain/model";
+import { emptyState, fail, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
 import { roomService } from "./room-service";
@@ -18,14 +20,8 @@ function setUp() {
 
 /** The numbers of the Models hanging on Wall 1, as the Wall shows them. */
 async function hangingOnWall(db: ReturnType<typeof fakeDatabase>) {
-    const models = modelService({
-        transactions: db.transactions,
-        changeProposer: fakeChangeProposer([]).proposer,
-        diagramRenderer: fakeDiagramRenderer(),
-        newStatementId: () => "s",
-        hostApiKey: null,
-    });
-    return (await models.modelsOnWall(WALL, "oldestFirst")).unwrap().map((m) => m.number);
+    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM_ID });
+    return (await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap().map((m) => m.number);
 }
 
 describe("creating a Room", () => {
@@ -208,5 +204,75 @@ describe("taking a Model off its Wall", () => {
         const unknown = { room: ROOM_ID, model: 4 };
         expect((await rooms.takeOff(unknown)).unwrapErr()).toEqual({ kind: "notFound" });
         expect((await rooms.hangBack(unknown)).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+describe("the Models on a Wall", () => {
+    test("oldest first are its Models in the order they were made, each with its Title and Statements but the failed ones", async () => {
+        const { db, rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.newModel(WALL);
+        await rooms.newModel(WALL);
+        db.writeBehindTheBack({ room: ROOM_ID, model: 2 }, (s) => ({
+            ...s,
+            model: applyChanges(s.model, [{ op: "set_title", title: "Pizza Delivery" }]),
+        }));
+        db.writeBehindTheBack({ room: ROOM_ID, model: 1 }, (s) => {
+            let next = submit(submit(s, { id: "a", text: "a pizza gets ordered", modeler: "Ann" }), {
+                id: "b",
+                text: "it gets baked",
+                modeler: "Ann",
+            });
+            next = startProcessing(next, "a");
+            next = fail(next, "a", "Claude is busy");
+            return submit(next, { id: "c", text: "it gets delivered", modeler: "Ann" });
+        });
+
+        const modelsOnWall = (await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap();
+
+        expect(modelsOnWall.map((m) => [m.number, m.version, m.model.title, m.statementCount])).toEqual([
+            [1, 2, null, 2],
+            [2, 2, "Pizza Delivery", 0],
+        ]);
+        const alphabetic = (await rooms.modelsOnWall(WALL, "alphabetic")).unwrap();
+        expect(alphabetic.map((m) => m.number)).toEqual([2, 1]);
+        const newestFirst = (await rooms.modelsOnWall(WALL, "newestFirst")).unwrap();
+        expect(newestFirst.map((m) => m.number)).toEqual([2, 1]);
+    });
+
+    test("count a processed Statement, and carry each View's drawing without its SVG", async () => {
+        const { db, rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        const ref = (await rooms.newModel(WALL)).unwrap();
+        const models = modelService({
+            transactions: db.transactions,
+            changeProposer: fakeChangeProposer([
+                Ok({
+                    summary: "Added Pizza Ordered",
+                    language: "en",
+                    changes: [{ op: "add_element", id: "ordered", kind: "domain_event", label: "Pizza Ordered" }],
+                }),
+            ]).proposer,
+            diagramRenderer: fakeDiagramRenderer(),
+            newStatementId: () => "s",
+            hostApiKey: "sk-host",
+        });
+        await models.dictate(ref, "a pizza gets ordered", "Ann");
+        await models.processModel(ref);
+        expect((await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap()[0]?.drawings.time).toEqual(None);
+
+        await models.drawModel(ref, { lastAttempt: false });
+
+        const [modelOnWall] = (await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap();
+        const version = db.model(ref)!.version;
+        expect(modelOnWall?.statementCount).toBe(1);
+        expect(modelOnWall?.drawings.time.unwrap()).toEqual({ version, hasSvg: true, error: null });
+        expect(modelOnWall?.drawings.responsibility.unwrap()).toEqual({ version, hasSvg: false, error: null });
+    });
+
+    test("are none on a new Room's Wall", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap()).toEqual([]);
     });
 });

@@ -11,7 +11,7 @@ import type {
     StoredModel,
     WallRef,
 } from "../domain/repositories";
-import type { Hanging, Room, Wall } from "../domain/room";
+import { type Hanging, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
 import type { State } from "../domain/state";
 import { VIEWS, type View } from "../domain/views";
 import type {
@@ -78,11 +78,11 @@ export function fakeDatabase() {
                     .sort((a, b) => b.takenOffAt!.getTime() - a.takenOffAt!.getTime() || b.model - a.model)
                     .map((m) => ({ number: m.model, title: m.state.model.title, takenOffAt: m.takenOffAt! })),
             ).toAsyncResult(),
-        hanging(ref) {
+        findHanging(ref) {
             const m = d.models.get(key(ref));
             return found(m && { wall: m.wall, position: m.position, takenOffAt: m.takenOffAt });
         },
-        async hang(ref, hanging) {
+        async saveHanging(ref, hanging) {
             const m = d.models.get(key(ref))!;
             d.models.set(key(ref), { ...m, ...hanging });
         },
@@ -108,7 +108,7 @@ export function fakeDatabase() {
 
     const roomsOf = (d: Data): RoomRepository => ({
         find: (id) => found(d.rooms.get(id)),
-        findWall: (room, wall) => found(d.walls.get(`${room}/${wall}`)),
+        findWall: (ref) => found(d.walls.get(`${ref.room}/${ref.wall}`)),
         walls: (room) =>
             Ok(
                 [...d.walls.entries()]
@@ -130,8 +130,15 @@ export function fakeDatabase() {
             d.rooms.set(id, { ...room, nextWall: room.nextWall + 1 });
             return room.nextWall;
         },
-        async createWall(room, wall) {
-            d.walls.set(`${room}/${wall.number}`, wall);
+        createWall(ref, wall) {
+            // As the unique index in Postgres does.
+            const lower = wall.name.toLowerCase();
+            const taken = [...d.walls.entries()].some(
+                ([k, w]) => k.startsWith(`${ref.room}/`) && w.name.toLowerCase() === lower,
+            );
+            if (taken) return Err(WALL_NAME_TAKEN).toAsyncResult();
+            d.walls.set(`${ref.room}/${ref.wall}`, { ...wall, number: ref.wall });
+            return Ok.EMPTY.toAsyncResult();
         },
         async setWallOrder(ref, order) {
             const wall = d.walls.get(`${ref.room}/${ref.wall}`)!;
