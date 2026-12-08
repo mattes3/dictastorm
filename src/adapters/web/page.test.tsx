@@ -212,7 +212,7 @@ describe("polling", () => {
 
     test("slows down to every 5 s, while the page is visible, when every Statement is processed or the queue waits behind a failed one", () => {
         const queued = submit(oneEvent, "this fails");
-        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
+        const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "Claude refused" });
         for (const state of [emptyState(), oneEvent, failed]) {
             expect(polls(state)).toBe(false);
             expect(pollsSlowly(state)).toBe(true);
@@ -281,7 +281,7 @@ describe("a response to the page", () => {
 
     test("is what the field, Undo, Retry and Remove ask for, in place of the Statements; the Room dialog answers itself", () => {
         const queued = submit(oneEvent, "this fails");
-        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
+        const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "Claude refused" });
         const html = pageHtml(failed, "time", SVG).replace(/<dialog id="room-dialog"[\s\S]*?<\/dialog>/, "");
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
         // Retry and Remove are offered twice: in the status line and in the side panel.
@@ -475,7 +475,7 @@ describe("the list of Statements", () => {
     test("offers Retry and Remove for a failed Statement, with its error", () => {
         const queued = submit(oneEvent, "this fails");
         const id = nextToProcess(queued)!.id;
-        const html = mainHtml(fail(queued, id, "Claude refused"), "time", SVG, false);
+        const html = mainHtml(fail(queued, id, { kind: "statement", reason: "Claude refused" }), "time", SVG, false);
         expect(html).toContain('<span class="detail">Claude refused</span>');
         expect(html).toContain(`hx-post="${BASE}/statements/${id}/retry"`);
         expect(html).toContain(`hx-post="${BASE}/statements/${id}/remove"`);
@@ -496,7 +496,7 @@ describe("the list of Statements", () => {
             'Set Title "T" & <more>',
         );
         const queued = submit(done, "<script>alert(1)</script>");
-        const failed = fail(queued, nextToProcess(queued)!.id, "bad <input>");
+        const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "bad <input>" });
         const html = mainHtml(failed, "time", SVG, false);
         expect(html).toContain("a &lt;b&gt;bold&lt;/b&gt; idea");
         expect(html).toContain("Set Title &quot;T&quot; &amp; &lt;more&gt;");
@@ -585,7 +585,7 @@ describe("a Statement's status", () => {
         const queued = submit(oneEvent, "b");
         const processing = startProcessing(submit(queued, "c"), nextToProcess(queued)!.id);
         const failing = submit(oneEvent, "d");
-        const failed = fail(failing, nextToProcess(failing)!.id, "boom");
+        const failed = fail(failing, nextToProcess(failing)!.id, { kind: "statement", reason: "boom" });
         const cases: [State, string][] = [
             [oneEvent, "done"],
             [queued, "queued"],
@@ -774,7 +774,10 @@ describe("the menu", () => {
 
     test("lists Retry and Remove for the failed Statement, and no Undo, while it has failed", () => {
         const s = submit(oneEvent, "the customer cancels");
-        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, {
+            kind: "statement",
+            reason: "Claude refused",
+        });
         expect(paletteLabels(fragmentHtml(failed, "time", null))).toEqual([
             ...always,
             "Show or hide the side panel",
@@ -785,7 +788,10 @@ describe("the menu", () => {
 
     test("runs the very control of each action, which the response contains", () => {
         const s = submit(oneEvent, "the customer cancels");
-        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, {
+            kind: "statement",
+            reason: "Claude refused",
+        });
         const html = pageHtml(failed, "time", SVG);
         const id = failed.statements.at(-1)!.id;
         const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
@@ -809,7 +815,10 @@ describe("the menu", () => {
 
     test("escapes the Statement's text in its entries", () => {
         const s = submit(oneEvent, "<b>cancel</b>");
-        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, {
+            kind: "statement",
+            reason: "Claude refused",
+        });
         const html = fragmentHtml(failed, "time", null);
         expect(html).not.toContain("<b>cancel</b>");
         expect(html).toContain("Retry “&lt;b&gt;cancel&lt;/b&gt;”");
@@ -825,7 +834,7 @@ const statusLine = (html: string) => {
 
 describe("the status line", () => {
     const failing = submit(oneEvent, "the customer cancels");
-    const failed = fail(failing, nextToProcess(failing)!.id, "Claude refused <this>");
+    const failed = fail(failing, nextToProcess(failing)!.id, { kind: "statement", reason: "Claude refused <this>" });
 
     test("sits under the field and is announced to screen readers", () => {
         const html = pageHtml(oneEvent, "time", SVG);
@@ -864,7 +873,9 @@ describe("the status line", () => {
 
     test("names the Modeler of a failed Statement, escaped", () => {
         const queued = submit(oneEvent, "the customer cancels", "<Ben>");
-        const line = statusLine(pageHtml(fail(queued, nextToProcess(queued)!.id, "boom"), "time", SVG));
+        const line = statusLine(
+            pageHtml(fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "boom" }), "time", SVG),
+        );
         expect(line).toMatch(/&lt;Ben&gt;&#39;s Statement <q>the customer cancels<\/q> failed: boom/);
     });
 

@@ -63,7 +63,7 @@ describe("processing order", () => {
 
     test("Statements behind a failed one wait", () => {
         let s = withStatements("a", "b");
-        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, { kind: "statement", reason: "boom" });
         expect(nextToProcess(s)).toBeNull();
         s = retry(s, s.statements[0]!.id);
         expect(nextToProcess(s)?.text).toBe("a");
@@ -71,7 +71,7 @@ describe("processing order", () => {
 
     test("removing a failed Statement lets the queue go on", () => {
         let s = withStatements("a", "b");
-        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, { kind: "statement", reason: "boom" });
         s = remove(s, s.statements[0]!.id);
         expect(s.statements.map((x) => x.text)).toEqual(["b"]);
         expect(nextToProcess(s)?.text).toBe("b");
@@ -80,7 +80,7 @@ describe("processing order", () => {
     test("a failed Statement leaves the Model unchanged", () => {
         let s = processNext(withStatements("a", "b"), "A");
         const model = s.model;
-        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, { kind: "statement", reason: "boom" });
         expect(s.model).toEqual(model);
         expect(s.statements[1]!.error).toBe("boom");
     });
@@ -88,7 +88,7 @@ describe("processing order", () => {
     test("the failed Statement that blocks the queue is the first failed one", () => {
         let s = processNext(withStatements("a", "b", "c"), "A");
         expect(firstFailed(s)).toBeNull();
-        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, { kind: "statement", reason: "boom" });
         expect(firstFailed(s)?.text).toBe("b");
     });
 });
@@ -108,7 +108,7 @@ describe("failing", () => {
     test("a reason alone is the Statement's own failure", () => {
         let s = withStatements("a");
         const id = s.statements[0]!.id;
-        s = fail(startProcessing(s, id), id, "boom");
+        s = fail(startProcessing(s, id), id, { kind: "statement", reason: "boom" });
         expect(s.statements[0]).toMatchObject({ failure: "statement", error: "boom" });
     });
 
@@ -185,7 +185,7 @@ describe("Undo", () => {
         const id = s.statements[1]!.id;
         s = startProcessing(s, id);
         expect(canUndo(s)).toBe(false);
-        s = fail(s, id, "boom");
+        s = fail(s, id, { kind: "statement", reason: "boom" });
         expect(canUndo(s)).toBe(false);
         expect(undo(s)).toBe(s);
     });

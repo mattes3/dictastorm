@@ -527,7 +527,10 @@ describe("a Wall", () => {
         let state = dictated(dictated(emptyState(), "a", "a pizza gets ordered"), "b", "it gets baked");
         state = startProcessing(state, "a");
         const model = applyChanges(state.model, [{ op: "set_title", title: "Pizza Delivery" }]);
-        state = fail(startProcessing(complete(state, "a", model, "Named it"), "b"), "b", "Claude is busy");
+        state = fail(startProcessing(complete(state, "a", model, "Named it"), "b"), "b", {
+            kind: "statement",
+            reason: "Claude is busy",
+        });
         state = dictated(state, "c", "it gets delivered");
         await models.save(second, state, 1);
         await models.create({ room: ref.room, model: await rooms.takeModelNumber(ref.room) }, 2, emptyState());

@@ -114,7 +114,7 @@ async function withFailed() {
     setup.db.writeBehindTheBack(REF, (s) => {
         let next = submit(s, { id: "a", text: "a", modeler: "Ann" });
         next = submit(next, { id: "b", text: "b", modeler: "Ann" });
-        return fail(startProcessing(next, "a"), "a", "boom");
+        return fail(startProcessing(next, "a"), "a", { kind: "statement", reason: "boom" });
     });
     return setup;
 }
@@ -367,7 +367,9 @@ describe("processing a Model", () => {
             checkApiKey: () => Ok.EMPTY.toAsyncResult(),
             propose() {
                 // As if another run had already finished this Statement.
-                db0.db!.writeBehindTheBack(REF, (s) => fail(s, s.statements[0]!.id, "taken over"));
+                db0.db!.writeBehindTheBack(REF, (s) =>
+                    fail(s, s.statements[0]!.id, { kind: "statement", reason: "taken over" }),
+                );
                 return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")).toAsyncResult();
             },
         };

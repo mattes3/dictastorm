@@ -671,7 +671,10 @@ describe("a failed Statement, Undo and Download", () => {
     async function withFailed() {
         const setup = await withRoom();
         setup.db.writeBehindTheBack(REF, (s) =>
-            fail(startProcessing(submit(s, { id: "a", text: "a", modeler: "Ann" }), "a"), "a", "boom"),
+            fail(startProcessing(submit(s, { id: "a", text: "a", modeler: "Ann" }), "a"), "a", {
+                kind: "statement",
+                reason: "boom",
+            }),
         );
         return setup;
     }

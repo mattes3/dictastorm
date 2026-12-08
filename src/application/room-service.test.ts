@@ -308,7 +308,7 @@ describe("the Models on a Wall", () => {
                 modeler: "Ann",
             });
             next = startProcessing(next, "a");
-            next = fail(next, "a", "Claude is busy");
+            next = fail(next, "a", { kind: "statement", reason: "Claude is busy" });
             return submit(next, { id: "c", text: "it gets delivered", modeler: "Ann" });
         });
 
