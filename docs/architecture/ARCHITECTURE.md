@@ -34,7 +34,7 @@ flowchart LR
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>plantuml/plantuml-server"]
 
     subgraph dictastorm["Dictastorm"]
-        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js]<br/>Shows a Wall or a Model and its Statements"]
+        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js, wall.client.js]<br/>Shows a Wall or a Model and its Statements"]
         server["<b>Bun processes, any number</b><br/>[Bun, TypeScript, Hono, pg-boss]<br/>Serve every request and process Models"]
         db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Models, Statements, drawings, API Keys, pg-boss jobs")]
     end
@@ -186,4 +186,4 @@ Dictastorm's own design and the event storming notation it edits are two models 
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. Its one plain script, `src/adapters/web/page.client.js`, is served as is; it is checked by hand in the browser. `bun run build` puts htmx, that script and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. It has two plain scripts, served as is. `src/adapters/web/page.client.js` serves the Model page; it is checked by hand in the browser. `src/adapters/web/wall.client.js` serves the Wall: it keeps the "Taken off" list open across swaps, and its test runs it against a stand-in `document`. `bun run build` puts htmx, both scripts and `GLOSSARY.md` into the bundle as text imports.

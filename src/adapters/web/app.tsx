@@ -14,6 +14,7 @@ import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewO
 import SCRIPT from "./page.client.js" with { type: "text" };
 import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
+import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
 export interface WebDeps {
     models: ModelService;
@@ -80,7 +81,7 @@ export function webApp({ models, rooms }: WebDeps) {
     async function rehung(
         c: Context,
         moved: AsyncResult<WallRef, NotFound>,
-        shown: { tookOff?: { number: number; title: string | null }; foldOpen?: boolean },
+        shown: { tookOff?: { number: number; title: string | null } } = {},
     ) {
         const found = await moved.andThen((ref) => rooms.wall(ref));
         if (found.isErr()) return notFoundFor(c, found.error);
@@ -198,11 +199,7 @@ export function webApp({ models, rooms }: WebDeps) {
                 tookOff: { number: c.var.ref.model, title: c.var.stored.state.model.title },
             }),
         )
-        // From the fold of the Models taken off, the answer keeps the fold open.
-        .post("/hang-back", async (c) => {
-            const { from } = await c.req.parseBody();
-            return rehung(c, rooms.hangBack(c.var.ref), { foldOpen: from === "fold" });
-        })
+        .post("/hang-back", (c) => rehung(c, rooms.hangBack(c.var.ref)))
         .get("/download", (c) => {
             // `?inline` serves the same text for Copy .puml.
             const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
@@ -321,6 +318,7 @@ export function webApp({ models, rooms }: WebDeps) {
             return c.redirect(wallUrl(created.value), 303);
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
+        .get("/wall.js", (c) => c.body(WALL_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)

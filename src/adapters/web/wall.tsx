@@ -24,6 +24,7 @@ const PROBLEM: Record<RoomNameError["reason"], string> = {
     tooLong: `A Room name has at most ${ROOM_NAME_MAX} characters.`,
 };
 
+/** A page; with `htmx`, it loads htmx and the Wall's own script. */
 const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolean; children: unknown }) => (
     <>
         {raw("<!DOCTYPE html>")}
@@ -32,6 +33,7 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
                 <meta charset="utf-8" />
                 <title>{title}</title>
                 {htmx && <script src="/htmx.min.js"></script>}
+                {htmx && <script src="/wall.js" defer></script>}
                 <style>{raw(STYLE)}</style>
             </head>
             <body>{children}</body>
@@ -93,8 +95,6 @@ interface WallProps {
 interface ModelsOnWallProps extends WallProps {
     /** The Model just taken off, for the message with Undo. */
     tookOff?: Pick<ModelTakenOff, "number" | "title">;
-    /** Shows the fold of the Models taken off open, after Hang back from it. */
-    foldOpen?: boolean;
 }
 
 /** A Wall name that was refused: what was typed, and why. */
@@ -252,15 +252,7 @@ export function wallFingerprint(
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
  * with its drawing, so after a change the browser fetches only the thumbnails that changed.
  */
-export const ModelsOnWall = ({
-    room,
-    wall,
-    walls,
-    modelsOnWall,
-    takenOff = [],
-    tookOff,
-    foldOpen,
-}: ModelsOnWallProps) => (
+export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], tookOff }: ModelsOnWallProps) => (
     <div
         id="models-on-wall"
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
@@ -286,7 +278,8 @@ export const ModelsOnWall = ({
             </ul>
         )}
         {takenOff.length > 0 && (
-            <details class="taken-off" open={foldOpen}>
+            // Closed; the Wall's script keeps it open in the browser that opened it.
+            <details class="taken-off">
                 <summary>Taken off ({takenOff.length})</summary>
                 <ul>
                     {takenOff.map((m) => (
@@ -297,7 +290,7 @@ export const ModelsOnWall = ({
                             >
                                 {m.title ?? "Untitled"}
                             </a>{" "}
-                            <HangBack room={room} model={m.number} fromFold>
+                            <HangBack room={room} model={m.number}>
                                 Hang back
                             </HangBack>
                         </li>
@@ -308,26 +301,12 @@ export const ModelsOnWall = ({
     </div>
 );
 
-/**
- * Hangs a Model taken off back where it hung, and answers with its Wall. From the fold, the
- * answer keeps the fold open.
- */
-const HangBack = ({
-    room,
-    model,
-    fromFold = false,
-    children,
-}: {
-    room: Room;
-    model: number;
-    fromFold?: boolean;
-    children: unknown;
-}) => (
+/** Hangs a Model taken off back where it hung, and answers with its Wall. */
+const HangBack = ({ room, model, children }: { room: Room; model: number; children: unknown }) => (
     <button
         hx-post={hangBackUrl({ room: room.id, model })}
         hx-target="#models-on-wall"
         hx-swap="outerHTML"
-        hx-vals={fromFold ? JSON.stringify({ from: "fold" }) : undefined}
         type="button"
     >
         {children}
