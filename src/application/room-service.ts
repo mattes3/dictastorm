@@ -1,18 +1,23 @@
-// The application service for Rooms: create a Room, read it and its Walls, add a Wall, set a
-// Wall's order, New, and take a Model off its Wall and hang it back (ADR 0007).
+// The application service for Rooms: create a Room, read it and its Walls, read what hangs on a
+// Wall and what was taken off it, add a Wall, set a Wall's order, New, and take a Model off its
+// Wall and hang it back (ADR 0007).
 
-import { type AsyncResult, Ok } from "ts-results-es";
+import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import {
+    type DrawingOnWall,
     type ModelRef,
     type ModelTakenOff,
     NOT_FOUND,
     type NotFound,
+    type StoredDrawingOnWall,
+    type StoredModelOnWall,
     type WallInRoom,
     type WallRef,
 } from "../domain/repositories";
 import {
     type Hanging,
     hangBack,
+    inWallOrder,
     newRoom,
     newWall,
     type Room,
@@ -25,7 +30,13 @@ import {
     wallName,
 } from "../domain/room";
 import { emptyState } from "../domain/state";
+import { VIEWS, type View } from "../domain/views";
 import type { Transactions } from "./ports";
+
+/** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
+export interface ModelOnWall extends StoredModelOnWall {
+    drawings: Record<View, Option<DrawingOnWall>>;
+}
 
 export interface RoomServiceDeps {
     transactions: Transactions;
@@ -42,13 +53,13 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
      * itself, its version and its drawings stay as they were.
      */
-    function rehang(ref: ModelRef, move: (hanging: Hanging) => Hanging): AsyncResult<WallRef, NotFound> {
+    function moveOnOrOffWall(ref: ModelRef, move: (hanging: Hanging) => Hanging): AsyncResult<WallRef, NotFound> {
         return transactions.run(({ models }) =>
             models
-                .hanging(ref)
+                .findHanging(ref)
                 .andThen((found) => found.toResult(NOT_FOUND))
                 .map(async (hanging) => {
-                    await models.hang(ref, move(hanging));
+                    await models.saveHanging(ref, move(hanging));
                     return { room: ref.room, wall: hanging.wall };
                 }),
         );
@@ -127,12 +138,32 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
 
         /** Takes the Model off its Wall. Nothing is deleted, and its link keeps working (#18). */
         takeOff(ref: ModelRef): AsyncResult<WallRef, NotFound> {
-            return rehang(ref, (hanging) => takeOff(hanging, now()));
+            return moveOnOrOffWall(ref, (hanging) => takeOff(hanging, now()));
         },
 
         /** Hangs a Model taken off back on its Wall, where it hung before. */
         hangBack(ref: ModelRef): AsyncResult<WallRef, NotFound> {
-            return rehang(ref, hangBack);
+            return moveOnOrOffWall(ref, hangBack);
+        },
+
+        /**
+         * The Models hanging on the Wall, in the Wall's order, each with its drawings but not their
+         * SVGs: the Wall's thumbnails fetch those on their own.
+         */
+        modelsOnWall(ref: WallRef, order: WallOrder): AsyncResult<ModelOnWall[], never> {
+            return transactions.read(({ models, drawings }) =>
+                models
+                    .onWall(ref)
+                    .andThen((storedModels) =>
+                        drawings
+                            .onWall(ref)
+                            .map((storedDrawings) =>
+                                inWallOrder(storedModels, order).map(
+                                    (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
+                                ),
+                            ),
+                    ),
+            );
         },
 
         /** Every Model ever taken off the Wall and not hung back, newest first. */
@@ -154,4 +185,13 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
             );
         },
     };
+}
+
+/** Each View's drawing of the Model, from the drawings on its Wall. */
+function drawingsOf(m: StoredModelOnWall, onWall: StoredDrawingOnWall[]): Record<View, Option<DrawingOnWall>> {
+    const drawingOfView = (view: View): Option<DrawingOnWall> => {
+        const found = onWall.find((d) => d.model === m.number && d.view === view);
+        return found ? Some(found.drawing) : None;
+    };
+    return Object.fromEntries(VIEWS.map((view) => [view, drawingOfView(view)])) as Record<View, Option<DrawingOnWall>>;
 }

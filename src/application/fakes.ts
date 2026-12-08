@@ -78,11 +78,11 @@ export function fakeDatabase() {
                     .sort((a, b) => b.takenOffAt!.getTime() - a.takenOffAt!.getTime() || b.model - a.model)
                     .map((m) => ({ number: m.model, title: m.state.model.title, takenOffAt: m.takenOffAt! })),
             ).toAsyncResult(),
-        hanging(ref) {
+        findHanging(ref) {
             const m = d.models.get(key(ref));
             return found(m && { wall: m.wall, position: m.position, takenOffAt: m.takenOffAt });
         },
-        async hang(ref, hanging) {
+        async saveHanging(ref, hanging) {
             const m = d.models.get(key(ref))!;
             d.models.set(key(ref), { ...m, ...hanging });
         },

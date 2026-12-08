@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
-import type { ModelOnWall } from "../../application/model-service";
+import type { ModelOnWall } from "../../application/room-service";
 import { applyChanges, emptyModel, type Model } from "../../domain/model";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
@@ -68,7 +68,7 @@ const modelsHtml = (modelsOnWall: ModelOnWall[]) =>
 
 /** The fingerprint of the Models on Wall 1, among the Room's Walls. */
 const fp = (modelsOnWall: ModelOnWall[], wall: Wall = WALL, walls: WallInRoom[] = WALLS) =>
-    wallFingerprint(modelsOnWall, wall, walls);
+    wallFingerprint({ room: ROOM, wall, walls, modelsOnWall });
 
 /** The thumbnail of one View, cut out of the Model on the Wall. */
 const thumbnail = (m: ModelOnWall, view: "time" | "responsibility") =>
@@ -302,7 +302,9 @@ describe("taking a Model off its Wall", () => {
     });
 
     test("changes the fingerprint, so that every browser in the Room sees it", () => {
-        expect(wallFingerprint([], WALL, WALLS, [takenOff(1, null)])).not.toBe(fp([]));
+        expect(
+            wallFingerprint({ room: ROOM, wall: WALL, walls: WALLS, modelsOnWall: [], takenOff: [takenOff(1, null)] }),
+        ).not.toBe(fp([]));
     });
 });
 

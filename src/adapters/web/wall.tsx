@@ -3,7 +3,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import type { ModelOnWall as ModelOnWallData } from "../../application/model-service";
+import type { ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
     ROOM_NAME_MAX,
@@ -228,12 +228,7 @@ export const WallUpdate = (props: ModelsOnWallProps) => (
  * number, version, Title and Statement count, and its drawings, in the order they hang; the Wall's
  * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
  */
-export function wallFingerprint(
-    modelsOnWall: ModelOnWallData[],
-    wall: Wall,
-    walls: WallInRoom[],
-    takenOff: ModelTakenOff[] = [],
-): string {
+export function wallFingerprint({ modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
     const shown = modelsOnWall.map((m) => [
         m.number,
         m.version,
@@ -242,8 +237,8 @@ export function wallFingerprint(
         VIEWS.map((view) => m.drawings[view].unwrapOr(null)),
     ]);
     const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
-    const gone = takenOff.map((m) => [m.number, m.title]);
-    return Bun.hash(JSON.stringify([shown, wall.order, tabs, gone])).toString(36);
+    const listedTakenOff = takenOff.map((m) => [m.number, m.title]);
+    return Bun.hash(JSON.stringify([shown, wall.order, tabs, listedTakenOff])).toString(36);
 }
 
 /**
@@ -256,7 +251,7 @@ export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], t
     <div
         id="models-on-wall"
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
-        hx-vals={JSON.stringify({ fingerprint: wallFingerprint(modelsOnWall, wall, walls, takenOff) })}
+        hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
         hx-trigger="every 5s [document.visibilityState === 'visible']"
         hx-swap="outerHTML"
     >

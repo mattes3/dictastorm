@@ -59,9 +59,9 @@ export interface ModelRepository {
     /** The Models taken off the Wall, newest first. */
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
-    hanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
+    findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
-    hang(ref: ModelRef, hanging: Hanging): Promise<void>;
+    saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
     create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
     /**

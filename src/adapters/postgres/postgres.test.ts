@@ -187,10 +187,10 @@ describe("a Model taken off its Wall", () => {
         const first = new Date("2026-12-08T10:00:00Z");
         const later = new Date("2026-12-08T11:00:00Z");
 
-        await models.hang(ref, { wall: 1, position: 1, takenOffAt: first });
-        await models.hang(second, { wall: 1, position: 2, takenOffAt: later });
+        await models.saveHanging(ref, { wall: 1, position: 1, takenOffAt: first });
+        await models.saveHanging(second, { wall: 1, position: 2, takenOffAt: later });
 
-        expect((await models.hanging(second)).unwrap()).toEqual(Some({ wall: 1, position: 2, takenOffAt: later }));
+        expect((await models.findHanging(second)).unwrap()).toEqual(Some({ wall: 1, position: 2, takenOffAt: later }));
         expect((await models.onWall(wall)).unwrap()).toEqual([]);
         expect((await models.takenOff(wall)).unwrap()).toEqual([
             { number: 2, title: "Pizza Delivery", takenOffAt: later },
@@ -198,10 +198,10 @@ describe("a Model taken off its Wall", () => {
         ]);
         expect((await stored(second)).version).toBe(2);
 
-        await models.hang(second, { wall: 1, position: 2, takenOffAt: null });
+        await models.saveHanging(second, { wall: 1, position: 2, takenOffAt: null });
         expect((await models.onWall(wall)).unwrap().map((m) => m.number)).toEqual([2]);
         expect((await models.takenOff(wall)).unwrap().map((m) => m.number)).toEqual([1]);
-        expect((await models.hanging({ ...ref, model: 9 })).unwrap()).toBe(None);
+        expect((await models.findHanging({ ...ref, model: 9 })).unwrap()).toBe(None);
     });
 });
 

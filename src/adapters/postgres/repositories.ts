@@ -133,14 +133,14 @@ export function modelRepository(sql: SQL): ModelRepository {
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
-        hanging(ref) {
+        findHanging(ref) {
             const rows: Promise<Hanging[]> = sql`
                 SELECT wall, position, taken_off_at AS "takenOffAt" FROM models
                 WHERE room = ${ref.room} AND number = ${ref.model}`;
             return first(rows, (row) => ({ wall: row.wall, position: row.position, takenOffAt: row.takenOffAt }));
         },
 
-        async hang(ref, hanging) {
+        async saveHanging(ref, hanging) {
             await sql`
                 UPDATE models SET wall = ${hanging.wall}, position = ${hanging.position},
                                   taken_off_at = ${hanging.takenOffAt}
