@@ -21,7 +21,7 @@ bun run build             # bundles everything into dist/server.js
 docker compose up
 ```
 
-Open <http://localhost:3000> and start a Room. Whoever has the link to a Room may enter it: the ports are bound to `127.0.0.1` only, and there is no login. Rooms and Models live in Postgres, in the `postgres` Docker volume. A `state.json` from before Rooms, in the `data` volume, moves into a Room called "First Room Ever" on the first start, and the server log prints its link. The file stays, renamed `state.json.moved-to-<room>`.
+Open <http://localhost:3000> and start a Room. Whoever has the link to a Room may enter it: the ports are bound to `127.0.0.1` only, and there is no login. Rooms and Models live in Postgres, in the `postgres` Docker volume. A `state.json` from before Rooms, in the `data` volume, moves into a Room called "First Room Ever" on the first start, and the server log prints its link. That link starts with `http://localhost:3000`, unless `PUBLIC_URL` in `.env` names the address a browser reaches Dictastorm at, e.g. behind a reverse proxy. The file stays, renamed `state.json.moved-to-<room>`.
 
 docker compose runs three containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary, htmx and the database migrations included), a stock `postgres:19` keeps the data, and a stock `plantuml/plantuml-server` renders the diagrams. The app creates its tables when it starts. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
 

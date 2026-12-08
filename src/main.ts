@@ -20,6 +20,7 @@ import { modelsWithoutDrawings, modelsWithWork } from "./adapters/postgres/repos
 import { postgresTransactions } from "./adapters/postgres/transactions";
 import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
+import { publicUrl, roomLink } from "./adapters/web/urls";
 import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
 
@@ -47,9 +48,10 @@ export async function main(): Promise<void> {
     await workOnDrawings(boss, models.drawModel);
     await deleteUnusedApiKeysDaily(boss, rooms.deleteUnusedApiKeys);
     const port = Number(process.env.PORT || 3000);
+    const url = publicUrl(process.env.PUBLIC_URL, port);
     const firstRoom = await moveStateFile(process.env.DATA_DIR || "./data", rooms);
     if (firstRoom.isSome()) {
-        console.log(`state.json moved into First Room Ever: http://localhost:${port}/rooms/${firstRoom.value}`);
+        console.log(`state.json moved into First Room Ever: ${roomLink(url, firstRoom.value)}`);
     }
     await processModelsWithWork(boss, await modelsWithWork(sql));
     await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
@@ -60,7 +62,7 @@ export async function main(): Promise<void> {
         idleTimeout: 60,
         fetch: webApp({ models, rooms }).fetch,
     });
-    console.log(`Dictastorm on http://localhost:${port}`);
+    console.log(`Dictastorm on ${url}`);
 }
 
 if (import.meta.main) await main();

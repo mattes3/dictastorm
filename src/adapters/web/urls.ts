@@ -6,6 +6,15 @@ import type { ModelRef, WallRef } from "../../domain/repositories";
 /** A Room's link: whoever has it may enter. The invite link copies it. */
 export const roomUrl = (room: string) => `/rooms/${room}`;
 
+/**
+ * Where a browser reaches the server: `PUBLIC_URL`, when the server sits behind another address,
+ * or else localhost on the server's port.
+ */
+export const publicUrl = (given: string | undefined, port: number) => given || `http://localhost:${port}`;
+
+/** A Room's full link, for the server log. */
+export const roomLink = (base: string, room: string) => new URL(roomUrl(room), base).href;
+
 /** The Room dialog's body, fetched fresh when the dialog opens. */
 export const roomDialogUrl = (room: string) => `${roomUrl(room)}/dialog`;
 
