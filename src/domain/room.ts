@@ -95,7 +95,7 @@ const titles = new Intl.Collator(undefined, { sensitivity: "accent" });
 
 /**
  * The Models on a Wall in the Wall's order. A Model's number tells how old it is. Alphabetic
- * sorts by Title; Models without a Title come last, and equal Titles stand oldest first.
+ * orders them by Title. Models without a Title come last, and equal Titles stand oldest first.
  */
 export function inWallOrder<M extends { number: number; model: { title: string | null } }>(
     models: readonly M[],
