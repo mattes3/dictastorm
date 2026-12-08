@@ -52,6 +52,14 @@ const hangingOn = (d: Data, ref: WallRef) =>
         .filter((m) => m.room === ref.room && m.wall === ref.wall && m.takenOffAt === null)
         .sort((a, b) => a.model - b.model);
 
+/** Whether another Wall of the Room has the name, ignoring case, as the unique index in Postgres checks. */
+const nameTaken = (d: Data, ref: WallRef, name: string) => {
+    const lower = name.toLowerCase();
+    return [...d.walls.entries()].some(
+        ([k, w]) => k.startsWith(`${ref.room}/`) && w.number !== ref.wall && w.name.toLowerCase() === lower,
+    );
+};
+
 /** What a lookup found, as a repository answers it. */
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
@@ -139,14 +147,19 @@ export function fakeDatabase() {
             d.rooms.set(id, { ...room, nextWall: room.nextWall + 1 });
             return room.nextWall;
         },
+        async rename(id, name) {
+            const room = d.rooms.get(id)!;
+            d.rooms.set(id, { ...room, name });
+        },
         createWall(ref, wall) {
-            // As the unique index in Postgres does.
-            const lower = wall.name.toLowerCase();
-            const taken = [...d.walls.entries()].some(
-                ([k, w]) => k.startsWith(`${ref.room}/`) && w.name.toLowerCase() === lower,
-            );
-            if (taken) return Err(WALL_NAME_TAKEN).toAsyncResult();
+            if (nameTaken(d, ref, wall.name)) return Err(WALL_NAME_TAKEN).toAsyncResult();
             d.walls.set(`${ref.room}/${ref.wall}`, { ...wall, number: ref.wall });
+            return Ok.EMPTY.toAsyncResult();
+        },
+        renameWall(ref, name) {
+            if (nameTaken(d, ref, name)) return Err(WALL_NAME_TAKEN).toAsyncResult();
+            const wall = d.walls.get(`${ref.room}/${ref.wall}`)!;
+            d.walls.set(`${ref.room}/${ref.wall}`, { ...wall, name });
             return Ok.EMPTY.toAsyncResult();
         },
         async setWallOrder(ref, order) {

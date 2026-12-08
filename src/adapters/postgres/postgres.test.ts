@@ -160,6 +160,46 @@ describe("a Room", () => {
         ]);
     });
 
+    test("keeps a new name", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        await repo.rename(ref.room, "Pizza Place");
+        expect((await repo.find(ref.room)).unwrap().unwrap().name).toBe("Pizza Place");
+    });
+
+    test("keeps a Wall's new name; the Wall may change only the case of its own, but not take another's", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        const wall1 = { room: ref.room, wall: 1 };
+        (
+            await repo.createWall({ room: ref.room, wall: 2 }, { name: "Ideas", position: 2, order: "alphabetic" })
+        ).unwrap();
+        (await repo.renameWall(wall1, "Default")).unwrap();
+        expect((await repo.findWall(wall1)).unwrap().unwrap().name).toBe("Default");
+        expect((await repo.renameWall(wall1, "IDEAS")).unwrapErr()).toEqual({
+            kind: "invalidWallName",
+            reason: "taken",
+        });
+        expect((await repo.findWall(wall1)).unwrap().unwrap().name).toBe("Default");
+    });
+
+    test("renamed to the same name by two Modelers at the same moment gets it once; the other name is taken", async () => {
+        const ref = await aRoom();
+        const rooms = roomService({
+            transactions: postgresTransactions(sql, () => ({}) as EventBus),
+            newRoomId: () => "",
+        });
+        (await rooms.addWall(ref.room, "Ideas")).unwrap();
+
+        const renamed = await Promise.all([
+            rooms.renameWall({ room: ref.room, wall: 1 }, "Payments"),
+            rooms.renameWall({ room: ref.room, wall: 2 }, "payments"),
+        ]);
+
+        expect(renamed.filter((r) => r.isOk())).toHaveLength(1);
+        expect(renamed.find((r) => r.isErr())?.unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
+    });
+
     test("hands out each Model number once, and new Models hang last on the Wall", async () => {
         const ref = await aRoom();
         const repo = roomRepository(sql);

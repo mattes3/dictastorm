@@ -40,6 +40,31 @@ describe("creating a Room", () => {
     });
 });
 
+describe("renaming a Room", () => {
+    test("keeps the new name, trimmed", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.rename(ROOM_ID, "  Pizza Place ")).unwrap().name).toBe("Pizza Place");
+        expect((await rooms.read(ROOM_ID)).unwrap().name).toBe("Pizza Place");
+    });
+
+    test("can't make its name empty, or longer than 80 characters: the old name stays", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.rename(ROOM_ID, "  ")).unwrapErr()).toEqual({ kind: "invalidRoomName", reason: "empty" });
+        expect((await rooms.rename(ROOM_ID, "x".repeat(81))).unwrapErr()).toEqual({
+            kind: "invalidRoomName",
+            reason: "tooLong",
+        });
+        expect((await rooms.read(ROOM_ID)).unwrap().name).toBe("Pizza Shop");
+    });
+
+    test("of an unknown Room is not found", async () => {
+        const { rooms } = setUp();
+        expect((await rooms.rename(ROOM_ID, "Pizza Place")).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
 describe("New", () => {
     test("hangs a new, empty Model on the Wall and leaves the others as they are", async () => {
         const { db, rooms } = setUp();
@@ -118,6 +143,47 @@ describe("adding a Wall", () => {
     test("to an unknown Room is not found", async () => {
         const { rooms } = setUp();
         expect((await rooms.addWall(ROOM_ID, "Ideas")).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+describe("renaming a Wall", () => {
+    test("keeps the new name, trimmed, also for default, and leaves its number and place", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.addWall(ROOM_ID, "Ideas");
+        expect((await rooms.renameWall(WALL, "  Payments ")).unwrap()).toEqual({
+            number: 1,
+            name: "Payments",
+            position: 1,
+            order: "alphabetic",
+        });
+        expect((await rooms.walls(ROOM_ID)).unwrap().map((w) => w.name)).toEqual(["Payments", "Ideas"]);
+    });
+
+    test("may change only the case of its own name", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.renameWall(WALL, "Default")).unwrap().name).toBe("Default");
+    });
+
+    test("to another Wall's name, in any case, or an empty one, is refused: the old name stays", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.addWall(ROOM_ID, "Ideas");
+        expect((await rooms.renameWall(WALL, "IDEAS")).unwrapErr()).toEqual({
+            kind: "invalidWallName",
+            reason: "taken",
+        });
+        expect((await rooms.renameWall(WALL, " ")).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "empty" });
+        expect((await rooms.walls(ROOM_ID)).unwrap().map((w) => w.name)).toEqual(["default", "Ideas"]);
+    });
+
+    test("of an unknown Wall is not found", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.renameWall({ room: ROOM_ID, wall: 2 }, "Ideas")).unwrapErr()).toEqual({
+            kind: "notFound",
+        });
     });
 });
 

@@ -81,6 +81,17 @@ export function wallName(raw: string, walls: Wall[]): Result<string, WallNameErr
     return Ok(name);
 }
 
+/**
+ * The new name of a Wall, under the rules of `wallName`. Only the other Walls' names are taken:
+ * a Wall may keep its own name, or change only its case.
+ */
+export function wallRename(wall: Wall, raw: string, walls: Wall[]): Result<string, WallNameError> {
+    return wallName(
+        raw,
+        walls.filter((w) => w.number !== wall.number),
+    );
+}
+
 /** A new Wall: last among the Room's Walls, with its Models in alphabetic order. */
 export function newWall(number: number, name: string, walls: Wall[]): Wall {
     const position = Math.max(0, ...walls.map((w) => w.position)) + 1;

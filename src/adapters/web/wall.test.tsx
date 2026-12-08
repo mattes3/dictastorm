@@ -75,10 +75,20 @@ const thumbnail = (m: ModelOnWall, view: "time" | "responsibility") =>
     modelsHtml([m]).match(new RegExp(`<a class="thumbnail" data-view="${view}"[^]*?</a>`))?.[0] ?? "";
 
 describe("a Wall", () => {
-    test("has the Room's name as its heading, escaped", () => {
+    test("has the Room's name as its heading, escaped, which opens the Room dialog", () => {
         const html = wallHtml([]);
         expect(html).toStartWith("<!DOCTYPE html>");
-        expect(html).toContain("<h1>Pizza &lt;Shop&gt;</h1>");
+        expect(html).toMatch(
+            /<h1 id="room-heading"><button type="button" class="room-button" data-open-room[^>]*>Pizza &lt;Shop&gt;<\/button><\/h1>/,
+        );
+    });
+
+    test("opens the Room dialog with a Room… button too, and has the dialog with the Room's Walls", () => {
+        const html = wallHtml([]);
+        expect(html).toMatch(/<button type="button" class="room-button" data-open-room[^>]*>Room…<\/button>/);
+        expect(html).toContain('<dialog id="room-dialog"');
+        expect(html).toContain(`hx-post="/rooms/${ROOM.id}/walls/3/name"`);
+        expect(html).toContain('<script src="/room.js" defer=""></script>');
     });
 
     test("has a New Model button that hangs a new Model on this Wall and opens it", () => {
@@ -92,7 +102,9 @@ describe("a Wall", () => {
     test("polls its Models every 5 s while its tab is visible", () => {
         const html = wallHtml([onWall()]);
         expect(html).toContain(`hx-get="/rooms/${ROOM.id}/walls/1/models"`);
-        expect(html).toContain(`hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;]"`);
+        expect(html).toContain(
+            `hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
+        );
         expect(html).toContain('<script src="/htmx.min.js"></script>');
     });
 
@@ -174,6 +186,7 @@ describe("what a Wall's poll brings", () => {
         expect(html).toStartWith('<div id="models-on-wall"');
         expect(html).toMatch(/<ul id="wall-tabs"[^>]* hx-swap-oob="true"/);
         expect(html).toMatch(/<select id="wall-order"[^>]* hx-swap-oob="true"/);
+        expect(html).toMatch(/<h1 id="room-heading" hx-swap-oob="true"><button[^>]*>Pizza &lt;Shop&gt;<\/button>/);
         expect(html).toContain('<option value="newestFirst" selected="">Newest first</option>');
     });
 });
@@ -201,6 +214,11 @@ describe("the fingerprint of the Models on a Wall", () => {
         const two = fp([onWall(), onWall({ number: 2 })]);
         expect(two).not.toBe(one);
         expect(fp([onWall({ number: 2 }), onWall()])).not.toBe(two);
+    });
+
+    test("changes with the Room's name", () => {
+        const renamed = { ...ROOM, name: "Pizza Place" };
+        expect(wallFingerprint({ room: renamed, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
     test("changes with the Wall's order, and with the Room's Walls, their names and numbers of Models", () => {
