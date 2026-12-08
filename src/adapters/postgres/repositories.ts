@@ -183,6 +183,9 @@ function isWallNameTaken(thrown: unknown): boolean {
 
 const UNIQUE_VIOLATION = "23505";
 
+/** Any constant, other than the migrations' lock: every process that moves `state.json` takes it. */
+const STATE_FILE_LOCK = 7_204_118_904;
+
 export function roomRepository(sql: SQL): RoomRepository {
     /**
      * Adds a Wall. RoomService checks its name first; when another Modeler added the same name at
@@ -271,6 +274,17 @@ export function roomRepository(sql: SQL): RoomRepository {
 
         async setWallOrder(ref, order) {
             await sql`UPDATE walls SET model_order = ${order} WHERE room = ${ref.room} AND number = ${ref.wall}`;
+        },
+
+        stateFileMovedTo() {
+            // Held until the transaction ends: a second process waits here, then finds the marker.
+            const rows: Promise<{ room: string }[]> = sql`
+                SELECT pg_advisory_xact_lock(${STATE_FILE_LOCK})`.then(() => sql`SELECT room FROM state_file_moved`);
+            return first(rows, (row) => row.room);
+        },
+
+        async markStateFileMoved(room) {
+            await sql`INSERT INTO state_file_moved (room) VALUES (${room})`;
         },
 
         async takeModelNumber(room) {

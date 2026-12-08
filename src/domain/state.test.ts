@@ -7,6 +7,7 @@ import {
     emptyState,
     fail,
     firstFailed,
+    modelerName,
     nextToProcess,
     processedStatements,
     remove,
@@ -211,5 +212,20 @@ describe("the Elements the last Statement changed", () => {
         const s = processNext(processNext(withStatements("a", "b"), "A"), "B");
         expect(changedElements(s)).toEqual(["B"]);
         expect(changedElements(undo(s))).toEqual(["A"]);
+    });
+});
+
+describe("a Modeler's name", () => {
+    test("is kept trimmed", () => {
+        expect(modelerName("  Ben ").unwrap()).toBe("Ben");
+    });
+
+    test("may be 40 characters long, not more", () => {
+        expect(modelerName("x".repeat(40)).unwrap()).toBe("x".repeat(40));
+        expect(modelerName("x".repeat(41)).unwrapErr()).toEqual({ kind: "invalidModelerName", reason: "tooLong" });
+    });
+
+    test("is not empty", () => {
+        expect(modelerName("   ").unwrapErr()).toEqual({ kind: "invalidModelerName", reason: "empty" });
     });
 });

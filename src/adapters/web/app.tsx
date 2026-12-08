@@ -2,15 +2,28 @@
 // the markup comes from `page.tsx` and `wall.tsx`.
 
 import { type Context, Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import type { AsyncResult } from "ts-results-es";
+import { type AsyncResult, None, type Option, Some } from "ts-results-es";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
+import { type ModelerNameError, modelerName } from "../../domain/state";
 import type { View } from "../../domain/views";
-import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewOfUrls, type Where } from "./page";
+import {
+    type Answered,
+    type At,
+    Dictation,
+    Fragment,
+    Main,
+    NameField,
+    Page,
+    pumlFile,
+    viewOf as viewOfUrls,
+    type Where,
+} from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type RefusedName, RoomDialogBody } from "./room-dialog";
@@ -23,8 +36,25 @@ export interface WebDeps {
     rooms: RoomService;
 }
 
-/** Until the Modeler-names slice, every Statement is dictated by this Modeler. */
-const UNKNOWN_MODELER = "Unknown";
+/**
+ * The cookie that keeps the Modeler's name: one per browser, for every Room, kept as long as
+ * browsers allow (400 days). The server keeps no list of Modelers (#19).
+ */
+const MODELER_COOKIE = "modeler";
+const MODELER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
+
+/** The name this browser dictates as; a missing cookie, or one that is no valid name, is none. */
+const modelerOf = (c: Context): Option<string> => modelerName(getCookie(c, MODELER_COOKIE) ?? "").toOption();
+
+const keepModeler = (c: Context, name: string) =>
+    setCookie(c, MODELER_COOKIE, name, { path: "/", maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
+
+/** Asks for the Modeler's name in place of the field, keeping the Statement to send along. */
+const askForName = (c: Context<ModelEnv>, text: string, name: string, problem: ModelerNameError["reason"] | null) =>
+    c.html(<NameField base={c.var.at.base} text={text} name={name} problem={problem} />, problem ? 400 : 200, {
+        "HX-Retarget": "#dictation",
+        "HX-Reswap": "outerHTML",
+    });
 
 const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
@@ -126,29 +156,38 @@ export function webApp({ models, rooms }: WebDeps) {
 
     /**
      * The Statements and what goes with them, after the request has changed the Model. The
-     * diagram is sent only if the page shows another one.
+     * diagram is sent only if the page shows another one. A name just given brings the field
+     * back, saying who dictates.
      */
-    async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered) {
+    async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered, named: Option<string>) {
         const view = viewOf(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
         const drawing = await drawingOf(c.var.ref, view);
         return c.html(
-            <Fragment
-                {...c.var.at}
-                state={stored.state}
-                version={stored.version}
-                view={view}
-                sentKey={sentKey}
-                drawing={drawing}
-                answers={answers}
-            />,
+            <>
+                <Fragment
+                    {...c.var.at}
+                    state={stored.state}
+                    version={stored.version}
+                    view={view}
+                    sentKey={sentKey}
+                    drawing={drawing}
+                    answers={answers}
+                />
+                {named.isSome() && <Dictation base={c.var.at.base} modeler={named} oob />}
+            </>,
         );
     }
 
     /** Answers a change: the fragment, a 404, or the request to try again. */
-    async function changed(c: Context<ModelEnv>, change: AsyncResult<StoredModel, ModelError>, answers: Answered) {
+    async function changed(
+        c: Context<ModelEnv>,
+        change: AsyncResult<StoredModel, ModelError>,
+        answers: Answered,
+        named: Option<string> = None,
+    ) {
         const result = await change;
-        if (result.isOk()) return fragment(c, result.value, answers);
+        if (result.isOk()) return fragment(c, result.value, answers, named);
         switch (result.error.kind) {
             case "notFound":
                 return notFound(c);
@@ -194,6 +233,7 @@ export function webApp({ models, rooms }: WebDeps) {
                     version={stored.version}
                     view={view}
                     drawing={drawing}
+                    modeler={modelerOf(c)}
                 />,
             );
         })
@@ -224,12 +264,26 @@ export function webApp({ models, rooms }: WebDeps) {
                 "Cache-Control": current ? "private, max-age=31536000, immutable" : "no-cache",
             });
         })
-        .get("/statements", (c) => fragment(c, c.var.stored, "polling"))
+        .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
+        // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
+        // one first; the answer brings the name and the Statement, if there is one, together.
         .post("/statements", async (c) => {
-            const text = (await c.req.formData()).get("text");
-            if (typeof text !== "string") return fragment(c, c.var.stored, "statement");
-            return changed(c, models.dictate(c.var.ref, text, UNKNOWN_MODELER), "statement");
+            const form = await c.req.formData();
+            const text = textOf(form.get("text"));
+            const given = form.get("modeler");
+            if (typeof given === "string") {
+                const named = modelerName(given);
+                if (named.isErr()) return askForName(c, text, given, named.error.reason);
+                keepModeler(c, named.value);
+                return changed(c, models.dictate(c.var.ref, text, named.value), "statement", Some(named.value));
+            }
+            if (!text.trim()) return fragment(c, c.var.stored, "statement", None);
+            const modeler = modelerOf(c);
+            if (modeler.isNone()) return askForName(c, text, "", null);
+            return changed(c, models.dictate(c.var.ref, text, modeler.value), "statement");
         })
+        // ✎ by “you are: <name>”: the field asking for the name, to change it.
+        .get("/modeler", (c) => askForName(c, "", modelerOf(c).unwrapOr(""), null))
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))

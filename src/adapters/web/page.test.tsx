@@ -13,7 +13,19 @@ import {
     startProcessing,
 } from "../../domain/state";
 import { viewPuml } from "../../domain/views";
-import { type Answered, diagramHint, diagramKey, Fragment, Main, Page, pumlFile, type View, viewOf } from "./page";
+import {
+    type Answered,
+    Dictation,
+    diagramHint,
+    diagramKey,
+    Fragment,
+    Main,
+    NameField,
+    Page,
+    pumlFile,
+    type View,
+    viewOf,
+} from "./page";
 
 /** The Model's version the pages are drawn from, and a drawing of the Model at that version. */
 const VERSION = 7;
@@ -36,11 +48,15 @@ const WALLS: Wall[] = [
 const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, room: ROOM };
 
 let statementIds = 0;
-const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
+/** Dictates a Statement, as Modeler Ann unless another is named. */
+const submit = (state: State, text: string, modeler = "Ann") =>
+    queue(state, { id: `s${++statementIds}`, text, modeler });
 
-/** The whole page, as the server sends it. */
-const pageHtml = (state: State, view: View, drawing: Option<Drawing>) =>
-    String(<Page {...AT} walls={WALLS} state={state} version={VERSION} view={view} drawing={drawing} />);
+/** The whole page, as the server sends it to a browser whose Modeler is Ann, unless another or none is given. */
+const pageHtml = (state: State, view: View, drawing: Option<Drawing>, modeler: Option<string> = Some("Ann")) =>
+    String(
+        <Page {...AT} walls={WALLS} state={state} version={VERSION} view={view} drawing={drawing} modeler={modeler} />,
+    );
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
@@ -319,6 +335,56 @@ describe("the field", () => {
             new RegExp(`<form [^>]*hx-post="${BASE}/statements"[^>]*hx-on::before:request="this\\.reset\\(\\)"`),
         );
     });
+
+    test("says which Modeler dictates, escaped, with a control that changes the name", () => {
+        const html = pageHtml(emptyState(), "time", None, Some("Ben <B>"));
+        expect(html).toContain('<span class="you-are">you are: <span class="modeler">Ben &lt;B&gt;</span>');
+        expect(html).toMatch(
+            new RegExp(
+                `<button [^>]*hx-get="${BASE}/modeler"[^>]*hx-target="#dictation"[^>]*aria-label="Change your name"`,
+            ),
+        );
+    });
+
+    test("takes a Statement from someone without a name, and doesn't ask for it yet", () => {
+        const html = pageHtml(emptyState(), "time", None, None);
+        expect(html).toContain('id="statement"');
+        expect(html).not.toContain("you are:");
+        expect(html).not.toContain('name="modeler"');
+    });
+
+    test("follows a response out of band once a name is given", () => {
+        const html = String(<Dictation base={BASE} modeler={Some("Ben")} oob />);
+        expect(tagWithId(html, "dictation")).toContain('hx-swap-oob="true"');
+        expect(html).toContain("Ben");
+    });
+});
+
+describe("the field asking for a name", () => {
+    const asking = (text: string, name: string, problem: "empty" | "tooLong" | null = null) =>
+        String(<NameField base={BASE} text={text} name={name} problem={problem} />);
+
+    test("asks for the name in place of the Statement, and keeps the Statement to send with it", () => {
+        const html = asking("a pizza <gets> ordered", "");
+        expect(tagWithId(html, "dictation")).toMatch(
+            new RegExp(`hx-post="${BASE}/statements"[^>]*hx-target="#statements"[^>]*hx-swap="outerHTML"`),
+        );
+        expect(html).toMatch(/<input [^>]*name="modeler"[^>]*autofocus/);
+        expect(html).toContain('<input type="hidden" name="text" value="a pizza &lt;gets&gt; ordered"');
+        expect(html).toContain("What&#39;s your name?");
+        expect(html).not.toContain('id="statement"');
+    });
+
+    test("offers the name in use when the Modeler changes it", () => {
+        const html = asking("", "Ben <B>");
+        expect(html).toMatch(/<input [^>]*name="modeler"[^>]*value="Ben &lt;B&gt;"/);
+        expect(html).toContain("Change your name");
+    });
+
+    test("says why a name was refused", () => {
+        expect(asking("x", "  ", "empty")).toContain("Give yourself a name.");
+        expect(asking("x", "x".repeat(41), "tooLong")).toContain("A name has at most 40 characters.");
+    });
 });
 
 describe("the button bar", () => {
@@ -369,10 +435,10 @@ describe("the button bar", () => {
 });
 
 describe("the list of Statements", () => {
-    test("shows each Statement's status, text and summary, oldest first", () => {
+    test("shows each Statement's status, text, Modeler and summary, oldest first", () => {
         const html = mainHtml(submit(oneEvent, "the customer cancels"), "time", SVG, false);
         expect(html).toMatch(
-            /done(<\/span>)+\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued(<\/span>)+\s*<span class="text">the customer cancels<\/span>/,
+            /done(<\/span>)+\s*<span class="text">the ticket gets booked<\/span>\s*<span class="modeler">Ann<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued(<\/span>)+\s*<span class="text">the customer cancels<\/span>/,
         );
     });
 
@@ -383,6 +449,13 @@ describe("the list of Statements", () => {
         expect(html).toContain('<span class="detail">Claude refused</span>');
         expect(html).toContain(`hx-post="${BASE}/statements/${id}/retry"`);
         expect(html).toContain(`hx-post="${BASE}/statements/${id}/remove"`);
+    });
+
+    test("names the Modeler next to each Statement, escaped", () => {
+        const two = submit(submit(emptyState(), "a pizza gets ordered", "Ben"), "it is baked", "<Cy>");
+        expect(mainHtml(two, "time", None, false)).toMatch(
+            /<span class="text">a pizza gets ordered<\/span>\s*<span class="modeler">Ben<\/span>[\s\S]*<span class="text">it is baked<\/span>\s*<span class="modeler">&lt;Cy&gt;<\/span>/,
+        );
     });
 
     test("escapes Statement texts, summaries and errors", () => {
@@ -744,6 +817,25 @@ describe("the status line", () => {
         expect(statusLine(pageHtml(three, "time", SVG))).toContain("2 Statements ahead");
         const processing = startProcessing(three, nextToProcess(three)!.id);
         expect(statusLine(pageHtml(processing, "time", SVG))).toContain("2 Statements ahead");
+    });
+
+    test("names the Modeler of a queued Statement", () => {
+        const two = submit(submit(oneEvent, "the customer cancels", "Ann"), "the refund is paid", "Ben");
+        expect(statusLine(pageHtml(two, "time", SVG))).toMatch(
+            /Ben&#39;s Statement is queued: <q>the refund is paid<\/q>, 1 Statement ahead of it/,
+        );
+    });
+
+    test("names the Modeler of the Statement being processed", () => {
+        const queued = submit(oneEvent, "the customer cancels", "Ben");
+        const line = statusLine(pageHtml(startProcessing(queued, nextToProcess(queued)!.id), "time", SVG));
+        expect(line).toMatch(/Ben&#39;s Statement is being processed: <q>the customer cancels<\/q>/);
+    });
+
+    test("names the Modeler of a failed Statement, escaped", () => {
+        const queued = submit(oneEvent, "the customer cancels", "<Ben>");
+        const line = statusLine(pageHtml(fail(queued, nextToProcess(queued)!.id, "boom"), "time", SVG));
+        expect(line).toMatch(/&lt;Ben&gt;&#39;s Statement <q>the customer cancels<\/q> failed: boom/);
     });
 
     test("shows the Statement being processed, with a spinner", () => {

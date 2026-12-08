@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { None, Ok } from "ts-results-es";
-import { applyChanges } from "../domain/model";
+import { applyChanges, emptyModel } from "../domain/model";
 import { emptyState, fail, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
@@ -340,5 +340,60 @@ describe("the Models on a Wall", () => {
         const { rooms } = setUp();
         await rooms.create("Pizza Shop");
         expect((await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap()).toEqual([]);
+    });
+});
+
+describe("moving state.json into First Room Ever", () => {
+    const MODEL_1 = { room: ROOM_ID, model: 1 };
+    const PIZZA_SHOP = { ...emptyModel(), title: "Pizza Shop" };
+    const done = {
+        id: "a",
+        text: "a pizza gets ordered",
+        status: "done" as const,
+        summary: "Added Pizza Ordered",
+        error: null,
+        modelBefore: emptyModel(),
+    };
+
+    test("hangs the State as Model 1 on Wall 1 of a new Room, and fires modelChanged", async () => {
+        const { db, rooms } = setUp();
+        const file = { model: PIZZA_SHOP, statements: [done], beforeNew: { model: emptyModel(), statements: [] } };
+
+        expect((await rooms.importFirstRoom(file)).unwrap()).toEqual({ room: ROOM_ID, moved: true });
+
+        expect(db.room(ROOM_ID)?.name).toBe("First Room Ever");
+        expect((await rooms.wall(WALL)).unwrap().wall.name).toBe("default");
+        expect(db.model(MODEL_1)).toMatchObject({
+            wall: 1,
+            state: { model: PIZZA_SHOP, statements: [{ ...done, modeler: "Unknown" }] },
+        });
+        expect(db.fired).toEqual([{ name: "fireModelChanged", ref: MODEL_1 }]);
+    });
+
+    test("queues a Statement that was being processed again, and fires statementDictated", async () => {
+        const { db, rooms } = setUp();
+        const processing = { ...done, id: "b", status: "processing" as const, summary: null, modelBefore: null };
+
+        await rooms.importFirstRoom({ model: PIZZA_SHOP, statements: [done, processing] });
+
+        expect(db.model(MODEL_1)?.state.statements.map((s) => s.status)).toEqual(["done", "pending"]);
+        expect(db.fired).toEqual([
+            { name: "fireModelChanged", ref: MODEL_1 },
+            { name: "fireStatementDictated", ref: MODEL_1 },
+        ]);
+    });
+
+    test("a second time changes nothing and gives the Room it was moved into", async () => {
+        const db = fakeDatabase();
+        let made = 0;
+        const rooms = roomService({ transactions: db.transactions, newRoomId: () => `room${++made}` });
+        await rooms.importFirstRoom({ model: PIZZA_SHOP, statements: [done] });
+
+        const again = await rooms.importFirstRoom({ model: emptyModel(), statements: [] });
+
+        expect(again.unwrap()).toEqual({ room: "room1", moved: false });
+        expect(db.room("room2")).toBeUndefined();
+        expect(db.model({ room: "room1", model: 1 })?.state.model).toEqual(PIZZA_SHOP);
+        expect(db.fired).toHaveLength(1);
     });
 });

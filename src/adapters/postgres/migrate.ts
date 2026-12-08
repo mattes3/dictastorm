@@ -5,12 +5,14 @@ import type { SQL } from "bun";
 import m001 from "./migrations/001-rooms-and-models.sql" with { type: "text" };
 import m002 from "./migrations/002-drawings.sql" with { type: "text" };
 import m003 from "./migrations/003-wall-order.sql" with { type: "text" };
+import m004 from "./migrations/004-state-file-moved.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
     [1, m001],
     [2, m002],
     [3, m003],
+    [4, m004],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */

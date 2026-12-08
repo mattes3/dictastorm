@@ -11,6 +11,8 @@ const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
 const MODEL_URL = `/rooms/${ROOM}/models/1`;
 const WALL_URL = `/rooms/${ROOM}/walls/1`;
 const HTMX = { "HX-Request": "true" };
+/** An HTMX request from a browser whose Modeler goes by `name`. */
+const AS = (name: string) => ({ ...HTMX, Cookie: `modeler=${encodeURIComponent(name)}` });
 
 function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomService> } = {}) {
     const db = fakeDatabase();
@@ -400,7 +402,7 @@ describe("the diagram", () => {
             await app.request(`${MODEL_URL}/statements`, { headers: { ...HTMX, "Diagram-Key": "stale" } }),
             await app.request(`${MODEL_URL}/views/time.svg?v=${version}`),
             await app.request(`${MODEL_URL}/download?view=time`),
-            await post(`${MODEL_URL}/statements`, { text: "it gets baked" }),
+            await post(`${MODEL_URL}/statements`, { text: "it gets baked" }, AS("Ann")),
             await post(`${MODEL_URL}/undo`),
         ];
         for (const res of responses) expect(res.status).toBe(200);
@@ -457,22 +459,127 @@ describe("a View as SVG", () => {
 });
 
 describe("dictating", () => {
-    test("queues the Statement, from Modeler Unknown, and answers with the Statements", async () => {
+    test("queues the Statement as the Modeler named in the cookie, and answers with the Statements", async () => {
+        const { db, post } = await withRoom();
+        const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" }, AS("Ben"));
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain("a pizza gets ordered");
+        expect(db.model(REF)?.state.statements[0]).toMatchObject({ text: "a pizza gets ordered", modeler: "Ben" });
+    });
+
+    test("without a name, asks for it in place of the field, and keeps the Statement to send with it", async () => {
         const { db, post } = await withRoom();
         const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" });
         expect(res.status).toBe(200);
-        expect(await res.text()).toContain("a pizza gets ordered");
-        expect(db.model(REF)?.state.statements[0]).toMatchObject({ text: "a pizza gets ordered", modeler: "Unknown" });
+        expect(res.headers.get("HX-Retarget")).toBe("#dictation");
+        expect(res.headers.get("HX-Reswap")).toBe("outerHTML");
+        const html = await res.text();
+        expect(html).toContain('name="modeler"');
+        expect(html).toContain('<input type="hidden" name="text" value="a pizza gets ordered"');
+        expect(db.model(REF)?.state.statements).toEqual([]);
+    });
+
+    test("takes the Statement once a name is given, and keeps the name in a long-lived cookie for every Room", async () => {
+        const { db, post } = await withRoom();
+        const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered", modeler: "  Ben " });
+        expect(res.status).toBe(200);
+        expect(db.model(REF)?.state.statements[0]).toMatchObject({ text: "a pizza gets ordered", modeler: "Ben" });
+        const cookie = res.headers.get("Set-Cookie") ?? "";
+        expect(cookie).toStartWith("modeler=Ben;");
+        expect(cookie).toContain("Path=/;");
+        expect(Number(cookie.match(/Max-Age=(\d+)/)?.[1])).toBeGreaterThanOrEqual(365 * 24 * 60 * 60);
+        const html = await res.text();
+        expect(html).toContain("a pizza gets ordered");
+        expect(html).toMatch(
+            /<div id="dictation" hx-swap-oob="true">[\s\S]*you are: <span class="modeler">Ben<\/span>/,
+        );
+    });
+
+    test("keeps a name of any letters in the cookie", async () => {
+        const { app, post } = await withRoom();
+        const res = await post(`${MODEL_URL}/statements`, { text: "x", modeler: "Jürgen; Ö" });
+        const cookie = (res.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
+        const page = await (await app.request(MODEL_URL, { headers: { Cookie: cookie } })).text();
+        expect(page).toContain('you are: <span class="modeler">Jürgen; Ö</span>');
+    });
+
+    test("refuses an empty or too long name, asks again saying why, and takes no Statement", async () => {
+        const { db, post } = await withRoom();
+        for (const [modeler, why] of [
+            ["  ", "Give yourself a name."],
+            ["x".repeat(41), "at most 40 characters"],
+        ] as const) {
+            const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered", modeler });
+            expect(res.status).toBe(400);
+            expect(res.headers.get("HX-Retarget")).toBe("#dictation");
+            expect(res.headers.get("Set-Cookie")).toBeNull();
+            const html = await res.text();
+            expect(html).toContain(why);
+            expect(html).toContain('<input type="hidden" name="text" value="a pizza gets ordered"');
+        }
+        expect(db.model(REF)?.state.statements).toEqual([]);
+    });
+
+    test("treats a cookie with an invalid name as no name", async () => {
+        const { post } = await withRoom();
+        const res = await post(`${MODEL_URL}/statements`, { text: "x" }, AS("x".repeat(41)));
+        expect(res.headers.get("HX-Retarget")).toBe("#dictation");
+    });
+
+    test("works for two browsers with the same name", async () => {
+        const { db, post } = await withRoom();
+        expect((await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" }, AS("Ben"))).status).toBe(200);
+        expect((await post(`${MODEL_URL}/statements`, { text: "it gets baked" }, AS("Ben"))).status).toBe(200);
+        expect(db.model(REF)?.state.statements.map((s) => [s.text, s.modeler])).toEqual([
+            ["a pizza gets ordered", "Ben"],
+            ["it gets baked", "Ben"],
+        ]);
+    });
+
+    test("doesn't ask for a name when there is no Statement", async () => {
+        const { post } = await withRoom();
+        const res = await post(`${MODEL_URL}/statements`, { text: "  " });
+        expect(res.status).toBe(200);
+        expect(res.headers.get("HX-Retarget")).toBeNull();
     });
 
     test("when another write kept coming first, asks the Modeler to try again in the status line", async () => {
         const { post } = await withRoom({
             models: { dictate: () => Err({ kind: "versionConflict" as const }).toAsyncResult() },
         });
-        const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" });
+        const res = await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" }, AS("Ann"));
         expect(res.status).toBe(409);
         expect(res.headers.get("HX-Retarget")).toBe("#status-line");
         expect(await res.text()).toContain("try again");
+    });
+});
+
+describe("a Modeler's name", () => {
+    test("shows on the Model page, which asks for none when there is none", async () => {
+        const { app } = await withRoom();
+        expect(await (await app.request(MODEL_URL, { headers: { Cookie: "modeler=Ben" } })).text()).toContain(
+            'you are: <span class="modeler">Ben</span>',
+        );
+        const without = await (await app.request(MODEL_URL)).text();
+        expect(without).not.toContain("you are:");
+        expect(without).not.toContain('name="modeler"');
+    });
+
+    test("is offered to edit by ✎", async () => {
+        const { app } = await withRoom();
+        const res = await app.request(`${MODEL_URL}/modeler`, { headers: AS("Ben") });
+        expect(res.status).toBe(200);
+        expect(await res.text()).toMatch(/<input [^>]*name="modeler"[^>]*value="Ben"/);
+    });
+
+    test("changes without a Statement; Statements already dictated keep the name they had", async () => {
+        const { db, post } = await withRoom();
+        await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" }, AS("Ben"));
+        const res = await post(`${MODEL_URL}/statements`, { text: "", modeler: "Cy" }, AS("Ben"));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Set-Cookie")).toStartWith("modeler=Cy;");
+        expect(await res.text()).toContain('you are: <span class="modeler">Cy</span>');
+        expect(db.model(REF)?.state.statements.map((s) => s.modeler)).toEqual(["Ben"]);
     });
 });
 
@@ -518,7 +625,7 @@ describe("a failed Statement, Undo and Download", () => {
 describe("New", () => {
     test("hangs a new, empty Model on the Wall and sends the browser to it; the old Model stays", async () => {
         const { db, post, app } = await withRoom();
-        await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" });
+        await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" }, AS("Ann"));
 
         const res = await post(`/rooms/${ROOM}/walls/1/models`, {}, {});
 
