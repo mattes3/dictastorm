@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import type { ModelOnWall } from "../../application/model-service";
 import { applyChanges, emptyModel, type Model } from "../../domain/model";
-import type { DrawingOnWall, ModelTakenOff } from "../../domain/repositories";
+import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
-import { ErrorPage, Landing, ModelsOnWall, WallPage, wallFingerprint } from "./wall";
+import { ErrorPage, Landing, ModelsOnWall, WallPage, WallUpdate, wallFingerprint } from "./wall";
 
 describe("the landing page", () => {
     test("asks for a Room name and starts the Room with a plain form post", () => {
@@ -36,7 +36,11 @@ describe("the error page", () => {
 });
 
 const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 2, nextModel: 3 };
-const WALL: Wall = { number: 1, name: "default", position: 1 };
+const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
+const WALLS: WallInRoom[] = [
+    { ...WALL, modelCount: 2 },
+    { number: 3, name: "Ideas &", position: 2, order: "newestFirst", modelCount: 0 },
+];
 const MODEL_URL = `/rooms/${ROOM.id}/models/1`;
 
 const titled: Model = applyChanges(emptyModel(), [{ op: "set_title", title: "Pizza Delivery" }]);
@@ -58,9 +62,13 @@ const drawing = (version: number, hasSvg: boolean, error: string | null = null):
     Some({ version, hasSvg, error });
 
 const wallHtml = (modelsOnWall: ModelOnWall[]) =>
-    String(<WallPage room={ROOM} wall={WALL} modelsOnWall={modelsOnWall} />);
+    String(<WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={modelsOnWall} />);
 const modelsHtml = (modelsOnWall: ModelOnWall[]) =>
-    String(<ModelsOnWall room={ROOM} wall={WALL} modelsOnWall={modelsOnWall} />);
+    String(<ModelsOnWall room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={modelsOnWall} />);
+
+/** The fingerprint of the Models on Wall 1, among the Room's Walls. */
+const fp = (modelsOnWall: ModelOnWall[], wall: Wall = WALL, walls: WallInRoom[] = WALLS) =>
+    wallFingerprint(modelsOnWall, wall, walls);
 
 /** The thumbnail of one View, cut out of the Model on the Wall. */
 const thumbnail = (m: ModelOnWall, view: "time" | "responsibility") =>
@@ -95,17 +103,86 @@ describe("a Wall", () => {
 
     test("sends back, when it polls, the fingerprint of what it shows", () => {
         const shown = [onWall()];
-        expect(modelsHtml(shown)).toContain(
-            `hx-vals="{&quot;fingerprint&quot;:&quot;${wallFingerprint(shown)}&quot;}"`,
+        expect(modelsHtml(shown)).toContain(`hx-vals="{&quot;fingerprint&quot;:&quot;${fp(shown)}&quot;}"`);
+    });
+});
+
+describe("the Walls of a Room", () => {
+    test("are tabs under the heading, each with its name, escaped, and its number of Models", () => {
+        const html = wallHtml([]);
+        expect(html).toContain(
+            `<a href="/rooms/${ROOM.id}/walls/1" aria-current="page">default <span class="count">2</span></a>`,
+        );
+        expect(html).toContain(`<a href="/rooms/${ROOM.id}/walls/3">Ideas &amp; <span class="count">0</span></a>`);
+    });
+
+    test("end in a + tab that asks for a name and adds the Wall", () => {
+        const html = wallHtml([]);
+        expect(html).toMatch(/<summary[^>]*>\+<\/summary>/);
+        expect(html).toMatch(new RegExp(`<form method="post" action="/rooms/${ROOM.id}/walls">`));
+        expect(html).toMatch(/<input [^>]*name="name"[^>]*required[^>]*maxlength="80"/);
+        expect(html).toContain('<input type="hidden" name="from" value="1"/>');
+    });
+
+    test("say why a Wall's name was refused, keep what was typed, and leave the + tab open", () => {
+        const html = String(
+            <WallPage
+                room={ROOM}
+                wall={WALL}
+                walls={WALLS}
+                modelsOnWall={[]}
+                addWall={{ name: "ideas", problem: "taken" }}
+            />,
+        );
+        expect(html).toContain("This Room has a Wall of that name already.");
+        expect(html).toContain('value="ideas"');
+        expect(html).toMatch(/<details[^>]* open/);
+        expect(wallHtml([])).not.toMatch(/<details[^>]* open/);
+        const refused = (problem: "empty" | "tooLong") =>
+            String(
+                <WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", problem }} />,
+            );
+        expect(refused("empty")).toContain("Give the Wall a name.");
+        expect(refused("tooLong")).toContain("A Wall name has at most 80 characters.");
+    });
+});
+
+describe("a Wall's order", () => {
+    test("is a select right of the tabs, before New Model, showing the Wall's order", () => {
+        const html = wallHtml([]);
+        expect(html).toContain('<option value="alphabetic" selected="">Alphabetic</option>');
+        expect(html).toContain('<option value="oldestFirst">Oldest first</option>');
+        expect(html).toContain('<option value="newestFirst">Newest first</option>');
+        expect(html.indexOf('name="order"')).toBeLessThan(html.indexOf("New Model"));
+        expect(html.indexOf("Ideas &amp;")).toBeLessThan(html.indexOf('name="order"'));
+    });
+
+    test("is saved as soon as it changes, and the Models come back in the new order", () => {
+        expect(wallHtml([])).toMatch(
+            new RegExp(
+                `<form[^>]* hx-post="/rooms/${ROOM.id}/walls/1/order" hx-trigger="change" hx-target="#models-on-wall" hx-swap="outerHTML"`,
+            ),
         );
     });
 });
 
+describe("what a Wall's poll brings", () => {
+    test("is its Models, and its tabs and order for the Wall bar", () => {
+        const html = String(
+            <WallUpdate room={ROOM} wall={{ ...WALL, order: "newestFirst" }} walls={WALLS} modelsOnWall={[]} />,
+        );
+        expect(html).toStartWith('<div id="models-on-wall"');
+        expect(html).toMatch(/<ul id="wall-tabs"[^>]* hx-swap-oob="true"/);
+        expect(html).toMatch(/<select id="wall-order"[^>]* hx-swap-oob="true"/);
+        expect(html).toContain('<option value="newestFirst" selected="">Newest first</option>');
+    });
+});
+
 describe("the fingerprint of the Models on a Wall", () => {
-    const fingerprint = (over: Partial<ModelOnWall>) => wallFingerprint([onWall(over)]);
+    const fingerprint = (over: Partial<ModelOnWall>) => fp([onWall(over)]);
 
     test("stays the same while nothing changes", () => {
-        expect(wallFingerprint([onWall()])).toBe(wallFingerprint([onWall()]));
+        expect(fp([onWall()])).toBe(fp([onWall()]));
     });
 
     test("changes with a Model's version, Title or Statement count, or its drawings", () => {
@@ -120,10 +197,18 @@ describe("the fingerprint of the Models on a Wall", () => {
     });
 
     test("changes when a Model is hung or the order changes", () => {
-        const one = wallFingerprint([onWall()]);
-        const two = wallFingerprint([onWall(), onWall({ number: 2 })]);
+        const one = fp([onWall()]);
+        const two = fp([onWall(), onWall({ number: 2 })]);
         expect(two).not.toBe(one);
-        expect(wallFingerprint([onWall({ number: 2 }), onWall()])).not.toBe(two);
+        expect(fp([onWall({ number: 2 }), onWall()])).not.toBe(two);
+    });
+
+    test("changes with the Wall's order, and with the Room's Walls, their names and numbers of Models", () => {
+        const before = fp([onWall()]);
+        expect(fp([onWall()], { ...WALL, order: "oldestFirst" })).not.toBe(before);
+        expect(fp([onWall()], WALL, WALLS.slice(0, 1))).not.toBe(before);
+        expect(fp([onWall()], WALL, [WALLS[0]!, { ...WALLS[1]!, name: "Payments" }])).not.toBe(before);
+        expect(fp([onWall()], WALL, [WALLS[0]!, { ...WALLS[1]!, modelCount: 1 }])).not.toBe(before);
     });
 });
 
@@ -169,6 +254,7 @@ describe("taking a Model off its Wall", () => {
             <ModelsOnWall
                 room={ROOM}
                 wall={WALL}
+                walls={WALLS}
                 modelsOnWall={[]}
                 takenOff={[takenOff(1, "Pizza <Delivery>")]}
                 tookOff={takenOff(1, "Pizza <Delivery>")}
@@ -176,7 +262,9 @@ describe("taking a Model off its Wall", () => {
         );
         expect(html).toContain("“Pizza &lt;Delivery&gt;” taken off default.");
         expect(html).toMatch(new RegExp(`<button hx-post="${MODEL_URL}/hang-back"[^>]*>Undo</button>`));
-        const untitled = String(<ModelsOnWall room={ROOM} wall={WALL} modelsOnWall={[]} tookOff={takenOff(1, null)} />);
+        const untitled = String(
+            <ModelsOnWall room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} tookOff={takenOff(1, null)} />,
+        );
         expect(untitled).toContain("“Untitled” taken off default.");
     });
 
@@ -185,6 +273,7 @@ describe("taking a Model off its Wall", () => {
             <ModelsOnWall
                 room={ROOM}
                 wall={WALL}
+                walls={WALLS}
                 modelsOnWall={[onWall({ number: 3 })]}
                 takenOff={[takenOff(2, "Pizza Delivery"), takenOff(1, null)]}
             />,
@@ -201,7 +290,14 @@ describe("taking a Model off its Wall", () => {
 
     test("opens the fold when asked, after Hang back from it", () => {
         const html = String(
-            <ModelsOnWall room={ROOM} wall={WALL} modelsOnWall={[]} takenOff={[takenOff(1, null)]} foldOpen />,
+            <ModelsOnWall
+                room={ROOM}
+                wall={WALL}
+                walls={WALLS}
+                modelsOnWall={[]}
+                takenOff={[takenOff(1, null)]}
+                foldOpen
+            />,
         );
         expect(foldOf(html)).toStartWith('<details class="taken-off" open="">');
     });
@@ -211,7 +307,7 @@ describe("taking a Model off its Wall", () => {
     });
 
     test("changes the fingerprint, so that every browser in the Room sees it", () => {
-        expect(wallFingerprint([], [takenOff(1, null)])).not.toBe(wallFingerprint([]));
+        expect(wallFingerprint([], WALL, WALLS, [takenOff(1, null)])).not.toBe(fp([]));
     });
 });
 

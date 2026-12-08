@@ -43,7 +43,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(2);
+        expect(row.n).toBe(3);
     });
 });
 
@@ -98,9 +98,44 @@ describe("a Room", () => {
         expect((await repo.find(ref.room)).unwrap()).toEqual(
             Some({ id: ref.room, name: "Pizza Shop", nextWall: 2, nextModel: 2 }),
         );
-        expect((await repo.findWall(ref.room, 1)).unwrap()).toEqual(Some({ number: 1, name: "default", position: 1 }));
+        expect((await repo.findWall(ref.room, 1)).unwrap()).toEqual(
+            Some({ number: 1, name: "default", position: 1, order: "alphabetic" as const }),
+        );
         expect((await repo.findWall(ref.room, 2)).unwrap()).toBe(None);
         expect((await repo.find("nothing")).unwrap()).toBe(None);
+    });
+
+    test("hands out each Wall number once, and lists its Walls in order, each with its Models but the taken-off ones", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        expect(await repo.takeWallNumber(ref.room)).toBe(2);
+        expect(await repo.takeWallNumber(ref.room)).toBe(3);
+        await repo.createWall(ref.room, { number: 3, name: "Ideas", position: 2, order: "newestFirst" });
+        const takenOff = await repo.takeModelNumber(ref.room);
+        await modelRepository(sql).create({ room: ref.room, model: takenOff }, 1, emptyState());
+        await sql`UPDATE models SET taken_off_at = now() WHERE room = ${ref.room} AND number = ${takenOff}`;
+
+        expect((await repo.walls(ref.room)).unwrap()).toEqual([
+            { number: 1, name: "default", position: 1, order: "alphabetic", modelCount: 1 },
+            { number: 3, name: "Ideas", position: 2, order: "newestFirst", modelCount: 0 },
+        ]);
+        expect((await repo.find(ref.room)).unwrap().unwrap().nextWall).toBe(4);
+    });
+
+    test("keeps a Wall's order", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        await repo.setWallOrder({ room: ref.room, wall: 1 }, "oldestFirst");
+        expect((await repo.findWall(ref.room, 1)).unwrap().unwrap().order).toBe("oldestFirst");
+    });
+
+    test("never has two Walls whose names differ only in case", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        await repo.createWall(ref.room, { number: 2, name: "Ideas", position: 2, order: "alphabetic" });
+        await expect(
+            repo.createWall(ref.room, { number: 3, name: "IDEAS", position: 3, order: "alphabetic" }),
+        ).rejects.toThrow();
     });
 
     test("hands out each Model number once, and new Models hang last on the Wall", async () => {

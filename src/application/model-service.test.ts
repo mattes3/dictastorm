@@ -332,7 +332,7 @@ describe("reading a Model", () => {
 describe("the Models on a Wall", () => {
     const WALL = { room: ROOM, wall: 1 };
 
-    test("are its Models in the order they were made, each with its Title and Statements but the failed ones", async () => {
+    test("oldest first are its Models in the order they were made, each with its Title and Statements but the failed ones", async () => {
         const { db, models } = await setUp();
         await roomService({ transactions: db.transactions, newRoomId: () => ROOM }).newModel(WALL);
         db.writeBehindTheBack({ room: ROOM, model: 2 }, (s) => ({
@@ -350,12 +350,16 @@ describe("the Models on a Wall", () => {
             return submit(next, { id: "c", text: "it gets delivered", modeler: "Ann" });
         });
 
-        const modelsOnWall = (await models.modelsOnWall(WALL)).unwrap();
+        const modelsOnWall = (await models.modelsOnWall(WALL, "oldestFirst")).unwrap();
 
         expect(modelsOnWall.map((m) => [m.number, m.version, m.model.title, m.statementCount])).toEqual([
             [1, 2, null, 2],
             [2, 2, "Pizza Delivery", 0],
         ]);
+        const alphabetic = (await models.modelsOnWall(WALL, "alphabetic")).unwrap();
+        expect(alphabetic.map((m) => m.number)).toEqual([2, 1]);
+        const newestFirst = (await models.modelsOnWall(WALL, "newestFirst")).unwrap();
+        expect(newestFirst.map((m) => m.number)).toEqual([2, 1]);
     });
 
     test("count a processed Statement, and carry each View's drawing without its SVG", async () => {
@@ -364,11 +368,11 @@ describe("the Models on a Wall", () => {
         });
         await models.dictate(REF, "a pizza gets ordered", "Ann");
         await models.processModel(REF);
-        expect((await models.modelsOnWall(WALL)).unwrap()[0]?.drawings.time).toEqual(None);
+        expect((await models.modelsOnWall(WALL, "oldestFirst")).unwrap()[0]?.drawings.time).toEqual(None);
 
         await models.drawModel(REF, { lastAttempt: false });
 
-        const [modelOnWall] = (await models.modelsOnWall(WALL)).unwrap();
+        const [modelOnWall] = (await models.modelsOnWall(WALL, "oldestFirst")).unwrap();
         const version = db.model(REF)!.version;
         expect(modelOnWall?.statementCount).toBe(1);
         expect(modelOnWall?.drawings.time.unwrap()).toEqual({ version, hasSvg: true, error: null });
@@ -385,7 +389,7 @@ describe("the Models on a Wall", () => {
             newStatementId: () => "s",
             hostApiKey: null,
         });
-        expect((await models.modelsOnWall(WALL)).unwrap()).toEqual([]);
+        expect((await models.modelsOnWall(WALL, "oldestFirst")).unwrap()).toEqual([]);
     });
 });
 

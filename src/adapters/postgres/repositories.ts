@@ -14,6 +14,7 @@ import type {
     StoredDrawingOnWall,
     StoredModel,
     StoredModelOnWall,
+    WallInRoom,
 } from "../../domain/repositories";
 import type { Hanging, Room, Wall } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
@@ -171,6 +172,12 @@ export function modelRepository(sql: SQL): ModelRepository {
 }
 
 export function roomRepository(sql: SQL): RoomRepository {
+    async function createWall(room: string, wall: Wall): Promise<void> {
+        await sql`
+            INSERT INTO walls (room, number, name, position, model_order)
+            VALUES (${room}, ${wall.number}, ${wall.name}, ${wall.position}, ${wall.order})`;
+    }
+
     return {
         find(id) {
             const rows: Promise<{ id: string; name: string; next_wall: number; next_model: number }[]> = sql`
@@ -185,19 +192,41 @@ export function roomRepository(sql: SQL): RoomRepository {
 
         findWall(room, wall) {
             const rows: Promise<Wall[]> = sql`
-                SELECT number, name, position FROM walls WHERE room = ${room} AND number = ${wall}`;
+                SELECT number, name, position, model_order AS "order"
+                FROM walls WHERE room = ${room} AND number = ${wall}`;
             return first(rows, (row) => row);
+        },
+
+        walls(room) {
+            // Taken-off Models hang on no Wall, so they are not counted.
+            const rows: Promise<WallInRoom[]> = sql`
+                SELECT w.number, w.name, w.position, w.model_order AS "order",
+                       (SELECT count(*)::int FROM models m
+                        WHERE m.room = w.room AND m.wall = w.number AND m.taken_off_at IS NULL) AS "modelCount"
+                FROM walls w WHERE w.room = ${room}
+                ORDER BY w.position`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
         async create(room: Room, walls: Wall[]) {
             await sql`
                 INSERT INTO rooms (id, name, next_wall, next_model)
                 VALUES (${room.id}, ${room.name}, ${room.nextWall}, ${room.nextModel})`;
-            for (const w of walls) {
-                await sql`
-                    INSERT INTO walls (room, number, name, position)
-                    VALUES (${room.id}, ${w.number}, ${w.name}, ${w.position})`;
-            }
+            for (const w of walls) await createWall(room.id, w);
+        },
+
+        createWall,
+
+        async takeWallNumber(room) {
+            const [row]: { number: number }[] = await sql`
+                UPDATE rooms SET next_wall = next_wall + 1 WHERE id = ${room}
+                RETURNING next_wall - 1 AS number`;
+            if (!row) throw new Error(`Room ${room} vanished while handing out a Wall number`);
+            return row.number;
+        },
+
+        async setWallOrder(ref, order) {
+            await sql`UPDATE walls SET model_order = ${order} WHERE room = ${ref.room} AND number = ${ref.wall}`;
         },
 
         async takeModelNumber(room) {

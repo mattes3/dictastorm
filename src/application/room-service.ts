@@ -1,16 +1,28 @@
-// The application service for Rooms: create a Room, read it and its Walls, and New (ADR 0007).
+// The application service for Rooms: create a Room, read it and its Walls, add a Wall, set a
+// Wall's order, New, and take a Model off its Wall and hang it back (ADR 0007).
 
 import { type AsyncResult, Ok } from "ts-results-es";
-import { type ModelRef, type ModelTakenOff, NOT_FOUND, type NotFound, type WallRef } from "../domain/repositories";
+import {
+    type ModelRef,
+    type ModelTakenOff,
+    NOT_FOUND,
+    type NotFound,
+    type WallInRoom,
+    type WallRef,
+} from "../domain/repositories";
 import {
     type Hanging,
     hangBack,
     newRoom,
+    newWall,
     type Room,
     type RoomNameError,
     roomName,
     takeOff,
     type Wall,
+    type WallNameError,
+    type WallOrder,
+    wallName,
 } from "../domain/room";
 import { emptyState } from "../domain/state";
 import type { Transactions } from "./ports";
@@ -76,6 +88,40 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                             .andThen((wall) => wall.toResult(NOT_FOUND))
                             .map((wall) => ({ room, wall })),
                     ),
+            );
+        },
+
+        /** The Room's Walls, in the order they stand, each with how many Models hang on it. */
+        walls(room: string): AsyncResult<WallInRoom[], never> {
+            return transactions.read(({ rooms }) => rooms.walls(room));
+        },
+
+        /** Adds a named Wall, last among the Room's Walls, under the Room's next Wall number. */
+        addWall(room: string, rawName: string): AsyncResult<WallRef, NotFound | WallNameError> {
+            return transactions.run(({ rooms }) =>
+                rooms
+                    .find(room)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .andThen(() => rooms.walls(room))
+                    .andThen((walls) => wallName(rawName, walls).map((name) => ({ name, walls })))
+                    .map(async ({ name, walls }) => {
+                        const wall = newWall(await rooms.takeWallNumber(room), name, walls);
+                        await rooms.createWall(room, wall);
+                        return { room, wall: wall.number };
+                    }),
+            );
+        },
+
+        /** Sets how the Models on the Wall are ordered, for everyone in the Room. */
+        setWallOrder(ref: WallRef, order: WallOrder): AsyncResult<Wall, NotFound> {
+            return transactions.run(({ rooms }) =>
+                rooms
+                    .findWall(ref.room, ref.wall)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .map(async (wall) => {
+                        await rooms.setWallOrder(ref, order);
+                        return { ...wall, order };
+                    }),
             );
         },
 

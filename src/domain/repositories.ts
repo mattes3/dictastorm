@@ -3,7 +3,7 @@
 
 import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
-import type { Hanging, Room, Wall } from "./room";
+import type { Hanging, Room, Wall, WallOrder } from "./room";
 import type { State } from "./state";
 import type { View } from "./views";
 
@@ -71,12 +71,23 @@ export interface ModelRepository {
     save(ref: ModelRef, state: State, seenVersion: number): AsyncResult<StoredModel, VersionConflict>;
 }
 
+/** A Wall as its Room lists it: with how many Models hang on it. */
+export interface WallInRoom extends Wall {
+    modelCount: number;
+}
+
 export interface RoomRepository {
     find(id: string): AsyncResult<Option<Room>, never>;
     findWall(room: string, wall: number): AsyncResult<Option<Wall>, never>;
+    /** The Room's Walls, in the order they stand. */
+    walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
+    /** Hands out the Room's next Wall number. */
+    takeWallNumber(room: string): Promise<number>;
+    createWall(room: string, wall: Wall): Promise<void>;
+    setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
 }
 
 /**
