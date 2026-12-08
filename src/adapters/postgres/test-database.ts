@@ -4,7 +4,12 @@
 import { SQL } from "bun";
 import { migrate } from "./migrate";
 
-export async function testDatabase(): Promise<{ sql: SQL; url: string; drop: () => Promise<void> }> {
+/** `upTo`: the last migration to run, for a test of a later one. */
+export async function testDatabase({ upTo }: { upTo?: number } = {}): Promise<{
+    sql: SQL;
+    url: string;
+    drop: () => Promise<void>;
+}> {
     const url = process.env.DATABASE_URL;
     if (!url)
         throw new Error("DATABASE_URL is not set: the Postgres adapter tests need a database (see CONTRIBUTING.md)");
@@ -14,7 +19,7 @@ export async function testDatabase(): Promise<{ sql: SQL; url: string; drop: () 
     const testUrl = new URL(url);
     testUrl.pathname = `/${name}`;
     const sql = new SQL(testUrl.toString());
-    await migrate(sql);
+    await migrate(sql, upTo);
     return {
         sql,
         /** For a second pool on the same database, as another process would have. */

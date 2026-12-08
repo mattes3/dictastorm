@@ -20,8 +20,9 @@ const MIGRATIONS: [version: number, sql: string][] = [
 /** Any constant: every process takes this lock, so only one migrates at a time. */
 const LOCK = 7_204_118_903;
 
-export async function migrate(sql: SQL): Promise<void> {
-    for (const [version, text] of MIGRATIONS) {
+/** Runs the migrations not run yet; `upTo`, for a test of a later one, stops after that version. */
+export async function migrate(sql: SQL, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+    for (const [version, text] of MIGRATIONS.filter(([version]) => version <= upTo)) {
         await sql.begin(async (tx) => {
             await tx`SELECT pg_advisory_xact_lock(${LOCK})`;
             await tx`CREATE TABLE IF NOT EXISTS schema_migrations (

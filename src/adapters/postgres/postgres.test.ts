@@ -47,6 +47,47 @@ describe("the migrations", () => {
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
         expect(row.n).toBe(5);
     });
+
+    test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
+        const old = await testDatabase({ upTo: 4 });
+        try {
+            const { sql } = old;
+            await sql`INSERT INTO rooms (id, name, next_wall, next_model) VALUES ('r', 'Pizza Shop', 2, 2)`;
+            await sql`INSERT INTO walls (room, number, name, position) VALUES ('r', 1, 'default', 1)`;
+            await sql`INSERT INTO models (room, number, wall, position, model, version)
+                      VALUES ('r', 1, 1, 1, ${emptyModel()}, 1)`;
+            const failed = [
+                ["main", "Dictastorm has no API Key to ask Claude with."],
+                ["rooms", "This Room has no API Key. Paste one, and this Model goes on by itself."],
+                ["own", "Claude's answer was cut off"],
+            ];
+            for (const [i, [id, error]] of failed.entries()) {
+                await sql`INSERT INTO statements (room, model, id, position, text, modeler, status, error)
+                          VALUES ('r', 1, ${id}, ${i}, 'x', 'Ann', 'failed', ${error})`;
+            }
+            await sql`INSERT INTO statements (room, model, id, position, text, modeler, status)
+                      VALUES ('r', 1, 'waiting', 3, 'x', 'Ann', 'pending')`;
+
+            await migrate(sql);
+
+            expect(await sql`SELECT id, failure, error FROM statements ORDER BY position`).toEqual([
+                {
+                    id: "main",
+                    failure: "noApiKey",
+                    error: "This Room has no API Key. Paste one, and this Model goes on by itself.",
+                },
+                {
+                    id: "rooms",
+                    failure: "noApiKey",
+                    error: "This Room has no API Key. Paste one, and this Model goes on by itself.",
+                },
+                { id: "own", failure: "statement", error: "Claude's answer was cut off" },
+                { id: "waiting", failure: null, error: null },
+            ]);
+        } finally {
+            await old.drop();
+        }
+    });
 });
 
 describe("a Model", () => {
