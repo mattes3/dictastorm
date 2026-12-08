@@ -92,6 +92,13 @@ export interface RoomRepository {
      */
     createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
+    /**
+     * The Room `state.json` was moved into, if it was. Until its transaction ends, another
+     * transaction that asks waits, so that only one moves it.
+     */
+    stateFileMovedTo(): AsyncResult<Option<string>, never>;
+    /** Marks `state.json` as moved into the Room, so that it is never moved again. */
+    markStateFileMoved(room: string): Promise<void>;
 }
 
 /**

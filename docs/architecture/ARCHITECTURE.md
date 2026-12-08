@@ -54,7 +54,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, sends a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for each Model without a drawing, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, and no Model shows "Drawing…" for ever. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, moves `state.json` if it finds one, sends a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for each Model without a drawing, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, and no Model shows "Drawing…" for ever. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 
@@ -89,6 +89,7 @@ flowchart TB
         pgboss["<b>pgboss/</b><br/>EventBus, job handler, schedule"]
         postgres["<b>postgres/</b><br/>Repositories, Transactions, migrations"]
         claudeA["<b>claude/</b><br/>ChangeProposer"]
+        stateFile["<b>state-file/</b><br/>Moves state.json on start-up"]
         plantumlA["<b>plantuml/</b><br/>DiagramRenderer"]
     end
 
@@ -98,13 +99,14 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, room,<br/>summary, generator, responsibility</b>"]
+        rules["<b>model, state, state-file, room,<br/>summary, generator, responsibility</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
     main["<b>main.ts</b><br/>Composition root"]
 
     web -- "calls" --> services
+    stateFile -- "calls importFirstRoom" --> services
     pgboss -- "calls processModel, drawModel,<br/>deleteUnusedApiKeys" --> services
     services --> rules
     services --> outPorts
@@ -120,7 +122,7 @@ flowchart TB
 
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef pure fill:#85bbf0,stroke:#5d82a8,color:#000
-    class web,pgboss,postgres,claudeA,plantumlA,services,outPorts,main system
+    class web,pgboss,postgres,claudeA,plantumlA,stateFile,services,outPorts,main system
     class rules,repoPorts pure
     style adapters fill:none,stroke:#888,stroke-dasharray:5 5
     style application fill:none,stroke:#888,stroke-dasharray:5 5
@@ -135,6 +137,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 
 - `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). Every rule about what a valid Model is lives here.
 - `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler.
+- `state-file.ts`: the State as `state.json` kept it before Rooms, and the State it becomes as Model 1 of First Room Ever.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
 - `summary.ts`: the check on Claude's one-line summary.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
@@ -162,8 +165,9 @@ A Statement that fails keeps the kind of its failure. Setting a new API Key retr
 - `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`. pg-boss shares the `Bun.sql` pool through `fromBunSql` and migrates its own schema. "process Model" is subscribed to `statementDictated`, `statementRetried` and `statementRemoved`, with heartbeats every 30 s, expiry after 30 min, and NOTIFY to wake the workers. A job that waited while another ran for its Model gets no NOTIFY, so polling finds it within 5 s.
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
+- `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link.
 
-Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), and the Room operations beyond create, adding a Wall, setting its order, New, and taking a Model off its Wall and hanging it back. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`.
+Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), and the Room operations beyond create, adding a Wall, setting its order, New, taking a Model off its Wall and hanging it back, and moving `state.json`. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`.
 
 - `web/`: the web adapter.
     - Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
