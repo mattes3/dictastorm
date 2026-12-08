@@ -45,9 +45,7 @@ const ROOM: Room = {
     name: "Pizza <Shop>",
     nextWall: 3,
     nextModel: 4,
-    apiKeyHint: "sk-ant-api03-R2D…igAA",
-    apiKeyDeletedAt: null,
-    apiKeyRefused: false,
+    apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
@@ -312,7 +310,7 @@ describe("the line above the field", () => {
             String(
                 <Fragment
                     {...AT}
-                    room={{ ...ROOM, apiKeyHint: null }}
+                    room={{ ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } }}
                     state={emptyState()}
                     version={VERSION}
                     view="time"

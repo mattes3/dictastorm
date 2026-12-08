@@ -110,17 +110,15 @@ export function modelService({
         return transactions.run(({ apiKeys, rooms }) =>
             apiKeys
                 .find(room)
-                .andThen(
-                    (found): AsyncResult<string, Failure> =>
-                        found.isSome()
-                            ? Ok(found.value).toAsyncResult()
-                            : rooms.find(room).andThen(
-                                  (r): Result<never, Failure> =>
-                                      Err({
-                                          kind: "noApiKey",
-                                          deletedAt: r.isSome() ? r.value.apiKeyDeletedAt : null,
-                                      }),
-                              ),
+                .andThen((found) => found.toResult({ kind: "noApiKey" } as const))
+                .orElse(() =>
+                    rooms.find(room).andThen(
+                        (found): Result<never, Failure> =>
+                            Err({
+                                kind: "noApiKey",
+                                deletedAt: found.map((r) => r.apiKey.deletedAt).unwrapOr(null),
+                            }),
+                    ),
                 )
                 .map(async (key) => {
                     await apiKeys.markUsed(room, now());

@@ -108,7 +108,7 @@ export const OpensApiKey = ({
  */
 export const RoomName = ({ room }: { room: Room }) => {
     const badge =
-        room.apiKeyHint === null ? "No API Key" : room.apiKeyRefused ? `API Key ${room.apiKeyHint} refused` : null;
+        room.apiKey.hint === null ? "No API Key" : room.apiKey.refused ? `API Key ${room.apiKey.hint} refused` : null;
     return (
         <>
             <RoomButton room={room} />
@@ -207,13 +207,13 @@ const ApiKeySection = ({ room, refused }: { room: Room; refused: string | null }
     <section id="room-dialog-api-key-section">
         <h3>API Key</h3>
         <p>
-            {room.apiKeyHint === null ? (
+            {room.apiKey.hint === null ? (
                 <span class="no-api-key-text">No API Key</span>
             ) : (
-                <code>{room.apiKeyHint}</code>
+                <code>{room.apiKey.hint}</code>
             )}
         </p>
-        {room.apiKeyDeletedAt && <p>The API Key was deleted after 30 days without use.</p>}
+        {room.apiKey.deletedAt && <p>The API Key was deleted after 30 days without use.</p>}
         <form hx-post={apiKeyUrl(room.id)} {...SWAPS_BODY}>
             <input
                 id={API_KEY_FIELD}
@@ -233,7 +233,7 @@ const ApiKeySection = ({ room, refused }: { room: Room; refused: string | null }
                 </p>
             )}
         </form>
-        {room.apiKeyHint !== null && (
+        {room.apiKey.hint !== null && (
             <form hx-post={apiKeyRemoveUrl(room.id)} {...SWAPS_BODY}>
                 <button type="submit">Remove the API Key</button>
             </form>

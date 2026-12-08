@@ -7,9 +7,7 @@ const ROOM: Room = {
     name: "Pizza <Shop>",
     nextWall: 4,
     nextModel: 3,
-    apiKeyHint: "sk-ant-api03-R2D…igAA",
-    apiKeyDeletedAt: null,
-    apiKeyRefused: false,
+    apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
@@ -85,7 +83,7 @@ describe("the Room dialog", () => {
 
 describe("the Room dialog's API Key section", () => {
     const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
-    const NO_KEY: Room = { ...ROOM, apiKeyHint: null };
+    const NO_KEY: Room = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
 
     test("shows the API Key only as its hint, and offers to replace or remove it", () => {
         const html = body();
@@ -104,7 +102,9 @@ describe("the Room dialog's API Key section", () => {
     });
 
     test("says in one line when the API Key was deleted after 30 days without use", () => {
-        const html = body({ room: { ...NO_KEY, apiKeyDeletedAt: new Date("2026-12-08T10:00:00Z") } });
+        const html = body({
+            room: { ...NO_KEY, apiKey: { ...NO_KEY.apiKey, deletedAt: new Date("2026-12-08T10:00:00Z") } },
+        });
         expect(html).toContain("The API Key was deleted after 30 days without use.");
         expect(body({ room: NO_KEY })).not.toContain("deleted");
     });
@@ -124,16 +124,16 @@ describe("the Room's name", () => {
     });
 
     test("without an API Key has a badge that says so and opens the Room dialog at the API Key", () => {
-        const html = String(<RoomName room={{ ...ROOM, apiKeyHint: null }} />);
+        const html = String(<RoomName room={{ ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } }} />);
         expect(html).toMatch(/<button type="button" class="no-api-key"[^>]* data-open-room[^>]* data-open-api-key/);
         expect(html).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
         expect(html).toContain(">No API Key</button>");
     });
 
     test("with an API Key Claude refused has a badge that names it and opens the Room dialog at the API Key", () => {
-        const html = String(<RoomName room={{ ...ROOM, apiKeyRefused: true }} />);
+        const html = String(<RoomName room={{ ...ROOM, apiKey: { ...ROOM.apiKey, refused: true } }} />);
         expect(html).toMatch(/<button type="button" class="no-api-key"[^>]* data-open-room[^>]* data-open-api-key/);
-        expect(html).toContain(`>API Key ${ROOM.apiKeyHint} refused</button>`);
+        expect(html).toContain(`>API Key ${ROOM.apiKey.hint} refused</button>`);
     });
 });
 

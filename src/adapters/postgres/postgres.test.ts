@@ -103,9 +103,7 @@ describe("a Room", () => {
                 name: "Pizza Shop",
                 nextWall: 2,
                 nextModel: 2,
-                apiKeyHint: null,
-                apiKeyDeletedAt: null,
-                apiKeyRefused: false,
+                apiKey: { hint: null, deletedAt: null, refused: false },
             }),
         );
         expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(
@@ -237,7 +235,7 @@ describe("a Room's API Key", () => {
         await keys.set(ref.room, KEY, pasted);
         expect((await keys.find(ref.room)).unwrap()).toEqual(Some(KEY.key));
         const room = (await roomRepository(sql).find(ref.room)).unwrap().unwrap();
-        expect(room).toMatchObject({ apiKeyHint: KEY.hint, apiKeyDeletedAt: null });
+        expect(room).toMatchObject({ apiKey: { hint: KEY.hint, deletedAt: null } });
         expect(JSON.stringify(room)).not.toContain(KEY.key);
     });
 
@@ -247,7 +245,7 @@ describe("a Room's API Key", () => {
         await keys.set(ref.room, KEY, pasted);
         await keys.set(ref.room, { key: "sk-ant-api03-Zz9-other-k0Ok", hint: "sk-ant-api03-Zz9…k0Ok" }, pasted);
         expect((await keys.find(ref.room)).unwrap()).toEqual(Some("sk-ant-api03-Zz9-other-k0Ok"));
-        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyHint).toBe("sk-ant-api03-Zz9…k0Ok");
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.hint).toBe("sk-ant-api03-Zz9…k0Ok");
     });
 
     test("removed is gone, with its hint", async () => {
@@ -256,7 +254,7 @@ describe("a Room's API Key", () => {
         await keys.set(ref.room, KEY, pasted);
         await keys.remove(ref.room);
         expect((await keys.find(ref.room)).unwrap()).toBe(None);
-        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyHint).toBeNull();
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.hint).toBeNull();
     });
 
     test("used a moment less than 30 days ago is kept; unused a moment more is deleted, and when is recorded", async () => {
@@ -276,11 +274,10 @@ describe("a Room's API Key", () => {
         expect((await keys.find(recent.room)).unwrap()).toEqual(Some(KEY.key));
         expect((await keys.find(stale.room)).unwrap()).toBe(None);
         expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap()).toMatchObject({
-            apiKeyHint: null,
-            apiKeyDeletedAt: now,
+            apiKey: { hint: null, deletedAt: now },
         });
         await keys.set(stale.room, KEY, now);
-        expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap().apiKeyDeletedAt).toBeNull();
+        expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap().apiKey.deletedAt).toBeNull();
     });
 
     test("refused by Claude is marked on the Room, until another key is set", async () => {
@@ -288,11 +285,11 @@ describe("a Room's API Key", () => {
         const keys = apiKeyRepository(sql);
         const room = async () => (await roomRepository(sql).find(ref.room)).unwrap().unwrap();
         await keys.set(ref.room, KEY, pasted);
-        expect((await room()).apiKeyRefused).toBe(false);
+        expect((await room()).apiKey.refused).toBe(false);
         await keys.markRefused(ref.room, KEY.key);
-        expect((await room()).apiKeyRefused).toBe(true);
+        expect((await room()).apiKey.refused).toBe(true);
         await keys.set(ref.room, KEY, pasted);
-        expect((await room()).apiKeyRefused).toBe(false);
+        expect((await room()).apiKey.refused).toBe(false);
     });
 
     test("refused after another key was set leaves the other key unmarked", async () => {
@@ -300,7 +297,7 @@ describe("a Room's API Key", () => {
         const keys = apiKeyRepository(sql);
         await keys.set(ref.room, { key: "sk-ant-api03-Zz9-other-k0Ok", hint: "sk-ant-api03-Zz9…k0Ok" }, pasted);
         await keys.markRefused(ref.room, KEY.key);
-        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyRefused).toBe(false);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.refused).toBe(false);
     });
 
     test("removed forgets that it was refused", async () => {
@@ -309,7 +306,7 @@ describe("a Room's API Key", () => {
         await keys.set(ref.room, KEY, pasted);
         await keys.markRefused(ref.room, KEY.key);
         await keys.remove(ref.room);
-        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyRefused).toBe(false);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.refused).toBe(false);
     });
 });
 

@@ -248,9 +248,9 @@ export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = []
     ]);
     const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
     const listedTakenOff = takenOff.map((m) => [m.number, m.title]);
-    const hasApiKey = room.apiKeyHint !== null;
+    const hasApiKey = room.apiKey.hint !== null;
     return Bun.hash(
-        JSON.stringify([room.name, hasApiKey, room.apiKeyRefused, shown, wall.order, tabs, listedTakenOff]),
+        JSON.stringify([room.name, hasApiKey, room.apiKey.refused, shown, wall.order, tabs, listedTakenOff]),
     ).toString(36);
 }
 

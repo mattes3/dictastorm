@@ -215,7 +215,7 @@ describe("processing a Model", () => {
             failure: "apiKeyRefused",
             error: "Claude refused the API Key sk-ant-api03-Roo…mKey. Paste a new one, and this Model goes on by itself.",
         });
-        expect(db.room(ROOM)?.apiKeyRefused).toBe(true);
+        expect(db.room(ROOM)?.apiKey.refused).toBe(true);
     });
 
     test("fails a Statement whose organization can't pay, saying whether it resumes on the 1st", async () => {
@@ -227,7 +227,7 @@ describe("processing a Model", () => {
         await models.processModel(REF);
         expect(state(db).statements[0]?.failure).toBe("outOfCredit");
         expect(state(db).statements[0]?.error).toEndWith("Without a change, it resumes on the 1st of the month.");
-        expect(db.room(ROOM)?.apiKeyRefused).toBe(false);
+        expect(db.room(ROOM)?.apiKey.refused).toBe(false);
     });
 
     test("a Statement's own failure gives its reason", async () => {

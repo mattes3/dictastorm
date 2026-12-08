@@ -40,9 +40,7 @@ const ROOM: Room = {
     name: "Pizza <Shop>",
     nextWall: 2,
     nextModel: 3,
-    apiKeyHint: "sk-ant-api03-R2D…igAA",
-    apiKeyDeletedAt: null,
-    apiKeyRefused: false,
+    apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
 const WALLS: WallInRoom[] = [
@@ -95,7 +93,7 @@ describe("a Wall", () => {
     });
 
     test("without an API Key has the red badge beside the Room's name, also in what its poll brings", () => {
-        const noKey = { ...ROOM, apiKeyHint: null };
+        const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
         const html = String(<WallPage room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);
         expect(html).toMatch(
             /<h1 id="room-heading"><button[^>]*>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"/,
@@ -244,12 +242,12 @@ describe("the fingerprint of the Models on a Wall", () => {
     });
 
     test("changes when the Room's API Key is removed, so that the badge shows", () => {
-        const noKey = { ...ROOM, apiKeyHint: null };
+        const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
         expect(wallFingerprint({ room: noKey, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
     test("changes when Claude refuses the Room's API Key, so that the badge shows", () => {
-        const refused = { ...ROOM, apiKeyRefused: true };
+        const refused = { ...ROOM, apiKey: { ...ROOM.apiKey, refused: true } };
         expect(wallFingerprint({ room: refused, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
