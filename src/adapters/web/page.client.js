@@ -158,16 +158,36 @@ document.addEventListener("htmx:after:swap", () => {
     scrolled = null;
 });
 
+// Polling replaces the Statements every few seconds; they keep their scroll position.
+let statementsTop = null;
+document.addEventListener("htmx:before:swap", () => {
+    statementsTop = document.getElementById("statements")?.scrollTop ?? null;
+});
+document.addEventListener("htmx:after:swap", () => {
+    const list = document.getElementById("statements");
+    if (list && statementsTop !== null) list.scrollTop = statementsTop;
+    statementsTop = null;
+});
+
 // The Elements the last Statement changed are outlined. The diagram area names their aliases when a
 // processed Statement brought a new diagram. PlantUML marks each Element's group with
 // `data-qualified-name`, inside a box qualified with the box's alias (`box_triggers.e1`), so
 // only the last part counts. The outline is CSS only; the SVG's shapes stay as they are.
+// Each Statement's changes are outlined once at most, and never those of a Statement that was
+// done when the page loaded: after an Undo, polling brings back the diagram of the Statement
+// before, whose changes are old news.
+const outlinedOnce = new Set(
+    [...document.querySelectorAll("#statements li.done[data-statement-id]")].map((li) => li.dataset.statementId),
+);
 function outlineChanged() {
     const picture = document.getElementById("picture");
     const aliases = picture?.dataset.outline;
     // While htmx settles the swap, it puts back the groups' own attributes, which would drop the outline.
     if (!aliases || picture.classList.contains("htmx-settling")) return;
+    const statement = picture.dataset.outlineFor;
     delete picture.dataset.outline;
+    if (outlinedOnce.has(statement)) return;
+    outlinedOnce.add(statement);
     const wanted = new Set(aliases.split(" "));
     for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
         if (wanted.has(group.getAttribute("data-qualified-name").split(".").pop())) group.classList.add("outlined");

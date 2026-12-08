@@ -4,33 +4,19 @@
 import { type Context, Hono } from "hono";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import { type AsyncResult, None, type Option, Some } from "ts-results-es";
+import type { AsyncResult } from "ts-results-es";
 import type { ModelError, ModelService } from "../../application/model-service";
-import type { DiagramRenderer } from "../../application/ports";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef, NotFound, StoredModel } from "../../domain/repositories";
 import { isRoomId } from "../../domain/room";
-import {
-    type Answered,
-    type At,
-    diagramHint,
-    diagramKey,
-    Fragment,
-    Main,
-    Page,
-    pumlFile,
-    type Rendered,
-    type View,
-    viewOf as viewOfUrls,
-    viewPuml,
-} from "./page";
+import type { View } from "../../domain/views";
+import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewOfUrls } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
 import { ErrorPage, Landing } from "./wall";
 
 export interface WebDeps {
     models: ModelService;
     rooms: RoomService;
-    diagramRenderer: DiagramRenderer;
 }
 
 /** Until the Modeler-names slice, every Statement is dictated by this Modeler. */
@@ -66,29 +52,34 @@ const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Curr
 
 type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At } };
 
-export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
-    /** Draws the open View's diagram, unless the page shows a hint instead. */
-    async function render(stored: StoredModel, view: View): Promise<Option<Rendered>> {
-        if (diagramHint(stored.state, view)) return None;
-        const drawn = await diagramRenderer.render(viewPuml(stored.state, view));
-        return Some(drawn.isOk() ? { svg: drawn.value } : { error: drawn.error.message });
+/** A View's SVG file name in its URL. */
+const SVG_FILES = new Map<string, View>([
+    ["time.svg", "time"],
+    ["responsibility.svg", "responsibility"],
+]);
+
+export function webApp({ models, rooms }: WebDeps) {
+    /** The open View's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
+    async function drawingOf(ref: ModelRef, view: View) {
+        return (await models.drawing(ref, view)).unwrap();
     }
 
     /**
      * The Statements and what goes with them, after the request has changed the Model. The
-     * diagram is drawn and sent only if the page shows another one.
+     * diagram is sent only if the page shows another one.
      */
     async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered) {
         const view = viewOf(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
-        const rendered = diagramKey(stored.state, view) === sentKey ? None : await render(stored, view);
+        const drawing = await drawingOf(c.var.ref, view);
         return c.html(
             <Fragment
                 {...c.var.at}
                 state={stored.state}
+                version={stored.version}
                 view={view}
                 sentKey={sentKey}
-                rendered={rendered}
+                drawing={drawing}
                 answers={answers}
             />,
         );
@@ -127,15 +118,36 @@ export function webApp({ models, rooms, diagramRenderer }: WebDeps) {
         })
         .get("/", async (c) => {
             const view = viewOf(c);
-            const { stored, at } = c.var;
-            return c.html(<Page {...at} state={stored.state} view={view} rendered={await render(stored, view)} />);
+            const { stored, at, ref } = c.var;
+            const drawing = await drawingOf(ref, view);
+            return c.html(<Page {...at} state={stored.state} version={stored.version} view={view} drawing={drawing} />);
         })
         .get("/main", async (c) => {
             const view = viewOf(c);
-            const { stored, at } = c.var;
+            const { stored, at, ref } = c.var;
+            const drawing = await drawingOf(ref, view);
             return c.html(
-                <Main {...at} state={stored.state} view={view} rendered={await render(stored, view)} withToolbar />,
+                <Main
+                    {...at}
+                    state={stored.state}
+                    version={stored.version}
+                    view={view}
+                    drawing={drawing}
+                    withToolbar
+                />,
             );
+        })
+        // The stored SVG; its URL carries the drawing's version, so it may be cached for good.
+        .get("/views/:file", async (c) => {
+            const view = SVG_FILES.get(c.req.param("file"));
+            if (!view) return notFound(c);
+            const drawing = (await drawingOf(c.var.ref, view)).unwrapOr(null);
+            if (!drawing?.svg) return notFound(c);
+            const current = c.req.query("v") === String(drawing.version);
+            return c.body(drawing.svg, 200, {
+                "Content-Type": "image/svg+xml; charset=utf-8",
+                "Cache-Control": current ? "private, max-age=31536000, immutable" : "no-cache",
+            });
         })
         .get("/statements", (c) => fragment(c, c.var.stored, "polling"))
         .post("/statements", async (c) => {

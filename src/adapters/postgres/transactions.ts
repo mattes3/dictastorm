@@ -4,7 +4,7 @@
 import type { SQL } from "bun";
 import { AsyncResult, Err } from "ts-results-es";
 import type { EventBus, InTransaction, Transactions } from "../../application/ports";
-import { modelRepository, roomRepository } from "./repositories";
+import { drawingRepository, modelRepository, roomRepository } from "./repositories";
 
 /** The EventBus for one transaction: it publishes through `tx`, so a rollback publishes nothing. */
 export type EventBusFor = (tx: SQL) => EventBus;
@@ -21,6 +21,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                 work({
                     models: modelRepository(tx),
                     rooms: roomRepository(tx),
+                    drawings: drawingRepository(tx),
                     eventBus: eventBusFor(tx),
                 }).mapErr((error): never => {
                     throw new RollBack(error);
@@ -35,7 +36,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
         },
 
         read(work) {
-            return work({ models: modelRepository(sql), rooms: roomRepository(sql) });
+            return work({ models: modelRepository(sql), rooms: roomRepository(sql), drawings: drawingRepository(sql) });
         },
     };
 }

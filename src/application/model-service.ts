@@ -1,10 +1,12 @@
-// The application service for a Model: dictate, Retry, Remove, Undo, read, and processing the
-// queued Statements (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007).
+// The application service for a Model: dictate, Retry, Remove, Undo, read, processing the queued
+// Statements, and drawing the Views (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
-import { AsyncResult, Err, Ok, type Result } from "ts-results-es";
+import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
 import { generatePuml } from "../domain/generator";
 import { applyChanges, type Model, ValidationError } from "../domain/model";
 import {
+    type Drawing,
+    type Drawn,
     type ModelRef,
     NOT_FOUND,
     type NotFound,
@@ -13,6 +15,7 @@ import {
 } from "../domain/repositories";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
+import { drawsNothing, VIEWS, type View, viewPuml } from "../domain/views";
 import type {
     ChangeProposer,
     DiagramRenderer,
@@ -30,6 +33,12 @@ export type InvalidChanges = { kind: "invalidChanges"; reason: string };
 
 /** Why a Statement failed: what the Statement's error tells the Modeler. */
 export type StatementError = ProposeError | InvalidChanges | RenderError;
+
+/** A View and what drawing it gave. */
+type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
+
+/** Why drawing a Model stopped: it is gone, or PlantUML failed before the last attempt. */
+export type DrawError = NotFound | RenderError;
 
 /** The Model after a Statement, and the summary of its changes. */
 type Applied = { model: Model; summary: string };
@@ -61,13 +70,14 @@ export function modelService({
     hostApiKey,
 }: ModelServiceDeps) {
     /**
-     * Loads the Model, applies `decide` and saves it with a version check, firing `fire` when the
-     * State changed. A conflict rolls back and the change is decided again, up to 3 times.
+     * Loads the Model, applies `decide` and saves it with a version check, then `fire`s with the
+     * new State, when the State changed. A conflict rolls back and the change is decided again, up
+     * to 3 times.
      */
     function change(
         ref: ModelRef,
         decide: (state: S.State) => S.State,
-        fire: (bus: EventBus, ref: ModelRef) => Promise<void>,
+        fire: (bus: EventBus, next: S.State) => Promise<void>,
         attempt = 1,
     ): AsyncResult<StoredModel, ModelError> {
         return transactions
@@ -79,7 +89,7 @@ export function modelService({
                         const next = decide(found.state);
                         if (next === found.state) return Ok(found).toAsyncResult();
                         return models.save(ref, next, found.version).map(async (saved) => {
-                            await fire(eventBus, ref);
+                            await fire(eventBus, next);
                             return saved;
                         });
                     }),
@@ -161,7 +171,9 @@ export function modelService({
                 console.error(`Statement failed: ${text}`);
                 return Ok((s) => S.fail(s, statement.id, text));
             })
-            .andThen((outcome) => change(ref, settle(statement.id, state.model, outcome), fireNothing))
+            .andThen((outcome) =>
+                change(ref, settle(statement.id, state.model, outcome), firedOnDone(ref, statement.id, state.model)),
+            )
             .andThen(() => processNext(ref));
     }
 
@@ -179,9 +191,58 @@ export function modelService({
 
     const fireNothing = async () => {};
 
+    /**
+     * Fires modelChanged when the Statement got done and changed the Model it was claimed from;
+     * not when it failed, was queued again, or changed nothing.
+     */
+    const firedOnDone = (ref: ModelRef, id: string, claimed: Model) => async (bus: EventBus, next: S.State) => {
+        const done = next.statements.find((s) => s.id === id)?.status === "done";
+        if (done && !Bun.deepEquals(next.model, claimed)) await bus.fireModelChanged(ref);
+    };
+
+    /**
+     * Draws one View. PlantUML's failure is an `Err`, unless this is the last attempt: then it is
+     * what gets stored.
+     */
+    function drawView(state: S.State, view: View, lastAttempt: boolean): AsyncResult<Drawn, RenderError> {
+        if (drawsNothing(state.model, view)) return Ok({ svg: null }).toAsyncResult();
+        return diagramRenderer
+            .render(viewPuml(state, view))
+            .map((svg): Drawn => ({ svg }))
+            .orElse((error) => (lastAttempt ? Ok({ error: error.message }) : Err(error)));
+    }
+
+    /** Draws both Views, each on its own: one View's failure does not stop the other. */
+    async function drawViews(state: S.State, lastAttempt: boolean): Promise<Result<DrawnView[], never>> {
+        const drawn = VIEWS.map(async (view) => ({ view, drawn: await drawView(state, view, lastAttempt) }));
+        return Ok(await Promise.all(drawn));
+    }
+
+    /** Stores the Views that were drawn, with the version they were drawn from. */
+    function store(stored: StoredModel, views: DrawnView[]): AsyncResult<void, never> {
+        return transactions.run(
+            ({ drawings }) =>
+                new AsyncResult(
+                    (async (): Promise<Result<void, never>> => {
+                        for (const { view, drawn } of views) {
+                            if (drawn.isOk()) await drawings.save(stored, view, stored.version, drawn.value);
+                        }
+                        return Ok.EMPTY;
+                    })(),
+                ),
+        );
+    }
+
+    function read(ref: ModelRef): AsyncResult<StoredModel, NotFound> {
+        return transactions.read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)));
+    }
+
     return {
-        read(ref: ModelRef): AsyncResult<StoredModel, NotFound> {
-            return transactions.read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)));
+        read,
+
+        /** The View's drawing as stored, if the Model has one yet. */
+        drawing(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never> {
+            return transactions.read(({ drawings }) => drawings.find(ref, view));
         },
 
         dictate(ref: ModelRef, text: string, modeler: string) {
@@ -211,6 +272,23 @@ export function modelService({
 
         undo(ref: ModelRef) {
             return change(ref, S.undo, (bus) => bus.fireModelChanged(ref));
+        },
+
+        /**
+         * The projection of modelChanged (ADR 0009): draws both Views of the Model as it is now,
+         * outside any transaction, and stores each with the Model's version. The store keeps a
+         * newer drawing. A View PlantUML failed to draw is stored only on the last attempt, with
+         * its error; before that the drawing fails, so that it is tried again.
+         */
+        drawModel(ref: ModelRef, { lastAttempt }: { lastAttempt: boolean }): AsyncResult<void, DrawError> {
+            return read(ref).andThen((stored) =>
+                new AsyncResult(drawViews(stored.state, lastAttempt))
+                    .andThen((views) => store(stored, views).map(() => views))
+                    .andThen((views): Result<void, RenderError> => {
+                        const failed = views.find((v) => v.drawn.isErr())?.drawn;
+                        return failed?.isErr() ? Err(failed.error) : Ok.EMPTY;
+                    }),
+            );
         },
 
         /**

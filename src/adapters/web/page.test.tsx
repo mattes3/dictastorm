@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import { applyChanges, type Change } from "../../domain/model";
+import type { Drawing } from "../../domain/repositories";
 import {
     complete,
     emptyState,
@@ -10,21 +11,13 @@ import {
     type State,
     startProcessing,
 } from "../../domain/state";
-import {
-    type Answered,
-    diagramHint,
-    diagramKey,
-    Fragment,
-    Main,
-    Page,
-    pumlFile,
-    type Rendered,
-    type View,
-    viewOf,
-    viewPuml,
-} from "./page";
+import { viewPuml } from "../../domain/views";
+import { type Answered, diagramHint, diagramKey, Fragment, Main, Page, pumlFile, type View, viewOf } from "./page";
 
-const DRAWN = { svg: "<svg><g>the diagram</g></svg>" };
+/** The Model's version the pages are drawn from, and a drawing of the Model at that version. */
+const VERSION = 7;
+const SVG_TEXT = "<svg><g>the diagram</g></svg>";
+const DRAWN: Drawing = { version: VERSION, svg: SVG_TEXT, error: null };
 const SVG = Some(DRAWN);
 
 /** The Model's URL, which every request of the page hangs under. */
@@ -37,16 +30,26 @@ let statementIds = 0;
 const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
 
 /** The whole page, as the server sends it. */
-const pageHtml = (state: State, view: View, rendered: Option<Rendered>) =>
-    String(<Page {...AT} state={state} view={view} rendered={rendered} />);
+const pageHtml = (state: State, view: View, drawing: Option<Drawing>) =>
+    String(<Page {...AT} state={state} version={VERSION} view={view} drawing={drawing} />);
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
-const mainHtml = (state: State, view: View, rendered: Option<Rendered>, withToolbar: boolean) =>
-    String(<Main {...AT} state={state} view={view} rendered={rendered} withToolbar={withToolbar} />);
+const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
+    String(<Main {...AT} state={state} version={VERSION} view={view} drawing={drawing} withToolbar={withToolbar} />);
 
 /** A response to polling, from a page showing the diagram `sentKey`. */
-const fragmentHtml = (state: State, view: View, sentKey: string | null, rendered: Option<Rendered> = SVG) =>
-    String(<Fragment {...AT} state={state} view={view} sentKey={sentKey} rendered={rendered} answers="polling" />);
+const fragmentHtml = (state: State, view: View, sentKey: string | null, drawing: Option<Drawing> = SVG) =>
+    String(
+        <Fragment
+            {...AT}
+            state={state}
+            version={VERSION}
+            view={view}
+            sentKey={sentKey}
+            drawing={drawing}
+            answers="polling"
+        />,
+    );
 
 const withModel = (state: State, changes: Change[]): State => ({
     ...state,
@@ -108,13 +111,32 @@ describe("the open View", () => {
 });
 
 describe("the diagram area", () => {
-    test("shows the rendered diagram", () => {
-        expect(mainHtml(oneEvent, "time", SVG, false)).toContain(DRAWN.svg);
+    test("shows the stored drawing", () => {
+        expect(mainHtml(oneEvent, "time", SVG, false)).toContain(SVG_TEXT);
     });
 
-    test("shows why rendering failed, escaped", () => {
-        const html = mainHtml(oneEvent, "time", Some({ error: "PlantUML server: HTTP <500>" }), false);
+    test("shows “Drawing…” while the Model has no drawing yet", () => {
+        const html = mainHtml(oneEvent, "time", None, false);
+        expect(html).toContain('<p class="drawing">Drawing…</p>');
+        expect(html).not.toContain("<svg><g>");
+    });
+
+    test("shows “Drawing…” while the drawing is of a Model that had nothing to draw", () => {
+        const html = mainHtml(oneEvent, "time", Some({ ...DRAWN, svg: null }), false);
+        expect(html).toContain('<p class="drawing">Drawing…</p>');
+    });
+
+    test("shows why drawing failed, in full and escaped, when there is no SVG", () => {
+        const failed = Some({ version: VERSION, svg: null, error: "PlantUML server: HTTP <500>" });
+        const html = mainHtml(oneEvent, "time", failed, false);
         expect(html).toContain('<p class="error">PlantUML server: HTTP &lt;500&gt;</p>');
+        expect(html).not.toContain("Drawing…");
+    });
+
+    test("keeps the last good SVG after a failed drawing, and shows why it failed", () => {
+        const html = mainHtml(oneEvent, "time", Some({ ...DRAWN, error: "PlantUML server: timeout" }), false);
+        expect(html).toContain('<p class="error">PlantUML server: timeout</p>');
+        expect(html).toContain(SVG_TEXT);
     });
 
     test("asks for a first Statement while the Model is empty", () => {
@@ -140,6 +162,10 @@ describe("the diagram area", () => {
 
 describe("polling", () => {
     const polls = (state: State) => tagWithId(fragmentHtml(state, "time", null), "statements").includes("every 1s");
+    const pollsSlowly = (state: State) =>
+        tagWithId(fragmentHtml(state, "time", null), "statements").includes(
+            "every 5s [document.visibilityState === &#39;visible&#39;]",
+        );
 
     test("runs while a Statement is queued or being processed", () => {
         const queued = submit(oneEvent, "the customer cancels");
@@ -147,11 +173,14 @@ describe("polling", () => {
         expect(polls(startProcessing(queued, nextToProcess(queued)!.id))).toBe(true);
     });
 
-    test("stops when every Statement is processed, or the queue waits behind a failed one", () => {
-        expect(polls(oneEvent)).toBe(false);
+    test("slows down to every 5 s, while the page is visible, when every Statement is processed or the queue waits behind a failed one", () => {
         const queued = submit(oneEvent, "this fails");
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
-        expect(polls(failed)).toBe(false);
+        for (const state of [emptyState(), oneEvent, failed]) {
+            expect(polls(state)).toBe(false);
+            expect(pollsSlowly(state)).toBe(true);
+        }
+        expect(pollsSlowly(queued)).toBe(false);
     });
 
     test("fetches and replaces the Statements, not the main area", () => {
@@ -162,31 +191,33 @@ describe("polling", () => {
 });
 
 describe("the diagram key", () => {
-    test("is the same for the same Model and View, and differs otherwise", () => {
-        expect(diagramKey(oneEvent, "time")).toBe(diagramKey(structuredClone(oneEvent), "time"));
-        expect(diagramKey(oneEvent, "time")).not.toBe(diagramKey(withComponent, "time"));
-        expect(diagramKey(withComponent, "time")).not.toBe(diagramKey(withComponent, "responsibility"));
-        expect(diagramKey(emptyState(), "time")).not.toBe(diagramKey(emptyState(), "responsibility"));
+    test("follows the drawing's version and the View", () => {
+        expect(diagramKey(oneEvent, "time", SVG)).toBe(diagramKey(structuredClone(oneEvent), "time", SVG));
+        expect(diagramKey(oneEvent, "time", SVG)).not.toBe(
+            diagramKey(oneEvent, "time", Some({ ...DRAWN, version: 8 })),
+        );
+        expect(diagramKey(withComponent, "time", SVG)).not.toBe(diagramKey(withComponent, "responsibility", SVG));
     });
 
-    test("stays while a Statement is only queued", () => {
-        expect(diagramKey(submit(oneEvent, "the customer cancels"), "time")).toBe(diagramKey(oneEvent, "time"));
+    test("stays while the Model changes, until a new drawing comes", () => {
+        expect(diagramKey(submit(oneEvent, "the customer cancels"), "time", SVG)).toBe(
+            diagramKey(oneEvent, "time", SVG),
+        );
     });
 
-    test("stays after a Statement that changed nothing", () => {
-        const unchanged = processed(oneEvent, "hm, let me think", [], "no change");
-        expect(diagramKey(unchanged, "time")).toBe(diagramKey(oneEvent, "time"));
+    test("is the hint's while the View shows a hint, whatever the drawing", () => {
+        expect(diagramKey(emptyState(), "time", SVG)).toBe(diagramKey(emptyState(), "time", None));
+        expect(diagramKey(emptyState(), "time", None)).not.toBe(diagramKey(emptyState(), "responsibility", None));
+    });
+
+    test("stays the same while there is no drawing, and changes when one comes", () => {
+        expect(diagramKey(oneEvent, "time", None)).toBe(diagramKey(withComponent, "time", None));
+        expect(diagramKey(oneEvent, "time", None)).not.toBe(diagramKey(oneEvent, "time", SVG));
     });
 
     test("is carried by the diagram the page shows", () => {
         expect(tagWithId(pageHtml(oneEvent, "time", SVG), "picture")).toContain(
-            `data-diagram-key="${diagramKey(oneEvent, "time")}"`,
-        );
-    });
-
-    test("is left empty after a failed rendering, so that the next request tries again", () => {
-        expect(tagWithId(pageHtml(oneEvent, "time", Some({ error: "timeout" })), "picture")).toContain(
-            'data-diagram-key=""',
+            `data-diagram-key="${diagramKey(oneEvent, "time", SVG)}"`,
         );
     });
 });
@@ -196,17 +227,17 @@ describe("a response to the page", () => {
         for (const sent of [null, "", "stale"]) {
             const html = fragmentHtml(oneEvent, "time", sent);
             expect(tagWithId(html, "picture")).toContain('hx-swap-oob="true"');
-            expect(html).toContain(DRAWN.svg);
+            expect(html).toContain(SVG_TEXT);
         }
     });
 
     test("leaves the diagram out when the page already shows it", () => {
-        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), None);
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time", SVG));
         expect(html).not.toContain('id="picture"');
     });
 
     test("always carries the Statements and the button bar", () => {
-        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time"), None);
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time", SVG));
         expect(html).toStartWith('<ol id="statements"');
         expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
     });
@@ -469,15 +500,19 @@ describe("the outline of the Elements the last Statement changed", () => {
         ],
         "Added the Customer and renamed the Ticket",
     );
-    /** A response to this request, from a page that showed the diagram before the Statement. */
-    const response = (state: State, view: View, answers: Answered) =>
+    /**
+     * A response to this request, from a page that showed the drawing before the Statement, with
+     * the drawing of the Model at `drawn`, while the Model is at VERSION.
+     */
+    const response = (state: State, view: View, answers: Answered, drawn = VERSION) =>
         String(
             <Fragment
                 {...AT}
                 state={state}
+                version={VERSION}
                 view={view}
-                sentKey={diagramKey(commands, view)}
-                rendered={SVG}
+                sentKey={diagramKey(commands, view, Some({ ...DRAWN, version: VERSION - 2 }))}
+                drawing={Some({ ...DRAWN, version: drawn })}
                 answers={answers}
             />,
         );
@@ -501,6 +536,16 @@ describe("the outline of the Elements the last Statement changed", () => {
 
     test("marks the changed Elements the Responsibility-based View shows", () => {
         expect(outlined(response(changed, "responsibility", "polling"))).toEqual(["e1", "e2", "e3"]);
+    });
+
+    test("names the Statement whose changes it marks, so that the page script outlines them only once", () => {
+        const last = changed.statements.at(-1)!;
+        expect(tagWithId(response(changed, "time", "polling"), "picture")).toContain(`data-outline-for="${last.id}"`);
+        expect(mainHtml(changed, "time", SVG, false)).toContain(`<li class="done" data-statement-id="${last.id}">`);
+    });
+
+    test("is left out while the drawing is of an older version of the Model", () => {
+        expect(outlined(response(changed, "time", "polling", VERSION - 1))).toBeNull();
     });
 
     test("is left out after Undo", () => {
@@ -689,7 +734,7 @@ describe("the status line", () => {
     });
 
     test("follows every response out of band", () => {
-        const html = fragmentHtml(failed, "time", diagramKey(failed, "time"), None);
+        const html = fragmentHtml(failed, "time", diagramKey(failed, "time", SVG));
         expect(statusLine(html)).toContain('hx-swap-oob="true"');
         expect(statusLine(html)).toContain("Claude refused");
     });

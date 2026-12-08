@@ -54,7 +54,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, sends a "process Model" job for each Model with a Statement waiting or left `processing`, and then serves HTTP. That job is dropped where one already waits, so no Statement is stranded when its job failed for good. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, sends a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for each Model without a drawing, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, and no Model shows "Drawing…" for ever. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 
@@ -68,7 +68,8 @@ pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loo
                   generator:       Model ──▶ .puml (same output for the same Model, every time)
                   DiagramRenderer: .puml ──▶ SVG, so a PlantUML failure fails the Statement
                   run { load; if still processing and the Model unchanged: complete or fail;
-                        save (version check); on complete: EventBus.fireModelChanged }
+                        save (version check); on complete, if the Model changed:
+                        EventBus.fireModelChanged }
 pg-boss ──▶ "draw Model" job ──▶ ModelService.drawModel
                   load the Model as it is now; generator ──▶ both Views' .puml
                   DiagramRenderer: .puml ──▶ SVG; upsert drawings if the version is newer
@@ -137,6 +138,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
 - `summary.ts`: the check on Claude's one-line summary.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
+- `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
 - Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict), `RoomRepository` (the Room, its Walls, where each Model hangs, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version).
 
@@ -161,9 +163,9 @@ A Statement that fails keeps the kind of its failure. Setting a new API Key retr
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
 
-Not built yet: the "draw Model" queue, the daily schedule, drawings and `drawModel`, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), the Wall page, and the Room operations beyond create and New. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`, and the page draws its diagram on each request, through a small cache in `plantuml/`.
+Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), the Wall page, and the Room operations beyond create and New. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`.
 
-- `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested.
+- `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested. `/rooms/:room/models/:model/views/<view>.svg?v=<version>` serves a stored SVG, cached for good when `v` is the drawing's version. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
 
 ## Errors
 

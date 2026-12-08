@@ -4,6 +4,7 @@
 import type { AsyncResult, Option } from "ts-results-es";
 import type { Room, Wall } from "./room";
 import type { State } from "./state";
+import type { View } from "./views";
 
 /** Where a Model is: its Room and its number in that Room. */
 export interface ModelRef {
@@ -43,4 +44,26 @@ export interface RoomRepository {
     create(room: Room, walls: Wall[]): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
+}
+
+/**
+ * One View of a Model as drawn from the Model at `version` (ADR 0009). `svg` is null when the View
+ * had nothing to draw. After a failed drawing, `error` says why and `svg` is the last good one.
+ */
+export interface Drawing {
+    version: number;
+    svg: string | null;
+    error: string | null;
+}
+
+/** What drawing one View gave: its SVG, null when it had nothing to draw, or why it failed. */
+export type Drawn = { svg: string | null } | { error: string };
+
+export interface DrawingRepository {
+    find(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never>;
+    /**
+     * Stores what drawing the View of the Model at `version` gave, unless a drawing of the same or
+     * a newer version is stored already. A failure keeps the last good SVG.
+     */
+    save(ref: ModelRef, view: View, version: number, drawn: Drawn): Promise<void>;
 }

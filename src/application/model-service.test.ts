@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { Err, Ok, type Result } from "ts-results-es";
+import { AsyncResult, Err, None, Ok, type Result } from "ts-results-es";
 import { applyChanges, type Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
-import type { ChangeProposer, DiagramRenderer, Proposal, ProposeError } from "./ports";
+import type { ChangeProposer, DiagramRenderer, Proposal, ProposeError, RenderError } from "./ports";
 import { roomService } from "./room-service";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
@@ -151,6 +151,33 @@ describe("processing a Model", () => {
         ]);
     });
 
+    test("fires modelChanged for each processed Statement, and not for a failed one", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")),
+            Err({ kind: "claudeBusy", message: "Claude is busy" }),
+        ]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.dictate(REF, "then it is baked", "Bea");
+        db.fired.length = 0;
+
+        await models.processModel(REF);
+
+        expect(db.fired).toEqual([{ name: "fireModelChanged", ref: REF }]);
+    });
+
+    test("fires nothing for a Statement that changed nothing", async () => {
+        const { proposer } = fakeChangeProposer([proposal("no change")]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "hm, let me think", "Ann");
+        db.fired.length = 0;
+
+        await models.processModel(REF);
+
+        expect(state(db).statements[0]).toMatchObject({ status: "done", summary: "no change" });
+        expect(db.fired).toEqual([]);
+    });
+
     test("fails a Statement Claude could not handle, and stops there", async () => {
         const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy", message: "Claude is busy" })]);
         const { db, models } = await setUp({ proposer });
@@ -248,6 +275,7 @@ describe("processing a Model", () => {
         await models.processModel(REF);
         expect(state(db).statements[0]).toMatchObject({ status: "failed", error: "taken over" });
         expect(state(db).model.elements).toEqual([]);
+        expect(db.fired.map((e) => e.name)).not.toContain("fireModelChanged");
     });
 
     test("drops Claude's result and asks again when the Model changed meanwhile, as after an Undo", async () => {
@@ -272,6 +300,7 @@ describe("processing a Model", () => {
         expect(call).toBe(2);
         expect(state(db).statements[0]).toMatchObject({ status: "done", summary: "Added Pizza Baked" });
         expect(state(db).model.elements.map((e) => e.label)).toEqual(["Pizza Eaten", "Pizza Baked"]);
+        expect(db.fired.filter((e) => e.name === "fireModelChanged")).toHaveLength(1);
     });
 });
 
@@ -295,5 +324,129 @@ describe("reading a Model", () => {
         const { models } = await setUp();
         expect((await models.read(REF)).unwrap().state).toEqual(emptyState());
         expect((await models.read({ room: ROOM, model: 2 })).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+/** A DiagramRenderer that counts its calls and fails while `failing` is set. */
+function switchableRenderer() {
+    const control = {
+        calls: 0,
+        failing: null as RenderError | null,
+        /** Runs inside the next render, before it answers. */
+        during: null as (() => Promise<void>) | null,
+    };
+    const renderer: DiagramRenderer = {
+        render(puml) {
+            control.calls++;
+            const during = control.during;
+            control.during = null;
+            const answer = control.failing ? Err(control.failing) : Ok(`<svg>${puml.length}</svg>`);
+            return new AsyncResult((during ?? (async () => {}))().then(() => answer));
+        },
+    };
+    return { control, renderer };
+}
+
+describe("drawing a Model", () => {
+    const component: Change = { op: "add_element", id: "cart", kind: "component", label: "Cart" };
+
+    /** A Model with a Domain Event and a Component, so that both Views draw something. */
+    async function drawable() {
+        const { control, renderer } = switchableRenderer();
+        const setup = await setUp({ renderer });
+        setup.db.writeBehindTheBack(REF, (s) => ({
+            ...s,
+            model: applyChanges(s.model, [event("ordered", "Pizza Ordered"), component]),
+        }));
+        control.calls = 0;
+        return { ...setup, control };
+    }
+
+    const drawingOf = async (models: Awaited<ReturnType<typeof setUp>>["models"], view: "time" | "responsibility") =>
+        (await models.drawing(REF, view)).unwrap();
+
+    test("stores both Views of the Model as it is now, with its version", async () => {
+        const { db, models } = await drawable();
+
+        expect((await models.drawModel(REF, { lastAttempt: false })).isOk()).toBe(true);
+
+        const version = db.model(REF)!.version;
+        for (const view of ["time", "responsibility"] as const) {
+            const drawing = (await drawingOf(models, view)).unwrap();
+            expect(drawing).toMatchObject({ version, error: null });
+            expect(drawing.svg).toStartWith("<svg>");
+        }
+    });
+
+    test("stores no SVG, without asking PlantUML, for a View with nothing to draw", async () => {
+        const { control, renderer } = switchableRenderer();
+        const { models } = await setUp({ renderer });
+
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(0);
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ version: 1, svg: null, error: null });
+        expect((await drawingOf(models, "responsibility")).unwrap()).toEqual({ version: 1, svg: null, error: null });
+    });
+
+    test("never replaces a drawing with one of an older version of the Model", async () => {
+        const { db, models, control } = await drawable();
+        // While this job draws, the Model changes and another job draws it first.
+        control.during = async () => {
+            db.writeBehindTheBack(REF, (s) => ({
+                ...s,
+                model: applyChanges(s.model, [event("baked", "Pizza Baked")]),
+            }));
+            await models.drawModel(REF, { lastAttempt: false });
+        };
+
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect((await drawingOf(models, "time")).unwrap().version).toBe(db.model(REF)!.version);
+    });
+
+    test("fails before the last attempt, storing nothing, so that it is tried again", async () => {
+        const { models, control } = await drawable();
+        control.failing = { kind: "renderFailed", message: "PlantUML server: HTTP 500" };
+
+        const drawn = await models.drawModel(REF, { lastAttempt: false });
+
+        expect(drawn.unwrapErr()).toEqual({ kind: "renderFailed", message: "PlantUML server: HTTP 500" });
+        expect(await drawingOf(models, "time")).toEqual(None);
+    });
+
+    test("on the last attempt stores why it failed, with the version, and keeps the last good SVG", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const good = (await drawingOf(models, "time")).unwrap().svg;
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
+        control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
+
+        expect((await models.drawModel(REF, { lastAttempt: true })).isOk()).toBe(true);
+
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({
+            version: db.model(REF)!.version,
+            svg: good,
+            error: "PlantUML server: timeout",
+        });
+    });
+
+    test("a good drawing clears the error", async () => {
+        const { db, models, control } = await drawable();
+        control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
+        await models.drawModel(REF, { lastAttempt: true });
+        control.failing = null;
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
+
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect((await drawingOf(models, "time")).unwrap().error).toBeNull();
+    });
+
+    test("of an unknown Model is not found", async () => {
+        const { models } = await setUp();
+        expect((await models.drawModel({ room: ROOM, model: 9 }, { lastAttempt: true })).unwrapErr()).toEqual({
+            kind: "notFound",
+        });
     });
 });

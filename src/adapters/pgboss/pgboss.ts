@@ -1,6 +1,7 @@
 // pg-boss decides which process works on which Model (ADR 0006). The EventBus publishes inside
-// the open transaction, so a rollback leaves no job. One "process Model" queue, policy `stately`,
-// holds at most one waiting and one running job per Model, keyed `<room>/<model>`.
+// the open transaction, so a rollback leaves no job. Two queues, "process Model" and "draw Model"
+// (ADR 0009), each with policy `stately`, hold at most one waiting and one running job per Model,
+// keyed `<room>/<model>`.
 
 import type { SQL } from "bun";
 import { fromBunSql, PgBoss } from "pg-boss";
@@ -10,16 +11,19 @@ import type { ModelRef } from "../../domain/repositories";
 import type { EventBusFor } from "../postgres/transactions";
 
 export const PROCESS_MODEL = "process-model";
+export const DRAW_MODEL = "draw-model";
 
 /** The events that put a Model's queue to work. */
 const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved"] as const;
-type ProcessEvent = (typeof PROCESS_EVENTS)[number];
+/** The event that has a Model's Views drawn again. */
+const MODEL_CHANGED = "modelChanged";
+type Event = (typeof PROCESS_EVENTS)[number] | typeof MODEL_CHANGED;
 
 export const singletonKey = (ref: ModelRef) => `${ref.room}/${ref.model}`;
 
 /**
- * Starts pg-boss on the shared Bun.sql pool: it migrates its own schema, and the "process Model"
- * queue is created and subscribed to its events. Every process does this; all of it is idempotent.
+ * Starts pg-boss on the shared Bun.sql pool: it migrates its own schema, and both queues are
+ * created and subscribed to their events. Every process does this; all of it is idempotent.
  */
 export async function startPgBoss(sql: SQL): Promise<PgBoss> {
     const boss = new PgBoss({ db: fromBunSql(sql), useListenNotify: true });
@@ -33,6 +37,16 @@ export async function startPgBoss(sql: SQL): Promise<PgBoss> {
         notify: true,
     });
     for (const event of PROCESS_EVENTS) await boss.subscribe(event, PROCESS_MODEL);
+    await boss.createQueue(DRAW_MODEL, {
+        policy: "stately",
+        // PlantUML may be down for a moment: 3 retries, after about 2, 4 and 8 s.
+        retryLimit: 3,
+        retryDelay: 2,
+        retryBackoff: true,
+        expireInSeconds: 300,
+        notify: true,
+    });
+    await boss.subscribe(MODEL_CHANGED, DRAW_MODEL);
     return boss;
 }
 
@@ -44,14 +58,13 @@ export async function startPgBoss(sql: SQL): Promise<PgBoss> {
 export function pgBossEventBus(boss: PgBoss): EventBusFor {
     return (tx) => {
         const db = fromBunSql(tx);
-        const publish = (event: ProcessEvent) => (ref: ModelRef) =>
+        const publish = (event: Event) => (ref: ModelRef) =>
             boss.publish(event, { room: ref.room, model: ref.model }, { singletonKey: singletonKey(ref), db });
         return {
             fireStatementDictated: publish("statementDictated"),
             fireStatementRetried: publish("statementRetried"),
             fireStatementRemoved: publish("statementRemoved"),
-            // Nothing draws the Model in the background yet: the page draws it on each request.
-            fireModelChanged: async () => {},
+            fireModelChanged: publish(MODEL_CHANGED),
         } satisfies EventBus;
     };
 }
@@ -100,5 +113,48 @@ export async function workOnModels(boss: PgBoss, processModel: ProcessModel, wor
     const options = { localConcurrency: workers, notifyPollingIntervalSeconds: 5 };
     await boss.work<ModelRef>(PROCESS_MODEL, options, async (jobs) => {
         for (const job of jobs) await processModelJob(processModel, { room: job.data.room, model: job.data.model });
+    });
+}
+
+type DrawModel = ModelService["drawModel"];
+
+/** What a draw Model job tells its handler: the Model, and how often it was tried already. */
+export interface DrawJob {
+    data: ModelRef;
+    retryCount: number;
+    retryLimit: number;
+}
+
+/**
+ * The draw Model job handler. PlantUML failing before the last attempt throws, so that pg-boss
+ * retries the job; the last attempt stores the failure instead (ADR 0009, ADR 0010).
+ */
+export async function drawModelJob(drawModel: DrawModel, job: DrawJob): Promise<void> {
+    const ref = { room: job.data.room, model: job.data.model };
+    const drawn = await drawModel(ref, { lastAttempt: job.retryCount >= job.retryLimit });
+    if (drawn.isOk()) return;
+    switch (drawn.error.kind) {
+        case "notFound":
+            console.warn(`Drawing ${singletonKey(ref)} stopped: the Model is gone`);
+            return;
+        case "renderFailed":
+            throw new Error(`Drawing ${singletonKey(ref)} failed: ${drawn.error.message}`);
+        default:
+            return drawn.error satisfies never;
+    }
+}
+
+/** Sends a draw Model job for each Model that has no drawing yet. Every process does this at startup. */
+export async function drawModelsWithoutDrawings(boss: PgBoss, refs: ModelRef[]): Promise<void> {
+    for (const ref of refs) {
+        await boss.send(DRAW_MODEL, { room: ref.room, model: ref.model }, { singletonKey: singletonKey(ref) });
+    }
+}
+
+/** Registers this process's workers for the draw Model queue: each draws one Model at a time. */
+export async function workOnDrawings(boss: PgBoss, drawModel: DrawModel, workers = 4): Promise<void> {
+    const options = { localConcurrency: workers, notifyPollingIntervalSeconds: 5, includeMetadata: true } as const;
+    await boss.work<ModelRef, unknown, typeof options>(DRAW_MODEL, options, async (jobs) => {
+        for (const job of jobs) await drawModelJob(drawModel, job);
     });
 }

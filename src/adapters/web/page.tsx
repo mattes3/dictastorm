@@ -1,35 +1,16 @@
 // The Model page and its HTMX fragments, as Hono JSX components (SPEC §6). Everything here is
-// pure: the web adapter does the I/O (the Model, PlantUML) and passes the results in. Every
+// pure: the web adapter does the I/O (the Model and its drawing) and passes them in. Every
 // request the page sends goes to the Model's own URL, `base`.
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import {
-    generatePuml,
-    generateResponsibilityPuml,
-    KIND_COLORS,
-    pumlAliases,
-    pumlFileName,
-    responsibilityPumlAliases,
-    SHAPE,
-} from "../../domain/generator";
-import type { Element, ElementKind, Model } from "../../domain/model";
-import { componentGroups } from "../../domain/responsibility";
-import {
-    canUndo,
-    changedElements,
-    firstFailed,
-    hasWork,
-    processedStatements,
-    type State,
-    type Statement,
-} from "../../domain/state";
+import { KIND_COLORS, SHAPE } from "../../domain/generator";
+import type { ElementKind } from "../../domain/model";
+import type { Drawing } from "../../domain/repositories";
+import { canUndo, changedElements, firstFailed, hasWork, type State, type Statement } from "../../domain/state";
+import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
 
-/** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
-export type View = "time" | "responsibility";
-
-/** The open View's diagram as the PlantUML server returned it, or why rendering failed. */
-export type Rendered = { svg: string } | { error: string };
+export type { View } from "../../domain/views";
 
 /** Where the page is: the Model's URL, and where New posts (the Model's own Wall). */
 export interface At {
@@ -38,11 +19,12 @@ export interface At {
     newModel: string;
 }
 
-/** What the page and the main area are drawn from; `rendered` is `None` when `diagramHint` gives a hint. */
+/** What the page and the main area are drawn from: the Model at `version`, and the open View's drawing. */
 interface Props extends At {
     state: State;
+    version: number;
     view: View;
-    rendered: Option<Rendered>;
+    drawing: Option<Drawing>;
 }
 
 /**
@@ -62,12 +44,10 @@ const RESPONSIBILITY_EMPTY =
 
 const MODEL_EMPTY = "The Model is empty. Dictate a first Statement.";
 
-/** The hint the diagram area shows instead of a diagram, or null when there is a diagram to render. */
+/** The hint the diagram area shows instead of a diagram, or null when there is a diagram to show. */
 export function diagramHint(state: State, view: View): string | null {
-    // Checked before the empty Model, so that this tab always says what it needs.
-    if (view === "responsibility" && !componentGroups(state.model).length) return RESPONSIBILITY_EMPTY;
-    if (state.model.elements.length === 0 && !state.model.title) return MODEL_EMPTY;
-    return null;
+    if (!drawsNothing(state.model, view)) return null;
+    return view === "responsibility" ? RESPONSIBILITY_EMPTY : MODEL_EMPTY;
 }
 
 /**
@@ -77,7 +57,7 @@ export function diagramHint(state: State, view: View): string | null {
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /** The whole page. */
-export const Page = ({ base, newModel, state, view, rendered }: Props) => (
+export const Page = ({ base, newModel, state, version, view, drawing }: Props) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -109,7 +89,7 @@ export const Page = ({ base, newModel, state, view, rendered }: Props) => (
                     <KeyPopover />
                     <Palette />
                 </header>
-                <Main base={base} newModel={newModel} state={state} view={view} rendered={rendered} />
+                <Main base={base} newModel={newModel} state={state} version={version} view={view} drawing={drawing} />
             </body>
         </html>
     </>
@@ -124,8 +104,9 @@ export const Main = ({
     base,
     newModel,
     state,
+    version,
     view,
-    rendered,
+    drawing,
     withToolbar = false,
 }: Props & { withToolbar?: boolean }) => (
     <>
@@ -133,7 +114,7 @@ export const Main = ({
             <Tabs base={base} state={state} view={view} />
             <div id="workspace">
                 <div id="diagram">
-                    <Picture state={state} view={view} rendered={rendered} />
+                    <Picture state={state} version={version} view={view} drawing={drawing} />
                 </div>
                 <SidePanel base={base} state={state} />
             </div>
@@ -146,26 +127,25 @@ export const Main = ({
 export type Answered = "statement" | "polling" | "retry" | "remove" | "undo";
 
 /**
- * The requests whose new diagram outlines what the last Statement changed. Their new diagram can
- * only come from a processed Statement. Undo brings an older Model back. A
- * submitted Statement clears the outline: a Statement that finished meanwhile shows its outline
- * only until the modeler dictates the next one.
+ * The requests whose new diagram outlines what the last Statement changed. Undo brings an older
+ * Model back. A submitted Statement clears the outline: a Statement that finished meanwhile shows
+ * its outline only until the modeler dictates the next one.
  */
 const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"]);
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the status line, the button bar and, only if the
- * page shows another diagram than `sentKey`, the diagram. The diagram area itself stays, and with
- * it its scroll position.
+ * the status line, the button bar and, only if the page shows another diagram than `sentKey`,
+ * the diagram. The diagram area itself stays, and with it its scroll position.
  */
 export const Fragment = ({
     base,
     newModel,
     state,
+    version,
     view,
     sentKey,
-    rendered,
+    drawing,
     answers,
 }: Props & { sentKey: string | null; answers: Answered }) => (
     <>
@@ -173,52 +153,23 @@ export const Fragment = ({
         <StatusLine base={base} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
         <Tabs base={base} state={state} view={view} oob />
-        {diagramKey(state, view) !== sentKey && (
-            <Picture state={state} view={view} rendered={rendered} outline={OUTLINING.has(answers)} oob />
+        {diagramKey(state, view, drawing) !== sentKey && (
+            <Picture
+                state={state}
+                version={version}
+                view={view}
+                drawing={drawing}
+                outline={OUTLINING.has(answers)}
+                oob
+            />
         )}
     </>
 );
 
-/**
- * What the generator gives for each View: its `.puml`, the aliases it draws each Element with,
- * every copy included, the Elements it draws, and its download's file name.
- */
-const VIEWS: Record<
-    View,
-    {
-        puml: (model: Model, statements: string[]) => string;
-        aliases: (model: Model) => Record<string, string[]>;
-        drawn: (model: Model) => Element[];
-        fileName: (title: string | null) => string;
-    }
-> = {
-    time: {
-        puml: generatePuml,
-        aliases: pumlAliases,
-        drawn: (model) => model.elements,
-        fileName: (title) => pumlFileName(title),
-    },
-    responsibility: {
-        puml: generateResponsibilityPuml,
-        aliases: responsibilityPumlAliases,
-        drawn: (model) =>
-            componentGroups(model).flatMap((g) => [
-                g.component,
-                ...g.commands.flatMap((row) => [row.command, ...row.events]),
-            ]),
-        fileName: (title) => pumlFileName(title, "responsibility"),
-    },
-};
-
 /** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
 function outlineAliases(state: State, view: View): string[] {
-    const aliases = VIEWS[view].aliases(state.model);
+    const aliases = viewAliases(state.model, view);
     return changedElements(state).flatMap((id) => aliases[id] ?? []);
-}
-
-/** The `.puml` of the View: what is rendered and downloaded. */
-export function viewPuml(state: State, view: View): string {
-    return pumlOf(state, view, processedStatements(state));
 }
 
 /**
@@ -226,45 +177,51 @@ export function viewPuml(state: State, view: View): string {
  * the same text inline, so that Download and Copy .puml share one source.
  */
 export function pumlFile(state: State, view: View, inline: boolean): { text: string; headers: Record<string, string> } {
-    const fileName = VIEWS[view].fileName(state.model.title);
+    const fileName = viewFileName(state.model.title, view);
     return {
         text: viewPuml(state, view),
         headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
     };
 }
 
-const pumlOf = (state: State, view: View, statements: string[]) => VIEWS[view].puml(state.model, statements);
-
 /**
- * A short hash of what the diagram area shows: the hint, or the View's `.puml` without the
- * Statements, which it carries only as comments. The generator is deterministic, so the same key
- * means the same picture, and the server renders only when the page shows another key.
+ * What the diagram area shows, as a short key: the hint, the View's drawing by its version, or
+ * “Drawing…”. A stored drawing never changes, so the same key means the same picture, and a
+ * response carries the diagram only when the page shows another key.
  */
-export function diagramKey(state: State, view: View): string {
-    return Bun.hash(diagramHint(state, view) ?? pumlOf(state, view, [])).toString(36);
+export function diagramKey(state: State, view: View, drawing: Option<Drawing>): string {
+    const hint = diagramHint(state, view);
+    if (hint) return `hint-${Bun.hash(hint).toString(36)}`;
+    return drawing.map((d) => `${view}-${d.version}`).unwrapOr("drawing");
 }
 
 const isEmpty = (state: State) => state.model.elements.length === 0 && !state.model.title;
 
 /**
- * The diagram, or the hint in its place, with its diagram key; left empty when rendering failed.
- * With `outline`, it names the aliases the page script outlines.
+ * The diagram with its diagram key: the hint in its place, “Drawing…” while there is no drawing,
+ * and a drawing's error in full above the last good SVG. With `outline`, it names the aliases the
+ * page script outlines, but only in a drawing of the Model as it is now, and the Statement that
+ * changed them: the script outlines each Statement's changes only once.
  */
 const Picture = ({
     state,
+    version,
     view,
-    rendered,
+    drawing,
     outline = false,
     oob = false,
 }: Omit<Props, keyof At> & { outline?: boolean; oob?: boolean }) => {
     const hint = diagramHint(state, view);
-    const failed = !hint && rendered.isSome() && "error" in rendered.value;
-    const outlined = outline && !hint && !failed ? outlineAliases(state, view) : [];
+    const shown = drawing.unwrapOr(null);
+    const current = !hint && shown?.svg && !shown.error && shown.version === version;
+    const outlined = outline && current ? outlineAliases(state, view) : [];
+    const lastDone = state.statements.findLast((s) => s.status === "done");
     return (
         <div
             id="picture"
-            data-diagram-key={failed ? "" : diagramKey(state, view)}
+            data-diagram-key={diagramKey(state, view, drawing)}
             data-outline={outlined.length ? outlined.join(" ") : undefined}
+            data-outline-for={outlined.length ? lastDone?.id : undefined}
             hx-swap-oob={oob ? "true" : undefined}
         >
             {hint ? (
@@ -273,27 +230,32 @@ const Picture = ({
                     {isEmpty(state) && <Key id="key-empty" kinds={ALL_KINDS} />}
                 </>
             ) : (
-                rendered
-                    .map((drawn) => ("svg" in drawn ? raw(drawn.svg) : <p class="error">{drawn.error}</p>))
-                    .unwrapOr(null)
+                <>
+                    {shown?.error && <p class="error">{shown.error}</p>}
+                    {shown?.svg ? raw(shown.svg) : !shown?.error && <p class="drawing">Drawing…</p>}
+                </>
             )}
         </div>
     );
 };
 
-/** The Statements, oldest first; polling while one is queued or being processed. */
-const Statements = ({ base, state }: { base: string; state: State }) => {
-    const polling = hasWork(state)
-        ? { "hx-get": `${base}/statements`, "hx-trigger": "every 1s", "hx-swap": "outerHTML" }
-        : {};
-    return (
-        <ol id="statements" {...polling}>
-            {state.statements.map((s) => (
-                <StatementItem base={base} statement={s} />
-            ))}
-        </ol>
-    );
-};
+/**
+ * The Statements, oldest first. They poll every second while one is queued or being processed,
+ * otherwise every 5 s while the page is visible, so that each Modeler sees what the others
+ * dictate, and the diagram once it is drawn.
+ */
+const Statements = ({ base, state }: { base: string; state: State }) => (
+    <ol
+        id="statements"
+        hx-get={`${base}/statements`}
+        hx-trigger={hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}
+        hx-swap="outerHTML"
+    >
+        {state.statements.map((s) => (
+            <StatementItem base={base} statement={s} />
+        ))}
+    </ol>
+);
 
 /**
  * The history of Statements next to the diagram. The page script collapses and expands it,
@@ -572,7 +534,7 @@ const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
 
 /** The Element kinds drawn in the View: all of the Model's in the Time-based View, those of the Components' groups in the Responsibility-based View. */
 function kindsIn(state: State, view: View): ElementKind[] {
-    const kinds = new Set(VIEWS[view].drawn(state.model).map((e) => e.kind));
+    const kinds = new Set(drawnElements(state.model, view).map((e) => e.kind));
     return ALL_KINDS.filter((kind) => kinds.has(kind));
 }
 
@@ -629,7 +591,7 @@ const STATUS_ICON: Record<Statement["status"], string> = {
 const StatementItem = ({ base, statement: s }: { base: string; statement: Statement }) => {
     const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
     return (
-        <li class={s.status}>
+        <li class={s.status} data-statement-id={s.id}>
             <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
             {detail && <span class="detail">{detail}</span>}
@@ -697,7 +659,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #diagram { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
 #diagram g.outlined { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
-#diagram .hint, #diagram .error { padding: 24px 24px 0; color: var(--muted); }
+#diagram .hint, #diagram .error, #diagram .drawing { padding: 24px 24px 0; color: var(--muted); }
 #diagram .error { color: var(--danger); }
 #key-empty { padding: 16px 24px 24px; }
 #side-panel { flex: none; width: min(360px, 40%); display: flex; flex-direction: column; min-height: 0; }

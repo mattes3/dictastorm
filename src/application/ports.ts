@@ -2,12 +2,13 @@
 
 import type { AsyncResult } from "ts-results-es";
 import type { Change, Model } from "../domain/model";
-import type { ModelRef, ModelRepository, RoomRepository } from "../domain/repositories";
+import type { DrawingRepository, ModelRef, ModelRepository, RoomRepository } from "../domain/repositories";
 
 /** The repositories and the EventBus, bound to one open transaction. */
 export interface InTransaction {
     models: ModelRepository;
     rooms: RoomRepository;
+    drawings: DrawingRepository;
     eventBus: EventBus;
 }
 
@@ -15,6 +16,7 @@ export interface InTransaction {
 export interface ForReading {
     models: Pick<ModelRepository, "find">;
     rooms: Pick<RoomRepository, "find" | "findWall">;
+    drawings: Pick<DrawingRepository, "find">;
 }
 
 export interface Transactions {
