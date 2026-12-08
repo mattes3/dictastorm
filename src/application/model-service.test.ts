@@ -329,66 +329,6 @@ describe("reading a Model", () => {
     });
 });
 
-describe("the Models on a Wall", () => {
-    const WALL = { room: ROOM, wall: 1 };
-
-    test("are its Models in the order they were made, each with its Title and Statements but the failed ones", async () => {
-        const { db, models } = await setUp();
-        await roomService({ transactions: db.transactions, newRoomId: () => ROOM }).newModel(WALL);
-        db.writeBehindTheBack({ room: ROOM, model: 2 }, (s) => ({
-            ...s,
-            model: applyChanges(s.model, [{ op: "set_title", title: "Pizza Delivery" }]),
-        }));
-        db.writeBehindTheBack(REF, (s) => {
-            let next = submit(submit(s, { id: "a", text: "a pizza gets ordered", modeler: "Ann" }), {
-                id: "b",
-                text: "it gets baked",
-                modeler: "Ann",
-            });
-            next = startProcessing(next, "a");
-            next = fail(next, "a", "Claude is busy");
-            return submit(next, { id: "c", text: "it gets delivered", modeler: "Ann" });
-        });
-
-        const modelsOnWall = (await models.modelsOnWall(WALL)).unwrap();
-
-        expect(modelsOnWall.map((m) => [m.number, m.version, m.model.title, m.statementCount])).toEqual([
-            [1, 2, null, 2],
-            [2, 2, "Pizza Delivery", 0],
-        ]);
-    });
-
-    test("count a processed Statement, and carry each View's drawing without its SVG", async () => {
-        const { db, models } = await setUp({
-            proposer: fakeChangeProposer([proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered"))]).proposer,
-        });
-        await models.dictate(REF, "a pizza gets ordered", "Ann");
-        await models.processModel(REF);
-        expect((await models.modelsOnWall(WALL)).unwrap()[0]?.drawings.time).toEqual(None);
-
-        await models.drawModel(REF, { lastAttempt: false });
-
-        const [modelOnWall] = (await models.modelsOnWall(WALL)).unwrap();
-        const version = db.model(REF)!.version;
-        expect(modelOnWall?.statementCount).toBe(1);
-        expect(modelOnWall?.drawings.time.unwrap()).toEqual({ version, hasSvg: true, error: null });
-        expect(modelOnWall?.drawings.responsibility.unwrap()).toEqual({ version, hasSvg: false, error: null });
-    });
-
-    test("are none on a new Room's Wall", async () => {
-        const db = fakeDatabase();
-        await roomService({ transactions: db.transactions, newRoomId: () => ROOM }).create("Pizza Shop");
-        const models = modelService({
-            transactions: db.transactions,
-            changeProposer: fakeChangeProposer([]).proposer,
-            diagramRenderer: fakeDiagramRenderer(),
-            newStatementId: () => "s",
-            hostApiKey: null,
-        });
-        expect((await models.modelsOnWall(WALL)).unwrap()).toEqual([]);
-    });
-});
-
 /** A DiagramRenderer that counts its calls and fails while `failing` is set. */
 function switchableRenderer() {
     const control = {

@@ -3,7 +3,7 @@
 
 import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
-import type { Room, Wall } from "./room";
+import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { State } from "./state";
 import type { View } from "./views";
 
@@ -45,10 +45,23 @@ export interface StoredModelOnWall {
     statementCount: number;
 }
 
+/** A Model taken off its Wall, as the Wall lists it: its number, its Title, and when. */
+export interface ModelTakenOff {
+    number: number;
+    title: string | null;
+    takenOffAt: Date;
+}
+
 export interface ModelRepository {
     find(ref: ModelRef): AsyncResult<Option<StoredModel>, never>;
     /** The Models hanging on the Wall, in the order they were made. */
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
+    /** The Models taken off the Wall, newest first. */
+    takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
+    /** Where the Model hangs, or hung before it was taken off. */
+    findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
+    /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
+    saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
     create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
     /**
@@ -58,12 +71,27 @@ export interface ModelRepository {
     save(ref: ModelRef, state: State, seenVersion: number): AsyncResult<StoredModel, VersionConflict>;
 }
 
+/** A Wall as its Room lists it: with how many Models hang on it. */
+export interface WallInRoom extends Wall {
+    modelCount: number;
+}
+
 export interface RoomRepository {
     find(id: string): AsyncResult<Option<Room>, never>;
-    findWall(room: string, wall: number): AsyncResult<Option<Wall>, never>;
+    findWall(ref: WallRef): AsyncResult<Option<Wall>, never>;
+    /** The Room's Walls, in the order they stand. */
+    walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
+    /** Hands out the Room's next Wall number. */
+    takeWallNumber(room: string): Promise<number>;
+    /**
+     * Adds the Wall under the number `ref` names. Its name may have been taken meanwhile, by
+     * another Modeler adding the same name at the same moment.
+     */
+    createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken>;
+    setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
 }
 
 /**

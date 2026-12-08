@@ -1,20 +1,23 @@
 // The repositories on Bun.sql (ADR 0006, ADR 0007). Each takes the open transaction's `sql` and
 // never opens a transaction itself.
 
-import type { SQL } from "bun";
-import { AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
+import { SQL } from "bun";
+import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { Model } from "../../domain/model";
 import type {
     Drawing,
     DrawingRepository,
     ModelRef,
     ModelRepository,
+    ModelTakenOff,
     RoomRepository,
     StoredDrawingOnWall,
     StoredModel,
     StoredModelOnWall,
+    WallInRoom,
+    WallRef,
 } from "../../domain/repositories";
-import type { Room, Wall } from "../../domain/room";
+import { type Hanging, type Room, WALL_NAME_TAKEN, type Wall, type WallNameTaken } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
 import { VIEWS, type View } from "../../domain/views";
 
@@ -122,6 +125,28 @@ export function modelRepository(sql: SQL): ModelRepository {
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
+        takenOff(ref) {
+            const rows: Promise<ModelTakenOff[]> = sql`
+                SELECT number, model->>'title' AS title, taken_off_at AS "takenOffAt" FROM models
+                WHERE room = ${ref.room} AND wall = ${ref.wall} AND taken_off_at IS NOT NULL
+                ORDER BY taken_off_at DESC, number DESC`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        findHanging(ref) {
+            const rows: Promise<Hanging[]> = sql`
+                SELECT wall, position, taken_off_at AS "takenOffAt" FROM models
+                WHERE room = ${ref.room} AND number = ${ref.model}`;
+            return first(rows, (row) => ({ wall: row.wall, position: row.position, takenOffAt: row.takenOffAt }));
+        },
+
+        async saveHanging(ref, hanging) {
+            await sql`
+                UPDATE models SET wall = ${hanging.wall}, position = ${hanging.position},
+                                  taken_off_at = ${hanging.takenOffAt}
+                WHERE room = ${ref.room} AND number = ${ref.model}`;
+        },
+
         async create(ref, wall, state) {
             await sql`
                 INSERT INTO models (room, number, wall, position, model, version)
@@ -147,7 +172,37 @@ export function modelRepository(sql: SQL): ModelRepository {
     };
 }
 
+/** Whether Postgres refused a row because its Room has a Wall of that name already (migration 003). */
+function isWallNameTaken(thrown: unknown): boolean {
+    return (
+        thrown instanceof SQL.PostgresError &&
+        thrown.errno === UNIQUE_VIOLATION &&
+        thrown.constraint === "walls_name_unique_in_room"
+    );
+}
+
+const UNIQUE_VIOLATION = "23505";
+
 export function roomRepository(sql: SQL): RoomRepository {
+    /**
+     * Adds a Wall. RoomService checks its name first; when another Modeler added the same name at
+     * the same moment, the unique index refuses it, and the name is taken.
+     */
+    function createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken> {
+        const inserted = sql`
+            INSERT INTO walls (room, number, name, position, model_order)
+            VALUES (${ref.room}, ${ref.wall}, ${wall.name}, ${wall.position}, ${wall.order})`;
+        return new AsyncResult(
+            inserted.then(
+                (): Result<void, WallNameTaken> => Ok.EMPTY,
+                (thrown: unknown) => {
+                    if (isWallNameTaken(thrown)) return Err(WALL_NAME_TAKEN);
+                    throw thrown;
+                },
+            ),
+        );
+    }
+
     return {
         find(id) {
             const rows: Promise<{ id: string; name: string; next_wall: number; next_model: number }[]> = sql`
@@ -160,21 +215,44 @@ export function roomRepository(sql: SQL): RoomRepository {
             }));
         },
 
-        findWall(room, wall) {
+        findWall(ref) {
             const rows: Promise<Wall[]> = sql`
-                SELECT number, name, position FROM walls WHERE room = ${room} AND number = ${wall}`;
+                SELECT number, name, position, model_order AS "order"
+                FROM walls WHERE room = ${ref.room} AND number = ${ref.wall}`;
             return first(rows, (row) => row);
+        },
+
+        walls(room) {
+            // Taken-off Models hang on no Wall, so they are not counted.
+            const rows: Promise<WallInRoom[]> = sql`
+                SELECT w.number, w.name, w.position, w.model_order AS "order",
+                       (SELECT count(*)::int FROM models m
+                        WHERE m.room = w.room AND m.wall = w.number AND m.taken_off_at IS NULL) AS "modelCount"
+                FROM walls w WHERE w.room = ${room}
+                ORDER BY w.position`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
         async create(room: Room, walls: Wall[]) {
             await sql`
                 INSERT INTO rooms (id, name, next_wall, next_model)
                 VALUES (${room.id}, ${room.name}, ${room.nextWall}, ${room.nextModel})`;
-            for (const w of walls) {
-                await sql`
-                    INSERT INTO walls (room, number, name, position)
-                    VALUES (${room.id}, ${w.number}, ${w.name}, ${w.position})`;
-            }
+            // A new Room's Walls have names of their own, so none is taken.
+            for (const { number, ...wall } of walls) (await createWall({ room: room.id, wall: number }, wall)).unwrap();
+        },
+
+        createWall,
+
+        async takeWallNumber(room) {
+            const [row]: { number: number }[] = await sql`
+                UPDATE rooms SET next_wall = next_wall + 1 WHERE id = ${room}
+                RETURNING next_wall - 1 AS number`;
+            if (!row) throw new Error(`Room ${room} vanished while handing out a Wall number`);
+            return row.number;
+        },
+
+        async setWallOrder(ref, order) {
+            await sql`UPDATE walls SET model_order = ${order} WHERE room = ${ref.room} AND number = ${ref.wall}`;
         },
 
         async takeModelNumber(room) {

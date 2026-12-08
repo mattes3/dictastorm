@@ -3,18 +3,28 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import type { ModelOnWall as ModelOnWallData } from "../../application/model-service";
-import type { DrawingOnWall } from "../../domain/repositories";
-import { ROOM_NAME_MAX, type Room, type RoomNameError, type Wall } from "../../domain/room";
+import type { ModelOnWall as ModelOnWallData } from "../../application/room-service";
+import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
+import {
+    ROOM_NAME_MAX,
+    type Room,
+    type RoomNameError,
+    WALL_NAME_MAX,
+    WALL_ORDERS,
+    type Wall,
+    type WallNameError,
+    type WallOrder,
+} from "../../domain/room";
 import { VIEWS, type View } from "../../domain/views";
 import { diagramHint } from "./page";
-import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
+import { hangBackUrl, modelsOnWallUrl, modelUrl, takeOffUrl, wallOrderUrl, wallsUrl, wallUrl } from "./urls";
 
 const PROBLEM: Record<RoomNameError["reason"], string> = {
     empty: "Give the Room a name.",
     tooLong: `A Room name has at most ${ROOM_NAME_MAX} characters.`,
 };
 
+/** A page; with `htmx`, it loads htmx and the Wall's own script. */
 const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolean; children: unknown }) => (
     <>
         {raw("<!DOCTYPE html>")}
@@ -23,6 +33,7 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
                 <meta charset="utf-8" />
                 <title>{title}</title>
                 {htmx && <script src="/htmx.min.js"></script>}
+                {htmx && <script src="/wall.js" defer></script>}
                 <style>{raw(STYLE)}</style>
             </head>
             <body>{children}</body>
@@ -73,33 +84,151 @@ export const ErrorPage = ({ message }: { message: string }) => (
 interface WallProps {
     room: Room;
     wall: Wall;
-    /** The Models hanging on the Wall, in the order they hang. */
+    /** The Room's Walls, in the order they stand, each with how many Models hang on it. */
+    walls: WallInRoom[];
+    /** The Models hanging on the Wall, in the Wall's order. */
     modelsOnWall: ModelOnWallData[];
+    /** Every Model taken off the Wall, newest first. */
+    takenOff?: ModelTakenOff[];
+}
+
+interface ModelsOnWallProps extends WallProps {
+    /** The Model just taken off, for the message with Undo. */
+    tookOff?: Pick<ModelTakenOff, "number" | "title">;
+}
+
+/** A Wall name that was refused: what was typed, and why. */
+export interface RefusedWallName {
+    name: string;
+    problem: WallNameError["reason"];
 }
 
 const wallRef = (room: Room, wall: Wall) => ({ room: room.id, wall: wall.number });
 
-/** A Wall: the Room's name as its heading, New Model, and the Models hanging on it. */
-export const WallPage = ({ room, wall, modelsOnWall }: WallProps) => (
-    <Shell title={`${room.name} – Dictastorm`} htmx>
-        <header>
-            <h1>{room.name}</h1>
-            {/* A plain form, so the browser follows the redirect to the new Model. */}
-            <form method="post" action={modelsOnWallUrl(wallRef(room, wall))}>
-                <button type="submit">New Model</button>
-            </form>
-        </header>
-        <main>
-            <ModelsOnWall room={room} wall={wall} modelsOnWall={modelsOnWall} />
-        </main>
-    </Shell>
+const WALL_NAME_PROBLEM: Record<WallNameError["reason"], string> = {
+    empty: "Give the Wall a name.",
+    tooLong: `A Wall name has at most ${WALL_NAME_MAX} characters.`,
+    taken: "This Room has a Wall of that name already.",
+};
+
+const ORDER_NAMES: Record<WallOrder, string> = {
+    alphabetic: "Alphabetic",
+    oldestFirst: "Oldest first",
+    newestFirst: "Newest first",
+};
+
+/**
+ * A Wall: the Room's name as its heading; under it the Walls as tabs, the Wall's order and New
+ * Model; then the Models hanging on it.
+ */
+export const WallPage = ({ addWall, ...props }: WallProps & { addWall?: RefusedWallName }) => {
+    const { room, wall } = props;
+    return (
+        <Shell title={`${room.name} – Dictastorm`} htmx>
+            <header>
+                <h1>{room.name}</h1>
+            </header>
+            <nav class="wall-bar" aria-label="Walls">
+                <WallTabs {...props} />
+                <AddWall room={room} wall={wall} refused={addWall} />
+                <form
+                    class="wall-order"
+                    method="post"
+                    action={wallOrderUrl(wallRef(room, wall))}
+                    hx-post={wallOrderUrl(wallRef(room, wall))}
+                    hx-trigger="change"
+                    hx-target="#models-on-wall"
+                    hx-swap="outerHTML"
+                >
+                    <label for="wall-order">Order</label>
+                    <OrderSelect wall={wall} />
+                </form>
+                {/* A plain form, so the browser follows the redirect to the new Model. */}
+                <form method="post" action={modelsOnWallUrl(wallRef(room, wall))}>
+                    <button type="submit">New Model</button>
+                </form>
+            </nav>
+            <main>
+                <ModelsOnWall {...props} />
+            </main>
+        </Shell>
+    );
+};
+
+/** The Room's Walls as tabs, this one marked, each with its number of Models. */
+const WallTabs = ({ room, wall, walls, oob = false }: Omit<WallProps, "modelsOnWall"> & { oob?: boolean }) => (
+    <ul id="wall-tabs" class="tabs" hx-swap-oob={oob ? "true" : undefined}>
+        {walls.map((w) => (
+            <li>
+                <a
+                    href={wallUrl({ room: room.id, wall: w.number })}
+                    aria-current={w.number === wall.number ? "page" : undefined}
+                >
+                    {w.name} <span class="count">{w.modelCount}</span>
+                </a>
+            </li>
+        ))}
+    </ul>
+);
+
+/** The + tab: asks for a name, then adds the Wall with a plain form post and opens it. */
+const AddWall = ({ room, wall, refused }: { room: Room; wall: Wall; refused?: RefusedWallName }) => (
+    <details class="add-wall" open={refused !== undefined}>
+        <summary title="Add a Wall" aria-label="Add a Wall">
+            +
+        </summary>
+        <form method="post" action={wallsUrl(room.id)}>
+            {/* The Wall to show again if the name is refused. */}
+            <input type="hidden" name="from" value={String(wall.number)} />
+            <input
+                id="wall-name"
+                name="name"
+                value={refused?.name ?? ""}
+                required
+                maxlength={WALL_NAME_MAX}
+                autocomplete="off"
+                aria-label="Wall name"
+                aria-invalid={refused ? "true" : undefined}
+                aria-describedby={refused ? "wall-name-problem" : undefined}
+            />
+            <button type="submit">Add Wall</button>
+            {refused && (
+                <p id="wall-name-problem" class="error">
+                    {WALL_NAME_PROBLEM[refused.problem]}
+                </p>
+            )}
+        </form>
+    </details>
+);
+
+const OrderSelect = ({ wall, oob = false }: { wall: Wall; oob?: boolean }) => (
+    <select id="wall-order" name="order" hx-swap-oob={oob ? "true" : undefined}>
+        {WALL_ORDERS.map((order) => (
+            <option value={order} selected={order === wall.order}>
+                {ORDER_NAMES[order]}
+            </option>
+        ))}
+    </select>
 );
 
 /**
- * What the Wall shows of its Models, as a short string that changes whenever any of it does: each
- * Model's number, version, Title and Statement count, and its drawings.
+ * What a Wall's poll and a change of its order bring: its Models, and out of band its tabs and
+ * order, so that every Modeler sees what another one changed.
  */
-export function wallFingerprint(modelsOnWall: ModelOnWallData[]): string {
+export const WallUpdate = (props: ModelsOnWallProps) => (
+    <>
+        <ModelsOnWall {...props} />
+        <WallTabs {...props} oob />
+        <OrderSelect wall={props.wall} oob />
+    </>
+);
+
+/**
+ * What the Wall shows, as a short string that changes whenever any of it does: each Model's
+ * number, version, Title and Statement count, and its drawings, in the order they hang; the Wall's
+ * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
+ */
+export function wallFingerprint({ modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
     const shown = modelsOnWall.map((m) => [
         m.number,
         m.version,
@@ -107,7 +236,9 @@ export function wallFingerprint(modelsOnWall: ModelOnWallData[]): string {
         m.statementCount,
         VIEWS.map((view) => m.drawings[view].unwrapOr(null)),
     ]);
-    return Bun.hash(JSON.stringify(shown)).toString(36);
+    const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
+    const listedTakenOff = takenOff.map((m) => [m.number, m.title]);
+    return Bun.hash(JSON.stringify([shown, wall.order, tabs, listedTakenOff])).toString(36);
 }
 
 /**
@@ -116,14 +247,22 @@ export function wallFingerprint(modelsOnWall: ModelOnWallData[]): string {
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
  * with its drawing, so after a change the browser fetches only the thumbnails that changed.
  */
-export const ModelsOnWall = ({ room, wall, modelsOnWall }: WallProps) => (
+export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], tookOff }: ModelsOnWallProps) => (
     <div
         id="models-on-wall"
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
-        hx-vals={JSON.stringify({ fingerprint: wallFingerprint(modelsOnWall) })}
+        hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
         hx-trigger="every 5s [document.visibilityState === 'visible']"
         hx-swap="outerHTML"
     >
+        {tookOff && (
+            <p class="took-off" role="status">
+                “{tookOff.title ?? "Untitled"}” taken off {wall.name}.{" "}
+                <HangBack room={room} model={tookOff.number}>
+                    Undo
+                </HangBack>
+            </p>
+        )}
         {modelsOnWall.length === 0 ? (
             <p class="empty">No Model hangs on this Wall yet.</p>
         ) : (
@@ -133,7 +272,40 @@ export const ModelsOnWall = ({ room, wall, modelsOnWall }: WallProps) => (
                 ))}
             </ul>
         )}
+        {takenOff.length > 0 && (
+            // Closed; the Wall's script keeps it open in the browser that opened it.
+            <details class="taken-off">
+                <summary>Taken off ({takenOff.length})</summary>
+                <ul>
+                    {takenOff.map((m) => (
+                        <li>
+                            <a
+                                class={m.title ? undefined : "untitled"}
+                                href={modelUrl({ room: room.id, model: m.number })}
+                            >
+                                {m.title ?? "Untitled"}
+                            </a>{" "}
+                            <HangBack room={room} model={m.number}>
+                                Hang back
+                            </HangBack>
+                        </li>
+                    ))}
+                </ul>
+            </details>
+        )}
     </div>
+);
+
+/** Hangs a Model taken off back where it hung, and answers with its Wall. */
+const HangBack = ({ room, model, children }: { room: Room; model: number; children: unknown }) => (
+    <button
+        hx-post={hangBackUrl({ room: room.id, model })}
+        hx-target="#models-on-wall"
+        hx-swap="outerHTML"
+        type="button"
+    >
+        {children}
+    </button>
 );
 
 /** One Model: its Title, how many Statements it has, and both Views in small. */
@@ -154,6 +326,15 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
                     <Thumbnail model={modelOnWall} url={url} view={view} drawing={modelOnWall.drawings[view]} />
                 ))}
             </div>
+            <button
+                class="take-off"
+                hx-post={takeOffUrl({ room: room.id, model: modelOnWall.number })}
+                hx-target="#models-on-wall"
+                hx-swap="outerHTML"
+                type="button"
+            >
+                Take off
+            </button>
         </li>
     );
 };
@@ -206,8 +387,21 @@ input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #ccc; border
 button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-radius: 4px; background: #5B8DB8; color: #fff; cursor: pointer; }
 :focus-visible { outline: 2px solid #5B8DB8; outline-offset: 2px; }
 .error { color: #b00020; flex-basis: 100%; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; border-bottom: 1px solid #dcdcdc; }
+header { padding: 12px 24px 4px; }
 header h1 { margin: 0; }
+.wall-bar { display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid #dcdcdc; }
+.tabs { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.tabs a { display: block; padding: 8px 12px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; }
+.tabs a:hover { border-bottom-color: #dcdcdc; }
+.tabs a[aria-current="page"] { border-bottom-color: #5B8DB8; font-weight: 600; }
+.tabs .count { padding: 0 6px; border-radius: 8px; background: #eee; color: #6b6b6b; font-size: .75rem; font-weight: normal; }
+.add-wall { position: relative; }
+.add-wall summary { padding: 8px 12px; list-style: none; cursor: pointer; font-weight: 600; }
+.add-wall summary::-webkit-details-marker { display: none; }
+.add-wall form { position: absolute; z-index: 1; top: 100%; left: 0; width: 22rem; padding: 12px; border: 1px solid #dcdcdc; border-radius: 6px; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.wall-order { margin-left: auto; flex-wrap: nowrap; }
+.wall-order label { flex-basis: auto; }
+select { font: inherit; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; }
 #models-on-wall { padding: 24px; }
 #models-on-wall ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
 .model-on-wall { padding: 12px; border: 1px solid #dcdcdc; border-radius: 6px; box-shadow: 0 2px 8px rgb(0 0 0 / .06); }
@@ -223,4 +417,16 @@ header h1 { margin: 0; }
 .thumbnail p { margin: 0; font-size: .8rem; text-align: center; }
 .thumbnail .hint { font-size: .7rem; }
 .empty { color: #6b6b6b; }
+/* Take off shows on hover, and on focus for the keyboard. */
+.model-on-wall { position: relative; }
+.model-on-wall .take-off { position: absolute; top: 8px; right: 8px; padding: 2px 8px; font-size: .8rem; border-color: #b0b0b0; background: #fff; color: #444; opacity: 0; }
+.model-on-wall:hover .take-off, .model-on-wall .take-off:focus-visible { opacity: 1; }
+.took-off { margin: 0 0 16px; }
+.took-off button, .taken-off button { padding: 2px 8px; font-size: .8rem; }
+.taken-off { margin-top: 24px; color: #6b6b6b; }
+.taken-off summary { cursor: pointer; }
+#models-on-wall .taken-off ul { display: block; margin: 8px 0 0; }
+.taken-off li { padding: 4px 0; }
+.taken-off a { color: inherit; }
+.taken-off a.untitled { font-style: italic; }
 `;

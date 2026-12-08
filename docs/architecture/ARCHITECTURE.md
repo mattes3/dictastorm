@@ -34,7 +34,7 @@ flowchart LR
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>plantuml/plantuml-server"]
 
     subgraph dictastorm["Dictastorm"]
-        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js]<br/>Shows a Wall or a Model and its Statements"]
+        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js, wall.client.js]<br/>Shows a Wall or a Model and its Statements"]
         server["<b>Bun processes, any number</b><br/>[Bun, TypeScript, Hono, pg-boss]<br/>Serve every request and process Models"]
         db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Models, Statements, drawings, API Keys, pg-boss jobs")]
     end
@@ -140,12 +140,12 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
-- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out), `RoomRepository` (the Room, its Walls, where each Model hangs, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).
+- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).
 
 ### Application: `src/application/`
 
-- `ModelService`: dictate, retry, remove, Undo, read for the page, the Wall and Download, `processModel(room, model)` and `drawModel(room, model)`.
-- `RoomService`: create a Room, rename it, add and rename Walls, New, take a Model off its Wall and undo that, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
+- `ModelService`: dictate, retry, remove, Undo, read for the page and Download, `processModel(room, model)` and `drawModel(room, model)`.
+- `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
@@ -163,9 +163,19 @@ A Statement that fails keeps the kind of its failure. Setting a new API Key retr
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
 
-Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), and the Room operations beyond create and New. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`. Until each Wall has its order, its Models hang in the order they were made.
+Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), and the Room operations beyond create, adding a Wall, setting its order, New, and taking a Model off its Wall and hanging it back. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`.
 
-- `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested. `urls.ts` builds the URLs of Walls and Models for both pages and routes. The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible, sending back the fingerprint of the Models it shows; while that is unchanged the answer is 204, and htmx swaps nothing. `POST` on the same path is New. `/rooms/:room/models/:model/views/<view>.svg?v=<version>` serves a stored SVG, cached for good when `v` is the drawing's version. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
+- `web/`: the web adapter.
+    - Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
+    - Handlers read the Modeler's name from its cookie and call the application services.
+    - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`.
+    - `urls.ts` builds the URLs of Walls and Models for both pages and routes.
+    - `POST /rooms/:room/walls` adds a Wall.
+    - The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible. It sends back the fingerprint of what it shows: its Models, its order, the Room's Walls with their numbers of Models, and the Models taken off. While that is unchanged, the answer is 204 and htmx swaps nothing. Otherwise the Models come, with the tabs and the order select out of band.
+    - `POST` on the same path is New.
+    - `POST …/walls/:wall/order` sets the Wall's order. `POST …/models/:model/take-off` takes a Model off its Wall, and `…/hang-back` hangs it back. Each answers like the poll.
+    - `wall.client.js`, served as `/wall.js`, keeps the "Taken off" list open across swaps in the browser that opened it.
+    - `/rooms/:room/models/:model/views/<view>.svg?v=<version>` serves a stored SVG. It is cached for good when `v` is the drawing's version. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
 
 ## Errors
 
@@ -186,4 +196,4 @@ Dictastorm's own design and the event storming notation it edits are two models 
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. Its one plain script, `src/adapters/web/page.client.js`, is served as is; it is checked by hand in the browser. `bun run build` puts htmx, that script and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. It has two plain scripts, served as is. `src/adapters/web/page.client.js` serves the Model page; it is checked by hand in the browser. `src/adapters/web/wall.client.js` serves the Wall: it keeps the "Taken off" list open across swaps, and its test runs it against a stand-in `document`. `bun run build` puts htmx, both scripts and `GLOSSARY.md` into the bundle as text imports.

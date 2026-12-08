@@ -1,21 +1,17 @@
 // The application service for a Model: dictate, Retry, Remove, Undo, read, processing the queued
 // Statements, and drawing the Views (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
-import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
 import { generatePuml } from "../domain/generator";
 import { applyChanges, type Model, ValidationError } from "../domain/model";
 import {
     type Drawing,
-    type DrawingOnWall,
     type Drawn,
     type ModelRef,
     NOT_FOUND,
     type NotFound,
-    type StoredDrawingOnWall,
     type StoredModel,
-    type StoredModelOnWall,
     type VersionConflict,
-    type WallRef,
 } from "../domain/repositories";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
@@ -43,11 +39,6 @@ type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
 
 /** Why drawing a Model stopped: it is gone, or PlantUML failed before the last attempt. */
 export type DrawError = NotFound | RenderError;
-
-/** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
-export interface ModelOnWall extends StoredModelOnWall {
-    drawings: Record<View, Option<DrawingOnWall>>;
-}
 
 /** The Model after a Statement, and the summary of its changes. */
 type Applied = { model: Model; summary: string };
@@ -254,26 +245,6 @@ export function modelService({
             return transactions.read(({ drawings }) => drawings.find(ref, view));
         },
 
-        /**
-         * The Models hanging on the Wall, in the order they were made, each with its drawings but
-         * not their SVGs: the Wall's thumbnails fetch those on their own.
-         */
-        modelsOnWall(ref: WallRef): AsyncResult<ModelOnWall[], never> {
-            return transactions.read(({ models, drawings }) =>
-                models
-                    .onWall(ref)
-                    .andThen((storedModels) =>
-                        drawings
-                            .onWall(ref)
-                            .map((storedDrawings) =>
-                                storedModels.map(
-                                    (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
-                                ),
-                            ),
-                    ),
-            );
-        },
-
         dictate(ref: ModelRef, text: string, modeler: string) {
             const id = newStatementId();
             return change(
@@ -329,15 +300,6 @@ export function modelService({
             return change(ref, S.requeueInterrupted, fireNothing).andThen(() => processNext(ref));
         },
     };
-}
-
-/** Each View's drawing of the Model, from the drawings on its Wall. */
-function drawingsOf(m: StoredModelOnWall, onWall: StoredDrawingOnWall[]): Record<View, Option<DrawingOnWall>> {
-    const drawingOfView = (view: View): Option<DrawingOnWall> => {
-        const found = onWall.find((d) => d.model === m.number && d.view === view);
-        return found ? Some(found.drawing) : None;
-    };
-    return Object.fromEntries(VIEWS.map((view) => [view, drawingOfView(view)])) as Record<View, Option<DrawingOnWall>>;
 }
 
 function apply(model: Model, proposal: Proposal): Result<Applied, InvalidChanges> {

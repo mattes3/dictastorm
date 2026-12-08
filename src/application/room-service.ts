@@ -1,20 +1,70 @@
-// The application service for Rooms: create a Room, read it and its Walls, and New (ADR 0007).
+// The application service for Rooms: create a Room, read it and its Walls, read what hangs on a
+// Wall and what was taken off it, add a Wall, set a Wall's order, New, and take a Model off its
+// Wall and hang it back (ADR 0007).
 
-import { type AsyncResult, Ok } from "ts-results-es";
-import { type ModelRef, NOT_FOUND, type NotFound, type WallRef } from "../domain/repositories";
-import { newRoom, type Room, type RoomNameError, roomName, type Wall } from "../domain/room";
+import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
+import {
+    type DrawingOnWall,
+    type ModelRef,
+    type ModelTakenOff,
+    NOT_FOUND,
+    type NotFound,
+    type StoredDrawingOnWall,
+    type StoredModelOnWall,
+    type WallInRoom,
+    type WallRef,
+} from "../domain/repositories";
+import {
+    type Hanging,
+    hangBack,
+    inWallOrder,
+    newRoom,
+    newWall,
+    type Room,
+    type RoomNameError,
+    roomName,
+    takeOff,
+    type Wall,
+    type WallNameError,
+    type WallOrder,
+    wallName,
+} from "../domain/room";
 import { emptyState } from "../domain/state";
+import { VIEWS, type View } from "../domain/views";
 import type { Transactions } from "./ports";
+
+/** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
+export interface ModelOnWall extends StoredModelOnWall {
+    drawings: Record<View, Option<DrawingOnWall>>;
+}
 
 export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
+    /** The time a Model is taken off its Wall. */
+    now?: () => Date;
 }
 
 export type RoomService = ReturnType<typeof roomService>;
 
-export function roomService({ transactions, newRoomId }: RoomServiceDeps) {
+export function roomService({ transactions, newRoomId, now = () => new Date() }: RoomServiceDeps) {
+    /**
+     * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
+     * itself, its version and its drawings stay as they were.
+     */
+    function moveOnOrOffWall(ref: ModelRef, move: (hanging: Hanging) => Hanging): AsyncResult<WallRef, NotFound> {
+        return transactions.run(({ models }) =>
+            models
+                .findHanging(ref)
+                .andThen((found) => found.toResult(NOT_FOUND))
+                .map(async (hanging) => {
+                    await models.saveHanging(ref, move(hanging));
+                    return { room: ref.room, wall: hanging.wall };
+                }),
+        );
+    }
+
     return {
         /** Creates a Room with its first Wall, "default", empty; the Room opens there. */
         create(rawName: string): AsyncResult<WallRef, RoomNameError> {
@@ -45,18 +95,87 @@ export function roomService({ transactions, newRoomId }: RoomServiceDeps) {
                     .andThen((room) => room.toResult(NOT_FOUND))
                     .andThen((room) =>
                         rooms
-                            .findWall(ref.room, ref.wall)
+                            .findWall(ref)
                             .andThen((wall) => wall.toResult(NOT_FOUND))
                             .map((wall) => ({ room, wall })),
                     ),
             );
         },
 
+        /** The Room's Walls, in the order they stand, each with how many Models hang on it. */
+        walls(room: string): AsyncResult<WallInRoom[], never> {
+            return transactions.read(({ rooms }) => rooms.walls(room));
+        },
+
+        /** Adds a named Wall, last among the Room's Walls, under the Room's next Wall number. */
+        addWall(room: string, rawName: string): AsyncResult<WallRef, NotFound | WallNameError> {
+            return transactions.run(({ rooms }) =>
+                rooms
+                    .find(room)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .andThen(() => rooms.walls(room))
+                    .andThen((walls) => wallName(rawName, walls).map((name) => ({ name, walls })))
+                    .map(async ({ name, walls }) => newWall(await rooms.takeWallNumber(room), name, walls))
+                    .andThen(({ number, ...wall }) => {
+                        const ref = { room, wall: number };
+                        return rooms.createWall(ref, wall).map(() => ref);
+                    }),
+            );
+        },
+
+        /** Sets how the Models on the Wall are ordered, for everyone in the Room. */
+        setWallOrder(ref: WallRef, order: WallOrder): AsyncResult<Wall, NotFound> {
+            return transactions.run(({ rooms }) =>
+                rooms
+                    .findWall(ref)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .map(async (wall) => {
+                        await rooms.setWallOrder(ref, order);
+                        return { ...wall, order };
+                    }),
+            );
+        },
+
+        /** Takes the Model off its Wall. Nothing is deleted, and its link keeps working (#18). */
+        takeOff(ref: ModelRef): AsyncResult<WallRef, NotFound> {
+            return moveOnOrOffWall(ref, (hanging) => takeOff(hanging, now()));
+        },
+
+        /** Hangs a Model taken off back on its Wall, where it hung before. */
+        hangBack(ref: ModelRef): AsyncResult<WallRef, NotFound> {
+            return moveOnOrOffWall(ref, hangBack);
+        },
+
+        /**
+         * The Models hanging on the Wall, in the Wall's order, each with its drawings but not their
+         * SVGs: the Wall's thumbnails fetch those on their own.
+         */
+        modelsOnWall(ref: WallRef, order: WallOrder): AsyncResult<ModelOnWall[], never> {
+            return transactions.read(({ models, drawings }) =>
+                models
+                    .onWall(ref)
+                    .andThen((storedModels) =>
+                        drawings
+                            .onWall(ref)
+                            .map((storedDrawings) =>
+                                inWallOrder(storedModels, order).map(
+                                    (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
+                                ),
+                            ),
+                    ),
+            );
+        },
+
+        /** Every Model ever taken off the Wall and not hung back, newest first. */
+        takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never> {
+            return transactions.read(({ models }) => models.takenOff(ref));
+        },
+
         /** New: hangs a new, empty Model on the Wall. */
         newModel(wall: WallRef): AsyncResult<ModelRef, NotFound> {
             return transactions.run(({ rooms, models }) =>
                 rooms
-                    .findWall(wall.room, wall.wall)
+                    .findWall(wall)
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .map(async () => {
                         const ref = { room: wall.room, model: await rooms.takeModelNumber(wall.room) };
@@ -66,4 +185,13 @@ export function roomService({ transactions, newRoomId }: RoomServiceDeps) {
             );
         },
     };
+}
+
+/** Each View's drawing of the Model, from the drawings on its Wall. */
+function drawingsOf(m: StoredModelOnWall, onWall: StoredDrawingOnWall[]): Record<View, Option<DrawingOnWall>> {
+    const drawingOfView = (view: View): Option<DrawingOnWall> => {
+        const found = onWall.find((d) => d.model === m.number && d.view === view);
+        return found ? Some(found.drawing) : None;
+    };
+    return Object.fromEntries(VIEWS.map((view) => [view, drawingOfView(view)])) as Record<View, Option<DrawingOnWall>>;
 }

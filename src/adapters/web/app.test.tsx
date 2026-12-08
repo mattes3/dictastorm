@@ -4,7 +4,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
-import { fail, startProcessing, submit } from "../../domain/state";
+import { fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
@@ -114,6 +114,13 @@ describe("a Wall", () => {
         expect(html).toContain(`action="${WALL_URL}/models"`);
     });
 
+    test("has a script of its own, which keeps the “Taken off” list open across swaps", async () => {
+        const res = await setUp().app.request("/wall.js");
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("text/javascript");
+        expect(await res.text()).toContain(".taken-off");
+    });
+
     test("New Model hangs a Model there and opens it", async () => {
         const { app, post } = setUp();
         await post("/rooms", { name: "Pizza Shop" }, {});
@@ -154,6 +161,96 @@ describe("a Wall", () => {
 
         expect(res.status).toBe(204);
         expect(await res.text()).toBe("");
+    });
+});
+
+describe("adding a Wall", () => {
+    test("adds it with the name asked for and opens it, as a tab beside the others", async () => {
+        const { app, post } = await withRoom();
+        const res = await post(`/rooms/${ROOM}/walls`, { name: " Ideas ", from: "1" }, {});
+        expect(res.status).toBe(303);
+        expect(res.headers.get("Location")).toBe(`/rooms/${ROOM}/walls/2`);
+        const html = await (await app.request(`/rooms/${ROOM}/walls/2`)).text();
+        expect(html).toContain(`<a href="${WALL_URL}">default <span class="count">1</span></a>`);
+        expect(html).toContain(
+            `<a href="/rooms/${ROOM}/walls/2" aria-current="page">Ideas <span class="count">0</span></a>`,
+        );
+    });
+
+    test("with a name the Room has already, in any case, shows the Wall again, saying why", async () => {
+        const { app, post } = await withRoom();
+        await post(`/rooms/${ROOM}/walls`, { name: "Ideas", from: "1" }, {});
+        const res = await post(`/rooms/${ROOM}/walls`, { name: "IDEAS", from: "2" }, {});
+        expect(res.status).toBe(400);
+        const html = await res.text();
+        expect(html).toContain("This Room has a Wall of that name already.");
+        expect(html).toContain('value="IDEAS"');
+        expect(html).toContain(`<a href="/rooms/${ROOM}/walls/2" aria-current="page">`);
+        expect((await app.request(`/rooms/${ROOM}/walls/3`)).status).toBe(404);
+    });
+
+    test("with an empty name or one over 80 characters is refused", async () => {
+        const { post } = await withRoom();
+        expect(await (await post(`/rooms/${ROOM}/walls`, { name: " ", from: "1" }, {})).text()).toContain(
+            "Give the Wall a name.",
+        );
+        const tooLong = await post(`/rooms/${ROOM}/walls`, { name: "x".repeat(81), from: "1" }, {});
+        expect(tooLong.status).toBe(400);
+        expect(await tooLong.text()).toContain("A Wall name has at most 80 characters.");
+    });
+});
+
+describe("a Wall's order", () => {
+    /** A Room whose Wall 1 holds Model 1 "Pizza Delivery" and Model 2 "Baking". */
+    async function withTwoModels() {
+        const setup = await withRoom();
+        await setup.post(`${WALL_URL}/models`, {}, {});
+        const title = (title: string) => (s: State) => ({ ...s, model: { ...s.model, title } });
+        setup.db.writeBehindTheBack(REF, title("Pizza Delivery"));
+        setup.db.writeBehindTheBack({ room: ROOM, model: 2 }, title("Baking"));
+        return setup;
+    }
+    const order = (html: string) => [html.indexOf("Pizza Delivery"), html.indexOf("Baking")];
+
+    test("is alphabetic at first", async () => {
+        const { app } = await withTwoModels();
+        const html = await (await app.request(WALL_URL)).text();
+        expect(html).toContain('<option value="alphabetic" selected="">');
+        const [pizza, baking] = order(html);
+        expect(baking).toBeLessThan(pizza!);
+    });
+
+    test("chosen in one browser is what another browser sees, on its next poll and when it loads the Wall", async () => {
+        const { app, post } = await withTwoModels();
+        const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+
+        const res = await post(`${WALL_URL}/order`, { order: "oldestFirst" });
+        expect(res.status).toBe(200);
+        const answer = await res.text();
+        expect(answer).toStartWith('<div id="models-on-wall"');
+        const [pizza, baking] = order(answer);
+        expect(pizza).toBeLessThan(baking!);
+
+        const polled = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+        expect(polled.status).toBe(200);
+        expect(await polled.text()).toContain('<option value="oldestFirst" selected="">');
+        const page = await (await app.request(WALL_URL)).text();
+        expect(page).toContain('<option value="oldestFirst" selected="">');
+        const [pizzaOnPage, bakingOnPage] = order(page);
+        expect(pizzaOnPage).toBeLessThan(bakingOnPage!);
+    });
+
+    test("set without htmx sends the browser back to the Wall", async () => {
+        const { post } = await withRoom();
+        const res = await post(`${WALL_URL}/order`, { order: "newestFirst" }, {});
+        expect(res.status).toBe(303);
+        expect(res.headers.get("Location")).toBe(WALL_URL);
+    });
+
+    test("that does not exist is refused", async () => {
+        const { app, post } = await withRoom();
+        expect((await post(`${WALL_URL}/order`, { order: "byColour" })).status).toBe(400);
+        expect(await (await app.request(WALL_URL)).text()).toContain('<option value="alphabetic" selected="">');
     });
 });
 
@@ -331,6 +428,67 @@ describe("New", () => {
     });
 });
 
+describe("taking a Model off its Wall", () => {
+    const TAKE_OFF = `${MODEL_URL}/take-off`;
+    const HANG_BACK = `${MODEL_URL}/hang-back`;
+    const PAINTING = `<a class="title untitled" href="${MODEL_URL}">Untitled</a>`;
+
+    test("answers with the Wall without it, saying so with Undo, and lists it under “Taken off” at the foot", async () => {
+        const { post } = await withRoom();
+        const res = await post(TAKE_OFF);
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toStartWith('<div id="models-on-wall"');
+        expect(html).toContain("“Untitled” taken off default.");
+        expect(html).toContain(`hx-post="${HANG_BACK}"`);
+        expect(html).not.toContain(PAINTING);
+        expect(html).toContain('<details class="taken-off"><summary>Taken off (1)</summary>');
+    });
+
+    test("leaves its Wall's tab counting one Model less", async () => {
+        const { post } = await withRoom();
+        const html = await (await post(TAKE_OFF)).text();
+        expect(html).toMatch(/<ul id="wall-tabs"[^>]* hx-swap-oob="true"/);
+        expect(html).toContain(`aria-current="page">default <span class="count">0</span>`);
+    });
+
+    test("Undo hangs it back where it hung, and the “Taken off” list goes away", async () => {
+        const { app, post } = await withRoom();
+        await post(TAKE_OFF);
+        // Undo sends no values, so htmx may send no body at all.
+        const html = await (await app.request(HANG_BACK, { method: "POST", headers: HTMX })).text();
+        expect(html).toContain(PAINTING);
+        expect(html).not.toContain("Taken off");
+        expect(html).not.toContain("taken off default");
+    });
+
+    test("reaches every browser in the Room, which can hang it back too", async () => {
+        const { app, post } = await withRoom();
+        const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+        await post(TAKE_OFF);
+
+        const polled = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+        expect(polled.status).toBe(200);
+        expect(await polled.text()).toContain("Taken off (1)");
+        expect(await (await app.request(WALL_URL)).text()).toContain("Taken off (1)");
+        expect(await (await post(HANG_BACK)).text()).toContain(PAINTING);
+    });
+
+    test("leaves its link working", async () => {
+        const { app, post } = await withRoom();
+        await post(TAKE_OFF);
+        const res = await app.request(MODEL_URL);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain(`href="${WALL_URL}"`);
+    });
+
+    test("of an unknown Model gets the plain 404", async () => {
+        const { post } = await withRoom();
+        expect((await post(`/rooms/${ROOM}/models/2/take-off`)).status).toBe(404);
+        expect((await post(`/rooms/${ROOM}/models/2/hang-back`)).status).toBe(404);
+    });
+});
+
 describe("anything unknown", () => {
     test("gets the same plain 404", async () => {
         const { app, post } = await withRoom();
@@ -353,6 +511,9 @@ describe("anything unknown", () => {
             app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09`),
             app.request(`/rooms/not-a-room-id`),
             app.request(`/rooms/not-a-room-id/walls/1`),
+            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas", from: "1" }, {}),
+            post(`/rooms/not-a-room-id/walls`, { name: "Ideas", from: "1" }, {}),
+            post(`/rooms/${ROOM}/walls/2/order`, { order: "alphabetic" }),
         ]);
         for (const res of responses) {
             expect(res.status).toBe(404);
