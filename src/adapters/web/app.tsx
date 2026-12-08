@@ -8,12 +8,12 @@ import type { AsyncResult } from "ts-results-es";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
-import { FIRST_WALL, isRoomId, type Room, type Wall } from "../../domain/room";
+import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import type { View } from "../../domain/views";
 import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewOfUrls, type Where } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
 import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
-import { ErrorPage, Landing, ModelsOnWall, WallPage, wallFingerprint } from "./wall";
+import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 
 export interface WebDeps {
     models: ModelService;
@@ -187,23 +187,49 @@ export function webApp({ models, rooms }: WebDeps) {
 
     const wallRefOf = (c: Context<WallEnv>): WallRef => ({ room: c.var.room.id, wall: c.var.wall.number });
 
-    /** The Models hanging on the Wall. Pages never call PlantUML (ADR 0009). */
-    async function modelsOnWallOf(c: Context<WallEnv>) {
-        return (await models.modelsOnWall(wallRefOf(c))).unwrap();
+    /**
+     * What a Wall shows: the Room's Walls, and the Models hanging on it in the Wall's order. Pages
+     * never call PlantUML (ADR 0009).
+     */
+    async function shownOn(room: Room, wall: Wall) {
+        const [walls, modelsOnWall] = await Promise.all([
+            rooms.walls(room.id),
+            models.modelsOnWall({ room: room.id, wall: wall.number }, wall.order),
+        ]);
+        return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap() };
     }
 
     const wall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
-        .get("/", async (c) =>
-            c.html(<WallPage room={c.var.room} wall={c.var.wall} modelsOnWall={await modelsOnWallOf(c)} />),
-        )
-        // The Wall's poll: 204 while the fingerprint it sent is still that of its Models, so that
-        // htmx swaps nothing and no thumbnail is built again.
+        .get("/", async (c) => c.html(<WallPage {...(await shownOn(c.var.room, c.var.wall))} />))
+        // The Wall's poll: 204 while the fingerprint it sent is still that of what it shows, so
+        // that htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
-            const modelsOnWall = await modelsOnWallOf(c);
-            if (c.req.query("fingerprint") === wallFingerprint(modelsOnWall)) return c.body(null, 204);
-            return c.html(<ModelsOnWall room={c.var.room} wall={c.var.wall} modelsOnWall={modelsOnWall} />);
+            const shown = await shownOn(c.var.room, c.var.wall);
+            if (c.req.query("fingerprint") === wallFingerprint(shown.modelsOnWall, shown.wall, shown.walls)) {
+                return c.body(null, 204);
+            }
+            return c.html(<WallUpdate {...shown} />);
+        })
+        // Sets the Wall's order for everyone in the Room, and answers with the Models in it.
+        .post("/order", async (c) => {
+            const raw = (await c.req.formData()).get("order");
+            const set = await wallOrder(typeof raw === "string" ? raw : "")
+                .toAsyncResult()
+                .andThen((order) => rooms.setWallOrder(wallRefOf(c), order));
+            if (set.isErr()) {
+                switch (set.error.kind) {
+                    case "invalidWallOrder":
+                        return c.text("Bad request", 400);
+                    case "notFound":
+                        return notFoundFor(c, set.error);
+                    default:
+                        return set.error satisfies never;
+                }
+            }
+            if (!c.req.header("HX-Request")) return c.redirect(wallUrl(wallRefOf(c)), 303);
+            return c.html(<WallUpdate {...(await shownOn(c.var.room, set.value))} />);
         })
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {
@@ -212,14 +238,42 @@ export function webApp({ models, rooms }: WebDeps) {
             return c.redirect(modelUrl(created.value), 303);
         });
 
-    // A Room's link opens its first Wall, which every Room has.
-    const room = new Hono().get("/", async (c) => {
-        const id = c.req.param("room") ?? "";
-        if (!isRoomId(id)) return notFound(c);
-        const found = await rooms.read(id);
-        if (found.isErr()) return notFoundFor(c, found.error);
-        return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
-    });
+    const room = new Hono()
+        // A Room's link opens its first Wall, which every Room has.
+        .get("/", async (c) => {
+            const id = c.req.param("room") ?? "";
+            if (!isRoomId(id)) return notFound(c);
+            const found = await rooms.read(id);
+            if (found.isErr()) return notFoundFor(c, found.error);
+            return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
+        })
+        // Adds a Wall and opens it. A refused name shows the Wall it was asked on again, saying why.
+        .post("/walls", async (c) => {
+            const id = c.req.param("room") ?? "";
+            if (!isRoomId(id)) return notFound(c);
+            const form = await c.req.formData();
+            const typed = form.get("name");
+            const name = typeof typed === "string" ? typed : "";
+            const added = await rooms.addWall(id, name);
+            if (added.isOk()) return c.redirect(wallUrl(added.value), 303);
+            switch (added.error.kind) {
+                case "notFound":
+                    return notFoundFor(c, added.error);
+                case "invalidWallName": {
+                    const problem = added.error.reason;
+                    const from = form.get("from");
+                    const found = await rooms.wall({
+                        room: id,
+                        wall: number(typeof from === "string" ? from : undefined) ?? FIRST_WALL,
+                    });
+                    if (found.isErr()) return notFoundFor(c, found.error);
+                    const shown = await shownOn(found.value.room, found.value.wall);
+                    return c.html(<WallPage {...shown} addWall={{ name, problem }} />, 400);
+                }
+                default:
+                    return added.error satisfies never;
+            }
+        });
 
     return new Hono()
         .get("/", (c) => c.html(<Landing />))

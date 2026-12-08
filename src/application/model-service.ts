@@ -17,6 +17,7 @@ import {
     type VersionConflict,
     type WallRef,
 } from "../domain/repositories";
+import { inWallOrder, type WallOrder } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
 import { drawsNothing, VIEWS, type View, viewPuml } from "../domain/views";
@@ -255,10 +256,10 @@ export function modelService({
         },
 
         /**
-         * The Models hanging on the Wall, in the order they were made, each with its drawings but
-         * not their SVGs: the Wall's thumbnails fetch those on their own.
+         * The Models hanging on the Wall, in the Wall's order, each with its drawings but not their
+         * SVGs: the Wall's thumbnails fetch those on their own.
          */
-        modelsOnWall(ref: WallRef): AsyncResult<ModelOnWall[], never> {
+        modelsOnWall(ref: WallRef, order: WallOrder): AsyncResult<ModelOnWall[], never> {
             return transactions.read(({ models, drawings }) =>
                 models
                     .onWall(ref)
@@ -266,7 +267,7 @@ export function modelService({
                         drawings
                             .onWall(ref)
                             .map((storedDrawings) =>
-                                storedModels.map(
+                                inWallOrder(storedModels, order).map(
                                     (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
                                 ),
                             ),

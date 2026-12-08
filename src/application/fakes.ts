@@ -92,6 +92,13 @@ export function fakeDatabase() {
     const roomsOf = (d: Data): RoomRepository => ({
         find: (id) => found(d.rooms.get(id)),
         findWall: (room, wall) => found(d.walls.get(`${room}/${wall}`)),
+        walls: (room) =>
+            Ok(
+                [...d.walls.entries()]
+                    .filter(([k]) => k.startsWith(`${room}/`))
+                    .map(([, w]) => ({ ...w, modelCount: hangingOn(d, { room, wall: w.number }).length }))
+                    .sort((a, b) => a.position - b.position),
+            ).toAsyncResult(),
         async create(room, walls) {
             d.rooms.set(room.id, room);
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
@@ -100,6 +107,18 @@ export function fakeDatabase() {
             const room = d.rooms.get(id)!;
             d.rooms.set(id, { ...room, nextModel: room.nextModel + 1 });
             return room.nextModel;
+        },
+        async takeWallNumber(id) {
+            const room = d.rooms.get(id)!;
+            d.rooms.set(id, { ...room, nextWall: room.nextWall + 1 });
+            return room.nextWall;
+        },
+        async createWall(room, wall) {
+            d.walls.set(`${room}/${wall.number}`, wall);
+        },
+        async setWallOrder(ref, order) {
+            const wall = d.walls.get(`${ref.room}/${ref.wall}`)!;
+            d.walls.set(`${ref.room}/${ref.wall}`, { ...wall, order });
         },
     });
 

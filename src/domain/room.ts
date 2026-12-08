@@ -17,9 +17,21 @@ export interface Wall {
     name: string;
     /** Where the Wall stands among the Room's Walls, from 1. */
     position: number;
+    /** How the Models on the Wall are ordered, the same for everyone in the Room. */
+    order: WallOrder;
 }
 
+/** How the Models on a Wall are ordered: by Title, or by when they were made. */
+export type WallOrder = "alphabetic" | "oldestFirst" | "newestFirst";
+
+/** Every Wall order, the default first. */
+export const WALL_ORDERS: readonly WallOrder[] = ["alphabetic", "oldestFirst", "newestFirst"];
+
 export type RoomNameError = { kind: "invalidRoomName"; reason: "empty" | "tooLong" };
+
+export type WallNameError = { kind: "invalidWallName"; reason: "empty" | "tooLong" | "taken" };
+
+export type InvalidWallOrder = { kind: "invalidWallOrder" };
 
 export const ROOM_NAME_MAX = 80;
 
@@ -45,6 +57,60 @@ export const FIRST_WALL = 1;
 export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
     return {
         room: { id, name, nextWall: FIRST_WALL + 1, nextModel: 1 },
-        walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1 }],
+        walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
     };
+}
+
+export const WALL_NAME_MAX = 80;
+
+/** The Wall name as kept: trimmed, 1 to 80 characters, and unique in the Room, ignoring case. */
+export function wallName(raw: string, walls: Wall[]): Result<string, WallNameError> {
+    const name = raw.trim();
+    if (!name) return Err({ kind: "invalidWallName", reason: "empty" });
+    if (name.length > WALL_NAME_MAX) return Err({ kind: "invalidWallName", reason: "tooLong" });
+    const lower = name.toLowerCase();
+    if (walls.some((w) => w.name.toLowerCase() === lower)) return Err({ kind: "invalidWallName", reason: "taken" });
+    return Ok(name);
+}
+
+/** A new Wall: last among the Room's Walls, with its Models in alphabetic order. */
+export function newWall(number: number, name: string, walls: Wall[]): Wall {
+    const position = Math.max(0, ...walls.map((w) => w.position)) + 1;
+    return { number, name, position, order: "alphabetic" };
+}
+
+/** A Wall order as a form sends it; anything else is refused. */
+export function wallOrder(raw: string): Result<WallOrder, InvalidWallOrder> {
+    const order = WALL_ORDERS.find((o) => o === raw);
+    return order ? Ok(order) : Err({ kind: "invalidWallOrder" });
+}
+
+/** Compares Titles by the locale's rules, ignoring case. */
+const titles = new Intl.Collator(undefined, { sensitivity: "accent" });
+
+/**
+ * The Models on a Wall in the Wall's order. A Model's number tells how old it is. Alphabetic
+ * sorts by Title; Models without a Title come last, and equal Titles stand oldest first.
+ */
+export function inWallOrder<M extends { number: number; model: { title: string | null } }>(
+    models: readonly M[],
+    order: WallOrder,
+): M[] {
+    const oldestFirst = (a: M, b: M) => a.number - b.number;
+    switch (order) {
+        case "oldestFirst":
+            return models.toSorted(oldestFirst);
+        case "newestFirst":
+            return models.toSorted((a, b) => b.number - a.number);
+        case "alphabetic":
+            return models.toSorted((a, b) => {
+                const [x, y] = [a.model.title, b.model.title];
+                if (x === null && y === null) return oldestFirst(a, b);
+                if (x === null) return 1;
+                if (y === null) return -1;
+                return titles.compare(x, y) || oldestFirst(a, b);
+            });
+        default:
+            return order satisfies never;
+    }
 }

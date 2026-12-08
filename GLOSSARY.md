@@ -19,8 +19,8 @@ A shared place where a group of Modelers keep several Models on its Walls and ch
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
-A named place in a Room where some of its Models hang side by side, like paintings in a museum, each showing its Title, how many Statements it has, and both Views in small; Modelers choose a Model to work on there. A Room has one or more Walls, the first named "default", and each Model hangs on exactly one of them.
-_Avoid_: Dashboard, gallery, overview, lobby
+A named place in a Room where some of its Models hang side by side, like paintings in a museum, each showing its Title, how many Statements it has, and both Views in small; Modelers choose a Model to work on there. A Room has one or more Walls, the first named "default", and each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room: alphabetic by Title (the default), oldest first or newest first.
+_Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
 
 **API Key**:
 The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it.
