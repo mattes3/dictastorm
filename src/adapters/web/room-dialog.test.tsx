@@ -1,0 +1,86 @@
+import { describe, expect, test } from "bun:test";
+import type { Room, Wall } from "../../domain/room";
+import { RoomButton, RoomDialog, RoomDialogBody } from "./room-dialog";
+
+const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 4, nextModel: 3 };
+const WALLS: Wall[] = [
+    { number: 1, name: "default", position: 1, order: "alphabetic" },
+    { number: 3, name: "Ideas &", position: 2, order: "newestFirst" },
+];
+
+const body = (props: Partial<Parameters<typeof RoomDialogBody>[0]> = {}) =>
+    String(<RoomDialogBody room={ROOM} walls={WALLS} {...props} />);
+
+/** The form that posts to `url`, cut out of the dialog. */
+const formFor = (html: string, url: string) =>
+    html.match(new RegExp(`<form[^>]* hx-post="${url}"[^]*?</form>`))?.[0] ?? "";
+
+describe("the Room dialog", () => {
+    test("is a dialog, closed, with a Close button and its sections in a body that requests swap", () => {
+        const html = String(<RoomDialog room={ROOM} walls={WALLS} />);
+        expect(html).toStartWith('<dialog id="room-dialog"');
+        expect(html).not.toContain(" open");
+        expect(html).toMatch(/<form method="dialog"[^>]*><button[^>]*aria-label="Close"/);
+        expect(html).toContain('<div id="room-dialog-body"');
+    });
+
+    test("renames the Room in its Name section, showing the name as it is, escaped", () => {
+        const form = formFor(body(), `/rooms/${ROOM.id}/name`);
+        expect(form).toContain('hx-target="#room-dialog-body"');
+        expect(form).toContain('hx-swap="outerHTML"');
+        expect(form).toMatch(/<input [^>]*name="name"[^>]*value="Pizza &lt;Shop&gt;"[^>]*maxlength="80"/);
+        expect(form).toContain(">Rename</button>");
+    });
+
+    test("invites with the Room's link, which its script copies", () => {
+        const html = body();
+        expect(html).toContain("Whoever has the link may enter.");
+        expect(html).toMatch(new RegExp(`<button type="button" data-copy-invite="/rooms/${ROOM.id}">Copy invite link`));
+    });
+
+    test("renames each Wall, default included, in the order they stand", () => {
+        const html = body();
+        const first = formFor(html, `/rooms/${ROOM.id}/walls/1/name`);
+        const ideas = formFor(html, `/rooms/${ROOM.id}/walls/3/name`);
+        expect(first).toMatch(/value="default"/);
+        expect(ideas).toMatch(/value="Ideas &amp;"/);
+        expect(html.indexOf(first)).toBeLessThan(html.indexOf(ideas));
+    });
+
+    test("adds a Wall", () => {
+        const form = formFor(body(), `/rooms/${ROOM.id}/walls`);
+        expect(form).toMatch(/<input [^>]*name="name"[^>]*required/);
+        expect(form).toContain(">Add Wall</button>");
+    });
+
+    test("says why a Room name was refused, beside it, and keeps what was typed", () => {
+        const html = body({ refused: { what: "room", name: "  ", problem: "empty" } });
+        const form = formFor(html, `/rooms/${ROOM.id}/name`);
+        expect(form).toContain("Give the Room a name.");
+        expect(form).toContain('value="  "');
+        expect(form).toContain('aria-invalid="true"');
+    });
+
+    test("says why a Wall name was refused, beside that Wall, and keeps what was typed", () => {
+        const html = body({ refused: { what: "wall", wall: 3, name: "DEFAULT", problem: "taken" } });
+        const ideas = formFor(html, `/rooms/${ROOM.id}/walls/3/name`);
+        expect(ideas).toContain("This Room has a Wall of that name already.");
+        expect(ideas).toContain('value="DEFAULT"');
+        expect(formFor(html, `/rooms/${ROOM.id}/walls/1/name`)).not.toContain("error");
+    });
+
+    test("says why a new Wall's name was refused", () => {
+        const html = body({ refused: { what: "newWall", name: "x".repeat(81), problem: "tooLong" } });
+        expect(formFor(html, `/rooms/${ROOM.id}/walls`)).toContain("A Wall name has at most 80 characters.");
+    });
+});
+
+describe("the Room's name as a button", () => {
+    test("opens the Room dialog, fetching its body fresh", () => {
+        const html = String(<RoomButton room={ROOM} />);
+        expect(html).toMatch(/^<button type="button"[^>]* data-open-room/);
+        expect(html).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+        expect(html).toContain('hx-target="#room-dialog-body"');
+        expect(html).toContain(">Pizza &lt;Shop&gt;</button>");
+    });
+});

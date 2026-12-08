@@ -15,11 +15,11 @@ The process-level event storming model built up from all Statements so far, show
 _Avoid_: Diagram, board
 
 **Room**:
-A shared place where a group of Modelers keep several Models on its Walls and choose one to work on; whoever has its link may enter.
+A shared place where a group of Modelers keep several Models on its Walls and choose one to work on; whoever has its link may enter. It has a name, which any Modeler may change.
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
-A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default". Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
+A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default" until a Modeler renames it. Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
 _Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
 
 **Taken off**:

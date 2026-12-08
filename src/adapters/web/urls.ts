@@ -1,12 +1,25 @@
-// The URLs of Walls and Models, built in one place for the pages and the routes.
+// The URLs of Rooms, Walls and Models, built in one place for the pages and the routes. Names are
+// never part of a URL, so renaming a Room or a Wall leaves every link working.
 
 import type { ModelRef, WallRef } from "../../domain/repositories";
 
+/** A Room's link: whoever has it may enter. The invite link copies it. */
+export const roomUrl = (room: string) => `/rooms/${room}`;
+
+/** The Room dialog's body, fetched fresh when the dialog opens. */
+export const roomDialogUrl = (room: string) => `${roomUrl(room)}/dialog`;
+
+/** Renames a Room. */
+export const roomNameUrl = (room: string) => `${roomUrl(room)}/name`;
+
 /** A Room's Walls: adding a Wall posts here. */
-export const wallsUrl = (room: string) => `/rooms/${room}/walls`;
+export const wallsUrl = (room: string) => `${roomUrl(room)}/walls`;
 
 /** A Wall's page. */
 export const wallUrl = (ref: WallRef) => `${wallsUrl(ref.room)}/${ref.wall}`;
+
+/** Renames a Wall. */
+export const wallNameUrl = (ref: WallRef) => `${wallUrl(ref)}/name`;
 
 /** The Models on a Wall: the Wall polls them here, and New posts here to hang a new one. */
 export const modelsOnWallUrl = (ref: WallRef) => `${wallUrl(ref)}/models`;
@@ -15,7 +28,7 @@ export const modelsOnWallUrl = (ref: WallRef) => `${wallUrl(ref)}/models`;
 export const wallOrderUrl = (ref: WallRef) => `${wallUrl(ref)}/order`;
 
 /** A Model's page; its requests, Views and Download hang below it. */
-export const modelUrl = (ref: ModelRef) => `/rooms/${ref.room}/models/${ref.model}`;
+export const modelUrl = (ref: ModelRef) => `${roomUrl(ref.room)}/models/${ref.model}`;
 
 /** Takes a Model off its Wall. */
 export const takeOffUrl = (ref: ModelRef) => `${modelUrl(ref)}/take-off`;

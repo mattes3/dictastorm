@@ -109,7 +109,7 @@ describe("a Wall", () => {
         const res = await app.request(WALL_URL);
         expect(res.status).toBe(200);
         const html = await res.text();
-        expect(html).toContain("<h1>Pizza Shop</h1>");
+        expect(html).toMatch(/<h1 id="room-heading"><button[^>]*>Pizza Shop<\/button><\/h1>/);
         expect(html).toContain("No Model hangs on this Wall yet.");
         expect(html).toContain(`action="${WALL_URL}/models"`);
     });
@@ -200,6 +200,108 @@ describe("adding a Wall", () => {
     });
 });
 
+describe("the Room dialog", () => {
+    /** The Room's name and Walls as the Room dialog shows them now. */
+    const dialogOf = async (app: ReturnType<typeof setUp>["app"]) =>
+        (await app.request(`/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
+
+    test("is fetched fresh, with the Room's name, invite link and Walls", async () => {
+        const { app, post } = await withRoom();
+        await post(`/rooms/${ROOM}/walls`, { name: "Ideas" });
+        const html = await dialogOf(app);
+        expect(html).toStartWith('<div id="room-dialog-body"');
+        expect(html).toContain('value="Pizza Shop"');
+        expect(html).toContain(`data-copy-invite="/rooms/${ROOM}"`);
+        expect(html).toContain(`hx-post="/rooms/${ROOM}/walls/1/name"`);
+        expect(html).toContain(`hx-post="/rooms/${ROOM}/walls/2/name"`);
+    });
+
+    test("has a script of its own, which opens it and copies the invite link", async () => {
+        const res = await setUp().app.request("/room.js");
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("text/javascript");
+        expect(await res.text()).toContain("data-copy-invite");
+    });
+
+    test("renames the Room, which every page of the Room shows on its next poll", async () => {
+        const { app, post } = await withRoom();
+        const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
+        const res = await post(`/rooms/${ROOM}/name`, { name: " Pizza Place " });
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain('value="Pizza Place"');
+        // The page that renamed it polls at once.
+        expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
+
+        const wallPoll = await app.request(`${WALL_URL}/models?fingerprint=${fingerprint}`, { headers: HTMX });
+        expect(wallPoll.status).toBe(200);
+        expect(await wallPoll.text()).toMatch(/<h1 id="room-heading" hx-swap-oob="true"><button[^>]*>Pizza Place</);
+        const modelPoll = await (await app.request(`${MODEL_URL}/statements`, { headers: HTMX })).text();
+        expect(modelPoll).toMatch(/<p id="where" hx-swap-oob="true">[\s\S]*>Pizza Place<\/button>/);
+    });
+
+    test("refuses an empty Room name, saying why: the old name stays", async () => {
+        const { app, post } = await withRoom();
+        const res = await post(`/rooms/${ROOM}/name`, { name: "  " });
+        expect(res.status).toBe(400);
+        expect(res.headers.get("HX-Trigger")).toBeNull();
+        const html = await res.text();
+        expect(html).toStartWith('<div id="room-dialog-body"');
+        expect(html).toContain("Give the Room a name.");
+        expect(await dialogOf(app)).toContain('value="Pizza Shop"');
+    });
+
+    test("renames a Wall, default too: its tab and its Models' pages show it, and every link still works", async () => {
+        const { app, post } = await withRoom();
+        const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
+        const res = await post(`${WALL_URL}/name`, { name: "Payments" });
+        expect(res.status).toBe(200);
+        expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
+        expect(await res.text()).toContain('value="Payments"');
+
+        const wallPoll = await (
+            await app.request(`${WALL_URL}/models?fingerprint=${fingerprint}`, { headers: HTMX })
+        ).text();
+        expect(wallPoll).toContain(
+            `<a href="${WALL_URL}" aria-current="page">Payments <span class="count">1</span></a>`,
+        );
+        const modelPoll = await (await app.request(`${MODEL_URL}/statements`, { headers: HTMX })).text();
+        expect(modelPoll).toContain(`<a href="${WALL_URL}">← Payments</a>`);
+        expect((await app.request(WALL_URL)).status).toBe(200);
+        expect((await app.request(MODEL_URL)).status).toBe(200);
+    });
+
+    test("refuses another Wall's name for a Wall, saying why beside it: the old name stays", async () => {
+        const { app, post } = await withRoom();
+        await post(`/rooms/${ROOM}/walls`, { name: "Ideas" });
+        const res = await post(`${WALL_URL}/name`, { name: "IDEAS" });
+        expect(res.status).toBe(400);
+        const html = await res.text();
+        expect(html).toContain("This Room has a Wall of that name already.");
+        expect(html).toContain('value="IDEAS"');
+        expect(await dialogOf(app)).toContain('id="room-dialog-wall-1" name="name" value="default"');
+    });
+
+    test("adds a Wall and lists it, staying open", async () => {
+        const { app, post } = await withRoom();
+        const res = await post(`/rooms/${ROOM}/walls`, { name: " Ideas " });
+        expect(res.status).toBe(200);
+        expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
+        const html = await res.text();
+        expect(html).toStartWith('<div id="room-dialog-body"');
+        expect(html).toContain('value="Ideas"');
+        expect((await app.request(`/rooms/${ROOM}/walls/2`)).status).toBe(200);
+    });
+
+    test("refuses a new Wall's name the Room has already, saying why", async () => {
+        const { post } = await withRoom();
+        const res = await post(`/rooms/${ROOM}/walls`, { name: "Default" });
+        expect(res.status).toBe(400);
+        const html = await res.text();
+        expect(html).toStartWith('<div id="room-dialog-body"');
+        expect(html).toContain("This Room has a Wall of that name already.");
+    });
+});
+
 describe("a Wall's order", () => {
     /** A Room whose Wall 1 holds Model 1 "Pizza Delivery" and Model 2 "Baking". */
     async function withTwoModels() {
@@ -267,7 +369,7 @@ describe("the Model page", () => {
     test("links back to its Wall, in its Room", async () => {
         const { app } = await withRoom();
         const html = await (await app.request(MODEL_URL)).text();
-        expect(html).toContain(`<a href="${WALL_URL}">← default</a> in <span class="room-name">Pizza Shop</span>`);
+        expect(html).toMatch(new RegExp(`<a href="${WALL_URL}">← default</a> in <button[^>]*>Pizza Shop</button>`));
     });
 
     test("serves the main area for switching Views", async () => {
@@ -514,6 +616,11 @@ describe("anything unknown", () => {
             post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas", from: "1" }, {}),
             post(`/rooms/not-a-room-id/walls`, { name: "Ideas", from: "1" }, {}),
             post(`/rooms/${ROOM}/walls/2/order`, { order: "alphabetic" }),
+            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09/dialog`),
+            app.request(`/rooms/not-a-room-id/dialog`),
+            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/name`, { name: "Pizza Place" }),
+            post(`/rooms/${ROOM}/walls/2/name`, { name: "Ideas" }),
+            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas" }),
         ]);
         for (const res of responses) {
             expect(res.status).toBe(404);

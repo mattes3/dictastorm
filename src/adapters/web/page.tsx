@@ -7,8 +7,10 @@ import type { Option } from "ts-results-es";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
+import type { Room, Wall } from "../../domain/room";
 import { canUndo, changedElements, firstFailed, hasWork, type State, type Statement } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import { ROOM_DIALOG_STYLE, RoomButton, RoomDialog } from "./room-dialog";
 
 export type { View } from "../../domain/views";
 
@@ -19,10 +21,10 @@ export interface At {
     newModel: string;
 }
 
-/** Where the Model hangs, for the line above the field: its Wall's URL and name, and the Room's name. */
+/** Where the Model hangs, for the line above the field: its Wall's URL and name, and its Room. */
 export interface Where {
     wall: { url: string; name: string };
-    roomName: string;
+    room: Room;
 }
 
 /** What the page and the main area are drawn from: the Model at `version`, and the open View's drawing. */
@@ -62,8 +64,18 @@ export function diagramHint(model: Model, view: View): string | null {
  */
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
-/** The whole page. */
-export const Page = ({ base, newModel, wall, roomName, state, version, view, drawing }: Props & Where) => (
+/** The whole page, with the Room dialog, which lists the Room's Walls. */
+export const Page = ({
+    base,
+    newModel,
+    wall,
+    room,
+    walls,
+    state,
+    version,
+    view,
+    drawing,
+}: Props & Where & { walls: Wall[] }) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -72,13 +84,13 @@ export const Page = ({ base, newModel, wall, roomName, state, version, view, dra
                 <title>Dictastorm</title>
                 <script src="/htmx.min.js"></script>
                 <script src="/page.js" defer></script>
-                <style>{raw(STYLE)}</style>
+                <script src="/room.js" defer></script>
+                <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
             </head>
             <body>
                 <header>
-                    <p id="where">
-                        <a href={wall.url}>← {wall.name}</a> in <span class="room-name">{roomName}</span>
-                    </p>
+                    <WhereLine wall={wall} room={room} />
+                    <RoomDialog room={room} walls={walls} />
                     <form
                         hx-post={`${base}/statements`}
                         hx-target="#statements"
@@ -102,6 +114,16 @@ export const Page = ({ base, newModel, wall, roomName, state, version, view, dra
             </body>
         </html>
     </>
+);
+
+/**
+ * The line above the field: `← <Wall>`, a link back to the Model's Wall, then "in", then the
+ * Room's name, which opens the Room dialog. Polling brings it again, after a rename.
+ */
+const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
+    <p id="where" hx-swap-oob={oob ? "true" : undefined}>
+        <a href={wall.url}>← {wall.name}</a> in <RoomButton room={room} />
+    </p>
 );
 
 /**
@@ -144,21 +166,24 @@ const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"])
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the status line, the button bar and, only if the page shows another diagram than `sentKey`,
+ * the line above the field, the status line, the button bar and, only if the page shows another diagram than `sentKey`,
  * the diagram. The diagram area itself stays, and with it its scroll position.
  */
 export const Fragment = ({
     base,
     newModel,
+    wall,
+    room,
     state,
     version,
     view,
     sentKey,
     drawing,
     answers,
-}: Props & { sentKey: string | null; answers: Answered }) => (
+}: Props & Where & { sentKey: string | null; answers: Answered }) => (
     <>
         <Statements base={base} state={state} />
+        <WhereLine wall={wall} room={room} oob />
         <StatusLine base={base} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
         <Tabs base={base} state={state} view={view} oob />
@@ -251,13 +276,13 @@ const Picture = ({
 /**
  * The Statements, oldest first. They poll every second while one is queued or being processed,
  * otherwise every 5 s while the page is visible, so that each Modeler sees what the others
- * dictate, and the diagram once it is drawn.
+ * dictate, and the diagram once it is drawn; and at once after a change in the Room dialog.
  */
 const Statements = ({ base, state }: { base: string; state: State }) => (
     <ol
         id="statements"
         hx-get={`${base}/statements`}
-        hx-trigger={hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}
+        hx-trigger={`${hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}, roomChanged from:body`}
         hx-swap="outerHTML"
     >
         {state.statements.map((s) => (

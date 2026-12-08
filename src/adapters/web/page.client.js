@@ -261,7 +261,11 @@ function run(name) {
     if (control && !control.disabled) control.click();
 }
 
+/** Whether the Room dialog is open: its keys and its focus are its own (room.client.js). */
+const inRoomDialog = () => document.getElementById("room-dialog")?.open === true;
+
 document.addEventListener("keydown", (event) => {
+    if (inRoomDialog()) return;
     const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     const plain = !event.shiftKey && !event.altKey;
     if (mod && plain && event.code === "KeyK") {
@@ -299,10 +303,13 @@ document.addEventListener("keydown", (event) => {
 
 // After every button and link the focus goes back to the field, so the next dictation lands there.
 // The palette's own button opens the palette instead.
+// The Room dialog keeps the focus while it is open, and gives it back to the field when it closes.
 document.addEventListener("click", (event) => {
     if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
+    else if (event.target.closest?.("#room-dialog, [data-open-room]")) return;
     else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
+document.getElementById("room-dialog")?.addEventListener("close", () => field()?.focus());
 
 // The menu lists what can be done right now. Its entries come with the button
 // bar, so they follow the State, and each names the control it runs: choosing an entry clicks that
@@ -398,6 +405,7 @@ document.addEventListener("htmx:before:swap", () => {
     focusedControl = attribute && `[${attribute}="${CSS.escape(control.getAttribute(attribute))}"]`;
 });
 document.addEventListener("htmx:after:swap", () => {
+    if (inRoomDialog()) return;
     if (document.activeElement && document.activeElement !== document.body) return;
     const control = focusedControl && document.querySelector(focusedControl);
     (control ?? field())?.focus();

@@ -189,11 +189,15 @@ export function roomRepository(sql: SQL): RoomRepository {
      * the same moment, the unique index refuses it, and the name is taken.
      */
     function createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken> {
-        const inserted = sql`
+        return unlessNameTaken(sql`
             INSERT INTO walls (room, number, name, position, model_order)
-            VALUES (${ref.room}, ${ref.wall}, ${wall.name}, ${wall.position}, ${wall.order})`;
+            VALUES (${ref.room}, ${ref.wall}, ${wall.name}, ${wall.position}, ${wall.order})`);
+    }
+
+    /** Turns the unique index's refusal of a Wall name into `WALL_NAME_TAKEN`; anything else throws on. */
+    function unlessNameTaken(written: Promise<unknown>): AsyncResult<void, WallNameTaken> {
         return new AsyncResult(
-            inserted.then(
+            written.then(
                 (): Result<void, WallNameTaken> => Ok.EMPTY,
                 (thrown: unknown) => {
                     if (isWallNameTaken(thrown)) return Err(WALL_NAME_TAKEN);
@@ -241,7 +245,21 @@ export function roomRepository(sql: SQL): RoomRepository {
             for (const { number, ...wall } of walls) (await createWall({ room: room.id, wall: number }, wall)).unwrap();
         },
 
+        async rename(id, name) {
+            await sql`UPDATE rooms SET name = ${name} WHERE id = ${id}`;
+        },
+
         createWall,
+
+        /**
+         * Renames a Wall. RoomService checks its name first; when another Modeler gave another
+         * Wall the same name at the same moment, the unique index refuses it, and the name is taken.
+         */
+        renameWall(ref, name) {
+            return unlessNameTaken(
+                sql`UPDATE walls SET name = ${name} WHERE room = ${ref.room} AND number = ${ref.wall}`,
+            );
+        },
 
         async takeWallNumber(room) {
             const [row]: { number: number }[] = await sql`

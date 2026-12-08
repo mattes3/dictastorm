@@ -10,6 +10,7 @@ import {
     type Wall,
     wallName,
     wallOrder,
+    wallRename,
 } from "./room";
 
 describe("a Room name", () => {
@@ -76,6 +77,31 @@ describe("a Wall name", () => {
     test("is not one the Room has already, in any case", () => {
         expect(wallName(" ideas ", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
         expect(wallName("DEFAULT", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
+    });
+});
+
+describe("renaming a Wall", () => {
+    const [first, ideas] = WALLS as [Wall, Wall];
+
+    test("gives it the new name, trimmed", () => {
+        expect(wallRename(first, "  Payments ", WALLS).unwrap()).toBe("Payments");
+    });
+
+    test("may keep its own name, or change only its case", () => {
+        expect(wallRename(ideas, "Ideas", WALLS).unwrap()).toBe("Ideas");
+        expect(wallRename(first, "Default", WALLS).unwrap()).toBe("Default");
+    });
+
+    test("is refused for another Wall's name, in any case", () => {
+        expect(wallRename(first, " IDEAS ", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
+    });
+
+    test("can't make its name empty, or longer than 80 characters", () => {
+        expect(wallRename(first, "  ", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "empty" });
+        expect(wallRename(first, "x".repeat(81), WALLS).unwrapErr()).toEqual({
+            kind: "invalidWallName",
+            reason: "tooLong",
+        });
     });
 });
 

@@ -12,6 +12,8 @@ import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../dom
 import type { View } from "../../domain/views";
 import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewOfUrls, type Where } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
+import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
+import { type RefusedName, RoomDialogBody } from "./room-dialog";
 import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
@@ -53,6 +55,12 @@ function number(param: string | undefined): number | null {
 const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
     c.html(<span class="error">{text}</span>, status, { "HX-Retarget": "#status-line", "HX-Reswap": "innerHTML" });
 
+/**
+ * Tells the page that answered from the Room dialog that the Room changed, so that it polls at once.
+ * Fired on <body>, since the form that sent the request is swapped away with the dialog's body.
+ */
+const ROOM_CHANGED = { "HX-Trigger": JSON.stringify({ roomChanged: { target: "body" } }) };
+
 const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Current-URL") ?? null);
 
 type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Where } };
@@ -66,6 +74,25 @@ const SVG_FILES = new Map<string, View>([
 ]);
 
 export function webApp({ models, rooms }: WebDeps) {
+    /**
+     * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
+     * name it refused, if it did. A change makes the page poll at once.
+     */
+    async function answerFromRoomDialog(
+        c: Context,
+        id: string,
+        { refused, changed = false }: { refused?: RefusedName; changed?: boolean } = {},
+    ) {
+        const found = await rooms.read(id);
+        if (found.isErr()) return notFoundFor(c, found.error);
+        const walls = (await rooms.walls(id)).unwrap();
+        return c.html(
+            <RoomDialogBody room={found.value} walls={walls} refused={refused} />,
+            refused ? 400 : 200,
+            changed ? ROOM_CHANGED : {},
+        );
+    }
+
     /**
      * What a Wall shows: the Room's Walls, the Models hanging on it in the Wall's order, and those
      * taken off. Pages never call PlantUML (ADR 0009).
@@ -151,15 +178,24 @@ export function webApp({ models, rooms }: WebDeps) {
                 base: modelUrl(ref),
                 newModel: modelsOnWallUrl(itsWall),
                 wall: { url: wallUrl(itsWall), name: wall.name },
-                roomName: found.value.room.name,
+                room: found.value.room,
             });
             await next();
         })
         .get("/", async (c) => {
             const view = viewOf(c);
             const { stored, at, ref } = c.var;
-            const drawing = await drawingOf(ref, view);
-            return c.html(<Page {...at} state={stored.state} version={stored.version} view={view} drawing={drawing} />);
+            const [drawing, walls] = await Promise.all([drawingOf(ref, view), rooms.walls(ref.room)]);
+            return c.html(
+                <Page
+                    {...at}
+                    walls={walls.unwrap()}
+                    state={stored.state}
+                    version={stored.version}
+                    view={view}
+                    drawing={drawing}
+                />,
+            );
         })
         .get("/main", async (c) => {
             const view = viewOf(c);
@@ -252,6 +288,22 @@ export function webApp({ models, rooms }: WebDeps) {
             if (!c.req.header("HX-Request")) return c.redirect(wallUrl(wallRefOf(c)), 303);
             return c.html(<WallUpdate {...(await shownOn(c.var.room, set.value))} />);
         })
+        // Renames the Wall from the Room dialog, and answers with the dialog's body.
+        .post("/name", async (c) => {
+            const name = textOf((await c.req.formData()).get("name"));
+            const renamed = await rooms.renameWall(wallRefOf(c), name);
+            if (renamed.isOk()) return answerFromRoomDialog(c, c.var.room.id, { changed: true });
+            switch (renamed.error.kind) {
+                case "notFound":
+                    return notFoundFor(c, renamed.error);
+                case "invalidWallName":
+                    return answerFromRoomDialog(c, c.var.room.id, {
+                        refused: { what: "wall", wall: c.var.wall.number, name, problem: renamed.error.reason },
+                    });
+                default:
+                    return renamed.error satisfies never;
+            }
+        })
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {
             const created = await rooms.newModel(wallRefOf(c));
@@ -260,6 +312,30 @@ export function webApp({ models, rooms }: WebDeps) {
         });
 
     const room = new Hono()
+        // The Room dialog's body, fetched fresh when the dialog opens.
+        .get("/dialog", async (c) => {
+            const id = c.req.param("room") ?? "";
+            if (!isRoomId(id)) return notFound(c);
+            return answerFromRoomDialog(c, id);
+        })
+        // Renames the Room from the Room dialog, and answers with the dialog's body.
+        .post("/name", async (c) => {
+            const id = c.req.param("room") ?? "";
+            if (!isRoomId(id)) return notFound(c);
+            const name = textOf((await c.req.formData()).get("name"));
+            const renamed = await rooms.rename(id, name);
+            if (renamed.isOk()) return answerFromRoomDialog(c, id, { changed: true });
+            switch (renamed.error.kind) {
+                case "notFound":
+                    return notFoundFor(c, renamed.error);
+                case "invalidRoomName":
+                    return answerFromRoomDialog(c, id, {
+                        refused: { what: "room", name, problem: renamed.error.reason },
+                    });
+                default:
+                    return renamed.error satisfies never;
+            }
+        })
         // A Room's link opens its first Wall, which every Room has.
         .get("/", async (c) => {
             const id = c.req.param("room") ?? "";
@@ -268,19 +344,25 @@ export function webApp({ models, rooms }: WebDeps) {
             if (found.isErr()) return notFoundFor(c, found.error);
             return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
         })
-        // Adds a Wall and opens it. A refused name shows the Wall it was asked on again, saying why.
+        // Adds a Wall. The + tab opens it, or shows the Wall it was asked on again with why a name
+        // was refused. The Room dialog stays open and answers with its body.
         .post("/walls", async (c) => {
             const id = c.req.param("room") ?? "";
             if (!isRoomId(id)) return notFound(c);
             const form = await c.req.formData();
             const name = textOf(form.get("name"));
             const added = await rooms.addWall(id, name);
-            if (added.isOk()) return c.redirect(wallUrl(added.value), 303);
+            const fromDialog = c.req.header("HX-Request") !== undefined;
+            if (added.isOk()) {
+                if (fromDialog) return answerFromRoomDialog(c, id, { changed: true });
+                return c.redirect(wallUrl(added.value), 303);
+            }
             switch (added.error.kind) {
                 case "notFound":
                     return notFoundFor(c, added.error);
                 case "invalidWallName": {
                     const problem = added.error.reason;
+                    if (fromDialog) return answerFromRoomDialog(c, id, { refused: { what: "newWall", name, problem } });
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
@@ -309,6 +391,7 @@ export function webApp({ models, rooms }: WebDeps) {
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/wall.js", (c) => c.body(WALL_SCRIPT, 200, { "Content-Type": "text/javascript" }))
+        .get("/room.js", (c) => c.body(ROOM_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)

@@ -82,6 +82,7 @@ export interface RoomRepository {
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
+    rename(room: string, name: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */
@@ -91,6 +92,11 @@ export interface RoomRepository {
      * another Modeler adding the same name at the same moment.
      */
     createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken>;
+    /**
+     * Renames the Wall. Its new name may have been taken meanwhile, by another Modeler giving
+     * another Wall the same name at the same moment.
+     */
+    renameWall(ref: WallRef, name: string): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
+import type { Room, Wall } from "../../domain/room";
 import {
     complete,
     emptyState,
@@ -26,14 +27,20 @@ const BASE = "/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
 const NEW_MODEL = "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
 /** The Model's Wall and Room, for the line above the field. */
 const WALL = { url: "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1", name: "default" };
-const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, roomName: "Pizza <Shop>" };
+/** The Model's Room and its Walls, for the Room dialog. */
+const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 3, nextModel: 4 };
+const WALLS: Wall[] = [
+    { number: 1, name: "default", position: 1, order: "alphabetic" },
+    { number: 2, name: "Ideas", position: 2, order: "alphabetic" },
+];
+const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, room: ROOM };
 
 let statementIds = 0;
 const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
 
 /** The whole page, as the server sends it. */
 const pageHtml = (state: State, view: View, drawing: Option<Drawing>) =>
-    String(<Page {...AT} state={state} version={VERSION} view={view} drawing={drawing} />);
+    String(<Page {...AT} walls={WALLS} state={state} version={VERSION} view={view} drawing={drawing} />);
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
@@ -170,7 +177,7 @@ describe("polling", () => {
     const polls = (state: State) => tagWithId(fragmentHtml(state, "time", null), "statements").includes("every 1s");
     const pollsSlowly = (state: State) =>
         tagWithId(fragmentHtml(state, "time", null), "statements").includes(
-            "every 5s [document.visibilityState === &#39;visible&#39;]",
+            "every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body",
         );
 
     test("runs while a Statement is queued or being processed", () => {
@@ -248,10 +255,10 @@ describe("a response to the page", () => {
         expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
     });
 
-    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements", () => {
+    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements; the Room dialog answers itself", () => {
         const queued = submit(oneEvent, "this fails");
         const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
-        const html = pageHtml(failed, "time", SVG);
+        const html = pageHtml(failed, "time", SVG).replace(/<dialog id="room-dialog"[\s\S]*?<\/dialog>/, "");
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
         // Retry and Remove are offered twice: in the status line and in the side panel.
         expect(requests.length).toBe(6);
@@ -263,16 +270,45 @@ describe("a response to the page", () => {
 });
 
 describe("the line above the field", () => {
-    test("links back to the Model's Wall and names the Room, escaped", () => {
+    test("links back to the Model's Wall and names the Room, escaped, which opens the Room dialog", () => {
         const html = pageHtml(emptyState(), "time", None);
-        expect(html).toContain(
-            `<p id="where"><a href="${WALL.url}">← default</a> in <span class="room-name">Pizza &lt;Shop&gt;</span></p>`,
+        expect(html).toMatch(
+            new RegExp(
+                `<p id="where"><a href="${WALL.url}">← default</a> in <button type="button" class="room-button" data-open-room[^>]*>Pizza &lt;Shop&gt;</button></p>`,
+            ),
         );
         expect(html.indexOf('id="where"')).toBeLessThan(html.indexOf('id="statement"'));
     });
 
-    test("is only on the whole page, not in a fragment", () => {
+    test("comes with the Room dialog, with the Room's Walls, and its script", () => {
+        const html = pageHtml(emptyState(), "time", None);
+        expect(html).toContain('<dialog id="room-dialog"');
+        expect(html).toContain(`hx-post="/rooms/${ROOM.id}/walls/2/name"`);
+        expect(html).toContain('<script src="/room.js" defer=""></script>');
+    });
+
+    test("is not in the main area, which switching Views replaces", () => {
         expect(mainHtml(emptyState(), "time", None, true)).not.toContain('id="where"');
+    });
+
+    test("comes out of band with each poll, so that a renamed Room or Wall shows", () => {
+        const renamed = String(
+            <Fragment
+                {...AT}
+                wall={{ ...WALL, name: "Payments" }}
+                room={{ ...ROOM, name: "Pizza Place" }}
+                state={emptyState()}
+                version={VERSION}
+                view="time"
+                sentKey={null}
+                drawing={None}
+                answers="polling"
+            />,
+        );
+        const where = tagWithId(renamed, "where");
+        expect(where).toContain('hx-swap-oob="true"');
+        expect(renamed).toContain("← Payments</a>");
+        expect(renamed).toContain(">Pizza Place</button>");
     });
 });
 

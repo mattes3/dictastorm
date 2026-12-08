@@ -1,6 +1,6 @@
-// The application service for Rooms: create a Room, read it and its Walls, read what hangs on a
-// Wall and what was taken off it, add a Wall, set a Wall's order, New, and take a Model off its
-// Wall and hang it back (ADR 0007).
+// The application service for Rooms: create and rename a Room, read it and its Walls, read what
+// hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, and
+// take a Model off its Wall and hang it back (ADR 0007).
 
 import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import {
@@ -28,6 +28,7 @@ import {
     type WallNameError,
     type WallOrder,
     wallName,
+    wallRename,
 } from "../domain/room";
 import { emptyState } from "../domain/state";
 import { VIEWS, type View } from "../domain/views";
@@ -83,6 +84,23 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                 });
         },
 
+        /** Renames the Room. A name that is refused leaves the old one. */
+        rename(id: string, rawName: string): AsyncResult<Room, NotFound | RoomNameError> {
+            return roomName(rawName)
+                .toAsyncResult()
+                .andThen((name) =>
+                    transactions.run(({ rooms }) =>
+                        rooms
+                            .find(id)
+                            .andThen((found) => found.toResult(NOT_FOUND))
+                            .map(async (room) => {
+                                await rooms.rename(id, name);
+                                return { ...room, name };
+                            }),
+                    ),
+                );
+        },
+
         read(id: string): AsyncResult<Room, NotFound> {
             return transactions.read(({ rooms }) => rooms.find(id).andThen((room) => room.toResult(NOT_FOUND)));
         },
@@ -120,6 +138,22 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                         const ref = { room, wall: number };
                         return rooms.createWall(ref, wall).map(() => ref);
                     }),
+            );
+        },
+
+        /** Renames the Wall, "default" too. A name that is refused leaves the old one. */
+        renameWall(ref: WallRef, rawName: string): AsyncResult<Wall, NotFound | WallNameError> {
+            return transactions.run(({ rooms }) =>
+                rooms
+                    .findWall(ref)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .andThen((wall) =>
+                        rooms
+                            .walls(ref.room)
+                            .andThen((walls) => wallRename(wall, rawName, walls))
+                            .map((name) => ({ ...wall, name })),
+                    )
+                    .andThen((renamed) => rooms.renameWall(ref, renamed.name).map(() => renamed)),
             );
         },
 
