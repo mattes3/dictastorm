@@ -17,7 +17,9 @@ const proposal = (summary: string, ...changes: Change[]): Result<Proposal, Propo
 
 async function setUp(options: { proposer?: ChangeProposer; renderer?: DiagramRenderer; apiKey?: string | null } = {}) {
     const db = fakeDatabase();
-    await roomService({ transactions: db.transactions, newRoomId: () => ROOM }).create("Pizza Shop");
+    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM });
+    await rooms.create("Pizza Shop");
+    await rooms.newModel(ROOM, 1);
     let ids = 0;
     const models = modelService({
         transactions: db.transactions,
@@ -324,6 +326,65 @@ describe("reading a Model", () => {
         const { models } = await setUp();
         expect((await models.read(REF)).unwrap().state).toEqual(emptyState());
         expect((await models.read({ room: ROOM, model: 2 })).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+describe("the paintings on a Wall", () => {
+    const WALL = { room: ROOM, wall: 1 };
+
+    test("are its Models in the order they were made, each with its Title and processed Statements", async () => {
+        const { db, models } = await setUp();
+        await roomService({ transactions: db.transactions, newRoomId: () => ROOM }).newModel(ROOM, 1);
+        db.writeBehindTheBack({ room: ROOM, model: 2 }, (s) => ({
+            ...s,
+            model: applyChanges(s.model, [{ op: "set_title", title: "Pizza Delivery" }]),
+        }));
+        db.writeBehindTheBack(REF, (s) => {
+            let next = submit(submit(s, { id: "a", text: "a pizza gets ordered", modeler: "Ann" }), {
+                id: "b",
+                text: "it gets baked",
+                modeler: "Ann",
+            });
+            next = startProcessing(next, "a");
+            return fail(next, "a", "Claude is busy");
+        });
+
+        const paintings = (await models.paintings(WALL)).unwrap();
+
+        expect(paintings.map((p) => [p.number, p.model.title, p.processed])).toEqual([
+            [1, null, 0],
+            [2, "Pizza Delivery", 0],
+        ]);
+    });
+
+    test("count only the processed Statements, and carry each View's drawing without its SVG", async () => {
+        const { db, models } = await setUp({
+            proposer: fakeChangeProposer([proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered"))]).proposer,
+        });
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        expect((await models.paintings(WALL)).unwrap()[0]?.drawings.time).toEqual(None);
+
+        await models.drawModel(REF, { lastAttempt: false });
+
+        const [painting] = (await models.paintings(WALL)).unwrap();
+        const version = db.model(REF)!.version;
+        expect(painting?.processed).toBe(1);
+        expect(painting?.drawings.time.unwrap()).toEqual({ version, hasSvg: true, error: null });
+        expect(painting?.drawings.responsibility.unwrap()).toEqual({ version, hasSvg: false, error: null });
+    });
+
+    test("are none on a new Room's Wall", async () => {
+        const db = fakeDatabase();
+        await roomService({ transactions: db.transactions, newRoomId: () => ROOM }).create("Pizza Shop");
+        const models = modelService({
+            transactions: db.transactions,
+            changeProposer: fakeChangeProposer([]).proposer,
+            diagramRenderer: fakeDiagramRenderer(),
+            newStatementId: () => "s",
+            hostApiKey: null,
+        });
+        expect((await models.paintings(WALL)).unwrap()).toEqual([]);
     });
 });
 

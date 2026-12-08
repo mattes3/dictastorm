@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
-import { applyChanges, type Change } from "../../domain/model";
+import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
 import {
     complete,
@@ -24,7 +24,9 @@ const SVG = Some(DRAWN);
 const BASE = "/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
 /** Where New posts: the Model's own Wall. */
 const NEW_MODEL = "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
-const AT = { base: BASE, newModel: NEW_MODEL };
+/** The Model's Wall and Room, for the line above the field. */
+const WALL = { url: "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1", name: "default" };
+const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, roomName: "Pizza <Shop>" };
 
 let statementIds = 0;
 const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
@@ -140,23 +142,27 @@ describe("the diagram area", () => {
     });
 
     test("asks for a first Statement while the Model is empty", () => {
-        expect(diagramHint(emptyState(), "time")).toBe("The Model is empty. Dictate a first Statement.");
+        expect(diagramHint(emptyModel(), "time")).toBe("The Model is empty. Dictate a first Statement.");
         expect(mainHtml(emptyState(), "time", None, false)).toContain(
             '<p class="hint">The Model is empty. Dictate a first Statement.</p>',
         );
     });
 
     test("has a diagram, not a hint, once the Model has a Title or an Element", () => {
-        expect(diagramHint(oneEvent, "time")).toBeNull();
-        expect(diagramHint(withModel(emptyState(), [{ op: "set_title", title: "Ticket Booking" }]), "time")).toBeNull();
+        expect(diagramHint(oneEvent.model, "time")).toBeNull();
+        expect(
+            diagramHint(withModel(emptyState(), [{ op: "set_title", title: "Ticket Booking" }]).model, "time"),
+        ).toBeNull();
     });
 
     test("in the Responsibility-based View asks for Components while there are none, also for an empty Model", () => {
         for (const state of [emptyState(), oneEvent]) {
-            expect(diagramHint(state, "responsibility")).toStartWith("The Time-based View has no Components yet.");
+            expect(diagramHint(state.model, "responsibility")).toStartWith(
+                "The Time-based View has no Components yet.",
+            );
             expect(mainHtml(state, "responsibility", None, false)).toContain("Add Components there first");
         }
-        expect(diagramHint(withComponent, "responsibility")).toBeNull();
+        expect(diagramHint(withComponent.model, "responsibility")).toBeNull();
     });
 });
 
@@ -253,6 +259,20 @@ describe("a response to the page", () => {
             expect(tag).toContain('hx-target="#statements"');
             expect(tag).toContain('hx-swap="outerHTML"');
         }
+    });
+});
+
+describe("the line above the field", () => {
+    test("links back to the Model's Wall and names the Room, escaped", () => {
+        const html = pageHtml(emptyState(), "time", None);
+        expect(html).toContain(
+            `<p id="where"><a href="${WALL.url}">← default</a> in <span class="room-name">Pizza &lt;Shop&gt;</span></p>`,
+        );
+        expect(html.indexOf('id="where"')).toBeLessThan(html.indexOf('id="statement"'));
+    });
+
+    test("is only on the whole page, not in a fragment", () => {
+        expect(mainHtml(emptyState(), "time", None, true)).not.toContain('id="where"');
     });
 });
 

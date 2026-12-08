@@ -2,6 +2,7 @@
 // one and never publish.
 
 import type { AsyncResult, Option } from "ts-results-es";
+import type { Model } from "./model";
 import type { Room, Wall } from "./room";
 import type { State } from "./state";
 import type { View } from "./views";
@@ -10,6 +11,12 @@ import type { View } from "./views";
 export interface ModelRef {
     room: string;
     model: number;
+}
+
+/** Where a Wall is: its Room and its number in that Room. */
+export interface WallRef {
+    room: string;
+    wall: number;
 }
 
 /** A Model with its Statements, the Wall it hangs on, and the version every write checks. */
@@ -27,8 +34,17 @@ export type NotFound = { kind: "notFound" };
 /** The one `NotFound`, for turning a `None` into an `Err` with `toResult`. */
 export const NOT_FOUND: NotFound = { kind: "notFound" };
 
+/** A Model as its Wall shows it: its number, the Model, and how many Statements were processed. */
+export interface ModelOnWall {
+    number: number;
+    model: Model;
+    processed: number;
+}
+
 export interface ModelRepository {
     find(ref: ModelRef): AsyncResult<Option<StoredModel>, never>;
+    /** The Models hanging on the Wall, in the order they were made. */
+    onWall(ref: WallRef): AsyncResult<ModelOnWall[], never>;
     /** Hangs a new Model last on its Wall, at version 1. */
     create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
     /**
@@ -56,11 +72,20 @@ export interface Drawing {
     error: string | null;
 }
 
+/** A drawing as the Wall needs it: without its SVG, which the browser fetches by the version. */
+export interface DrawingOnWall {
+    version: number;
+    hasSvg: boolean;
+    error: string | null;
+}
+
 /** What drawing one View gave: its SVG, null when it had nothing to draw, or why it failed. */
 export type Drawn = { svg: string | null } | { error: string };
 
 export interface DrawingRepository {
     find(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never>;
+    /** The drawings of the Models hanging on the Wall, each with its Model and View. */
+    onWall(ref: WallRef): AsyncResult<{ model: number; view: View; drawing: DrawingOnWall }[], never>;
     /**
      * Stores what drawing the View of the Model at `version` gave, unless a drawing of the same or
      * a newer version is stored already. A failure keeps the last good SVG.

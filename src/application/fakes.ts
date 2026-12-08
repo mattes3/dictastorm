@@ -9,10 +9,11 @@ import type {
     ModelRepository,
     RoomRepository,
     StoredModel,
+    WallRef,
 } from "../domain/repositories";
 import type { Room, Wall } from "../domain/room";
 import type { State } from "../domain/state";
-import type { View } from "../domain/views";
+import { VIEWS, type View } from "../domain/views";
 import type {
     ChangeProposer,
     DiagramRenderer,
@@ -42,6 +43,10 @@ const copy = (data: Data): Data => ({
     drawings: new Map(data.drawings),
 });
 
+/** The Models hanging on the Wall, in the order they were made. */
+const onWall = (d: Data, ref: WallRef) =>
+    [...d.models.values()].filter((m) => m.room === ref.room && m.wall === ref.wall).sort((a, b) => a.model - b.model);
+
 /** What a lookup found, as a repository answers it. */
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
@@ -55,6 +60,14 @@ export function fakeDatabase() {
 
     const modelsOf = (d: Data): ModelRepository => ({
         find: (ref) => found(d.models.get(key(ref))),
+        onWall: (ref) =>
+            Ok(
+                onWall(d, ref).map((m) => ({
+                    number: m.model,
+                    model: m.state.model,
+                    processed: m.state.statements.filter((s) => s.status === "done").length,
+                })),
+            ).toAsyncResult(),
         async create(ref, wall, state) {
             const position = [...d.models.values()].filter((m) => m.room === ref.room && m.wall === wall).length + 1;
             const stored = { ...ref, wall, state, version: 1, position };
@@ -91,6 +104,17 @@ export function fakeDatabase() {
 
     const drawingsOf = (d: Data): DrawingRepository => ({
         find: (ref, view) => found(d.drawings.get(drawingKey(ref, view))),
+        onWall: (ref) =>
+            Ok(
+                onWall(d, ref).flatMap((m) =>
+                    VIEWS.flatMap((view) => {
+                        const drawing = d.drawings.get(drawingKey(m, view));
+                        if (!drawing) return [];
+                        const { version, svg, error } = drawing;
+                        return [{ model: m.model, view, drawing: { version, hasSvg: svg !== null, error } }];
+                    }),
+                ),
+            ).toAsyncResult(),
         async save(ref, view, version, drawn) {
             const stored = d.drawings.get(drawingKey(ref, view));
             if (stored && stored.version >= version) return;

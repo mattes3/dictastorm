@@ -5,7 +5,7 @@
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
-import type { ElementKind } from "../../domain/model";
+import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
 import { canUndo, changedElements, firstFailed, hasWork, type State, type Statement } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
@@ -17,6 +17,12 @@ export interface At {
     /** The Model's URL, e.g. `/rooms/<room>/models/3`, without a trailing slash. */
     base: string;
     newModel: string;
+}
+
+/** Where the Model hangs, for the line above the field: its Wall's URL and name, and the Room's name. */
+export interface Where {
+    wall: { url: string; name: string };
+    roomName: string;
 }
 
 /** What the page and the main area are drawn from: the Model at `version`, and the open View's drawing. */
@@ -45,8 +51,8 @@ const RESPONSIBILITY_EMPTY =
 const MODEL_EMPTY = "The Model is empty. Dictate a first Statement.";
 
 /** The hint the diagram area shows instead of a diagram, or null when there is a diagram to show. */
-export function diagramHint(state: State, view: View): string | null {
-    if (!drawsNothing(state.model, view)) return null;
+export function diagramHint(model: Model, view: View): string | null {
+    if (!drawsNothing(model, view)) return null;
     return view === "responsibility" ? RESPONSIBILITY_EMPTY : MODEL_EMPTY;
 }
 
@@ -57,7 +63,7 @@ export function diagramHint(state: State, view: View): string | null {
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /** The whole page. */
-export const Page = ({ base, newModel, state, version, view, drawing }: Props) => (
+export const Page = ({ base, newModel, wall, roomName, state, version, view, drawing }: Props & Where) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -70,6 +76,9 @@ export const Page = ({ base, newModel, state, version, view, drawing }: Props) =
             </head>
             <body>
                 <header>
+                    <p id="where">
+                        <a href={wall.url}>← {wall.name}</a> in <span class="room-name">{roomName}</span>
+                    </p>
                     <form
                         hx-post={`${base}/statements`}
                         hx-target="#statements"
@@ -190,7 +199,7 @@ export function pumlFile(state: State, view: View, inline: boolean): { text: str
  * response carries the diagram only when the page shows another key.
  */
 export function diagramKey(state: State, view: View, drawing: Option<Drawing>): string {
-    const hint = diagramHint(state, view);
+    const hint = diagramHint(state.model, view);
     if (hint) return `hint-${Bun.hash(hint).toString(36)}`;
     return drawing.map((d) => `${view}-${d.version}`).unwrapOr("drawing");
 }
@@ -211,7 +220,7 @@ const Picture = ({
     outline = false,
     oob = false,
 }: Omit<Props, keyof At> & { outline?: boolean; oob?: boolean }) => {
-    const hint = diagramHint(state, view);
+    const hint = diagramHint(state.model, view);
     const shown = drawing.unwrapOr(null);
     const current = !hint && shown?.svg && !shown.error && shown.version === version;
     const outlined = outline && current ? outlineAliases(state, view) : [];
@@ -614,6 +623,9 @@ body { display: flex; flex-direction: column; overflow: hidden; margin: 0; font-
 :focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+#where { margin: 0 0 6px; font-size: .875rem; color: var(--muted); }
+#where a { color: var(--accent); text-decoration: none; }
+#where a:hover { text-decoration: underline; }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }

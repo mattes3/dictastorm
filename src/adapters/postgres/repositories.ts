@@ -7,6 +7,7 @@ import type { Model } from "../../domain/model";
 import type {
     Drawing,
     DrawingRepository,
+    ModelOnWall,
     ModelRef,
     ModelRepository,
     RoomRepository,
@@ -14,7 +15,7 @@ import type {
 } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
-import { VIEWS } from "../../domain/views";
+import { VIEWS, type View } from "../../domain/views";
 
 interface ModelRow {
     room: string;
@@ -108,6 +109,17 @@ export function modelRepository(sql: SQL): ModelRepository {
             return first(rows, load);
         },
 
+        onWall(ref) {
+            const rows: Promise<ModelOnWall[]> = sql`
+                SELECT m.number, m.model,
+                       (SELECT count(*)::int FROM statements s
+                        WHERE s.room = m.room AND s.model = m.number AND s.status = 'done') AS processed
+                FROM models m
+                WHERE m.room = ${ref.room} AND m.wall = ${ref.wall} AND m.taken_off_at IS NULL
+                ORDER BY m.number`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
         async create(ref, wall, state) {
             await sql`
                 INSERT INTO models (room, number, wall, position, model, version)
@@ -180,6 +192,27 @@ export function drawingRepository(sql: SQL): DrawingRepository {
                 SELECT version, svg, error FROM drawings
                 WHERE room = ${ref.room} AND model = ${ref.model} AND view = ${view}`;
             return first(rows, (row) => ({ version: row.version, svg: row.svg, error: row.error }));
+        },
+
+        onWall(ref) {
+            // Without the SVGs: the Wall's thumbnails fetch them on their own.
+            const rows: Promise<
+                { model: number; view: View; version: number; has_svg: boolean; error: string | null }[]
+            > = sql`
+                SELECT d.model, d.view, d.version, d.svg IS NOT NULL AS has_svg, d.error
+                FROM drawings d JOIN models m ON m.room = d.room AND m.number = d.model
+                WHERE m.room = ${ref.room} AND m.wall = ${ref.wall} AND m.taken_off_at IS NULL`;
+            return new AsyncResult(
+                rows.then((found) =>
+                    Ok(
+                        found.map((row) => ({
+                            model: row.model,
+                            view: row.view,
+                            drawing: { version: row.version, hasSvg: row.has_svg, error: row.error },
+                        })),
+                    ),
+                ),
+            );
         },
 
         async save(ref, view, version, drawn) {

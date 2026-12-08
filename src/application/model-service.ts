@@ -1,17 +1,20 @@
 // The application service for a Model: dictate, Retry, Remove, Undo, read, processing the queued
 // Statements, and drawing the Views (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
-import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
+import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import { generatePuml } from "../domain/generator";
 import { applyChanges, type Model, ValidationError } from "../domain/model";
 import {
     type Drawing,
+    type DrawingOnWall,
     type Drawn,
+    type ModelOnWall,
     type ModelRef,
     NOT_FOUND,
     type NotFound,
     type StoredModel,
     type VersionConflict,
+    type WallRef,
 } from "../domain/repositories";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
@@ -39,6 +42,11 @@ type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
 
 /** Why drawing a Model stopped: it is gone, or PlantUML failed before the last attempt. */
 export type DrawError = NotFound | RenderError;
+
+/** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
+export interface Painting extends ModelOnWall {
+    drawings: Record<View, Option<DrawingOnWall>>;
+}
 
 /** The Model after a Statement, and the summary of its changes. */
 type Applied = { model: Model; summary: string };
@@ -243,6 +251,26 @@ export function modelService({
         /** The View's drawing as stored, if the Model has one yet. */
         drawing(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never> {
             return transactions.read(({ drawings }) => drawings.find(ref, view));
+        },
+
+        /**
+         * The Models hanging on the Wall, in the order they were made, each with its drawings but
+         * not their SVGs: the Wall's thumbnails fetch those on their own.
+         */
+        paintings(ref: WallRef): AsyncResult<Painting[], never> {
+            return transactions.read(({ models, drawings }) =>
+                models.onWall(ref).andThen((onWall) =>
+                    drawings.onWall(ref).map((drawn) =>
+                        onWall.map((m): Painting => {
+                            const of = (view: View): Option<DrawingOnWall> => {
+                                const found = drawn.find((d) => d.model === m.number && d.view === view);
+                                return found ? Some(found.drawing) : None;
+                            };
+                            return { ...m, drawings: { time: of("time"), responsibility: of("responsibility") } };
+                        }),
+                    ),
+                ),
+            );
         },
 
         dictate(ref: ModelRef, text: string, modeler: string) {

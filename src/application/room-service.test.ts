@@ -12,12 +12,12 @@ function setUp() {
 }
 
 describe("creating a Room", () => {
-    test("keeps its trimmed name and hangs an empty Model 1 on Wall 1", async () => {
+    test("keeps its trimmed name and opens on its empty Wall 1", async () => {
         const { db, rooms } = setUp();
         const created = (await rooms.create("  Pizza Shop ")).unwrap();
-        expect(created).toEqual({ room: ROOM_ID, model: 1 });
+        expect(created).toEqual({ room: ROOM_ID, wall: 1 });
         expect(db.room(ROOM_ID)?.name).toBe("Pizza Shop");
-        expect(db.model({ room: ROOM_ID, model: 1 })).toMatchObject({ wall: 1, state: emptyState(), version: 1 });
+        expect(db.model({ room: ROOM_ID, model: 1 })).toBeUndefined();
     });
 
     test("with an empty name creates nothing", async () => {
@@ -31,6 +31,7 @@ describe("New", () => {
     test("hangs a new, empty Model on the Wall and leaves the others as they are", async () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
+        await rooms.newModel(ROOM_ID, 1);
         db.writeBehindTheBack({ room: ROOM_ID, model: 1 }, (s) => ({ ...s, model: { ...s.model, title: "Kept" } }));
 
         expect((await rooms.newModel(ROOM_ID, 1)).unwrap()).toEqual({ room: ROOM_ID, model: 2 });
@@ -53,5 +54,20 @@ describe("reading a Room", () => {
         await rooms.create("Pizza Shop");
         expect((await rooms.read(ROOM_ID)).unwrap().name).toBe("Pizza Shop");
         expect((await rooms.read("BbCdEfGhIjKlMnOpQr-_09")).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+describe("finding a Wall", () => {
+    test("gives the Room and the Wall, for a Wall that exists, and nothing else", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect((await rooms.wall({ room: ROOM_ID, wall: 1 })).unwrap()).toEqual({
+            room: { id: ROOM_ID, name: "Pizza Shop", nextWall: 2, nextModel: 1 },
+            wall: { number: 1, name: "default", position: 1 },
+        });
+        expect((await rooms.wall({ room: ROOM_ID, wall: 2 })).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await rooms.wall({ room: "BbCdEfGhIjKlMnOpQr-_09", wall: 1 })).unwrapErr()).toEqual({
+            kind: "notFound",
+        });
     });
 });

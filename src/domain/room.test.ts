@@ -40,8 +40,8 @@ describe("a new Room", () => {
         expect(created.walls).toEqual([{ number: 1, name: "default", position: 1 }]);
     });
 
-    test("has Model 1 on Wall 1, and hands out Wall 2 and Model 2 next", () => {
-        expect(created.firstModel).toEqual({ number: 1, wall: 1 });
-        expect(created.room).toEqual({ id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza Shop", nextWall: 2, nextModel: 2 });
+    test("has no Model yet, and hands out Wall 2 and Model 1 next", () => {
+        expect(created).not.toHaveProperty("firstModel");
+        expect(created.room).toEqual({ id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza Shop", nextWall: 2, nextModel: 1 });
     });
 });

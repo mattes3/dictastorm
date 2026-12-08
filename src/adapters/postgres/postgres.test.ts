@@ -6,7 +6,7 @@ import type { EventBus } from "../../application/ports";
 import { applyChanges } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
-import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
+import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
 import { migrate } from "./migrate";
 import {
     drawingRepository,
@@ -29,8 +29,9 @@ async function aRoom(): Promise<ModelRef> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
     const { room, walls } = newRoom(id, "Pizza Shop");
     await roomRepository(sql).create(room, walls);
-    await modelRepository(sql).create({ room: id, model: 1 }, 1, emptyState());
-    return { room: id, model: 1 };
+    const model = await roomRepository(sql).takeModelNumber(id);
+    await modelRepository(sql).create({ room: id, model }, 1, emptyState());
+    return { room: id, model };
 }
 
 /** The Model as it is stored now; a test fails if it is not found. */
@@ -255,6 +256,64 @@ describe("a drawing", () => {
         );
         const read = await transactions.read(({ drawings }) => drawings.find(ref, "time"));
         expect(read.unwrap().unwrap().version).toBe(2);
+    });
+});
+
+describe("a Wall", () => {
+    /** Model 2 on Wall 1 with a Title, a processed and a failed Statement; Model 3 on Wall 2; Model 4 taken off. */
+    async function aFullWall(): Promise<ModelRef> {
+        const ref = await aRoom();
+        const models = modelRepository(sql);
+        const rooms = roomRepository(sql);
+        await sql`INSERT INTO walls (room, number, name, position) VALUES (${ref.room}, 2, 'Ideas', 2)`;
+        const second = { room: ref.room, model: await rooms.takeModelNumber(ref.room) };
+        await models.create(second, 1, emptyState());
+        let state = dictated(dictated(emptyState(), "a", "a pizza gets ordered"), "b", "it gets baked");
+        state = startProcessing(state, "a");
+        const model = applyChanges(state.model, [{ op: "set_title", title: "Pizza Delivery" }]);
+        state = fail(startProcessing(complete(state, "a", model, "Named it"), "b"), "b", "Claude is busy");
+        await models.save(second, state, 1);
+        await models.create({ room: ref.room, model: await rooms.takeModelNumber(ref.room) }, 2, emptyState());
+        const takenOff = await rooms.takeModelNumber(ref.room);
+        await models.create({ room: ref.room, model: takenOff }, 1, emptyState());
+        await sql`UPDATE models SET taken_off_at = now() WHERE room = ${ref.room} AND number = ${takenOff}`;
+        return ref;
+    }
+
+    test("has its Models in the order they were made, each with its Model and processed Statements", async () => {
+        const ref = await aFullWall();
+        const onWall = (await modelRepository(sql).onWall({ room: ref.room, wall: 1 })).unwrap();
+        expect(onWall.map((m) => [m.number, m.model.title, m.processed])).toEqual([
+            [1, null, 0],
+            [2, "Pizza Delivery", 1],
+        ]);
+        expect((await modelRepository(sql).onWall({ room: ref.room, wall: 2 })).unwrap().map((m) => m.number)).toEqual([
+            3,
+        ]);
+    });
+
+    test("has its Models' drawings, without their SVGs", async () => {
+        const ref = await aFullWall();
+        const drawings = drawingRepository(sql);
+        await drawings.save(ref, "time", 3, { svg: "<svg>3</svg>" });
+        await drawings.save(ref, "responsibility", 3, { svg: null });
+        await drawings.save({ room: ref.room, model: 2 }, "time", 2, { error: "PlantUML server: timeout" });
+        await drawings.save({ room: ref.room, model: 3 }, "time", 1, { svg: "<svg>other Wall</svg>" });
+
+        const onWall = (await drawings.onWall({ room: ref.room, wall: 1 })).unwrap();
+
+        expect(onWall).toHaveLength(3);
+        expect(onWall).toContainEqual({ model: 1, view: "time", drawing: { version: 3, hasSvg: true, error: null } });
+        expect(onWall).toContainEqual({
+            model: 1,
+            view: "responsibility",
+            drawing: { version: 3, hasSvg: false, error: null },
+        });
+        expect(onWall).toContainEqual({
+            model: 2,
+            view: "time",
+            drawing: { version: 2, hasSvg: false, error: "PlantUML server: timeout" },
+        });
     });
 });
 
