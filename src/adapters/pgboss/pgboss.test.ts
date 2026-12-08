@@ -62,8 +62,9 @@ async function aRoom(): Promise<ModelRef> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
     const { room, walls } = newRoom(id, "Pizza Shop");
     await roomRepository(sql).create(room, walls);
-    await modelRepository(sql).create({ room: id, model: 1 }, 1, emptyState());
-    return { room: id, model: 1 };
+    const model = await roomRepository(sql).takeModelNumber(id);
+    await modelRepository(sql).create({ room: id, model }, 1, emptyState());
+    return { room: id, model };
 }
 
 /** The Model's "process Model" jobs that wait or run. */

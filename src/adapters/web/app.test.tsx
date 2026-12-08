@@ -9,6 +9,7 @@ import { webApp } from "./app";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
 const MODEL_URL = `/rooms/${ROOM}/models/1`;
+const WALL_URL = `/rooms/${ROOM}/walls/1`;
 const HTMX = { "HX-Request": "true" };
 
 function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomService> } = {}) {
@@ -51,10 +52,14 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
     return { db, models, app, post, forbidRendering };
 }
 
-/** A set-up with a Room "Pizza Shop" and its Model 1. */
+/** The fingerprint the Models on a Wall send back when they poll. */
+const fingerprintOf = (html: string) => html.match(/hx-vals="\{&quot;fingerprint&quot;:&quot;([^&]+)&quot;\}"/)?.[1];
+
+/** A set-up with a Room "Pizza Shop" and, hung on its Wall with New Model, its Model 1. */
 async function withRoom(override: Parameters<typeof setUp>[0] = {}) {
     const setup = setUp(override);
     await setup.post("/rooms", { name: "Pizza Shop" }, {});
+    await setup.post(`${WALL_URL}/models`, {}, {});
     return setup;
 }
 
@@ -70,12 +75,13 @@ describe("the landing page", () => {
 });
 
 describe("starting a Room", () => {
-    test("creates it and sends the browser to its Model 1", async () => {
+    test("creates it and sends the browser to its empty Wall 1, without making a Model", async () => {
         const { db, post } = setUp();
         const res = await post("/rooms", { name: " Pizza Shop " }, {});
         expect(res.status).toBe(303);
-        expect(res.headers.get("Location")).toBe(MODEL_URL);
+        expect(res.headers.get("Location")).toBe(WALL_URL);
         expect(db.room(ROOM)?.name).toBe("Pizza Shop");
+        expect(db.model(REF)).toBeUndefined();
     });
 
     test("without a name shows the landing page again, saying why", async () => {
@@ -87,6 +93,70 @@ describe("starting a Room", () => {
     });
 });
 
+describe("a Room's link", () => {
+    test("sends the browser to the Room's Wall 1", async () => {
+        const { app } = await withRoom();
+        const res = await app.request(`/rooms/${ROOM}`);
+        expect(res.status).toBe(302);
+        expect(res.headers.get("Location")).toBe(WALL_URL);
+    });
+});
+
+describe("a Wall", () => {
+    test("of a new Room is empty, with the Room's name as its heading and New Model", async () => {
+        const { app, post } = setUp();
+        await post("/rooms", { name: "Pizza Shop" }, {});
+        const res = await app.request(WALL_URL);
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toContain("<h1>Pizza Shop</h1>");
+        expect(html).toContain("No Model hangs on this Wall yet.");
+        expect(html).toContain(`action="${WALL_URL}/models"`);
+    });
+
+    test("New Model hangs a Model there and opens it", async () => {
+        const { app, post } = setUp();
+        await post("/rooms", { name: "Pizza Shop" }, {});
+        const res = await post(`${WALL_URL}/models`, {}, {});
+        expect(res.status).toBe(303);
+        expect(res.headers.get("Location")).toBe(MODEL_URL);
+        const html = await (await app.request(WALL_URL)).text();
+        expect(html).toContain(`<a class="title untitled" href="${MODEL_URL}">Untitled</a>`);
+    });
+
+    test("polling brings a processed Statement onto its Model, and never calls PlantUML", async () => {
+        const { app, db, models, forbidRendering } = await withRoom();
+        const before = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+        expect(before).toStartWith('<div id="models-on-wall"');
+        expect(before).toContain("0 Statements");
+
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        await models.drawModel(REF, { lastAttempt: false });
+        forbidRendering();
+
+        const res = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(before)}`, { headers: HTMX });
+        expect(res.status).toBe(200);
+        const after = await res.text();
+        expect(after).toContain("1 Statement<");
+        expect(after).toContain(`<img src="${MODEL_URL}/views/time.svg?v=${db.model(REF)!.version}"`);
+        expect(fingerprintOf(after)).not.toBe(fingerprintOf(before));
+    });
+
+    test("polling while nothing changed answers 204, so htmx swaps nothing and no thumbnail reloads", async () => {
+        const { app, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        await models.drawModel(REF, { lastAttempt: false });
+        const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+
+        const res = await app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+
+        expect(res.status).toBe(204);
+        expect(await res.text()).toBe("");
+    });
+});
+
 describe("the Model page", () => {
     test("is served at the Model's URL, and its requests go there too", async () => {
         const { app } = await withRoom();
@@ -94,7 +164,13 @@ describe("the Model page", () => {
         expect(res.status).toBe(200);
         const html = await res.text();
         expect(html).toContain(`hx-post="${MODEL_URL}/statements"`);
-        expect(html).toContain(`action="/rooms/${ROOM}/walls/1/models"`);
+        expect(html).toContain(`action="${WALL_URL}/models"`);
+    });
+
+    test("links back to its Wall, in its Room", async () => {
+        const { app } = await withRoom();
+        const html = await (await app.request(MODEL_URL)).text();
+        expect(html).toContain(`<a href="${WALL_URL}">← default</a> in <span class="room-name">Pizza Shop</span>`);
     });
 
     test("serves the main area for switching Views", async () => {
@@ -269,6 +345,14 @@ describe("anything unknown", () => {
             post(`/rooms/${ROOM}/walls/2/models`, {}, {}),
             post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1/models`, {}, {}),
             app.request("/statements"),
+            app.request(`/rooms/${ROOM}/walls/2`),
+            app.request(`/rooms/${ROOM}/walls/2/models`),
+            app.request(`/rooms/${ROOM}/walls/x`),
+            app.request(`/rooms/${ROOM}/walls/01`),
+            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1`),
+            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09`),
+            app.request(`/rooms/not-a-room-id`),
+            app.request(`/rooms/not-a-room-id/walls/1`),
         ]);
         for (const res of responses) {
             expect(res.status).toBe(404);
