@@ -42,6 +42,7 @@ const ROOM: Room = {
     nextModel: 3,
     apiKeyHint: "sk-ant-api03-R2D…igAA",
     apiKeyDeletedAt: null,
+    apiKeyRefused: false,
 };
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
 const WALLS: WallInRoom[] = [
@@ -245,6 +246,11 @@ describe("the fingerprint of the Models on a Wall", () => {
     test("changes when the Room's API Key is removed, so that the badge shows", () => {
         const noKey = { ...ROOM, apiKeyHint: null };
         expect(wallFingerprint({ room: noKey, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
+    });
+
+    test("changes when Claude refuses the Room's API Key, so that the badge shows", () => {
+        const refused = { ...ROOM, apiKeyRefused: true };
+        expect(wallFingerprint({ room: refused, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
     test("changes with the Wall's order, and with the Room's Walls, their names and numbers of Models", () => {

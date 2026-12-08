@@ -4,6 +4,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
+import { PASTE_LINK } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
@@ -19,7 +20,7 @@ import {
     type Statement,
 } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
-import { ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
+import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 
 export type { View } from "../../domain/views";
 
@@ -105,7 +106,7 @@ export const Page = ({
                     <WhereLine wall={wall} room={room} />
                     <RoomDialog room={room} walls={walls} />
                     <Dictation base={base} modeler={modeler} />
-                    <StatusLine base={base} state={state} />
+                    <StatusLine base={base} room={room.id} state={state} />
                     <Toolbar base={base} newModel={newModel} state={state} view={view} />
                     <KeyPopover />
                     <Palette />
@@ -257,7 +258,7 @@ export const Fragment = ({
     <>
         <Statements base={base} state={state} />
         <WhereLine wall={wall} room={room} oob />
-        <StatusLine base={base} state={state} oob />
+        <StatusLine base={base} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
         <Tabs base={base} state={state} view={view} oob />
         {diagramKey(state, view, drawing) !== sentKey && (
@@ -382,15 +383,25 @@ const SidePanel = ({ base, state }: { base: string; state: State }) => (
  * error with Retry and Remove. A failed Statement blocks the queue, so the first failed one is
  * shown instead, with the number of Statements waiting behind it.
  */
-const StatusLine = ({ base, state, oob = false }: { base: string; state: State; oob?: boolean }) => (
+const StatusLine = ({
+    base,
+    room,
+    state,
+    oob = false,
+}: {
+    base: string;
+    room: string;
+    state: State;
+    oob?: boolean;
+}) => (
     <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "true" : undefined}>
-        <StatusText base={base} state={state} />
+        <StatusText base={base} room={room} state={state} />
     </output>
 );
 
 const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} ${what}`;
 
-const StatusText = ({ base, state }: { base: string; state: State }) => {
+const StatusText = ({ base, room, state }: { base: string; room: string; state: State }) => {
     const { statements } = state;
     const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
@@ -429,7 +440,7 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
                 <>
                     <StatusIcon status="failed" />
                     <span class="error">
-                        {s.modeler}'s Statement <q>{s.text}</q> failed: {s.error}
+                        {s.modeler}'s Statement <q>{s.text}</q> failed: <FailureText room={room} statement={s} />
                         {waiting > 0 && `. ${count(waiting, "waiting")}`}
                     </span>
                     <StatementActions base={base} id={s.id} />
@@ -437,6 +448,26 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
             );
         }
     }
+};
+
+/**
+ * A failed Statement's message. In a key failure's, "Paste one" or "Paste a new one" opens the
+ * Room dialog at the API Key section, as the badge does (#32).
+ */
+const FailureText = ({ room, statement }: { room: string; statement: Statement }) => {
+    const error = statement.error ?? "";
+    const link = statement.failure ? PASTE_LINK[statement.failure] : undefined;
+    const at = link ? error.indexOf(link) : -1;
+    if (!link || at < 0) return <>{error}</>;
+    return (
+        <>
+            {error.slice(0, at)}
+            <OpensApiKey room={room} class="paste-api-key">
+                {link}
+            </OpensApiKey>
+            {error.slice(at + link.length)}
+        </>
+    );
 };
 
 /** Retry and Remove for a failed Statement. */
@@ -767,6 +798,7 @@ form.new-model { display: contents; }
 #status-line .status { display: flex; color: var(--muted); }
 #status-line .muted { color: var(--muted); }
 #status-line .error, #status-line:has(.error) .status { color: var(--danger); }
+#status-line .paste-api-key { font: inherit; padding: 0; border: none; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 #status-line q { font-style: italic; }
 .actions { display: flex; gap: 6px; }
 .actions button { border-color: var(--line); }

@@ -21,8 +21,8 @@ describe("the State from state.json", () => {
         expect(stateFromFile(file)).toEqual({
             model: PIZZA_SHOP,
             statements: [
-                { ...inFile("a", "done"), modeler: "Unknown" },
-                { ...inFile("b", "failed"), modeler: "Unknown" },
+                { ...inFile("a", "done"), modeler: "Unknown", failure: null },
+                { ...inFile("b", "failed"), modeler: "Unknown", failure: "statement" },
             ],
         });
     });

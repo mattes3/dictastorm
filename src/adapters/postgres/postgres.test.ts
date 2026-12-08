@@ -45,7 +45,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(4);
+        expect(row.n).toBe(5);
     });
 });
 
@@ -105,6 +105,7 @@ describe("a Room", () => {
                 nextModel: 2,
                 apiKeyHint: null,
                 apiKeyDeletedAt: null,
+                apiKeyRefused: false,
             }),
         );
         expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(
@@ -280,6 +281,59 @@ describe("a Room's API Key", () => {
         });
         await keys.set(stale.room, KEY, now);
         expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap().apiKeyDeletedAt).toBeNull();
+    });
+
+    test("refused by Claude is marked on the Room, until another key is set", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        const room = async () => (await roomRepository(sql).find(ref.room)).unwrap().unwrap();
+        await keys.set(ref.room, KEY, pasted);
+        expect((await room()).apiKeyRefused).toBe(false);
+        await keys.markRefused(ref.room, KEY.key);
+        expect((await room()).apiKeyRefused).toBe(true);
+        await keys.set(ref.room, KEY, pasted);
+        expect((await room()).apiKeyRefused).toBe(false);
+    });
+
+    test("refused after another key was set leaves the other key unmarked", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, { key: "sk-ant-api03-Zz9-other-k0Ok", hint: "sk-ant-api03-Zz9…k0Ok" }, pasted);
+        await keys.markRefused(ref.room, KEY.key);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyRefused).toBe(false);
+    });
+
+    test("removed forgets that it was refused", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, KEY, pasted);
+        await keys.markRefused(ref.room, KEY.key);
+        await keys.remove(ref.room);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKeyRefused).toBe(false);
+    });
+});
+
+describe("a failed Statement", () => {
+    test("comes back with the kind of its failure", async () => {
+        const ref = await aRoom();
+        let state = startProcessing(dictated(emptyState(), "a", "a pizza gets ordered"), "a");
+        state = fail(state, "a", { kind: "outOfCredit", tierSpendCap: true });
+        await modelRepository(sql).save(ref, state, 1);
+        expect((await stored(ref)).state.statements[0]).toMatchObject({ status: "failed", failure: "outOfCredit" });
+    });
+
+    test("stops its Model, which the Room lists among its stopped Models", async () => {
+        const ref = await aRoom();
+        const models = modelRepository(sql);
+        const other = { room: ref.room, model: await roomRepository(sql).takeModelNumber(ref.room) };
+        await models.create(other, 1, emptyState());
+        const state = fail(startProcessing(dictated(emptyState(), "a", "x"), "a"), "a", { kind: "claudeBusy" });
+        await models.save(ref, state, 1);
+        await models.save(other, dictated(emptyState(), "b", "y"), 1);
+
+        const stopped = (await models.stoppedInRoom(ref.room)).unwrap();
+        expect(stopped.map((m) => m.model)).toEqual([ref.model]);
+        expect(stopped[0]?.state).toEqual(state);
     });
 });
 

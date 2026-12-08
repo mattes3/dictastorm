@@ -407,6 +407,7 @@ export function webApp({ models, rooms }: WebDeps) {
                 case "outOfCredit":
                 case "claudeBusy":
                 case "statement":
+                case "versionConflict":
                     return answerFromRoomDialog(c, id, { refused: { what: "apiKey", problem: set.error.kind } });
                 default:
                     return set.error satisfies never;

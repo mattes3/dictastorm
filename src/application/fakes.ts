@@ -106,6 +106,12 @@ export function fakeDatabase() {
                     .sort((a, b) => b.takenOffAt!.getTime() - a.takenOffAt!.getTime() || b.model - a.model)
                     .map((m) => ({ number: m.model, title: m.state.model.title, takenOffAt: m.takenOffAt! })),
             ).toAsyncResult(),
+        stoppedInRoom: (room) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "failed"))
+                    .sort((a, b) => a.model - b.model),
+            ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));
             return found(m && { wall: m.wall, position: m.position, takenOffAt: m.takenOffAt });
@@ -218,15 +224,18 @@ export function fakeDatabase() {
             find: (room) => found(d.apiKeys.get(room)?.key),
             async set(room, { key, hint }, at) {
                 d.apiKeys.set(room, { key, lastUsedAt: at });
-                setRoom(room, { apiKeyHint: hint, apiKeyDeletedAt: null });
+                setRoom(room, { apiKeyHint: hint, apiKeyDeletedAt: null, apiKeyRefused: false });
             },
             async remove(room) {
                 d.apiKeys.delete(room);
-                setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: null });
+                setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: null, apiKeyRefused: false });
             },
             async markUsed(room, at) {
                 const stored = d.apiKeys.get(room);
                 if (stored) d.apiKeys.set(room, { ...stored, lastUsedAt: at });
+            },
+            async markRefused(room, key) {
+                if (d.apiKeys.get(room)?.key === key) setRoom(room, { apiKeyRefused: true });
             },
             async deleteUnused(unusedSince, at) {
                 const unused = [...d.apiKeys.entries()]
@@ -234,7 +243,7 @@ export function fakeDatabase() {
                     .map(([room]) => room);
                 for (const room of unused) {
                     d.apiKeys.delete(room);
-                    setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: at });
+                    setRoom(room, { apiKeyHint: null, apiKeyDeletedAt: at, apiKeyRefused: false });
                 }
                 return unused;
             },

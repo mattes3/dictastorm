@@ -60,6 +60,8 @@ export interface ModelRepository {
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
+    /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
+    stoppedInRoom(room: string): AsyncResult<StoredModel[], never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
     saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
@@ -123,6 +125,11 @@ export interface ApiKeyRepository {
     remove(room: string): Promise<void>;
     /** Notes a request to Claude made with the Room's key at `at`. */
     markUsed(room: string, at: Date): Promise<void>;
+    /**
+     * Notes on the Room that Claude refused `key`, if it is still the Room's key: a Modeler may
+     * have set another meanwhile. Setting or removing a key forgets it.
+     */
+    markRefused(room: string, key: string): Promise<void>;
     /**
      * Deletes every key last used before `unusedSince`, forgets its hint, and records `at` as when
      * it was deleted. Gives the Rooms whose key it deleted.

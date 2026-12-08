@@ -195,15 +195,47 @@ describe("processing a Model", () => {
     });
 
     test("fails a Statement Claude could not handle, and stops there", async () => {
-        const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy", message: "Claude is busy" })]);
+        const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy", message: "Claude 529 overloaded_error" })]);
         const { db, models } = await setUp({ proposer });
         await models.dictate(REF, "a", "Ann");
         await models.dictate(REF, "b", "Ann");
         await models.processModel(REF);
-        expect(state(db).statements.map((s) => [s.status, s.error])).toEqual([
-            ["failed", "Claude is busy"],
-            ["pending", null],
+        expect(state(db).statements.map((s) => [s.status, s.failure, s.error])).toEqual([
+            ["failed", "claudeBusy", "Claude is busy. Try again in a minute."],
+            ["pending", null, null],
         ]);
+    });
+
+    test("fails a Statement whose API Key Claude refused, naming the key by its hint, and marks the key refused", async () => {
+        const { proposer } = fakeChangeProposer([Err({ kind: "apiKeyRefused", message: "Claude 401" })]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]).toMatchObject({
+            failure: "apiKeyRefused",
+            error: "Claude refused the API Key sk-ant-api03-Roo…mKey. Paste a new one, and this Model goes on by itself.",
+        });
+        expect(db.room(ROOM)?.apiKeyRefused).toBe(true);
+    });
+
+    test("fails a Statement whose organization can't pay, saying whether it resumes on the 1st", async () => {
+        const { proposer } = fakeChangeProposer([
+            Err({ kind: "outOfCredit", message: "Claude 429", tierSpendCap: true }),
+        ]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]?.failure).toBe("outOfCredit");
+        expect(state(db).statements[0]?.error).toEndWith("Without a change, it resumes on the 1st of the month.");
+        expect(db.room(ROOM)?.apiKeyRefused).toBe(false);
+    });
+
+    test("a Statement's own failure gives its reason", async () => {
+        const { proposer } = fakeChangeProposer([Err({ kind: "statement", message: "Claude's answer was cut off" })]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]).toMatchObject({ failure: "statement", error: "Claude's answer was cut off" });
     });
 
     test("asks once more with the error when the changes break a rule, and uses the second answer", async () => {
@@ -245,9 +277,23 @@ describe("processing a Model", () => {
         await models.processModel(REF);
         expect(state(db).statements[0]).toMatchObject({
             status: "failed",
+            failure: "noApiKey",
             error: "This Room has no API Key. Paste one, and this Model goes on by itself.",
         });
         expect(calls).toEqual([]);
+    });
+
+    test("after the API Key went unused for 30 days, fails the Statement saying when it was deleted", async () => {
+        const { db, models, rooms } = await setUp();
+        await rooms.deleteUnusedApiKeys(new Date(Date.UTC(2027, 0, 20)));
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]).toMatchObject({
+            failure: "noApiKey",
+            error:
+                "This Room's API Key went unused for 30 days and was deleted on January 20, 2027. " +
+                "Paste one again, and this Model goes on by itself.",
+        });
     });
 
     test("uses the API Key set when the Statement is processed, not when it was dictated", async () => {

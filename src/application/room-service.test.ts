@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Err, None, Ok } from "ts-results-es";
+import type { Failure } from "../domain/failure";
 import { applyChanges, emptyModel } from "../domain/model";
-import { emptyState, fail, startProcessing, submit } from "../domain/state";
+import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
 import { roomService } from "./room-service";
@@ -118,6 +119,7 @@ describe("finding a Wall", () => {
                 nextModel: 1,
                 apiKeyHint: null,
                 apiKeyDeletedAt: null,
+                apiKeyRefused: false,
             },
             wall: { number: 1, name: "default", position: 1, order: "alphabetic" },
         });
@@ -455,6 +457,87 @@ describe("setting the API Key", () => {
         expect((await rooms.setApiKey(ROOM_ID, KEY)).unwrapErr()).toEqual({ kind: "notFound" });
         expect(proposer.checked).toEqual([]);
     });
+
+    test("forgets that Claude refused the old key", async () => {
+        const { db, rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        await rooms.setApiKey(ROOM_ID, KEY);
+        await db.transactions.run(({ apiKeys }) =>
+            Ok(null)
+                .toAsyncResult()
+                .map(() => apiKeys.markRefused(ROOM_ID, KEY)),
+        );
+        expect(db.room(ROOM_ID)?.apiKeyRefused).toBe(true);
+        expect((await rooms.setApiKey(ROOM_ID, OTHER_KEY)).unwrap().apiKeyRefused).toBe(false);
+        expect(db.room(ROOM_ID)?.apiKeyRefused).toBe(false);
+    });
+
+    describe("lets every Model of the Room that failed on its key go on by itself", () => {
+        /** Model `number` with Statements "a" and "b", "a" failed with `failure`. */
+        const failedOn = (failure: Failure) => (s: State) => {
+            const queued = submit(submit(s, { id: "a", text: "a", modeler: "Ann" }), {
+                id: "b",
+                text: "b",
+                modeler: "Ann",
+            });
+            return fail(startProcessing(queued, "a"), "a", failure);
+        };
+        const statuses = (db: ReturnType<typeof fakeDatabase>, model: number) =>
+            db.model({ room: ROOM_ID, model })!.state.statements.map((s) => s.status);
+
+        test("on a Wall or taken off, firing statementRetried for each; a Model that failed otherwise stays stopped", async () => {
+            const { db, rooms } = setUp();
+            await rooms.create("Pizza Shop");
+            for (let i = 0; i < 5; i++) await rooms.newModel(WALL);
+            await rooms.takeOff({ room: ROOM_ID, model: 3 });
+            db.writeBehindTheBack({ room: ROOM_ID, model: 1 }, failedOn({ kind: "noApiKey", deletedAt: null }));
+            db.writeBehindTheBack({ room: ROOM_ID, model: 2 }, failedOn({ kind: "apiKeyRefused", hint: "x" }));
+            db.writeBehindTheBack({ room: ROOM_ID, model: 3 }, failedOn({ kind: "outOfCredit", tierSpendCap: true }));
+            db.writeBehindTheBack({ room: ROOM_ID, model: 4 }, failedOn({ kind: "claudeBusy" }));
+            db.writeBehindTheBack({ room: ROOM_ID, model: 5 }, failedOn({ kind: "statement", reason: "no" }));
+
+            await rooms.setApiKey(ROOM_ID, KEY);
+
+            expect([1, 2, 3, 4, 5].map((m) => statuses(db, m))).toEqual([
+                ["pending", "pending"],
+                ["pending", "pending"],
+                ["pending", "pending"],
+                ["failed", "pending"],
+                ["failed", "pending"],
+            ]);
+            expect(db.fired).toEqual(
+                [1, 2, 3].map((model) => ({ name: "fireStatementRetried", ref: { room: ROOM_ID, model } })),
+            );
+        });
+
+        test("not when Claude refuses the new key", async () => {
+            const { db, rooms, proposer } = setUp();
+            await rooms.create("Pizza Shop");
+            await rooms.newModel(WALL);
+            db.writeBehindTheBack({ room: ROOM_ID, model: 1 }, failedOn({ kind: "noApiKey", deletedAt: null }));
+            proposer.answerChecks(Err(REFUSED));
+            await rooms.setApiKey(ROOM_ID, KEY);
+            expect(statuses(db, 1)).toEqual(["failed", "pending"]);
+            expect(db.fired).toEqual([]);
+        });
+
+        test("when another write to a Model came first, reads it again and still retries it", async () => {
+            const { db, rooms } = setUp();
+            await rooms.create("Pizza Shop");
+            await rooms.newModel(WALL);
+            const ref = { room: ROOM_ID, model: 1 };
+            db.writeBehindTheBack(ref, failedOn({ kind: "noApiKey", deletedAt: null }));
+            let once = true;
+            db.beforeEachSave(() => {
+                if (!once) return;
+                once = false;
+                db.writeBehindTheBack(ref, (s) => submit(s, { id: "c", text: "c", modeler: "Bea" }));
+            });
+            await rooms.setApiKey(ROOM_ID, KEY);
+            expect(statuses(db, 1)).toEqual(["pending", "pending", "pending"]);
+            expect(db.apiKey(ROOM_ID)?.key).toBe(KEY);
+        });
+    });
 });
 
 describe("removing the API Key", () => {
@@ -505,6 +588,7 @@ describe("deleting API Keys unused for 30 days", () => {
         expect((await rooms.read(ROOM_ID)).unwrap()).toMatchObject({
             apiKeyHint: "sk-ant-api03-Zz9…k0Ok",
             apiKeyDeletedAt: null,
+            apiKeyRefused: false,
         });
     });
 });

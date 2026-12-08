@@ -25,8 +25,11 @@ export const WALL_NAME_PROBLEM: Record<WallNameError["reason"], string> = {
     taken: "This Room has a Wall of that name already.",
 };
 
-/** Why a pasted API Key was refused: it was empty, or Claude did not take it. */
-export type ApiKeyProblem = ApiKeyError["reason"] | ProposeErrorKind;
+/**
+ * Why a pasted API Key was not kept: it was empty, Claude did not take it, or Models of the Room
+ * kept changing while it was set.
+ */
+export type ApiKeyProblem = ApiKeyError["reason"] | ProposeErrorKind | "versionConflict";
 
 export const API_KEY_PROBLEM: Record<ApiKeyProblem, string> = {
     empty: "Paste an API Key.",
@@ -36,6 +39,7 @@ export const API_KEY_PROBLEM: Record<ApiKeyProblem, string> = {
     claudeBusy:
         "Claude can't be reached right now, so the API Key was not checked. The old one stays. Try again in a moment.",
     statement: "Claude could not check this API Key. The old one stays.",
+    versionConflict: "Someone changed a Model of this Room at the same moment. The old API Key stays. Try again.",
 };
 
 /**
@@ -73,30 +77,52 @@ export const RoomButton = ({ room, children }: { room: Room; children?: unknown 
 export const API_KEY_FIELD = "room-dialog-api-key";
 
 /**
- * The Room's name, which opens the Room dialog. Without an API Key a red badge beside it says so,
- * and opens the dialog at the API Key section.
+ * A button that opens the Room dialog at the API Key section, with the cursor in its paste field:
+ * the badge, and "Paste one" in a key failure's message (#32).
  */
-export const RoomName = ({ room }: { room: Room }) => (
-    <>
-        <RoomButton room={room} />
-        {room.apiKeyHint === null && (
-            <>
-                {" "}
-                <button
-                    type="button"
-                    class="no-api-key"
-                    data-open-room
-                    data-open-api-key
-                    hx-get={roomDialogUrl(room.id)}
-                    hx-target="#room-dialog-body"
-                    hx-swap="outerHTML"
-                >
-                    No API Key
-                </button>
-            </>
-        )}
-    </>
+export const OpensApiKey = ({
+    room,
+    class: className,
+    children,
+}: {
+    room: string;
+    class: string;
+    children: unknown;
+}) => (
+    <button
+        type="button"
+        class={className}
+        data-open-room
+        data-open-api-key
+        hx-get={roomDialogUrl(room)}
+        hx-target="#room-dialog-body"
+        hx-swap="outerHTML"
+    >
+        {children}
+    </button>
 );
+
+/**
+ * The Room's name, which opens the Room dialog. Without an API Key, or with one Claude refused, a
+ * red badge beside it says so, and opens the dialog at the API Key section.
+ */
+export const RoomName = ({ room }: { room: Room }) => {
+    const badge =
+        room.apiKeyHint === null ? "No API Key" : room.apiKeyRefused ? `API Key ${room.apiKeyHint} refused` : null;
+    return (
+        <>
+            <RoomButton room={room} />
+            {badge && (
+                <>
+                    {" "}
+                    <OpensApiKey room={room.id} class="no-api-key">
+                        {badge}
+                    </OpensApiKey>
+                </>
+            )}
+        </>
+    );
+};
 
 /** The dialog, closed. The Close button stays while requests swap the body. */
 export const RoomDialog = (props: RoomDialogProps) => (
