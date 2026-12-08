@@ -10,3 +10,9 @@ export const modelsOnWallUrl = (ref: WallRef) => `${wallUrl(ref)}/models`;
 
 /** A Model's page; its requests, Views and Download hang below it. */
 export const modelUrl = (ref: ModelRef) => `/rooms/${ref.room}/models/${ref.model}`;
+
+/** Takes a Model off its Wall. */
+export const takeOffUrl = (ref: ModelRef) => `${modelUrl(ref)}/take-off`;
+
+/** Hangs a Model taken off back on its Wall. */
+export const hangBackUrl = (ref: ModelRef) => `${modelUrl(ref)}/hang-back`;
