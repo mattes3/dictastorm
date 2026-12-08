@@ -1,12 +1,13 @@
-// The ChangeProposer: asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001).
-// Claude returns a change list and a one-line summary, never PlantUML. A client is built per
-// call, with the API Key it is given. Every failure comes back as an `Err` with its kind; HTTP
-// status codes never leave this file (ADR 0010).
+// The ChangeProposer: asks Claude for the changes a Statement implies (SPEC §5.3–5.5, ADR 0001),
+// and checks a pasted API Key. Claude returns a change list and a one-line summary, never
+// PlantUML. A client is built per call, with the Room's API Key: the SDK would otherwise read the
+// host's `ANTHROPIC_API_KEY` (ADR 0004). Every failure comes back as an `Err` with its kind; HTTP
+// status codes never leave this file (ADR 0010). Every failed call is logged here, once.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, type Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
-import type { ChangeProposer, Proposal, ProposeError, ProposeErrorKind, ProposeInput } from "../../application/ports";
+import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
 import { ELEMENT_KINDS } from "../../domain/model";
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -155,35 +156,107 @@ In the current Model, a Command's field "handledBy" is its Command → System or
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
-export function claudeChangeProposer(): ChangeProposer {
-    return { propose: (apiKey, input) => new AsyncResult<Proposal, ProposeError>(propose(apiKey, input)) };
+export interface ClaudeOptions {
+    /** Stands in for Claude's HTTP API in tests. */
+    fetch?: typeof globalThis.fetch;
+    /** How long to wait for Claude, in milliseconds; 2 minutes unless a test says otherwise. */
+    timeout?: number;
+    /** How often the SDK retries; its own 2, unless a test says otherwise. */
+    maxRetries?: number;
 }
 
-const failed = (kind: ProposeErrorKind, message: string): Result<never, ProposeError> => Err({ kind, message });
+export function claudeChangeProposer({ fetch, timeout = 120_000, maxRetries }: ClaudeOptions = {}): ChangeProposer {
+    /** A client for one call, with the Room's API Key given explicitly, never one from the host's environment. */
+    const clientFor = (apiKey: string) => new Anthropic({ apiKey, timeout, maxRetries, fetch });
+    return {
+        propose: (apiKey, input) => propose(clientFor(apiKey), input),
+        checkApiKey: (apiKey) => checkApiKey(clientFor(apiKey)),
+    };
+}
 
-/** Sorts a failed call by what the Modeler or the Room can do about it. */
+/**
+ * Checks the API Key by counting the tokens of a word on the model Dictastorm uses. Counting
+ * tokens costs nothing, and it fails as a request with the key would: a key Claude does not take,
+ * or one that may not use the model, is refused.
+ */
+function checkApiKey(client: Anthropic): AsyncResult<void, ProposeError> {
+    return new AsyncResult(
+        client.messages
+            .countTokens(
+                { model: MODEL, messages: [{ role: "user", content: "Hello" }] },
+                // A Modeler waits for the answer in the Room dialog: a short timeout, one retry.
+                { timeout: 15_000, maxRetries: 1 },
+            )
+            .then(() => Ok.EMPTY, failure),
+    );
+}
+
+/** A failed call, logged with Claude's own words: the one place a failure is logged. */
+function failed(error: ProposeError, words: string): Result<never, ProposeError> {
+    console.error(`Asking Claude failed (${error.kind}): ${words}`);
+    return Err(error);
+}
+
+/** The Statement's own failure; its reason is also what the log says. */
+const statementFailed = (reason: string) => failed({ kind: "statement", reason }, reason);
+
+/** The `error_code`s of a 429 that says the organization may not spend more, not that Claude is busy. */
+const SPEND_LIMIT_CODES = new Set([
+    "enforced_spend_limit_reached",
+    "contract_spend_limit_reached",
+    "linked_organization_spend_limit_reached",
+]);
+
+/**
+ * The words of a 400 that says the organization can't pay: its credit balance is empty, or it
+ * reached the spend limit it set itself. Neither has an `error_code` of its own, so only the
+ * message tells them apart; it is matched loosely, because its wording may change. The docs quote
+ * "Your credit balance is too low to access the Anthropic API" and "You have reached your
+ * specified API usage limits".
+ */
+const CANNOT_PAY = /credit balance|usage limit|spend limit/i;
+
+/**
+ * Sorts a failed call by what the Modeler or the Room can do about it: by status, then `error.type`
+ * and `error_code`, and only as a last resort by the message text (#31). Claude's own words go
+ * to the server log only. A thrown error that is not Claude's throws on (ADR 0010).
+ */
 function failure(e: unknown): Result<never, ProposeError> {
-    if (e instanceof Anthropic.AuthenticationError) return failed("apiKeyRefused", "Claude: the API Key was refused");
-    if (e instanceof Anthropic.PermissionDeniedError) return failed("apiKeyRefused", `Claude: ${e.message}`);
-    if (
-        e instanceof Anthropic.PaymentRequiredError ||
-        (e instanceof Anthropic.APIError && e.type === "billing_error")
-    ) {
-        return failed("outOfCredit", "Claude: the API Key is out of credit");
+    if (e instanceof Anthropic.APIConnectionError) {
+        const what = e instanceof Anthropic.APIConnectionTimeoutError ? "timed out" : "cannot be reached";
+        return failed({ kind: "claudeBusy" }, `Claude ${what}: ${e.message}`);
     }
-    if (e instanceof Anthropic.RateLimitError) return failed("claudeBusy", "Claude: rate limited, try again later");
-    if (e instanceof Anthropic.APIConnectionTimeoutError) return failed("claudeBusy", "Claude: timeout");
-    if (e instanceof Anthropic.APIConnectionError) return failed("claudeBusy", "Claude: cannot be reached");
-    if (e instanceof Anthropic.InternalServerError)
-        return failed("claudeBusy", `Claude: ${e.status ?? "error"} ${e.message}`);
-    if (e instanceof Anthropic.APIError) return failed("statement", `Claude: ${e.status ?? "error"} ${e.message}`);
-    throw e;
+    if (!(e instanceof Anthropic.APIError)) throw e;
+    const words = `Claude ${e.status} ${e.type ?? "error"}: ${e.error ? errorMessage(e.error) : e.message}`;
+    const outOfCredit = (tierSpendCap: boolean) => failed({ kind: "outOfCredit", tierSpendCap }, words);
+    switch (true) {
+        case e.status === 401:
+        case e.status === 403 && e.type === "permission_error":
+            return failed({ kind: "apiKeyRefused" }, words);
+        case e.status === 402:
+        case e.type === "billing_error":
+            return outOfCredit(false);
+        case e.status === 429 && e.errorCode !== null && SPEND_LIMIT_CODES.has(e.errorCode):
+            return outOfCredit(e.errorCode === "enforced_spend_limit_reached");
+        case e.status === 400 && CANNOT_PAY.test(words):
+            return outOfCredit(false);
+        case e.status === 408:
+        case e.status === 429:
+        case (e.status ?? 0) >= 500:
+            return failed({ kind: "claudeBusy" }, words);
+        default:
+            return failed({ kind: "statement", reason: `Claude could not take this Statement (${e.status}).` }, words);
+    }
 }
 
-/** One call to Claude; `failed` and `failure` sort what goes wrong into a `ProposeError`. */
-async function propose(apiKey: string, input: ProposeInput) {
-    if (!apiKey) return failed("noApiKey", "Claude: no API Key");
-    const client = new Anthropic({ apiKey, timeout: 120_000 });
+/** Claude's own message in an error's body, if it has one. */
+function errorMessage(body: object): string {
+    const inner = (body as { error?: { message?: unknown } }).error?.message;
+    return typeof inner === "string" ? inner : JSON.stringify(body);
+}
+
+/** One call to Claude; `failure` and `answerOf` sort what goes wrong into a `ProposeError`. */
+function propose(client: Anthropic, input: ProposeInput): AsyncResult<Proposal, ProposeError> {
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
     if (input.earlierStatements.length > 0) {
         content.push({
@@ -203,37 +276,39 @@ async function propose(apiKey: string, input: ProposeInput) {
         });
     }
 
-    let response: Anthropic.Beta.BetaMessage;
-    try {
-        response = await client.beta.messages.create({
-            model: MODEL,
-            max_tokens: 16000,
-            betas: ["server-side-fallback-2026-07-01"],
-            fallbacks: "default",
-            output_config: { effort: "low", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
-            system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
-            messages: [{ role: "user", content }],
-        });
-    } catch (e) {
-        return failure(e);
-    }
+    return new AsyncResult(
+        client.beta.messages
+            .create({
+                model: MODEL,
+                max_tokens: 16000,
+                betas: ["server-side-fallback-2026-07-01"],
+                fallbacks: "default",
+                output_config: { effort: "low", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
+                system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
+                messages: [{ role: "user", content }],
+            })
+            .then(answerOf, failure),
+    );
+}
 
+/** The Proposal in Claude's answer, or why there is none. */
+function answerOf(response: Anthropic.Beta.BetaMessage): Result<Proposal, ProposeError> {
     if (response.stop_reason === "refusal") {
         const category = response.stop_details?.category;
-        return failed("statement", `Claude declined this Statement${category ? ` (${category})` : ""}`);
+        return statementFailed(`Claude declined this Statement${category ? ` (${category})` : ""}`);
     }
-    if (response.stop_reason === "max_tokens") return failed("statement", "Claude's answer was cut off");
+    if (response.stop_reason === "max_tokens") return statementFailed("Claude's answer was cut off");
 
     const text = response.content.findLast((b) => b.type === "text");
-    if (text?.type !== "text") return failed("statement", "Claude returned no answer");
+    if (text?.type !== "text") return statementFailed("Claude returned no answer");
     let parsed: Proposal;
     try {
         parsed = JSON.parse(text.text);
     } catch {
-        return failed("statement", "Claude returned invalid JSON");
+        return statementFailed("Claude returned invalid JSON");
     }
     if (!parsed || typeof parsed.summary !== "string" || !Array.isArray(parsed.changes)) {
-        return failed("statement", "Claude's answer has the wrong shape");
+        return statementFailed("Claude's answer has the wrong shape");
     }
     console.log(
         `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +

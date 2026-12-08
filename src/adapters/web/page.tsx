@@ -4,11 +4,23 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
+import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
-import { canUndo, changedElements, firstFailed, hasWork, type State, type Statement } from "../../domain/state";
+import type { Room, Wall } from "../../domain/room";
+import {
+    canUndo,
+    changedElements,
+    firstFailed,
+    hasWork,
+    MODELER_NAME_MAX,
+    type ModelerNameError,
+    type State,
+    type Statement,
+} from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 
 export type { View } from "../../domain/views";
 
@@ -19,10 +31,10 @@ export interface At {
     newModel: string;
 }
 
-/** Where the Model hangs, for the line above the field: its Wall's URL and name, and the Room's name. */
+/** Where the Model hangs, for the line above the field: its Wall's URL and name, and its Room. */
 export interface Where {
     wall: { url: string; name: string };
-    roomName: string;
+    room: Room;
 }
 
 /** What the page and the main area are drawn from: the Model at `version`, and the open View's drawing. */
@@ -62,8 +74,22 @@ export function diagramHint(model: Model, view: View): string | null {
  */
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
-/** The whole page. */
-export const Page = ({ base, newModel, wall, roomName, state, version, view, drawing }: Props & Where) => (
+/**
+ * The whole page, with the Room dialog, which lists the Room's Walls; `modeler` is the name this
+ * browser dictates as, if it has given one.
+ */
+export const Page = ({
+    base,
+    newModel,
+    wall,
+    room,
+    walls,
+    state,
+    version,
+    view,
+    drawing,
+    modeler,
+}: Props & Where & { walls: Wall[]; modeler: Option<string> }) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -72,28 +98,15 @@ export const Page = ({ base, newModel, wall, roomName, state, version, view, dra
                 <title>Dictastorm</title>
                 <script src="/htmx.min.js"></script>
                 <script src="/page.js" defer></script>
-                <style>{raw(STYLE)}</style>
+                <script src="/room.js" defer></script>
+                <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
             </head>
             <body>
                 <header>
-                    <p id="where">
-                        <a href={wall.url}>← {wall.name}</a> in <span class="room-name">{roomName}</span>
-                    </p>
-                    <form
-                        hx-post={`${base}/statements`}
-                        hx-target="#statements"
-                        hx-swap="outerHTML"
-                        {...CLEAR_AFTER_SENDING}
-                    >
-                        <input
-                            id="statement"
-                            name="text"
-                            autocomplete="off"
-                            autofocus
-                            placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
-                        />
-                    </form>
-                    <StatusLine base={base} state={state} />
+                    <WhereLine wall={wall} room={room} />
+                    <RoomDialog room={room} walls={walls} />
+                    <Dictation base={base} modeler={modeler} />
+                    <StatusLine base={base} room={room.id} state={state} />
                     <Toolbar base={base} newModel={newModel} state={state} view={view} />
                     <KeyPopover />
                     <Palette />
@@ -102,6 +115,16 @@ export const Page = ({ base, newModel, wall, roomName, state, version, view, dra
             </body>
         </html>
     </>
+);
+
+/**
+ * The line above the field: `← <Wall>`, a link back to the Model's Wall, then "in", then the
+ * Room's name, which opens the Room dialog. Polling brings it again, after a rename.
+ */
+const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
+    <p id="where" hx-swap-oob={oob ? "true" : undefined}>
+        <a href={wall.url}>← {wall.name}</a> in <RoomName room={room} />
+    </p>
 );
 
 /**
@@ -132,6 +155,79 @@ export const Main = ({
     </>
 );
 
+/**
+ * The field a Statement is dictated into and, once this browser has given a name, “you are:
+ * <name> ✎”, which changes it. Without a name the field still takes the Statement; the web
+ * adapter then asks for the name in its place (#19).
+ */
+export const Dictation = ({ base, modeler, oob = false }: { base: string; modeler: Option<string>; oob?: boolean }) => (
+    <div id="dictation" hx-swap-oob={oob ? "true" : undefined}>
+        <form hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
+            <input
+                id="statement"
+                name="text"
+                autocomplete="off"
+                autofocus
+                placeholder="Dictate a Statement and press Enter, e.g. “the customer books a ticket”"
+            />
+        </form>
+        {modeler.isSome() && (
+            <span class="you-are">
+                you are: <span class="modeler">{modeler.value}</span>
+                <button
+                    type="button"
+                    hx-get={`${base}/modeler`}
+                    hx-target="#dictation"
+                    hx-swap="outerHTML"
+                    aria-label="Change your name"
+                    title="Change your name"
+                >
+                    ✎
+                </button>
+            </span>
+        )}
+    </div>
+);
+
+const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
+    empty: "Give yourself a name.",
+    tooLong: `A name has at most ${MODELER_NAME_MAX} characters.`,
+};
+
+/**
+ * The field asking for the Modeler's name, in place of the field for Statements: before the first
+ * Statement, which it keeps and sends along, or to change the name, which it offers to edit. The
+ * name comes back as the answer's cookie, together with the Statements.
+ */
+export const NameField = ({
+    base,
+    text,
+    name,
+    reason,
+}: {
+    base: string;
+    text: string;
+    name: string;
+    reason: ModelerNameError["reason"] | null;
+}) => (
+    <form id="dictation" class="asking-name" hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML">
+        <label for="modeler">
+            {text ? "What's your name? The others see it next to your Statements." : "Change your name"}
+        </label>
+        <input
+            id="modeler"
+            name="modeler"
+            value={name}
+            maxlength={MODELER_NAME_MAX}
+            autocomplete="nickname"
+            autofocus
+            placeholder="Your name, then Enter"
+        />
+        <input type="hidden" name="text" value={text} />
+        {reason && <p class="error">{NAME_REFUSED[reason]}</p>}
+    </form>
+);
+
 /** The request a fragment answers: a submitted Statement, polling, Retry, Remove or Undo. */
 export type Answered = "statement" | "polling" | "retry" | "remove" | "undo";
 
@@ -144,22 +240,25 @@ const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"])
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the status line, the button bar and, only if the page shows another diagram than `sentKey`,
+ * the line above the field, the status line, the button bar and, only if the page shows another diagram than `sentKey`,
  * the diagram. The diagram area itself stays, and with it its scroll position.
  */
 export const Fragment = ({
     base,
     newModel,
+    wall,
+    room,
     state,
     version,
     view,
     sentKey,
     drawing,
     answers,
-}: Props & { sentKey: string | null; answers: Answered }) => (
+}: Props & Where & { sentKey: string | null; answers: Answered }) => (
     <>
         <Statements base={base} state={state} />
-        <StatusLine base={base} state={state} oob />
+        <WhereLine wall={wall} room={room} oob />
+        <StatusLine base={base} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
         <Tabs base={base} state={state} view={view} oob />
         {diagramKey(state, view, drawing) !== sentKey && (
@@ -251,13 +350,13 @@ const Picture = ({
 /**
  * The Statements, oldest first. They poll every second while one is queued or being processed,
  * otherwise every 5 s while the page is visible, so that each Modeler sees what the others
- * dictate, and the diagram once it is drawn.
+ * dictate, and the diagram once it is drawn; and at once after a change in the Room dialog.
  */
 const Statements = ({ base, state }: { base: string; state: State }) => (
     <ol
         id="statements"
         hx-get={`${base}/statements`}
-        hx-trigger={hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}
+        hx-trigger={`${hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}, roomChanged from:body`}
         hx-swap="outerHTML"
     >
         {state.statements.map((s) => (
@@ -284,40 +383,45 @@ const SidePanel = ({ base, state }: { base: string; state: State }) => (
  * error with Retry and Remove. A failed Statement blocks the queue, so the first failed one is
  * shown instead, with the number of Statements waiting behind it.
  */
-const StatusLine = ({ base, state, oob = false }: { base: string; state: State; oob?: boolean }) => (
+const StatusLine = ({
+    base,
+    room,
+    state,
+    oob = false,
+}: {
+    base: string;
+    room: string;
+    state: State;
+    oob?: boolean;
+}) => (
     <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "true" : undefined}>
-        <StatusText base={base} state={state} />
+        <StatusText base={base} room={room} state={state} />
     </output>
 );
 
 const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} ${what}`;
 
-const StatusText = ({ base, state }: { base: string; state: State }) => {
+const StatusText = ({ base, room, state }: { base: string; room: string; state: State }) => {
     const { statements } = state;
     const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
     switch (s.status) {
-        case "pending": {
+        // The queue is described by its newest Statement, whoever dictated it (#19): it is being
+        // processed while any Statement is, with those ahead of the newest counted.
+        case "pending":
+        case "processing": {
             const ahead = statements.slice(0, statements.indexOf(s)).filter((t) => t.status !== "done").length;
+            const processing = statements.some((t) => t.status === "processing");
             return (
                 <>
-                    <StatusIcon status="pending" />
+                    <StatusIcon status={processing ? "processing" : "pending"} />
                     <span>
-                        Queued: <q>{s.text}</q>
-                        {ahead > 0 && `, ${count(ahead, "ahead")}`}
+                        {s.modeler}'s Statement is {processing ? "being processed" : "queued"}: <q>{s.text}</q>
+                        {ahead > 0 && `, ${count(ahead, "ahead")} of it`}
                     </span>
                 </>
             );
         }
-        case "processing":
-            return (
-                <>
-                    <StatusIcon status="processing" />
-                    <span>
-                        Processing <q>{s.text}</q>
-                    </span>
-                </>
-            );
         case "done":
             return (
                 <>
@@ -331,7 +435,7 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
                 <>
                     <StatusIcon status="failed" />
                     <span class="error">
-                        <q>{s.text}</q> failed: {s.error}
+                        {s.modeler}'s Statement <q>{s.text}</q> failed: <FailureText room={room} statement={s} />
                         {waiting > 0 && `. ${count(waiting, "waiting")}`}
                     </span>
                     <StatementActions base={base} id={s.id} />
@@ -339,6 +443,32 @@ const StatusText = ({ base, state }: { base: string; state: State }) => {
             );
         }
     }
+};
+
+/**
+ * The words that become a link in the message of a failure a pasted API Key cures. They open the
+ * Room dialog at the API Key section, as the badge does (#32).
+ */
+const PASTE_LINK: Partial<Record<FailureKind, string>> = {
+    noApiKey: "Paste one",
+    apiKeyRefused: "Paste a new one",
+};
+
+/** A failed Statement's message, with the link its kind has, if it has one. */
+const FailureText = ({ room, statement }: { room: string; statement: Statement }) => {
+    const error = statement.error ?? "";
+    const link = statement.failure ? PASTE_LINK[statement.failure] : undefined;
+    const [before, ...after] = link ? error.split(link) : [error];
+    if (!link || after.length === 0) return <>{error}</>;
+    return (
+        <>
+            {before}
+            <OpensApiKey room={room} class="paste-api-key">
+                {link}
+            </OpensApiKey>
+            {after.join(link)}
+        </>
+    );
 };
 
 /** Retry and Remove for a failed Statement. */
@@ -603,6 +733,7 @@ const StatementItem = ({ base, statement: s }: { base: string; statement: Statem
         <li class={s.status} data-statement-id={s.id}>
             <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
+            <span class="modeler">{s.modeler}</span>
             {detail && <span class="detail">{detail}</span>}
             {s.status === "failed" && <StatementActions base={base} id={s.id} />}
         </li>
@@ -626,6 +757,16 @@ header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-
 #where { margin: 0 0 6px; font-size: .875rem; color: var(--muted); }
 #where a { color: var(--accent); text-decoration: none; }
 #where a:hover { text-decoration: underline; }
+#dictation { display: flex; align-items: center; gap: 12px; }
+#dictation form { flex: 1; min-width: 0; }
+.you-are { flex: none; font-size: .875rem; color: var(--muted); }
+.you-are .modeler { color: var(--text); }
+.you-are button { padding: 3px 6px; }
+form.asking-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+form.asking-name label { flex-basis: 100%; font-size: .875rem; }
+form.asking-name .error { margin: 0; font-size: .875rem; color: var(--danger); }
+#modeler { flex: 1; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 6px; }
+#modeler:focus { outline: none; box-shadow: var(--focus-ring); }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
@@ -658,6 +799,7 @@ form.new-model { display: contents; }
 #status-line .status { display: flex; color: var(--muted); }
 #status-line .muted { color: var(--muted); }
 #status-line .error, #status-line:has(.error) .status { color: var(--danger); }
+#status-line .paste-api-key { font: inherit; padding: 0; border: none; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 #status-line q { font-style: italic; }
 .actions { display: flex; gap: 6px; }
 .actions button { border-color: var(--line); }
@@ -690,6 +832,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #statements .status { display: flex; padding-top: 2px; color: var(--muted); }
 #statements .done .status { color: var(--accent); }
 #statements .failed .status, #statements .failed .detail { color: var(--danger); }
+#statements .modeler { grid-column: 2; font-size: .75rem; color: var(--muted); }
 #statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
 #statements .actions { grid-column: 2; }
 kbd { margin-left: 6px; font: inherit; font-size: .75rem; color: var(--muted); }

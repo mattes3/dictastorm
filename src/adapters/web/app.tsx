@@ -2,16 +2,31 @@
 // the markup comes from `page.tsx` and `wall.tsx`.
 
 import { type Context, Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import type { AsyncResult } from "ts-results-es";
+import { type AsyncResult, None, type Option, Some } from "ts-results-es";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
+import { type ModelerNameError, modelerName } from "../../domain/state";
 import type { View } from "../../domain/views";
-import { type Answered, type At, Fragment, Main, Page, pumlFile, viewOf as viewOfUrls, type Where } from "./page";
+import {
+    type Answered,
+    type At,
+    Dictation,
+    Fragment,
+    Main,
+    NameField,
+    Page,
+    pumlFile,
+    viewOf as viewOfUrls,
+    type Where,
+} from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
+import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
+import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
 import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
@@ -21,8 +36,25 @@ export interface WebDeps {
     rooms: RoomService;
 }
 
-/** Until the Modeler-names slice, every Statement is dictated by this Modeler. */
-const UNKNOWN_MODELER = "Unknown";
+/**
+ * The cookie that keeps the Modeler's name: one per browser, for every Room, kept as long as
+ * browsers allow (400 days). The server keeps no list of Modelers (#19).
+ */
+const MODELER_COOKIE = "modeler";
+const MODELER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
+
+/** The name this browser dictates as; a missing cookie, or one that is no valid name, is none. */
+const modelerOf = (c: Context): Option<string> => modelerName(getCookie(c, MODELER_COOKIE) ?? "").toOption();
+
+const keepModeler = (c: Context, name: string) =>
+    setCookie(c, MODELER_COOKIE, name, { path: "/", maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
+
+/** Asks for the Modeler's name in place of the field, keeping the Statement to send along. */
+const askForName = (c: Context<ModelEnv>, text: string, name: string, reason: ModelerNameError["reason"] | null) =>
+    c.html(<NameField base={c.var.at.base} text={text} name={name} reason={reason} />, reason ? 400 : 200, {
+        "HX-Retarget": "#dictation",
+        "HX-Reswap": "outerHTML",
+    });
 
 const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
@@ -53,11 +85,22 @@ function number(param: string | undefined): number | null {
 const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
     c.html(<span class="error">{text}</span>, status, { "HX-Retarget": "#status-line", "HX-Reswap": "innerHTML" });
 
+/**
+ * Tells the page that answered from the Room dialog that the Room changed, so that it polls at once.
+ * Fired on <body>, since the form that sent the request is swapped away with the dialog's body.
+ */
+const ROOM_CHANGED = { "HX-Trigger": JSON.stringify({ roomChanged: { target: "body" } }) };
+
 const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Current-URL") ?? null);
 
 type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Where } };
 
 type WallEnv = { Variables: { room: Room; wall: Wall } };
+
+type RoomEnv = { Variables: { id: string } };
+
+/** A name the Room dialog refused, for any of its names. */
+type NameRefused<R> = { kind: "invalidRoomName" | "invalidWallName"; reason: R };
 
 /** A View's SVG file name in its URL. */
 const SVG_FILES = new Map<string, View>([
@@ -66,6 +109,49 @@ const SVG_FILES = new Map<string, View>([
 ]);
 
 export function webApp({ models, rooms }: WebDeps) {
+    /**
+     * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
+     * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
+     */
+    async function answerFromRoomDialog(
+        c: Context,
+        id: string,
+        {
+            refused,
+            notKept,
+            changed = false,
+        }: { refused?: RefusedName; notKept?: ApiKeyNotKept; changed?: boolean } = {},
+    ) {
+        const found = await rooms.read(id);
+        if (found.isErr()) return notFoundFor(c, found.error);
+        const walls = (await rooms.walls(id)).unwrap();
+        return c.html(
+            <RoomDialogBody room={found.value} walls={walls} refused={refused} notKept={notKept} />,
+            refused || notKept ? 400 : 200,
+            changed ? ROOM_CHANGED : {},
+        );
+    }
+
+    /** Answers renaming the Room or a Wall from the Room dialog: its body, saying why if the name was refused. */
+    async function answerRenamed<R>(
+        c: Context,
+        id: string,
+        renamed: AsyncResult<unknown, NotFound | NameRefused<R>>,
+        refusedAs: (reason: R) => RefusedName,
+    ) {
+        const result = await renamed;
+        if (result.isOk()) return answerFromRoomDialog(c, id, { changed: true });
+        switch (result.error.kind) {
+            case "notFound":
+                return notFound(c);
+            case "invalidRoomName":
+            case "invalidWallName":
+                return answerFromRoomDialog(c, id, { refused: refusedAs(result.error.reason) });
+            default:
+                return result.error satisfies never;
+        }
+    }
+
     /**
      * What a Wall shows: the Room's Walls, the Models hanging on it in the Wall's order, and those
      * taken off. Pages never call PlantUML (ADR 0009).
@@ -99,29 +185,38 @@ export function webApp({ models, rooms }: WebDeps) {
 
     /**
      * The Statements and what goes with them, after the request has changed the Model. The
-     * diagram is sent only if the page shows another one.
+     * diagram is sent only if the page shows another one. A name just given brings the field
+     * back, saying who dictates.
      */
-    async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered) {
+    async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered, named: Option<string>) {
         const view = viewOf(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
         const drawing = await drawingOf(c.var.ref, view);
         return c.html(
-            <Fragment
-                {...c.var.at}
-                state={stored.state}
-                version={stored.version}
-                view={view}
-                sentKey={sentKey}
-                drawing={drawing}
-                answers={answers}
-            />,
+            <>
+                <Fragment
+                    {...c.var.at}
+                    state={stored.state}
+                    version={stored.version}
+                    view={view}
+                    sentKey={sentKey}
+                    drawing={drawing}
+                    answers={answers}
+                />
+                {named.isSome() && <Dictation base={c.var.at.base} modeler={named} oob />}
+            </>,
         );
     }
 
     /** Answers a change: the fragment, a 404, or the request to try again. */
-    async function changed(c: Context<ModelEnv>, change: AsyncResult<StoredModel, ModelError>, answers: Answered) {
+    async function changed(
+        c: Context<ModelEnv>,
+        change: AsyncResult<StoredModel, ModelError>,
+        answers: Answered,
+        named: Option<string> = None,
+    ) {
         const result = await change;
-        if (result.isOk()) return fragment(c, result.value, answers);
+        if (result.isOk()) return fragment(c, result.value, answers, named);
         switch (result.error.kind) {
             case "notFound":
                 return notFound(c);
@@ -151,15 +246,25 @@ export function webApp({ models, rooms }: WebDeps) {
                 base: modelUrl(ref),
                 newModel: modelsOnWallUrl(itsWall),
                 wall: { url: wallUrl(itsWall), name: wall.name },
-                roomName: found.value.room.name,
+                room: found.value.room,
             });
             await next();
         })
         .get("/", async (c) => {
             const view = viewOf(c);
             const { stored, at, ref } = c.var;
-            const drawing = await drawingOf(ref, view);
-            return c.html(<Page {...at} state={stored.state} version={stored.version} view={view} drawing={drawing} />);
+            const [drawing, walls] = await Promise.all([drawingOf(ref, view), rooms.walls(ref.room)]);
+            return c.html(
+                <Page
+                    {...at}
+                    walls={walls.unwrap()}
+                    state={stored.state}
+                    version={stored.version}
+                    view={view}
+                    drawing={drawing}
+                    modeler={modelerOf(c)}
+                />,
+            );
         })
         .get("/main", async (c) => {
             const view = viewOf(c);
@@ -188,12 +293,26 @@ export function webApp({ models, rooms }: WebDeps) {
                 "Cache-Control": current ? "private, max-age=31536000, immutable" : "no-cache",
             });
         })
-        .get("/statements", (c) => fragment(c, c.var.stored, "polling"))
+        .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
+        // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
+        // one first; the answer brings the name and the Statement, if there is one, together.
         .post("/statements", async (c) => {
-            const text = (await c.req.formData()).get("text");
-            if (typeof text !== "string") return fragment(c, c.var.stored, "statement");
-            return changed(c, models.dictate(c.var.ref, text, UNKNOWN_MODELER), "statement");
+            const form = await c.req.formData();
+            const text = textOf(form.get("text"));
+            const given = form.get("modeler");
+            if (typeof given === "string") {
+                const named = modelerName(given);
+                if (named.isErr()) return askForName(c, text, given, named.error.reason);
+                keepModeler(c, named.value);
+                return changed(c, models.dictate(c.var.ref, text, named.value), "statement", Some(named.value));
+            }
+            if (!text.trim()) return fragment(c, c.var.stored, "statement", None);
+            const modeler = modelerOf(c);
+            if (modeler.isNone()) return askForName(c, text, "", null);
+            return changed(c, models.dictate(c.var.ref, text, modeler.value), "statement");
         })
+        // ✎ by “you are: <name>”: the field asking for the name, to change it.
+        .get("/modeler", (c) => askForName(c, "", modelerOf(c).unwrapOr(""), null))
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
@@ -252,6 +371,16 @@ export function webApp({ models, rooms }: WebDeps) {
             if (!c.req.header("HX-Request")) return c.redirect(wallUrl(wallRefOf(c)), 303);
             return c.html(<WallUpdate {...(await shownOn(c.var.room, set.value))} />);
         })
+        // Renames the Wall from the Room dialog, and answers with the dialog's body.
+        .post("/name", async (c) => {
+            const name = textOf((await c.req.formData()).get("name"));
+            return answerRenamed(c, c.var.room.id, rooms.renameWall(wallRefOf(c), name), (reason) => ({
+                what: "wall",
+                wall: c.var.wall.number,
+                name,
+                reason,
+            }));
+        })
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {
             const created = await rooms.newModel(wallRefOf(c));
@@ -259,33 +388,82 @@ export function webApp({ models, rooms }: WebDeps) {
             return c.redirect(modelUrl(created.value), 303);
         });
 
-    const room = new Hono()
-        // A Room's link opens its first Wall, which every Room has.
-        .get("/", async (c) => {
+    const room = new Hono<RoomEnv>()
+        // One check for every route under a Room: an ID that cannot be a Room's gets the 404.
+        .use(async (c, next) => {
             const id = c.req.param("room") ?? "";
             if (!isRoomId(id)) return notFound(c);
+            c.set("id", id);
+            await next();
+        })
+        // The Room dialog's body, fetched fresh when the dialog opens.
+        .get("/dialog", (c) => answerFromRoomDialog(c, c.var.id))
+        // Renames the Room from the Room dialog, and answers with the dialog's body.
+        .post("/name", async (c) => {
+            const name = textOf((await c.req.formData()).get("name"));
+            return answerRenamed(c, c.var.id, rooms.rename(c.var.id, name), (reason) => ({
+                what: "room",
+                name,
+                reason,
+            }));
+        })
+        // Sets the Room's API Key from the Room dialog, once Claude has taken it, and answers with
+        // the dialog's body. Neither the answer nor a log line ever holds the key (ADR 0004).
+        .post("/api-key", async (c) => {
+            const { id } = c.var;
+            const set = await rooms.setApiKey(id, textOf((await c.req.formData()).get("apiKey")));
+            if (set.isOk()) return answerFromRoomDialog(c, id, { changed: true });
+            switch (set.error.kind) {
+                case "notFound":
+                    return notFoundFor(c, set.error);
+                case "invalidApiKey":
+                    return answerFromRoomDialog(c, id, { notKept: set.error.reason });
+                case "apiKeyRefused":
+                case "outOfCredit":
+                case "claudeBusy":
+                case "statement":
+                case "versionConflict":
+                    return answerFromRoomDialog(c, id, { notKept: set.error.kind });
+                default:
+                    return set.error satisfies never;
+            }
+        })
+        // Removes the Room's API Key from the Room dialog, and answers with the dialog's body.
+        .post("/api-key/remove", async (c) => {
+            const removed = await rooms.removeApiKey(c.var.id);
+            if (removed.isErr()) return notFoundFor(c, removed.error);
+            return answerFromRoomDialog(c, c.var.id, { changed: true });
+        })
+        // A Room's link opens its first Wall, which every Room has.
+        .get("/", async (c) => {
+            const { id } = c.var;
             const found = await rooms.read(id);
             if (found.isErr()) return notFoundFor(c, found.error);
             return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
         })
-        // Adds a Wall and opens it. A refused name shows the Wall it was asked on again, saying why.
+        // Adds a Wall. The + tab opens it, or shows the Wall it was asked on again with why a name
+        // was refused. The Room dialog stays open and answers with its body.
         .post("/walls", async (c) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
+            const { id } = c.var;
             const form = await c.req.formData();
             const name = textOf(form.get("name"));
             const added = await rooms.addWall(id, name);
-            if (added.isOk()) return c.redirect(wallUrl(added.value), 303);
+            const fromDialog = c.req.header("HX-Request") !== undefined;
+            if (added.isOk()) {
+                if (fromDialog) return answerFromRoomDialog(c, id, { changed: true });
+                return c.redirect(wallUrl(added.value), 303);
+            }
             switch (added.error.kind) {
                 case "notFound":
                     return notFoundFor(c, added.error);
                 case "invalidWallName": {
-                    const problem = added.error.reason;
+                    const reason = added.error.reason;
+                    if (fromDialog) return answerFromRoomDialog(c, id, { refused: { what: "newWall", name, reason } });
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
                     const shown = await shownOn(found.value.room, found.value.wall);
-                    return c.html(<WallPage {...shown} addWall={{ name, problem }} />, 400);
+                    return c.html(<WallPage {...shown} addWall={{ name, reason }} />, 400);
                 }
                 default:
                     return added.error satisfies never;
@@ -300,7 +478,7 @@ export function webApp({ models, rooms }: WebDeps) {
             if (created.isErr()) {
                 switch (created.error.kind) {
                     case "invalidRoomName":
-                        return c.html(<Landing name={name} problem={created.error.reason} />, 400);
+                        return c.html(<Landing name={name} reason={created.error.reason} />, 400);
                     default:
                         return created.error.kind satisfies never;
                 }
@@ -309,6 +487,7 @@ export function webApp({ models, rooms }: WebDeps) {
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/wall.js", (c) => c.body(WALL_SCRIPT, 200, { "Content-Type": "text/javascript" }))
+        .get("/room.js", (c) => c.body(ROOM_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)

@@ -1,14 +1,22 @@
 // The application's outbound ports (ADR 0007).
 
 import type { AsyncResult } from "ts-results-es";
+import type { Failure } from "../domain/failure";
 import type { Change, Model } from "../domain/model";
-import type { DrawingRepository, ModelRef, ModelRepository, RoomRepository } from "../domain/repositories";
+import type {
+    ApiKeyRepository,
+    DrawingRepository,
+    ModelRef,
+    ModelRepository,
+    RoomRepository,
+} from "../domain/repositories";
 
 /** The repositories and the EventBus, bound to one open transaction. */
 export interface InTransaction {
     models: ModelRepository;
     rooms: RoomRepository;
     drawings: DrawingRepository;
+    apiKeys: ApiKeyRepository;
     eventBus: EventBus;
 }
 
@@ -50,12 +58,17 @@ export interface ProposeInput {
     rejected?: { changes: unknown; error: string };
 }
 
-export type ProposeErrorKind = "noApiKey" | "apiKeyRefused" | "outOfCredit" | "claudeBusy" | "statement";
-
-export type ProposeError = { kind: ProposeErrorKind; message: string };
+/**
+ * Why a call to Claude failed, sorted by what the Modeler or the Room can do about it (#31): a
+ * Failure, less `noApiKey`, which only the Room knows of. A refused key carries no hint: the
+ * service names the key. Claude's own words go to the server log only.
+ */
+export type ProposeError = Exclude<Failure, { kind: "noApiKey" | "apiKeyRefused" }> | { kind: "apiKeyRefused" };
 
 export interface ChangeProposer {
     propose(apiKey: string, input: ProposeInput): AsyncResult<Proposal, ProposeError>;
+    /** Checks that Claude takes the API Key, through a request that costs nothing. */
+    checkApiKey(apiKey: string): AsyncResult<void, ProposeError>;
 }
 
 export type RenderError = { kind: "renderFailed"; message: string };

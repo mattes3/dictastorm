@@ -10,7 +10,21 @@ export interface Room {
     nextWall: number;
     /** The number the next new Model gets. */
     nextModel: number;
+    apiKey: RoomApiKey;
 }
+
+/** What a Room shows of its API Key: never the key itself (ADR 0004). */
+export interface RoomApiKey {
+    /** The key as the Claude Console shows it, or null when the Room has none. */
+    hint: string | null;
+    /** When the key was deleted after 30 days without use, until a Modeler pastes a new one. */
+    deletedAt: Date | null;
+    /** Whether Claude refused the key when a Statement used it, until a Modeler sets or removes one. */
+    refused: boolean;
+}
+
+/** A Room that never had an API Key, or whose key a Modeler removed. */
+export const NO_API_KEY: RoomApiKey = { hint: null, deletedAt: null, refused: false };
 
 export interface Wall {
     number: number;
@@ -58,10 +72,19 @@ const DEFAULT_WALL = "default";
 /** The number of a Room's first Wall, "default". Every Room has it. */
 export const FIRST_WALL = 1;
 
-/** A new Room: its first Wall, named "default", empty. New hangs the first Model on it. */
+/** The name of the Room that `state.json`, kept from before Rooms, is moved into. */
+export const FIRST_ROOM_EVER = "First Room Ever";
+
+/** A new Room, without an API Key: its first Wall, named "default", empty. New hangs the first Model on it. */
 export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
     return {
-        room: { id, name, nextWall: FIRST_WALL + 1, nextModel: 1 },
+        room: {
+            id,
+            name,
+            nextWall: FIRST_WALL + 1,
+            nextModel: 1,
+            apiKey: NO_API_KEY,
+        },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
     };
 }
@@ -76,6 +99,17 @@ export function wallName(raw: string, walls: Wall[]): Result<string, WallNameErr
     const lower = name.toLowerCase();
     if (walls.some((w) => w.name.toLowerCase() === lower)) return Err(WALL_NAME_TAKEN);
     return Ok(name);
+}
+
+/**
+ * The new name of a Wall, under the rules of `wallName`. Only the other Walls' names are taken:
+ * a Wall may keep its own name, or change only its case.
+ */
+export function wallRename(wall: Wall, raw: string, walls: Wall[]): Result<string, WallNameError> {
+    return wallName(
+        raw,
+        walls.filter((w) => w.number !== wall.number),
+    );
 }
 
 /** A new Wall: last among the Room's Walls, with its Models in alphabetic order. */
@@ -139,4 +173,34 @@ export function takeOff(hanging: Hanging, at: Date): Hanging {
 /** Hangs a Model back on its Wall, at its former position. */
 export function hangBack(hanging: Hanging): Hanging {
     return { ...hanging, takenOffAt: null };
+}
+
+export type ApiKeyError = { kind: "invalidApiKey"; reason: "empty" };
+
+/** The API Key as pasted, without the white space that copying from a page may bring along. */
+export function pastedApiKey(raw: string): Result<string, ApiKeyError> {
+    const key = raw.replace(/\s+/g, "");
+    return key ? Ok(key) : Err({ kind: "invalidApiKey", reason: "empty" });
+}
+
+/** How much of the key's start the hint shows: `sk-ant-api03-` and three more characters. */
+const HINT_START = 16;
+const HINT_END = 4;
+
+/**
+ * The API Key as the Claude Console shows it, e.g. `sk-ant-api03-R2D…igAA`, so that whoever pasted
+ * it can recognize it there. A key too short for that shows only its first four characters: the
+ * hint never shows the whole key.
+ */
+export function apiKeyHint(key: string): string {
+    if (key.length < HINT_START + HINT_END + 8) return `${key.slice(0, 4)}…`;
+    return `${key.slice(0, HINT_START)}…${key.slice(-HINT_END)}`;
+}
+
+/** An API Key unused for this many days is deleted (#24). Fixed, with no setting. */
+export const API_KEY_UNUSED_DAYS = 30;
+
+/** The time before which an API Key's last use makes it unused for 30 days, at `now`. */
+export function apiKeyUnusedSince(now: Date): Date {
+    return new Date(now.getTime() - API_KEY_UNUSED_DAYS * 24 * 60 * 60 * 1000);
 }

@@ -1,6 +1,8 @@
 // A Model with its Statements, their status and Undo snapshots (SPEC §5.6, §6). All functions
 // here are pure: IDs come in as arguments.
 
+import { Err, Ok, type Result } from "ts-results-es";
+import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
 import { type Element, emptyModel, type Model, sameLink } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
@@ -13,8 +15,10 @@ export interface Statement {
     status: StatementStatus;
     /** One-line summary from Claude, once processed. */
     summary: string | null;
-    /** Why processing failed. */
+    /** Why processing failed, as the status line says it. */
     error: string | null;
+    /** The kind of failure, while the Statement is failed: a new API Key retries a key failure. */
+    failure: FailureKind | null;
     /** The Model as it was before this Statement was applied, for Undo. */
     modelBefore: Model | null;
 }
@@ -22,6 +26,21 @@ export interface Statement {
 export interface State {
     model: Model;
     statements: Statement[];
+}
+
+export type ModelerNameError = { kind: "invalidModelerName"; reason: "empty" | "tooLong" };
+
+export const MODELER_NAME_MAX = 40;
+
+/**
+ * A Modeler's name as kept: trimmed, 1 to 40 characters (#19). It is a label, not an identity,
+ * so two Modelers may share a name.
+ */
+export function modelerName(raw: string): Result<string, ModelerNameError> {
+    const name = raw.trim();
+    if (!name) return Err({ kind: "invalidModelerName", reason: "empty" });
+    if (name.length > MODELER_NAME_MAX) return Err({ kind: "invalidModelerName", reason: "tooLong" });
+    return Ok(name);
 }
 
 export function emptyState(): State {
@@ -39,6 +58,7 @@ export function submit(state: State, dictated: { id: string; text: string; model
         status: "pending",
         summary: null,
         error: null,
+        failure: null,
         modelBefore: null,
     };
     return { ...state, statements: [...state.statements, statement] };
@@ -56,22 +76,32 @@ export function firstFailed(state: State): Statement | null {
 }
 
 export function startProcessing(state: State, id: string): State {
-    return update(state, id, { status: "processing", error: null });
+    return update(state, id, { status: "processing", error: null, failure: null });
 }
 
 export function complete(state: State, id: string, model: Model, summary: string): State {
-    const next = update(state, id, { status: "done", summary, error: null, modelBefore: state.model });
+    const next = update(state, id, { status: "done", summary, error: null, failure: null, modelBefore: state.model });
     return { ...next, model };
 }
 
-export function fail(state: State, id: string, error: string): State {
-    return update(state, id, { status: "failed", error });
+/** Fails the Statement, keeping the failure's kind and its message. */
+export function fail(state: State, id: string, failure: Failure): State {
+    return update(state, id, { status: "failed", error: failureMessage(failure), failure: failure.kind });
 }
 
 export function retry(state: State, id: string): State {
     return state.statements.find((s) => s.id === id)?.status === "failed"
-        ? update(state, id, { status: "pending", error: null })
+        ? update(state, id, { status: "pending", error: null, failure: null })
         : state;
+}
+
+/**
+ * Retries the failed Statement that stops the queue, if a new API Key may cure its failure (#31).
+ * A Statement that failed for another reason stays stopped.
+ */
+export function retryKeyFailure(state: State): State {
+    const failed = firstFailed(state);
+    return failed?.failure && isKeyFailure(failed.failure) ? retry(state, failed.id) : state;
 }
 
 export function remove(state: State, id: string): State {

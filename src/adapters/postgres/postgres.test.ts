@@ -1,15 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { SQL } from "bun";
+import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
-import { applyChanges } from "../../domain/model";
+import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
 import { migrate } from "./migrate";
 import {
+    apiKeyRepository,
     drawingRepository,
     modelRepository,
     modelsWithoutDrawings,
@@ -44,7 +45,48 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(3);
+        expect(row.n).toBe(5);
+    });
+
+    test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
+        const old = await testDatabase({ upTo: 4 });
+        try {
+            const { sql } = old;
+            await sql`INSERT INTO rooms (id, name, next_wall, next_model) VALUES ('r', 'Pizza Shop', 2, 2)`;
+            await sql`INSERT INTO walls (room, number, name, position) VALUES ('r', 1, 'default', 1)`;
+            await sql`INSERT INTO models (room, number, wall, position, model, version)
+                      VALUES ('r', 1, 1, 1, ${emptyModel()}, 1)`;
+            const failed = [
+                ["main", "Dictastorm has no API Key to ask Claude with."],
+                ["rooms", "This Room has no API Key. Paste one, and this Model goes on by itself."],
+                ["own", "Claude's answer was cut off"],
+            ];
+            for (const [i, [id, error]] of failed.entries()) {
+                await sql`INSERT INTO statements (room, model, id, position, text, modeler, status, error)
+                          VALUES ('r', 1, ${id}, ${i}, 'x', 'Ann', 'failed', ${error})`;
+            }
+            await sql`INSERT INTO statements (room, model, id, position, text, modeler, status)
+                      VALUES ('r', 1, 'waiting', 3, 'x', 'Ann', 'pending')`;
+
+            await migrate(sql);
+
+            expect(await sql`SELECT id, failure, error FROM statements ORDER BY position`).toEqual([
+                {
+                    id: "main",
+                    failure: "noApiKey",
+                    error: "This Room has no API Key. Paste one, and this Model goes on by itself.",
+                },
+                {
+                    id: "rooms",
+                    failure: "noApiKey",
+                    error: "This Room has no API Key. Paste one, and this Model goes on by itself.",
+                },
+                { id: "own", failure: "statement", error: "Claude's answer was cut off" },
+                { id: "waiting", failure: null, error: null },
+            ]);
+        } finally {
+            await old.drop();
+        }
     });
 });
 
@@ -97,7 +139,13 @@ describe("a Room", () => {
         const ref = await aRoom();
         const repo = roomRepository(sql);
         expect((await repo.find(ref.room)).unwrap()).toEqual(
-            Some({ id: ref.room, name: "Pizza Shop", nextWall: 2, nextModel: 2 }),
+            Some({
+                id: ref.room,
+                name: "Pizza Shop",
+                nextWall: 2,
+                nextModel: 2,
+                apiKey: { hint: null, deletedAt: null, refused: false },
+            }),
         );
         expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(
             Some({ number: 1, name: "default", position: 1, order: "alphabetic" as const }),
@@ -148,6 +196,7 @@ describe("a Room", () => {
         const rooms = roomService({
             transactions: postgresTransactions(sql, () => ({}) as EventBus),
             newRoomId: () => "",
+            changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
         });
 
         const added = await Promise.all([rooms.addWall(ref.room, "Ideas"), rooms.addWall(ref.room, "ideas")]);
@@ -158,6 +207,47 @@ describe("a Room", () => {
             "default",
             "ideas",
         ]);
+    });
+
+    test("keeps a new name", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        await repo.rename(ref.room, "Pizza Place");
+        expect((await repo.find(ref.room)).unwrap().unwrap().name).toBe("Pizza Place");
+    });
+
+    test("keeps a Wall's new name; the Wall may change only the case of its own, but not take another's", async () => {
+        const ref = await aRoom();
+        const repo = roomRepository(sql);
+        const wall1 = { room: ref.room, wall: 1 };
+        (
+            await repo.createWall({ room: ref.room, wall: 2 }, { name: "Ideas", position: 2, order: "alphabetic" })
+        ).unwrap();
+        (await repo.renameWall(wall1, "Default")).unwrap();
+        expect((await repo.findWall(wall1)).unwrap().unwrap().name).toBe("Default");
+        expect((await repo.renameWall(wall1, "IDEAS")).unwrapErr()).toEqual({
+            kind: "invalidWallName",
+            reason: "taken",
+        });
+        expect((await repo.findWall(wall1)).unwrap().unwrap().name).toBe("Default");
+    });
+
+    test("renamed to the same name by two Modelers at the same moment gets it once; the other name is taken", async () => {
+        const ref = await aRoom();
+        const rooms = roomService({
+            transactions: postgresTransactions(sql, () => ({}) as EventBus),
+            newRoomId: () => "",
+            changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+        });
+        (await rooms.addWall(ref.room, "Ideas")).unwrap();
+
+        const renamed = await Promise.all([
+            rooms.renameWall({ room: ref.room, wall: 1 }, "Payments"),
+            rooms.renameWall({ room: ref.room, wall: 2 }, "payments"),
+        ]);
+
+        expect(renamed.filter((r) => r.isOk())).toHaveLength(1);
+        expect(renamed.find((r) => r.isErr())?.unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
     });
 
     test("hands out each Model number once, and new Models hang last on the Wall", async () => {
@@ -171,6 +261,117 @@ describe("a Room", () => {
             { number: 1, position: 1 },
             { number: 3, position: 2 },
         ]);
+    });
+});
+
+describe("a Room's API Key", () => {
+    const KEY = { key: "sk-ant-api03-R2D-the-rest-of-the-key-igAA", hint: "sk-ant-api03-R2D…igAA" };
+    const pasted = new Date("2026-12-08T10:00:00Z");
+    const days30 = 30 * 24 * 60 * 60 * 1000;
+
+    test("is kept apart from the Room, which reads only its hint", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        expect((await keys.find(ref.room)).unwrap()).toBe(None);
+        await keys.set(ref.room, KEY, pasted);
+        expect((await keys.find(ref.room)).unwrap()).toEqual(Some(KEY.key));
+        const room = (await roomRepository(sql).find(ref.room)).unwrap().unwrap();
+        expect(room).toMatchObject({ apiKey: { hint: KEY.hint, deletedAt: null } });
+        expect(JSON.stringify(room)).not.toContain(KEY.key);
+    });
+
+    test("replaced by another keeps only the other", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, KEY, pasted);
+        await keys.set(ref.room, { key: "sk-ant-api03-Zz9-other-k0Ok", hint: "sk-ant-api03-Zz9…k0Ok" }, pasted);
+        expect((await keys.find(ref.room)).unwrap()).toEqual(Some("sk-ant-api03-Zz9-other-k0Ok"));
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.hint).toBe("sk-ant-api03-Zz9…k0Ok");
+    });
+
+    test("removed is gone, with its hint", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, KEY, pasted);
+        await keys.remove(ref.room);
+        expect((await keys.find(ref.room)).unwrap()).toBe(None);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.hint).toBeNull();
+    });
+
+    test("used a moment less than 30 days ago is kept; unused a moment more is deleted, and when is recorded", async () => {
+        const recent = await aRoom();
+        const stale = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(recent.room, KEY, pasted);
+        await keys.set(stale.room, KEY, pasted);
+        const now = new Date(pasted.getTime() + days30 + 1000);
+        await keys.markUsed(recent.room, new Date(pasted.getTime() + 2000));
+
+        // Rooms of other tests may lose their keys too: only these two are looked at.
+        const deleted = await keys.deleteUnused(new Date(now.getTime() - days30), now);
+        expect(deleted).toContain(stale.room);
+        expect(deleted).not.toContain(recent.room);
+
+        expect((await keys.find(recent.room)).unwrap()).toEqual(Some(KEY.key));
+        expect((await keys.find(stale.room)).unwrap()).toBe(None);
+        expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap()).toMatchObject({
+            apiKey: { hint: null, deletedAt: now },
+        });
+        await keys.set(stale.room, KEY, now);
+        expect((await roomRepository(sql).find(stale.room)).unwrap().unwrap().apiKey.deletedAt).toBeNull();
+    });
+
+    test("refused by Claude is marked on the Room, until another key is set", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        const room = async () => (await roomRepository(sql).find(ref.room)).unwrap().unwrap();
+        await keys.set(ref.room, KEY, pasted);
+        expect((await room()).apiKey.refused).toBe(false);
+        await keys.markRefused(ref.room, KEY.key);
+        expect((await room()).apiKey.refused).toBe(true);
+        await keys.set(ref.room, KEY, pasted);
+        expect((await room()).apiKey.refused).toBe(false);
+    });
+
+    test("refused after another key was set leaves the other key unmarked", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, { key: "sk-ant-api03-Zz9-other-k0Ok", hint: "sk-ant-api03-Zz9…k0Ok" }, pasted);
+        await keys.markRefused(ref.room, KEY.key);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.refused).toBe(false);
+    });
+
+    test("removed forgets that it was refused", async () => {
+        const ref = await aRoom();
+        const keys = apiKeyRepository(sql);
+        await keys.set(ref.room, KEY, pasted);
+        await keys.markRefused(ref.room, KEY.key);
+        await keys.remove(ref.room);
+        expect((await roomRepository(sql).find(ref.room)).unwrap().unwrap().apiKey.refused).toBe(false);
+    });
+});
+
+describe("a failed Statement", () => {
+    test("comes back with the kind of its failure", async () => {
+        const ref = await aRoom();
+        let state = startProcessing(dictated(emptyState(), "a", "a pizza gets ordered"), "a");
+        state = fail(state, "a", { kind: "outOfCredit", tierSpendCap: true });
+        await modelRepository(sql).save(ref, state, 1);
+        expect((await stored(ref)).state.statements[0]).toMatchObject({ status: "failed", failure: "outOfCredit" });
+    });
+
+    test("stops its Model, which the Room lists among its stopped Models", async () => {
+        const ref = await aRoom();
+        const models = modelRepository(sql);
+        const other = { room: ref.room, model: await roomRepository(sql).takeModelNumber(ref.room) };
+        await models.create(other, 1, emptyState());
+        const state = fail(startProcessing(dictated(emptyState(), "a", "x"), "a"), "a", { kind: "claudeBusy" });
+        await models.save(ref, state, 1);
+        await models.save(other, dictated(emptyState(), "b", "y"), 1);
+
+        const stopped = (await models.stoppedInRoom(ref.room)).unwrap();
+        expect(stopped.map((m) => m.model)).toEqual([ref.model]);
+        expect(stopped[0]?.state).toEqual(state);
     });
 });
 
@@ -266,10 +467,12 @@ describe("two Statements dictated into one Model at the same moment", () => {
         let ids = 0;
         const models = modelService({
             transactions: postgresTransactions(sql, () => eventBus),
-            changeProposer: { propose: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+            changeProposer: {
+                propose: () => new AsyncResult(Promise.reject(new Error("not asked"))),
+                checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))),
+            },
             diagramRenderer: { render: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
             newStatementId: () => `s${++ids}`,
-            hostApiKey: null,
         });
 
         const results = await Promise.all([models.dictate(ref, "a", "Ann"), models.dictate(ref, "b", "Bea")]);
@@ -362,7 +565,10 @@ describe("a Wall", () => {
         let state = dictated(dictated(emptyState(), "a", "a pizza gets ordered"), "b", "it gets baked");
         state = startProcessing(state, "a");
         const model = applyChanges(state.model, [{ op: "set_title", title: "Pizza Delivery" }]);
-        state = fail(startProcessing(complete(state, "a", model, "Named it"), "b"), "b", "Claude is busy");
+        state = fail(startProcessing(complete(state, "a", model, "Named it"), "b"), "b", {
+            kind: "statement",
+            reason: "Claude is busy",
+        });
         state = dictated(state, "c", "it gets delivered");
         await models.save(second, state, 1);
         await models.create({ room: ref.room, model: await rooms.takeModelNumber(ref.room) }, 2, emptyState());
@@ -426,5 +632,52 @@ describe("the Models without drawings", () => {
         expect(found).toContainEqual(undrawn);
         expect(found).toContainEqual(halfDrawn);
         expect(found).not.toContainEqual(drawn);
+    });
+});
+
+describe("moving state.json into First Room Ever", () => {
+    // The marker is one per database, so these tests have a database of their own.
+    let own: Awaited<ReturnType<typeof testDatabase>>;
+    beforeAll(async () => {
+        own = await testDatabase();
+    });
+    afterAll(() => own.drop());
+
+    const quiet = async () => {};
+    const eventBus: EventBus = {
+        fireStatementDictated: quiet,
+        fireStatementRetried: quiet,
+        fireStatementRemoved: quiet,
+        fireModelChanged: quiet,
+    };
+    const file = { model: { ...emptyModel(), title: "Pizza Shop" }, statements: [] };
+
+    test("by two processes starting at once makes one Room, and both get its ID", async () => {
+        // A pool of its own for each process.
+        const [first, second] = [new SQL(own.url), new SQL(own.url)];
+        const processIn = (pool: SQL, id: string) =>
+            roomService({
+                transactions: postgresTransactions(pool, () => eventBus),
+                newRoomId: () => id,
+                changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+            });
+
+        const moves = await Promise.all([
+            processIn(first, "first".padEnd(22, "x")).importFirstRoom(file),
+            processIn(second, "second".padEnd(22, "x")).importFirstRoom(file),
+        ]);
+        await Promise.all([first.close(), second.close()]);
+
+        const results = moves.map((m) => m.unwrap());
+        expect(results.filter((r) => r.moved)).toHaveLength(1);
+        expect(new Set(results.map((r) => r.room)).size).toBe(1);
+        const rows = await own.sql`SELECT id, name FROM rooms`;
+        expect([...rows]).toEqual([{ id: results[0]?.room, name: "First Room Ever" }]);
+        const room = results[0]!.room;
+        expect((await modelRepository(own.sql).find({ room, model: 1 })).unwrap().unwrap()).toMatchObject({
+            wall: 1,
+            version: 1,
+            state: { model: file.model, statements: [] },
+        });
     });
 });

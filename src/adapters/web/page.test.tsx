@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
+import type { Room, Wall } from "../../domain/room";
 import {
     complete,
     emptyState,
@@ -12,7 +13,19 @@ import {
     startProcessing,
 } from "../../domain/state";
 import { viewPuml } from "../../domain/views";
-import { type Answered, diagramHint, diagramKey, Fragment, Main, Page, pumlFile, type View, viewOf } from "./page";
+import {
+    type Answered,
+    Dictation,
+    diagramHint,
+    diagramKey,
+    Fragment,
+    Main,
+    NameField,
+    Page,
+    pumlFile,
+    type View,
+    viewOf,
+} from "./page";
 
 /** The Model's version the pages are drawn from, and a drawing of the Model at that version. */
 const VERSION = 7;
@@ -26,14 +39,30 @@ const BASE = "/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
 const NEW_MODEL = "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
 /** The Model's Wall and Room, for the line above the field. */
 const WALL = { url: "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1", name: "default" };
-const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, roomName: "Pizza <Shop>" };
+/** The Model's Room and its Walls, for the Room dialog. */
+const ROOM: Room = {
+    id: "AbCdEfGhIjKlMnOpQr-_09",
+    name: "Pizza <Shop>",
+    nextWall: 3,
+    nextModel: 4,
+    apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
+};
+const WALLS: Wall[] = [
+    { number: 1, name: "default", position: 1, order: "alphabetic" },
+    { number: 2, name: "Ideas", position: 2, order: "alphabetic" },
+];
+const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, room: ROOM };
 
 let statementIds = 0;
-const submit = (state: State, text: string) => queue(state, { id: `s${++statementIds}`, text, modeler: "Ann" });
+/** Dictates a Statement, as Modeler Ann unless another is named. */
+const submit = (state: State, text: string, modeler = "Ann") =>
+    queue(state, { id: `s${++statementIds}`, text, modeler });
 
-/** The whole page, as the server sends it. */
-const pageHtml = (state: State, view: View, drawing: Option<Drawing>) =>
-    String(<Page {...AT} state={state} version={VERSION} view={view} drawing={drawing} />);
+/** The whole page, as the server sends it to a browser whose Modeler is Ann, unless another or none is given. */
+const pageHtml = (state: State, view: View, drawing: Option<Drawing>, modeler: Option<string> = Some("Ann")) =>
+    String(
+        <Page {...AT} walls={WALLS} state={state} version={VERSION} view={view} drawing={drawing} modeler={modeler} />,
+    );
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
@@ -170,7 +199,7 @@ describe("polling", () => {
     const polls = (state: State) => tagWithId(fragmentHtml(state, "time", null), "statements").includes("every 1s");
     const pollsSlowly = (state: State) =>
         tagWithId(fragmentHtml(state, "time", null), "statements").includes(
-            "every 5s [document.visibilityState === &#39;visible&#39;]",
+            "every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body",
         );
 
     test("runs while a Statement is queued or being processed", () => {
@@ -181,7 +210,7 @@ describe("polling", () => {
 
     test("slows down to every 5 s, while the page is visible, when every Statement is processed or the queue waits behind a failed one", () => {
         const queued = submit(oneEvent, "this fails");
-        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
+        const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "Claude refused" });
         for (const state of [emptyState(), oneEvent, failed]) {
             expect(polls(state)).toBe(false);
             expect(pollsSlowly(state)).toBe(true);
@@ -248,10 +277,10 @@ describe("a response to the page", () => {
         expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
     });
 
-    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements", () => {
+    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements; the Room dialog answers itself", () => {
         const queued = submit(oneEvent, "this fails");
-        const failed = fail(queued, nextToProcess(queued)!.id, "Claude refused");
-        const html = pageHtml(failed, "time", SVG);
+        const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "Claude refused" });
+        const html = pageHtml(failed, "time", SVG).replace(/<dialog id="room-dialog"[\s\S]*?<\/dialog>/, "");
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
         // Retry and Remove are offered twice: in the status line and in the side panel.
         expect(requests.length).toBe(6);
@@ -262,17 +291,68 @@ describe("a response to the page", () => {
     });
 });
 
+/** The line above the field, cut out of the markup. */
+const whereLine = (html: string) => html.match(/<p id="where"[\s\S]*?<\/p>/)?.[0] ?? "";
+
 describe("the line above the field", () => {
-    test("links back to the Model's Wall and names the Room, escaped", () => {
+    test("links back to the Model's Wall and names the Room, escaped, which opens the Room dialog", () => {
         const html = pageHtml(emptyState(), "time", None);
-        expect(html).toContain(
-            `<p id="where"><a href="${WALL.url}">← default</a> in <span class="room-name">Pizza &lt;Shop&gt;</span></p>`,
+        expect(html).toMatch(
+            new RegExp(
+                `<p id="where"><a href="${WALL.url}">← default</a> in <button type="button" class="room-button" data-open-room[^>]*>Pizza &lt;Shop&gt;</button></p>`,
+            ),
         );
         expect(html.indexOf('id="where"')).toBeLessThan(html.indexOf('id="statement"'));
     });
 
-    test("is only on the whole page, not in a fragment", () => {
+    test("without an API Key has the red badge beside the Room's name, also with each poll", () => {
+        const where = whereLine(
+            String(
+                <Fragment
+                    {...AT}
+                    room={{ ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } }}
+                    state={emptyState()}
+                    version={VERSION}
+                    view="time"
+                    sentKey={null}
+                    drawing={None}
+                    answers="polling"
+                />,
+            ),
+        );
+        expect(where).toMatch(/>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"[^>]*>No API Key<\/button>/);
+        expect(pageHtml(emptyState(), "time", None)).not.toContain('class="no-api-key"');
+    });
+
+    test("comes with the Room dialog, with the Room's Walls, and its script", () => {
+        const html = pageHtml(emptyState(), "time", None);
+        expect(html).toContain('<dialog id="room-dialog"');
+        expect(html).toContain(`hx-post="/rooms/${ROOM.id}/walls/2/name"`);
+        expect(html).toContain('<script src="/room.js" defer=""></script>');
+    });
+
+    test("is not in the main area, which switching Views replaces", () => {
         expect(mainHtml(emptyState(), "time", None, true)).not.toContain('id="where"');
+    });
+
+    test("comes out of band with each poll, so that a renamed Room or Wall shows", () => {
+        const renamed = String(
+            <Fragment
+                {...AT}
+                wall={{ ...WALL, name: "Payments" }}
+                room={{ ...ROOM, name: "Pizza Place" }}
+                state={emptyState()}
+                version={VERSION}
+                view="time"
+                sentKey={null}
+                drawing={None}
+                answers="polling"
+            />,
+        );
+        const where = tagWithId(renamed, "where");
+        expect(where).toContain('hx-swap-oob="true"');
+        expect(renamed).toContain("← Payments</a>");
+        expect(renamed).toContain(">Pizza Place</button>");
     });
 });
 
@@ -282,6 +362,56 @@ describe("the field", () => {
         expect(pageHtml(emptyState(), "time", None)).toMatch(
             new RegExp(`<form [^>]*hx-post="${BASE}/statements"[^>]*hx-on::before:request="this\\.reset\\(\\)"`),
         );
+    });
+
+    test("says which Modeler dictates, escaped, with a control that changes the name", () => {
+        const html = pageHtml(emptyState(), "time", None, Some("Ben <B>"));
+        expect(html).toContain('<span class="you-are">you are: <span class="modeler">Ben &lt;B&gt;</span>');
+        expect(html).toMatch(
+            new RegExp(
+                `<button [^>]*hx-get="${BASE}/modeler"[^>]*hx-target="#dictation"[^>]*aria-label="Change your name"`,
+            ),
+        );
+    });
+
+    test("takes a Statement from someone without a name, and doesn't ask for it yet", () => {
+        const html = pageHtml(emptyState(), "time", None, None);
+        expect(html).toContain('id="statement"');
+        expect(html).not.toContain("you are:");
+        expect(html).not.toContain('name="modeler"');
+    });
+
+    test("follows a response out of band once a name is given", () => {
+        const html = String(<Dictation base={BASE} modeler={Some("Ben")} oob />);
+        expect(tagWithId(html, "dictation")).toContain('hx-swap-oob="true"');
+        expect(html).toContain("Ben");
+    });
+});
+
+describe("the field asking for a name", () => {
+    const asking = (text: string, name: string, reason: "empty" | "tooLong" | null = null) =>
+        String(<NameField base={BASE} text={text} name={name} reason={reason} />);
+
+    test("asks for the name in place of the Statement, and keeps the Statement to send with it", () => {
+        const html = asking("a pizza <gets> ordered", "");
+        expect(tagWithId(html, "dictation")).toMatch(
+            new RegExp(`hx-post="${BASE}/statements"[^>]*hx-target="#statements"[^>]*hx-swap="outerHTML"`),
+        );
+        expect(html).toMatch(/<input [^>]*name="modeler"[^>]*autofocus/);
+        expect(html).toContain('<input type="hidden" name="text" value="a pizza &lt;gets&gt; ordered"');
+        expect(html).toContain("What&#39;s your name?");
+        expect(html).not.toContain('id="statement"');
+    });
+
+    test("offers the name in use when the Modeler changes it", () => {
+        const html = asking("", "Ben <B>");
+        expect(html).toMatch(/<input [^>]*name="modeler"[^>]*value="Ben &lt;B&gt;"/);
+        expect(html).toContain("Change your name");
+    });
+
+    test("says why a name was refused", () => {
+        expect(asking("x", "  ", "empty")).toContain("Give yourself a name.");
+        expect(asking("x", "x".repeat(41), "tooLong")).toContain("A name has at most 40 characters.");
     });
 });
 
@@ -333,20 +463,27 @@ describe("the button bar", () => {
 });
 
 describe("the list of Statements", () => {
-    test("shows each Statement's status, text and summary, oldest first", () => {
+    test("shows each Statement's status, text, Modeler and summary, oldest first", () => {
         const html = mainHtml(submit(oneEvent, "the customer cancels"), "time", SVG, false);
         expect(html).toMatch(
-            /done(<\/span>)+\s*<span class="text">the ticket gets booked<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued(<\/span>)+\s*<span class="text">the customer cancels<\/span>/,
+            /done(<\/span>)+\s*<span class="text">the ticket gets booked<\/span>\s*<span class="modeler">Ann<\/span>\s*<span class="detail">Added Domain Event Ticket Booked<\/span>[\s\S]*queued(<\/span>)+\s*<span class="text">the customer cancels<\/span>/,
         );
     });
 
     test("offers Retry and Remove for a failed Statement, with its error", () => {
         const queued = submit(oneEvent, "this fails");
         const id = nextToProcess(queued)!.id;
-        const html = mainHtml(fail(queued, id, "Claude refused"), "time", SVG, false);
+        const html = mainHtml(fail(queued, id, { kind: "statement", reason: "Claude refused" }), "time", SVG, false);
         expect(html).toContain('<span class="detail">Claude refused</span>');
         expect(html).toContain(`hx-post="${BASE}/statements/${id}/retry"`);
         expect(html).toContain(`hx-post="${BASE}/statements/${id}/remove"`);
+    });
+
+    test("names the Modeler next to each Statement, escaped", () => {
+        const two = submit(submit(emptyState(), "a pizza gets ordered", "Ben"), "it is baked", "<Cy>");
+        expect(mainHtml(two, "time", None, false)).toMatch(
+            /<span class="text">a pizza gets ordered<\/span>\s*<span class="modeler">Ben<\/span>[\s\S]*<span class="text">it is baked<\/span>\s*<span class="modeler">&lt;Cy&gt;<\/span>/,
+        );
     });
 
     test("escapes Statement texts, summaries and errors", () => {
@@ -357,7 +494,7 @@ describe("the list of Statements", () => {
             'Set Title "T" & <more>',
         );
         const queued = submit(done, "<script>alert(1)</script>");
-        const failed = fail(queued, nextToProcess(queued)!.id, "bad <input>");
+        const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "bad <input>" });
         const html = mainHtml(failed, "time", SVG, false);
         expect(html).toContain("a &lt;b&gt;bold&lt;/b&gt; idea");
         expect(html).toContain("Set Title &quot;T&quot; &amp; &lt;more&gt;");
@@ -446,7 +583,7 @@ describe("a Statement's status", () => {
         const queued = submit(oneEvent, "b");
         const processing = startProcessing(submit(queued, "c"), nextToProcess(queued)!.id);
         const failing = submit(oneEvent, "d");
-        const failed = fail(failing, nextToProcess(failing)!.id, "boom");
+        const failed = fail(failing, nextToProcess(failing)!.id, { kind: "statement", reason: "boom" });
         const cases: [State, string][] = [
             [oneEvent, "done"],
             [queued, "queued"],
@@ -635,7 +772,10 @@ describe("the menu", () => {
 
     test("lists Retry and Remove for the failed Statement, and no Undo, while it has failed", () => {
         const s = submit(oneEvent, "the customer cancels");
-        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, {
+            kind: "statement",
+            reason: "Claude refused",
+        });
         expect(paletteLabels(fragmentHtml(failed, "time", null))).toEqual([
             ...always,
             "Show or hide the side panel",
@@ -646,7 +786,10 @@ describe("the menu", () => {
 
     test("runs the very control of each action, which the response contains", () => {
         const s = submit(oneEvent, "the customer cancels");
-        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, {
+            kind: "statement",
+            reason: "Claude refused",
+        });
         const html = pageHtml(failed, "time", SVG);
         const id = failed.statements.at(-1)!.id;
         const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
@@ -670,7 +813,10 @@ describe("the menu", () => {
 
     test("escapes the Statement's text in its entries", () => {
         const s = submit(oneEvent, "<b>cancel</b>");
-        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, "Claude refused");
+        const failed = fail(startProcessing(s, nextToProcess(s)!.id), nextToProcess(s)!.id, {
+            kind: "statement",
+            reason: "Claude refused",
+        });
         const html = fragmentHtml(failed, "time", null);
         expect(html).not.toContain("<b>cancel</b>");
         expect(html).toContain("Retry “&lt;b&gt;cancel&lt;/b&gt;”");
@@ -686,7 +832,7 @@ const statusLine = (html: string) => {
 
 describe("the status line", () => {
     const failing = submit(oneEvent, "the customer cancels");
-    const failed = fail(failing, nextToProcess(failing)!.id, "Claude refused <this>");
+    const failed = fail(failing, nextToProcess(failing)!.id, { kind: "statement", reason: "Claude refused <this>" });
 
     test("sits under the field and is announced to screen readers", () => {
         const html = pageHtml(oneEvent, "time", SVG);
@@ -708,6 +854,36 @@ describe("the status line", () => {
         expect(statusLine(pageHtml(three, "time", SVG))).toContain("2 Statements ahead");
         const processing = startProcessing(three, nextToProcess(three)!.id);
         expect(statusLine(pageHtml(processing, "time", SVG))).toContain("2 Statements ahead");
+    });
+
+    test("names the Modeler of a queued Statement", () => {
+        const two = submit(submit(oneEvent, "the customer cancels", "Ann"), "the refund is paid", "Ben");
+        expect(statusLine(pageHtml(two, "time", SVG))).toMatch(
+            /Ben&#39;s Statement is queued: <q>the refund is paid<\/q>, 1 Statement ahead of it/,
+        );
+    });
+
+    test("names the Modeler of the Statement being processed", () => {
+        const queued = submit(oneEvent, "the customer cancels", "Ben");
+        const line = statusLine(pageHtml(startProcessing(queued, nextToProcess(queued)!.id), "time", SVG));
+        expect(line).toMatch(/Ben&#39;s Statement is being processed: <q>the customer cancels<\/q><\/span>/);
+    });
+
+    test("while the queue is being processed, names the Modeler of the newest Statement in it, with those ahead of it", () => {
+        const two = submit(submit(oneEvent, "the customer cancels", "Ann"), "the refund is paid", "Ben");
+        const line = statusLine(pageHtml(startProcessing(two, nextToProcess(two)!.id), "time", SVG));
+        expect(line).toMatch(
+            /Ben&#39;s Statement is being processed: <q>the refund is paid<\/q>, 1 Statement ahead of it/,
+        );
+        expect(line).toContain('class="spin"');
+    });
+
+    test("names the Modeler of a failed Statement, escaped", () => {
+        const queued = submit(oneEvent, "the customer cancels", "<Ben>");
+        const line = statusLine(
+            pageHtml(fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "boom" }), "time", SVG),
+        );
+        expect(line).toMatch(/&lt;Ben&gt;&#39;s Statement <q>the customer cancels<\/q> failed: boom/);
     });
 
     test("shows the Statement being processed, with a spinner", () => {
@@ -734,6 +910,35 @@ describe("the status line", () => {
         expect(line).toMatch(new RegExp(`<button[^>]*hx-post="${BASE}/statements/${id}/retry"[^>]*>Retry</button>`));
         expect(line).toMatch(new RegExp(`<button[^>]*hx-post="${BASE}/statements/${id}/remove"[^>]*>Remove</button>`));
         expect(line).not.toContain("waiting");
+    });
+
+    test("for a key failure, makes “Paste one” a link that opens the Room dialog at the API Key", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const id = nextToProcess(queued)!.id;
+        const noKey = fail(startProcessing(queued, id), id, { kind: "noApiKey", deletedAt: null });
+        const line = statusLine(pageHtml(noKey, "time", SVG));
+        expect(line).toMatch(
+            /failed: This Room has no API Key\. <button type="button" class="paste-api-key"[^>]* data-open-room[^>]* data-open-api-key[^>]*>Paste one<\/button>, and this Model goes on by itself\./,
+        );
+        expect(line).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+    });
+
+    test("for a refused API Key, makes “Paste a new one” the link", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const id = nextToProcess(queued)!.id;
+        const refused = fail(startProcessing(queued, id), id, { kind: "apiKeyRefused", hint: "sk-ant-api03-R2D…igAA" });
+        expect(statusLine(pageHtml(refused, "time", SVG))).toMatch(
+            /Claude refused the API Key sk-ant-api03-R2D…igAA\. <button[^>]*>Paste a new one<\/button>, and this Model/,
+        );
+    });
+
+    test("for any other failure has no link", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const id = nextToProcess(queued)!.id;
+        const busy = fail(startProcessing(queued, id), id, { kind: "claudeBusy" });
+        const line = statusLine(pageHtml(busy, "time", SVG));
+        expect(line).toContain("failed: Claude is busy. Try again in a minute.");
+        expect(line).not.toContain("paste-api-key");
     });
 
     test("counts the Statements waiting behind a failed one, and shows the failed one, not the newer ones", () => {

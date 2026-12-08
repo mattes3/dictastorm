@@ -5,6 +5,7 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { Model } from "../../domain/model";
 import type {
+    ApiKeyRepository,
     Drawing,
     DrawingRepository,
     ModelRef,
@@ -17,7 +18,14 @@ import type {
     WallInRoom,
     WallRef,
 } from "../../domain/repositories";
-import { type Hanging, type Room, WALL_NAME_TAKEN, type Wall, type WallNameTaken } from "../../domain/room";
+import {
+    type Hanging,
+    type Room,
+    type RoomApiKey,
+    WALL_NAME_TAKEN,
+    type Wall,
+    type WallNameTaken,
+} from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
 import { VIEWS, type View } from "../../domain/views";
 
@@ -36,8 +44,12 @@ interface StatementRow {
     status: Statement["status"];
     summary: string | null;
     error: string | null;
+    failure: Statement["failure"];
     model_before: Model | null;
 }
+
+/** A Room as `rooms` keeps it: what it shows of its API Key in columns of its own. */
+type RoomRow = Omit<Room, "apiKey"> & RoomApiKey;
 
 /** The first row a query returned, as a lookup answers it. */
 function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<T>): AsyncResult<Option<T>, never> {
@@ -47,7 +59,7 @@ function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<
 export function modelRepository(sql: SQL): ModelRepository {
     async function load(row: ModelRow): Promise<StoredModel> {
         const statements: StatementRow[] = await sql`
-            SELECT id, text, modeler, status, summary, error, model_before
+            SELECT id, text, modeler, status, summary, error, failure, model_before
             FROM statements WHERE room = ${row.room} AND model = ${row.number}
             ORDER BY position`;
         return {
@@ -64,6 +76,7 @@ export function modelRepository(sql: SQL): ModelRepository {
                     status: s.status,
                     summary: s.summary,
                     error: s.error,
+                    failure: s.failure,
                     modelBefore: s.model_before,
                 })),
             },
@@ -83,6 +96,7 @@ export function modelRepository(sql: SQL): ModelRepository {
             status: s.status,
             summary: s.summary,
             error: s.error,
+            failure: s.failure,
             model_before: s.modelBefore,
         }));
         const ids = statements.map((s) => s.id);
@@ -92,17 +106,19 @@ export function modelRepository(sql: SQL): ModelRepository {
               AND NOT (id = ANY (SELECT jsonb_array_elements_text(${ids}::jsonb)))`;
         if (rows.length === 0) return;
         await sql`
-            INSERT INTO statements (room, model, id, position, text, modeler, status, summary, error, model_before)
+            INSERT INTO statements (room, model, id, position, text, modeler, status, summary, error, failure,
+                                    model_before)
             SELECT ${ref.room}, ${ref.model}, x.id, x.position, x.text, x.modeler, x.status, x.summary, x.error,
-                   x.model_before
+                   x.failure, x.model_before
             FROM jsonb_to_recordset(${rows}::jsonb) AS x(
                 id text, position integer, text text, modeler text, status text, summary text, error text,
-                model_before jsonb)
+                failure text, model_before jsonb)
             ON CONFLICT (room, model, id) DO UPDATE SET
                 position = excluded.position, status = excluded.status, summary = excluded.summary,
-                error = excluded.error, model_before = excluded.model_before
-            WHERE (statements.position, statements.status, statements.summary, statements.error)
-                IS DISTINCT FROM (excluded.position, excluded.status, excluded.summary, excluded.error)`;
+                error = excluded.error, failure = excluded.failure, model_before = excluded.model_before
+            WHERE (statements.position, statements.status, statements.summary, statements.error, statements.failure)
+                IS DISTINCT FROM (excluded.position, excluded.status, excluded.summary, excluded.error,
+                                  excluded.failure)`;
     }
 
     return {
@@ -131,6 +147,16 @@ export function modelRepository(sql: SQL): ModelRepository {
                 WHERE room = ${ref.room} AND wall = ${ref.wall} AND taken_off_at IS NOT NULL
                 ORDER BY taken_off_at DESC, number DESC`;
             return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        stoppedInRoom(room) {
+            const rows: Promise<ModelRow[]> = sql`
+                SELECT m.room, m.number, m.wall, m.model, m.version FROM models m
+                WHERE m.room = ${room}
+                  AND EXISTS (SELECT 1 FROM statements s
+                              WHERE s.room = m.room AND s.model = m.number AND s.status = 'failed')
+                ORDER BY m.number`;
+            return new AsyncResult(rows.then(async (found) => Ok(await Promise.all(found.map(load)))));
         },
 
         findHanging(ref) {
@@ -183,17 +209,24 @@ function isWallNameTaken(thrown: unknown): boolean {
 
 const UNIQUE_VIOLATION = "23505";
 
+/** Any constant, other than the migrations' lock: every process that moves `state.json` takes it. */
+const STATE_FILE_LOCK = 7_204_118_904;
+
 export function roomRepository(sql: SQL): RoomRepository {
     /**
      * Adds a Wall. RoomService checks its name first; when another Modeler added the same name at
      * the same moment, the unique index refuses it, and the name is taken.
      */
     function createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken> {
-        const inserted = sql`
+        return unlessNameTaken(sql`
             INSERT INTO walls (room, number, name, position, model_order)
-            VALUES (${ref.room}, ${ref.wall}, ${wall.name}, ${wall.position}, ${wall.order})`;
+            VALUES (${ref.room}, ${ref.wall}, ${wall.name}, ${wall.position}, ${wall.order})`);
+    }
+
+    /** Turns the unique index's refusal of a Wall name into `WALL_NAME_TAKEN`; anything else throws on. */
+    function unlessNameTaken(written: Promise<unknown>): AsyncResult<void, WallNameTaken> {
         return new AsyncResult(
-            inserted.then(
+            written.then(
                 (): Result<void, WallNameTaken> => Ok.EMPTY,
                 (thrown: unknown) => {
                     if (isWallNameTaken(thrown)) return Err(WALL_NAME_TAKEN);
@@ -205,14 +238,19 @@ export function roomRepository(sql: SQL): RoomRepository {
 
     return {
         find(id) {
-            const rows: Promise<{ id: string; name: string; next_wall: number; next_model: number }[]> = sql`
-                SELECT id, name, next_wall, next_model FROM rooms WHERE id = ${id}`;
-            return first(rows, (row) => ({
-                id: row.id,
-                name: row.name,
-                nextWall: row.next_wall,
-                nextModel: row.next_model,
-            }));
+            // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
+            const rows: Promise<RoomRow[]> = sql`
+                SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
+                       api_key_hint AS "hint", api_key_deleted_at AS "deletedAt",
+                       api_key_refused AS "refused"
+                FROM rooms WHERE id = ${id}`;
+            return first(
+                rows,
+                ({ hint, deletedAt, refused, ...room }): Room => ({
+                    ...room,
+                    apiKey: { hint, deletedAt, refused },
+                }),
+            );
         },
 
         findWall(ref) {
@@ -241,7 +279,21 @@ export function roomRepository(sql: SQL): RoomRepository {
             for (const { number, ...wall } of walls) (await createWall({ room: room.id, wall: number }, wall)).unwrap();
         },
 
+        async rename(id, name) {
+            await sql`UPDATE rooms SET name = ${name} WHERE id = ${id}`;
+        },
+
         createWall,
+
+        /**
+         * Renames a Wall. RoomService checks its name first; when another Modeler gave another
+         * Wall the same name at the same moment, the unique index refuses it, and the name is taken.
+         */
+        renameWall(ref, name) {
+            return unlessNameTaken(
+                sql`UPDATE walls SET name = ${name} WHERE room = ${ref.room} AND number = ${ref.wall}`,
+            );
+        },
 
         async takeWallNumber(room) {
             const [row]: { number: number }[] = await sql`
@@ -255,12 +307,68 @@ export function roomRepository(sql: SQL): RoomRepository {
             await sql`UPDATE walls SET model_order = ${order} WHERE room = ${ref.room} AND number = ${ref.wall}`;
         },
 
+        stateFileMovedTo() {
+            // Held until the transaction ends: a second process waits here, then finds the marker.
+            const rows: Promise<{ room: string }[]> = sql`
+                SELECT pg_advisory_xact_lock(${STATE_FILE_LOCK})`.then(() => sql`SELECT room FROM state_file_moved`);
+            return first(rows, (row) => row.room);
+        },
+
+        async markStateFileMoved(room) {
+            await sql`INSERT INTO state_file_moved (room) VALUES (${room})`;
+        },
+
         async takeModelNumber(room) {
             const [row]: { number: number }[] = await sql`
                 UPDATE rooms SET next_model = next_model + 1 WHERE id = ${room}
                 RETURNING next_model - 1 AS number`;
             if (!row) throw new Error(`Room ${room} vanished while handing out a Model number`);
             return row.number;
+        },
+    };
+}
+
+export function apiKeyRepository(sql: SQL): ApiKeyRepository {
+    return {
+        find(room) {
+            const rows: Promise<{ api_key: string }[]> = sql`SELECT api_key FROM api_keys WHERE room = ${room}`;
+            return first(rows, (row) => row.api_key);
+        },
+
+        async set(room, { key, hint }, at) {
+            await sql`
+                INSERT INTO api_keys (room, api_key, last_used_at) VALUES (${room}, ${key}, ${at})
+                ON CONFLICT (room) DO UPDATE SET api_key = excluded.api_key, last_used_at = excluded.last_used_at`;
+            await sql`
+                UPDATE rooms SET api_key_hint = ${hint}, api_key_deleted_at = NULL, api_key_refused = false
+                WHERE id = ${room}`;
+        },
+
+        async remove(room) {
+            await sql`DELETE FROM api_keys WHERE room = ${room}`;
+            await sql`
+                UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = NULL, api_key_refused = false
+                WHERE id = ${room}`;
+        },
+
+        async markUsed(room, at) {
+            // Two requests may end out of order: the later use stays.
+            await sql`UPDATE api_keys SET last_used_at = greatest(last_used_at, ${at}) WHERE room = ${room}`;
+        },
+
+        async markRefused(room, key) {
+            await sql`
+                UPDATE rooms SET api_key_refused = true
+                WHERE id = ${room} AND EXISTS (SELECT 1 FROM api_keys WHERE room = ${room} AND api_key = ${key})`;
+        },
+
+        async deleteUnused(unusedSince, at) {
+            const rows: { room: string }[] = await sql`
+                WITH deleted AS (DELETE FROM api_keys WHERE last_used_at < ${unusedSince} RETURNING room)
+                UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = ${at}, api_key_refused = false
+                FROM deleted WHERE rooms.id = deleted.room
+                RETURNING rooms.id AS room`;
+            return rows.map((r) => r.room).sort();
         },
     };
 }

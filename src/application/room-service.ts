@@ -1,25 +1,36 @@
-// The application service for Rooms: create a Room, read it and its Walls, read what hangs on a
-// Wall and what was taken off it, add a Wall, set a Wall's order, New, and take a Model off its
-// Wall and hang it back (ADR 0007).
+// The application service for Rooms: create and rename a Room, read it and its Walls, read what
+// hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
+// a Model off its Wall and hang it back, set and remove the Room's API Key, delete API Keys unused
+// for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
-import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
+import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
 import {
     type DrawingOnWall,
     type ModelRef,
+    type ModelRepository,
     type ModelTakenOff,
     NOT_FOUND,
     type NotFound,
+    type RoomRepository,
     type StoredDrawingOnWall,
+    type StoredModel,
     type StoredModelOnWall,
+    type VersionConflict,
     type WallInRoom,
     type WallRef,
 } from "../domain/repositories";
 import {
+    type ApiKeyError,
+    apiKeyHint,
+    apiKeyUnusedSince,
+    FIRST_ROOM_EVER,
+    FIRST_WALL,
     type Hanging,
     hangBack,
     inWallOrder,
     newRoom,
     newWall,
+    pastedApiKey,
     type Room,
     type RoomNameError,
     roomName,
@@ -28,27 +39,40 @@ import {
     type WallNameError,
     type WallOrder,
     wallName,
+    wallRename,
 } from "../domain/room";
-import { emptyState } from "../domain/state";
+import { emptyState, hasWork, retryKeyFailure } from "../domain/state";
+import { type StateFile, stateFromFile } from "../domain/state-file";
 import { VIEWS, type View } from "../domain/views";
-import type { Transactions } from "./ports";
+import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
 
 /** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
 export interface ModelOnWall extends StoredModelOnWall {
     drawings: Record<View, Option<DrawingOnWall>>;
 }
 
+/** The Room `state.json` was moved into, and whether this call moved it. */
+export interface FirstRoom {
+    room: string;
+    moved: boolean;
+}
+
+/** How often setting the API Key is done again after another write to a Model came first. */
+const ATTEMPTS = 3;
+
 export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
-    /** The time a Model is taken off its Wall. */
+    /** The time a Model is taken off its Wall, or an API Key is pasted. */
     now?: () => Date;
+    /** Checks a pasted API Key before it is kept. */
+    changeProposer: Pick<ChangeProposer, "checkApiKey">;
 }
 
 export type RoomService = ReturnType<typeof roomService>;
 
-export function roomService({ transactions, newRoomId, now = () => new Date() }: RoomServiceDeps) {
+export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
      * itself, its version and its drawings stay as they were.
@@ -63,6 +87,51 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                     return { room: ref.room, wall: hanging.wall };
                 }),
         );
+    }
+
+    /**
+     * Keeps the checked API Key and retries, in every Model of the Room, the failed Statement a new
+     * key may cure, firing statementRetried for each. When another write to one of the Models came
+     * first, all of it is done again, up to 3 times.
+     */
+    function keepApiKey(id: string, key: string, attempt = 1): AsyncResult<Room, NotFound | VersionConflict> {
+        return transactions
+            .run(({ rooms, apiKeys, models, eventBus }) =>
+                roomIn(rooms, id)
+                    .map(() => apiKeys.set(id, { key, hint: apiKeyHint(key) }, now()))
+                    .andThen(() => roomIn(rooms, id))
+                    .andThen((room) =>
+                        models
+                            .stoppedInRoom(id)
+                            .andThen((stopped) => retryKeyFailures(models, eventBus, stopped))
+                            .map(() => room),
+                    ),
+            )
+            .orElse((error) =>
+                error.kind === "versionConflict" && attempt < ATTEMPTS ? keepApiKey(id, key, attempt + 1) : Err(error),
+            );
+    }
+
+    /** Retries each Model's failed Statement that a new API Key may cure, and fires statementRetried for it. */
+    function retryKeyFailures(
+        models: ModelRepository,
+        eventBus: EventBus,
+        stopped: StoredModel[],
+    ): AsyncResult<void, VersionConflict> {
+        return stopped.reduce(
+            (done, stored) =>
+                done.andThen(() => {
+                    const next = retryKeyFailure(stored.state);
+                    if (next === stored.state) return Ok.EMPTY.toAsyncResult();
+                    const ref = { room: stored.room, model: stored.model };
+                    return models.save(ref, next, stored.version).map(() => eventBus.fireStatementRetried(ref));
+                }),
+            Ok.EMPTY.toAsyncResult() as AsyncResult<void, VersionConflict>,
+        );
+    }
+
+    function read(id: string): AsyncResult<Room, NotFound> {
+        return transactions.read(({ rooms }) => roomIn(rooms, id));
     }
 
     return {
@@ -83,22 +152,65 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                 });
         },
 
-        read(id: string): AsyncResult<Room, NotFound> {
-            return transactions.read(({ rooms }) => rooms.find(id).andThen((room) => room.toResult(NOT_FOUND)));
+        /** Renames the Room. A name that is refused leaves the old one. */
+        rename(id: string, rawName: string): AsyncResult<Room, NotFound | RoomNameError> {
+            return roomName(rawName)
+                .toAsyncResult()
+                .andThen((name) =>
+                    transactions.run(({ rooms }) =>
+                        roomIn(rooms, id).map(async (room) => {
+                            await rooms.rename(id, name);
+                            return { ...room, name };
+                        }),
+                    ),
+                );
+        },
+
+        read,
+
+        /**
+         * Sets the Room's API Key, once Claude has taken it. A key that is refused leaves the old
+         * one. Pasting the key is its first use. Any Modeler may set it (ADR 0004). In the same
+         * transaction, every Model of the Room that a key failure stopped goes on by itself (#31).
+         */
+        setApiKey(id: string, raw: string): AsyncResult<Room, NotFound | ApiKeyError | ProposeError | VersionConflict> {
+            return pastedApiKey(raw)
+                .toAsyncResult()
+                .andThen((key) => read(id).map(() => key))
+                .andThen((key) => changeProposer.checkApiKey(key).map(() => key))
+                .andThen((key) => keepApiKey(id, key));
+        },
+
+        /** Removes the Room's API Key. Any Modeler may remove it (ADR 0004). */
+        removeApiKey(id: string): AsyncResult<Room, NotFound> {
+            return transactions.run(({ rooms, apiKeys }) =>
+                roomIn(rooms, id)
+                    .map(() => apiKeys.remove(id))
+                    .andThen(() => roomIn(rooms, id)),
+            );
+        },
+
+        /**
+         * Deletes every API Key unused for 30 days at `now`, and records when, so that the Room
+         * dialog can say so (#24). Gives the Rooms whose key it deleted.
+         */
+        deleteUnusedApiKeys(at: Date): AsyncResult<string[], never> {
+            return transactions.run(({ apiKeys }) =>
+                Ok(apiKeyUnusedSince(at))
+                    .toAsyncResult()
+                    .map((unusedSince) => apiKeys.deleteUnused(unusedSince, at)),
+            );
         },
 
         /** The Wall and the Room it is in. */
         wall(ref: WallRef): AsyncResult<{ room: Room; wall: Wall }, NotFound> {
             return transactions.read(({ rooms }) =>
-                rooms
-                    .find(ref.room)
-                    .andThen((room) => room.toResult(NOT_FOUND))
-                    .andThen((room) =>
-                        rooms
-                            .findWall(ref)
-                            .andThen((wall) => wall.toResult(NOT_FOUND))
-                            .map((wall) => ({ room, wall })),
-                    ),
+                roomIn(rooms, ref.room).andThen((room) =>
+                    rooms
+                        .findWall(ref)
+                        .andThen((wall) => wall.toResult(NOT_FOUND))
+                        .map((wall) => ({ room, wall })),
+                ),
             );
         },
 
@@ -110,9 +222,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
         /** Adds a named Wall, last among the Room's Walls, under the Room's next Wall number. */
         addWall(room: string, rawName: string): AsyncResult<WallRef, NotFound | WallNameError> {
             return transactions.run(({ rooms }) =>
-                rooms
-                    .find(room)
-                    .andThen((found) => found.toResult(NOT_FOUND))
+                roomIn(rooms, room)
                     .andThen(() => rooms.walls(room))
                     .andThen((walls) => wallName(rawName, walls).map((name) => ({ name, walls })))
                     .map(async ({ name, walls }) => newWall(await rooms.takeWallNumber(room), name, walls))
@@ -120,6 +230,22 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
                         const ref = { room, wall: number };
                         return rooms.createWall(ref, wall).map(() => ref);
                     }),
+            );
+        },
+
+        /** Renames the Wall, "default" too. A name that is refused leaves the old one. */
+        renameWall(ref: WallRef, rawName: string): AsyncResult<Wall, NotFound | WallNameError> {
+            return transactions.run(({ rooms }) =>
+                rooms
+                    .findWall(ref)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .andThen((wall) =>
+                        rooms
+                            .walls(ref.room)
+                            .andThen((walls) => wallRename(wall, rawName, walls))
+                            .map((name) => ({ ...wall, name })),
+                    )
+                    .andThen((renamed) => rooms.renameWall(ref, renamed.name).map(() => renamed)),
             );
         },
 
@@ -171,6 +297,29 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
             return transactions.read(({ models }) => models.takenOff(ref));
         },
 
+        /**
+         * Moves the State from `state.json` into a new Room, "First Room Ever", as Model 1 on its
+         * Wall 1, "default". The Room starts without an API Key. It fires `modelChanged`, so that the
+         * Views are drawn, and `statementDictated` when a Statement waits. Once moved, it changes
+         * nothing and gives the Room it was moved into.
+         */
+        importFirstRoom(file: StateFile): AsyncResult<FirstRoom, never> {
+            return transactions.run(({ rooms, models, eventBus }) =>
+                rooms.stateFileMovedTo().map(async (movedTo): Promise<FirstRoom> => {
+                    if (movedTo.isSome()) return { room: movedTo.value, moved: false };
+                    const state = stateFromFile(file);
+                    const { room, walls } = newRoom(newRoomId(), FIRST_ROOM_EVER);
+                    await rooms.create(room, walls);
+                    const ref = { room: room.id, model: await rooms.takeModelNumber(room.id) };
+                    await models.create(ref, FIRST_WALL, state);
+                    await rooms.markStateFileMoved(room.id);
+                    await eventBus.fireModelChanged(ref);
+                    if (hasWork(state)) await eventBus.fireStatementDictated(ref);
+                    return { room: room.id, moved: true };
+                }),
+            );
+        },
+
         /** New: hangs a new, empty Model on the Wall. */
         newModel(wall: WallRef): AsyncResult<ModelRef, NotFound> {
             return transactions.run(({ rooms, models }) =>
@@ -185,6 +334,11 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
             );
         },
     };
+}
+
+/** The Room as its repository reads it now, or NotFound. */
+function roomIn(rooms: Pick<RoomRepository, "find">, id: string): AsyncResult<Room, NotFound> {
+    return rooms.find(id).andThen((found) => found.toResult(NOT_FOUND));
 }
 
 /** Each View's drawing of the Model, from the drawings on its Wall. */

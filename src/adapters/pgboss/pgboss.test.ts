@@ -9,6 +9,7 @@ import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { emptyState, startProcessing, submit } from "../../domain/state";
 import {
+    apiKeyRepository,
     drawingRepository,
     modelRepository,
     modelsWithoutDrawings,
@@ -18,7 +19,9 @@ import {
 import { testDatabase } from "../postgres/test-database";
 import { postgresTransactions } from "../postgres/transactions";
 import {
+    DELETE_UNUSED_API_KEYS,
     DRAW_MODEL,
+    deleteUnusedApiKeysDaily,
     drawModelJob,
     drawModelsWithoutDrawings,
     PROCESS_MODEL,
@@ -57,11 +60,12 @@ afterAll(async () => {
 });
 
 let rooms = 0;
-/** A new Room with its empty Model 1, under a fresh ID. */
+/** A new Room with its API Key and its empty Model 1, under a fresh ID. */
 async function aRoom(): Promise<ModelRef> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
     const { room, walls } = newRoom(id, "Pizza Shop");
     await roomRepository(sql).create(room, walls);
+    await apiKeyRepository(sql).set(id, { key: "sk-test", hint: "sk-t…" }, new Date());
     const model = await roomRepository(sql).takeModelNumber(id);
     await modelRepository(sql).create({ room: id, model }, 1, emptyState());
     return { room: id, model };
@@ -200,6 +204,7 @@ function recordingProposer(calls: string[]): ChangeProposer {
             };
             return new AsyncResult(Bun.sleep(30).then(() => Ok(proposal)));
         },
+        checkApiKey: () => Ok.EMPTY.toAsyncResult(),
     };
 }
 
@@ -216,7 +221,6 @@ async function aProcess(calls: string[]) {
         changeProposer: recordingProposer(calls),
         diagramRenderer: fakeDiagramRenderer(),
         newStatementId: () => crypto.randomUUID(),
-        hostApiKey: "sk-test",
     });
     return { models, boss: ownBoss };
 }
@@ -318,4 +322,21 @@ describe("a draw Model job", () => {
         const gone = () => Err({ kind: "notFound" as const }).toAsyncResult();
         expect(await drawModelJob(gone, job)).toBeUndefined();
     });
+});
+
+describe("the daily cleanup of API Keys", () => {
+    test("is scheduled once a day, and its job deletes the API Keys unused for 30 days at the time it runs", async () => {
+        const asked: Date[] = [];
+        const deleteUnusedApiKeys = (now: Date) => {
+            asked.push(now);
+            return Ok(["some-room"]).toAsyncResult();
+        };
+        await deleteUnusedApiKeysDaily(boss, deleteUnusedApiKeys);
+        expect((await boss.getSchedule(DELETE_UNUSED_API_KEYS))?.cron).toBe("0 3 * * *");
+
+        const before = Date.now();
+        await boss.send(DELETE_UNUSED_API_KEYS);
+        await eventually(async () => asked.length > 0);
+        expect(asked[0]!.getTime()).toBeGreaterThanOrEqual(before);
+    }, 20_000);
 });

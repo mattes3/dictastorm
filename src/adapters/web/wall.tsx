@@ -17,14 +17,17 @@ import {
 } from "../../domain/room";
 import { VIEWS, type View } from "../../domain/views";
 import { diagramHint } from "./page";
+import {
+    ROOM_DIALOG_STYLE,
+    ROOM_NAME_REFUSED,
+    RoomButton,
+    RoomDialog,
+    RoomName,
+    WALL_NAME_REFUSED,
+} from "./room-dialog";
 import { hangBackUrl, modelsOnWallUrl, modelUrl, takeOffUrl, wallOrderUrl, wallsUrl, wallUrl } from "./urls";
 
-const PROBLEM: Record<RoomNameError["reason"], string> = {
-    empty: "Give the Room a name.",
-    tooLong: `A Room name has at most ${ROOM_NAME_MAX} characters.`,
-};
-
-/** A page; with `htmx`, it loads htmx and the Wall's own script. */
+/** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
 const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolean; children: unknown }) => (
     <>
         {raw("<!DOCTYPE html>")}
@@ -34,7 +37,8 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
                 <title>{title}</title>
                 {htmx && <script src="/htmx.min.js"></script>}
                 {htmx && <script src="/wall.js" defer></script>}
-                <style>{raw(STYLE)}</style>
+                {htmx && <script src="/room.js" defer></script>}
+                <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
             </head>
             <body>{children}</body>
         </html>
@@ -42,7 +46,7 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
 );
 
 /** Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. */
-export const Landing = ({ name = "", problem }: { name?: string; problem?: RoomNameError["reason"] }) => (
+export const Landing = ({ name = "", reason }: { name?: string; reason?: RoomNameError["reason"] }) => (
     <Shell title="Dictastorm">
         <main class="narrow">
             <h1>Dictastorm</h1>
@@ -57,13 +61,13 @@ export const Landing = ({ name = "", problem }: { name?: string; problem?: RoomN
                     maxlength={ROOM_NAME_MAX}
                     autocomplete="off"
                     autofocus
-                    aria-invalid={problem ? "true" : undefined}
-                    aria-describedby={problem ? "room-name-problem" : undefined}
+                    aria-invalid={reason ? "true" : undefined}
+                    aria-describedby={reason ? "room-name-refused" : undefined}
                 />
                 <button type="submit">Start a Room</button>
-                {problem && (
-                    <p id="room-name-problem" class="error">
-                        {PROBLEM[problem]}
+                {reason && (
+                    <p id="room-name-refused" class="error">
+                        {ROOM_NAME_REFUSED[reason]}
                     </p>
                 )}
             </form>
@@ -100,16 +104,10 @@ interface ModelsOnWallProps extends WallProps {
 /** A Wall name that was refused: what was typed, and why. */
 export interface RefusedWallName {
     name: string;
-    problem: WallNameError["reason"];
+    reason: WallNameError["reason"];
 }
 
 const wallRef = (room: Room, wall: Wall) => ({ room: room.id, wall: wall.number });
-
-const WALL_NAME_PROBLEM: Record<WallNameError["reason"], string> = {
-    empty: "Give the Wall a name.",
-    tooLong: `A Wall name has at most ${WALL_NAME_MAX} characters.`,
-    taken: "This Room has a Wall of that name already.",
-};
 
 const ORDER_NAMES: Record<WallOrder, string> = {
     alphabetic: "Alphabetic",
@@ -118,7 +116,8 @@ const ORDER_NAMES: Record<WallOrder, string> = {
 };
 
 /**
- * A Wall: the Room's name as its heading; under it the Walls as tabs, the Wall's order and New
+ * A Wall: the Room's name as its heading, which opens the Room dialog, as does Room… at the right;
+ * under it the Walls as tabs, the Wall's order and New
  * Model; then the Models hanging on it.
  */
 export const WallPage = ({ addWall, ...props }: WallProps & { addWall?: RefusedWallName }) => {
@@ -126,8 +125,10 @@ export const WallPage = ({ addWall, ...props }: WallProps & { addWall?: RefusedW
     return (
         <Shell title={`${room.name} – Dictastorm`} htmx>
             <header>
-                <h1>{room.name}</h1>
+                <RoomHeading room={room} />
+                <RoomButton room={room}>Room…</RoomButton>
             </header>
+            <RoomDialog room={room} walls={props.walls} />
             <nav class="wall-bar" aria-label="Walls">
                 <WallTabs {...props} />
                 <AddWall room={room} wall={wall} refused={addWall} />
@@ -154,6 +155,13 @@ export const WallPage = ({ addWall, ...props }: WallProps & { addWall?: RefusedW
         </Shell>
     );
 };
+
+/** The Room's name, which opens the Room dialog, with the badge when the Room has no API Key. */
+const RoomHeading = ({ room, oob = false }: { room: Room; oob?: boolean }) => (
+    <h1 id="room-heading" hx-swap-oob={oob ? "true" : undefined}>
+        <RoomName room={room} />
+    </h1>
+);
 
 /** The Room's Walls as tabs, this one marked, each with its number of Models. */
 const WallTabs = ({ room, wall, walls, oob = false }: Omit<WallProps, "modelsOnWall"> & { oob?: boolean }) => (
@@ -189,12 +197,12 @@ const AddWall = ({ room, wall, refused }: { room: Room; wall: Wall; refused?: Re
                 autocomplete="off"
                 aria-label="Wall name"
                 aria-invalid={refused ? "true" : undefined}
-                aria-describedby={refused ? "wall-name-problem" : undefined}
+                aria-describedby={refused ? "wall-name-refused" : undefined}
             />
             <button type="submit">Add Wall</button>
             {refused && (
-                <p id="wall-name-problem" class="error">
-                    {WALL_NAME_PROBLEM[refused.problem]}
+                <p id="wall-name-refused" class="error">
+                    {WALL_NAME_REFUSED[refused.reason]}
                 </p>
             )}
         </form>
@@ -212,23 +220,25 @@ const OrderSelect = ({ wall, oob = false }: { wall: Wall; oob?: boolean }) => (
 );
 
 /**
- * What a Wall's poll and a change of its order bring: its Models, and out of band its tabs and
- * order, so that every Modeler sees what another one changed.
+ * What a Wall's poll and a change of its order bring: its Models, and out of band the Room's name,
+ * its tabs and order, so that every Modeler sees what another one changed.
  */
 export const WallUpdate = (props: ModelsOnWallProps) => (
     <>
         <ModelsOnWall {...props} />
+        <RoomHeading room={props.room} oob />
         <WallTabs {...props} oob />
         <OrderSelect wall={props.wall} oob />
     </>
 );
 
 /**
- * What the Wall shows, as a short string that changes whenever any of it does: each Model's
+ * What the Wall shows, as a short string that changes whenever any of it does: the Room's name and
+ * whether it has an API Key; each Model's
  * number, version, Title and Statement count, and its drawings, in the order they hang; the Wall's
  * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
  */
-export function wallFingerprint({ modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
+export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
     const shown = modelsOnWall.map((m) => [
         m.number,
         m.version,
@@ -238,12 +248,15 @@ export function wallFingerprint({ modelsOnWall, wall, walls, takenOff = [] }: Wa
     ]);
     const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
     const listedTakenOff = takenOff.map((m) => [m.number, m.title]);
-    return Bun.hash(JSON.stringify([shown, wall.order, tabs, listedTakenOff])).toString(36);
+    const hasApiKey = room.apiKey.hint !== null;
+    return Bun.hash(
+        JSON.stringify([room.name, hasApiKey, room.apiKey.refused, shown, wall.order, tabs, listedTakenOff]),
+    ).toString(36);
 }
 
 /**
  * The Models hanging on the Wall. They poll every 5 s while the tab is visible, so that each
- * Modeler sees what the others dictate. Each poll sends back the fingerprint of what is shown;
+ * Modeler sees what the others dictate, and at once after a change in the Room dialog. Each poll sends back the fingerprint of what is shown;
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
  * with its drawing, so after a change the browser fetches only the thumbnails that changed.
  */
@@ -252,7 +265,7 @@ export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], t
         id="models-on-wall"
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
         hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
-        hx-trigger="every 5s [document.visibilityState === 'visible']"
+        hx-trigger="every 5s [document.visibilityState === 'visible'], roomChanged from:body"
         hx-swap="outerHTML"
     >
         {tookOff && (
@@ -387,8 +400,9 @@ input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #ccc; border
 button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-radius: 4px; background: #5B8DB8; color: #fff; cursor: pointer; }
 :focus-visible { outline: 2px solid #5B8DB8; outline-offset: 2px; }
 .error { color: #b00020; flex-basis: 100%; }
-header { padding: 12px 24px 4px; }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }
 header h1 { margin: 0; }
+header > .room-button { margin-left: auto; padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }
 .wall-bar { display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid #dcdcdc; }
 .tabs { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
 .tabs a { display: block; padding: 8px 12px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; }

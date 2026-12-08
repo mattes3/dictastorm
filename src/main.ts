@@ -1,10 +1,12 @@
 // The composition root (ADR 0007): runs the migrations, starts pg-boss, wires the adapters to the
-// application services by hand, works on Models and serves HTTP. Every process does all of it.
-// Nothing starts on import.
+// application services by hand, moves `state.json`, works on Models, schedules the daily cleanup of
+// API Keys and serves HTTP. Every process does all of it. Nothing starts on import. Each Room
+// brings its own API Key: nothing here reads a key of the host's (ADR 0004).
 
 import { SQL } from "bun";
 import { claudeChangeProposer } from "./adapters/claude/claude";
 import {
+    deleteUnusedApiKeysDaily,
     drawModelsWithoutDrawings,
     pgBossEventBus,
     processModelsWithWork,
@@ -16,7 +18,9 @@ import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
 import { modelsWithoutDrawings, modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
+import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
+import { publicUrl, roomLink } from "./adapters/web/urls";
 import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
 
@@ -32,28 +36,33 @@ export async function main(): Promise<void> {
     const boss = await startPgBoss(sql);
     const transactions = postgresTransactions(sql, pgBossEventBus(boss));
 
+    const changeProposer = claudeChangeProposer();
     const models = modelService({
         transactions,
-        changeProposer: claudeChangeProposer(),
+        changeProposer,
         diagramRenderer: plantumlRenderer(process.env.PLANTUML_SERVER_URL ?? ""),
         newStatementId: () => crypto.randomUUID(),
-        // Interim: the host's API Key, until each Room brings its own.
-        hostApiKey: process.env.ANTHROPIC_API_KEY || null,
     });
-    const rooms = roomService({ transactions, newRoomId });
+    const rooms = roomService({ transactions, newRoomId, changeProposer });
     await workOnModels(boss, models.processModel);
     await workOnDrawings(boss, models.drawModel);
+    await deleteUnusedApiKeysDaily(boss, rooms.deleteUnusedApiKeys);
+    const port = Number(process.env.PORT || 3000);
+    const url = publicUrl(process.env.PUBLIC_URL, port);
+    const firstRoom = await moveStateFile(process.env.DATA_DIR || "./data", rooms);
+    if (firstRoom.isSome()) {
+        console.log(`state.json moved into First Room Ever: ${roomLink(url, firstRoom.value)}`);
+    }
     await processModelsWithWork(boss, await modelsWithWork(sql));
     await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
 
-    const port = Number(process.env.PORT || 3000);
     Bun.serve({
         port,
         hostname: process.env.HOST || "127.0.0.1",
         idleTimeout: 60,
         fetch: webApp({ models, rooms }).fetch,
     });
-    console.log(`Dictastorm on http://localhost:${port}`);
+    console.log(`Dictastorm on ${url}`);
 }
 
 if (import.meta.main) await main();

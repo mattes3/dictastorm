@@ -16,14 +16,14 @@ describe("the landing page", () => {
     });
 
     test("says why a name was not taken, and keeps what was typed", () => {
-        const html = String(<Landing name={"x".repeat(81)} problem="tooLong" />);
+        const html = String(<Landing name={"x".repeat(81)} reason="tooLong" />);
         expect(html).toContain("A Room name has at most 80 characters.");
         expect(html).toContain(`value="${"x".repeat(81)}"`);
-        expect(String(<Landing name=" " problem="empty" />)).toContain("Give the Room a name.");
+        expect(String(<Landing name=" " reason="empty" />)).toContain("Give the Room a name.");
     });
 
     test("escapes what was typed", () => {
-        expect(String(<Landing name={'"><script>'} problem="tooLong" />)).not.toContain("<script>");
+        expect(String(<Landing name={'"><script>'} reason="tooLong" />)).not.toContain("<script>");
     });
 });
 
@@ -35,7 +35,13 @@ describe("the error page", () => {
     });
 });
 
-const ROOM: Room = { id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza <Shop>", nextWall: 2, nextModel: 3 };
+const ROOM: Room = {
+    id: "AbCdEfGhIjKlMnOpQr-_09",
+    name: "Pizza <Shop>",
+    nextWall: 2,
+    nextModel: 3,
+    apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
+};
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
 const WALLS: WallInRoom[] = [
     { ...WALL, modelCount: 2 },
@@ -70,15 +76,39 @@ const modelsHtml = (modelsOnWall: ModelOnWall[]) =>
 const fp = (modelsOnWall: ModelOnWall[], wall: Wall = WALL, walls: WallInRoom[] = WALLS) =>
     wallFingerprint({ room: ROOM, wall, walls, modelsOnWall });
 
+/** The element with the id, cut out of the markup up to its end tag. */
+const tagOf = (html: string, id: string) => html.match(new RegExp(`<(\\w+) id="${id}"[^]*?</\\1>`))?.[0] ?? "";
+
 /** The thumbnail of one View, cut out of the Model on the Wall. */
 const thumbnail = (m: ModelOnWall, view: "time" | "responsibility") =>
     modelsHtml([m]).match(new RegExp(`<a class="thumbnail" data-view="${view}"[^]*?</a>`))?.[0] ?? "";
 
 describe("a Wall", () => {
-    test("has the Room's name as its heading, escaped", () => {
+    test("has the Room's name as its heading, escaped, which opens the Room dialog", () => {
         const html = wallHtml([]);
         expect(html).toStartWith("<!DOCTYPE html>");
-        expect(html).toContain("<h1>Pizza &lt;Shop&gt;</h1>");
+        expect(html).toMatch(
+            /<h1 id="room-heading"><button type="button" class="room-button" data-open-room[^>]*>Pizza &lt;Shop&gt;<\/button><\/h1>/,
+        );
+    });
+
+    test("without an API Key has the red badge beside the Room's name, also in what its poll brings", () => {
+        const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
+        const html = String(<WallPage room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);
+        expect(html).toMatch(
+            /<h1 id="room-heading"><button[^>]*>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"/,
+        );
+        expect(wallHtml([])).not.toContain('class="no-api-key"');
+        const update = String(<WallUpdate room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);
+        expect(tagOf(update, "room-heading")).toContain(">No API Key</button>");
+    });
+
+    test("opens the Room dialog with a Room… button too, and has the dialog with the Room's Walls", () => {
+        const html = wallHtml([]);
+        expect(html).toMatch(/<button type="button" class="room-button" data-open-room[^>]*>Room…<\/button>/);
+        expect(html).toContain('<dialog id="room-dialog"');
+        expect(html).toContain(`hx-post="/rooms/${ROOM.id}/walls/3/name"`);
+        expect(html).toContain('<script src="/room.js" defer=""></script>');
     });
 
     test("has a New Model button that hangs a new Model on this Wall and opens it", () => {
@@ -92,7 +122,9 @@ describe("a Wall", () => {
     test("polls its Models every 5 s while its tab is visible", () => {
         const html = wallHtml([onWall()]);
         expect(html).toContain(`hx-get="/rooms/${ROOM.id}/walls/1/models"`);
-        expect(html).toContain(`hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;]"`);
+        expect(html).toContain(
+            `hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
+        );
         expect(html).toContain('<script src="/htmx.min.js"></script>');
     });
 
@@ -131,17 +163,15 @@ describe("the Walls of a Room", () => {
                 wall={WALL}
                 walls={WALLS}
                 modelsOnWall={[]}
-                addWall={{ name: "ideas", problem: "taken" }}
+                addWall={{ name: "ideas", reason: "taken" }}
             />,
         );
         expect(html).toContain("This Room has a Wall of that name already.");
         expect(html).toContain('value="ideas"');
         expect(html).toMatch(/<details[^>]* open/);
         expect(wallHtml([])).not.toMatch(/<details[^>]* open/);
-        const refused = (problem: "empty" | "tooLong") =>
-            String(
-                <WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", problem }} />,
-            );
+        const refused = (reason: "empty" | "tooLong") =>
+            String(<WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} addWall={{ name: "", reason }} />);
         expect(refused("empty")).toContain("Give the Wall a name.");
         expect(refused("tooLong")).toContain("A Wall name has at most 80 characters.");
     });
@@ -174,6 +204,7 @@ describe("what a Wall's poll brings", () => {
         expect(html).toStartWith('<div id="models-on-wall"');
         expect(html).toMatch(/<ul id="wall-tabs"[^>]* hx-swap-oob="true"/);
         expect(html).toMatch(/<select id="wall-order"[^>]* hx-swap-oob="true"/);
+        expect(html).toMatch(/<h1 id="room-heading" hx-swap-oob="true"><button[^>]*>Pizza &lt;Shop&gt;<\/button>/);
         expect(html).toContain('<option value="newestFirst" selected="">Newest first</option>');
     });
 });
@@ -201,6 +232,21 @@ describe("the fingerprint of the Models on a Wall", () => {
         const two = fp([onWall(), onWall({ number: 2 })]);
         expect(two).not.toBe(one);
         expect(fp([onWall({ number: 2 }), onWall()])).not.toBe(two);
+    });
+
+    test("changes with the Room's name", () => {
+        const renamed = { ...ROOM, name: "Pizza Place" };
+        expect(wallFingerprint({ room: renamed, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
+    });
+
+    test("changes when the Room's API Key is removed, so that the badge shows", () => {
+        const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
+        expect(wallFingerprint({ room: noKey, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
+    });
+
+    test("changes when Claude refuses the Room's API Key, so that the badge shows", () => {
+        const refused = { ...ROOM, apiKey: { ...ROOM.apiKey, refused: true } };
+        expect(wallFingerprint({ room: refused, wall: WALL, walls: WALLS, modelsOnWall: [] })).not.toBe(fp([]));
     });
 
     test("changes with the Wall's order, and with the Room's Walls, their names and numbers of Models", () => {

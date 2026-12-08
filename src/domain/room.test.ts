@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import {
+    API_KEY_UNUSED_DAYS,
+    apiKeyHint,
+    apiKeyUnusedSince,
     hangBack,
     inWallOrder,
     isRoomId,
     newRoom,
     newWall,
+    pastedApiKey,
     roomName,
     takeOff,
     type Wall,
     wallName,
     wallOrder,
+    wallRename,
 } from "./room";
 
 describe("a Room name", () => {
@@ -53,7 +58,13 @@ describe("a new Room", () => {
 
     test("has no Model yet, and hands out Wall 2 and Model 1 next", () => {
         expect(created).not.toHaveProperty("firstModel");
-        expect(created.room).toEqual({ id: "AbCdEfGhIjKlMnOpQr-_09", name: "Pizza Shop", nextWall: 2, nextModel: 1 });
+        expect(created.room).toEqual({
+            id: "AbCdEfGhIjKlMnOpQr-_09",
+            name: "Pizza Shop",
+            nextWall: 2,
+            nextModel: 1,
+            apiKey: { hint: null, deletedAt: null, refused: false },
+        });
     });
 });
 
@@ -76,6 +87,31 @@ describe("a Wall name", () => {
     test("is not one the Room has already, in any case", () => {
         expect(wallName(" ideas ", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
         expect(wallName("DEFAULT", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
+    });
+});
+
+describe("renaming a Wall", () => {
+    const [first, ideas] = WALLS as [Wall, Wall];
+
+    test("gives it the new name, trimmed", () => {
+        expect(wallRename(first, "  Payments ", WALLS).unwrap()).toBe("Payments");
+    });
+
+    test("may keep its own name, or change only its case", () => {
+        expect(wallRename(ideas, "Ideas", WALLS).unwrap()).toBe("Ideas");
+        expect(wallRename(first, "Default", WALLS).unwrap()).toBe("Default");
+    });
+
+    test("is refused for another Wall's name, in any case", () => {
+        expect(wallRename(first, " IDEAS ", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "taken" });
+    });
+
+    test("can't make its name empty, or longer than 80 characters", () => {
+        expect(wallRename(first, "  ", WALLS).unwrapErr()).toEqual({ kind: "invalidWallName", reason: "empty" });
+        expect(wallRename(first, "x".repeat(81), WALLS).unwrapErr()).toEqual({
+            kind: "invalidWallName",
+            reason: "tooLong",
+        });
     });
 });
 
@@ -150,5 +186,35 @@ describe("taking a Model off its Wall", () => {
 
     test("hanging back a Model that hangs changes nothing", () => {
         expect(hangBack(hanging)).toEqual(hanging);
+    });
+});
+
+describe("a pasted API Key", () => {
+    test("loses the white space around and inside it, as copying from a page may add", () => {
+        expect(pastedApiKey("  sk-ant-api03-abc\n def  ").unwrap()).toBe("sk-ant-api03-abcdef");
+    });
+
+    test("is not empty", () => {
+        expect(pastedApiKey(" \n ").unwrapErr()).toEqual({ kind: "invalidApiKey", reason: "empty" });
+    });
+});
+
+describe("the API Key hint", () => {
+    const KEY = `sk-ant-api03-R2D${"x".repeat(84)}igAA`;
+
+    test("shows the key as the Claude Console does: its start and its last four characters", () => {
+        expect(apiKeyHint(KEY)).toBe("sk-ant-api03-R2D…igAA");
+    });
+
+    test("of a short key never shows the whole key", () => {
+        expect(apiKeyHint("sk-ant-abcdefgh")).toBe("sk-a…");
+    });
+});
+
+describe("an API Key unused for 30 days", () => {
+    test("is one last used before 30 days ago", () => {
+        const now = new Date("2026-12-31T12:00:00Z");
+        expect(API_KEY_UNUSED_DAYS).toBe(30);
+        expect(apiKeyUnusedSince(now)).toEqual(new Date("2026-12-01T12:00:00Z"));
     });
 });

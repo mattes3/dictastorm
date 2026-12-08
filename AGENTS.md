@@ -12,7 +12,7 @@ Dictastorm turns dictated Statements into an event storming Model, drawn with Pl
 
 ## Conventions the code won't tell you
 
-- Ports and adapters ([ADR 0007](docs/adr/0007-ports-and-adapters.md)). Everything in `src/domain/` stays pure, and so do the pages `page.tsx` and `wall.tsx`, so they can be unit-tested. I/O lives in `src/adapters/`. Application services open transactions; repositories never do, and never publish.
+- Ports and adapters ([ADR 0007](docs/adr/0007-ports-and-adapters.md)). Everything in `src/domain/` stays pure, and so do the pages `page.tsx`, `wall.tsx` and `room-dialog.tsx`, so they can be unit-tested. I/O lives in `src/adapters/`. Application services open transactions; repositories never do, and never publish.
 - Domain rules are enforced in `src/domain/`, each in the module that owns it. Rules about a valid Model live in `model.ts`, whatever Claude's instructions in the Claude adapter say. A new Model rule gets both, plus a test in `model.test.ts`. Rules about Rooms and Walls live in `room.ts`, with tests in `room.test.ts`.
 - The generator is deterministic: the same Model gives byte-identical `.puml`. Its tests compare output strings.
 - Before editing `claude.ts`, load the `claude-api` skill or read the current Anthropic SDK docs. The model and API parameters there were chosen deliberately (`docs/outdated/SPEC.md` §5.5).

@@ -15,11 +15,11 @@ The process-level event storming model built up from all Statements so far, show
 _Avoid_: Diagram, board
 
 **Room**:
-A shared place where a group of Modelers keep several Models on its Walls and choose one to work on; whoever has its link may enter.
+A shared place where a group of Modelers keep several Models on its Walls and choose one to work on; whoever has its link may enter. It has a name, which any Modeler may change.
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
-A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default". Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
+A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default" until a Modeler renames it. Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
 _Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
 
 **Taken off**:
@@ -31,8 +31,12 @@ Puts a Model that was taken off back on its Wall, where it hung before. The "Tak
 _Avoid_: Restore, undelete, unarchive, put back
 
 **API Key**:
-The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it.
+The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it. Pages show only its hint, as the Claude Console does. Unused for 30 days, it is deleted.
 _Avoid_: Token, credential, secret, host key
+
+**Failure**:
+Why a Statement failed: the Room has no API Key, Claude refused the API Key, the organization behind the API Key can't pay, Claude is busy, or the Statement's own reason. A failed Statement stops its Model's queue until a Modeler retries or removes it. Pasting an API Key retries the first three by itself.
+_Avoid_: Problem, issue, crash
 
 **Modeler**:
 A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.

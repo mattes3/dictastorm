@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Failure } from "./failure";
 import { applyChanges, type Element, emptyModel, type Model } from "./model";
 import {
     canUndo,
@@ -7,10 +8,12 @@ import {
     emptyState,
     fail,
     firstFailed,
+    modelerName,
     nextToProcess,
     processedStatements,
     remove,
     retry,
+    retryKeyFailure,
     type State,
     startProcessing,
     submit,
@@ -60,7 +63,7 @@ describe("processing order", () => {
 
     test("Statements behind a failed one wait", () => {
         let s = withStatements("a", "b");
-        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, { kind: "statement", reason: "boom" });
         expect(nextToProcess(s)).toBeNull();
         s = retry(s, s.statements[0]!.id);
         expect(nextToProcess(s)?.text).toBe("a");
@@ -68,7 +71,7 @@ describe("processing order", () => {
 
     test("removing a failed Statement lets the queue go on", () => {
         let s = withStatements("a", "b");
-        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[0]!.id), s.statements[0]!.id, { kind: "statement", reason: "boom" });
         s = remove(s, s.statements[0]!.id);
         expect(s.statements.map((x) => x.text)).toEqual(["b"]);
         expect(nextToProcess(s)?.text).toBe("b");
@@ -77,7 +80,7 @@ describe("processing order", () => {
     test("a failed Statement leaves the Model unchanged", () => {
         let s = processNext(withStatements("a", "b"), "A");
         const model = s.model;
-        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, { kind: "statement", reason: "boom" });
         expect(s.model).toEqual(model);
         expect(s.statements[1]!.error).toBe("boom");
     });
@@ -85,8 +88,67 @@ describe("processing order", () => {
     test("the failed Statement that blocks the queue is the first failed one", () => {
         let s = processNext(withStatements("a", "b", "c"), "A");
         expect(firstFailed(s)).toBeNull();
-        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, "boom");
+        s = fail(startProcessing(s, s.statements[1]!.id), s.statements[1]!.id, { kind: "statement", reason: "boom" });
         expect(firstFailed(s)?.text).toBe("b");
+    });
+});
+
+describe("failing", () => {
+    test("keeps the failure's kind and its message", () => {
+        let s = withStatements("a");
+        const id = s.statements[0]!.id;
+        s = fail(startProcessing(s, id), id, { kind: "claudeBusy" });
+        expect(s.statements[0]).toMatchObject({
+            status: "failed",
+            failure: "claudeBusy",
+            error: "Claude is busy. Try again in a minute.",
+        });
+    });
+
+    test("a reason alone is the Statement's own failure", () => {
+        let s = withStatements("a");
+        const id = s.statements[0]!.id;
+        s = fail(startProcessing(s, id), id, { kind: "statement", reason: "boom" });
+        expect(s.statements[0]).toMatchObject({ failure: "statement", error: "boom" });
+    });
+
+    test("Retry forgets the failure", () => {
+        let s = withStatements("a");
+        const id = s.statements[0]!.id;
+        s = retry(fail(startProcessing(s, id), id, { kind: "claudeBusy" }), id);
+        expect(s.statements[0]).toMatchObject({ status: "pending", failure: null, error: null });
+    });
+});
+
+describe("a new API Key", () => {
+    const failedOn = (failure: Failure): State => {
+        let s = withStatements("a", "b");
+        const id = s.statements[0]!.id;
+        s = fail(startProcessing(s, id), id, failure);
+        return s;
+    };
+
+    test("retries the failed Statement that the API Key stopped", () => {
+        for (const failure of [
+            { kind: "noApiKey", deletedAt: null },
+            { kind: "apiKeyRefused", hint: "sk-ant-api03-R2D…igAA" },
+            { kind: "outOfCredit", tierSpendCap: true },
+        ] satisfies Failure[]) {
+            const s = retryKeyFailure(failedOn(failure));
+            expect(s.statements.map((x) => x.status)).toEqual(["pending", "pending"]);
+        }
+    });
+
+    test("leaves a Statement that failed for another reason stopped", () => {
+        for (const failure of [{ kind: "claudeBusy" }, { kind: "statement", reason: "boom" }] satisfies Failure[]) {
+            const s = failedOn(failure);
+            expect(retryKeyFailure(s)).toBe(s);
+        }
+    });
+
+    test("changes nothing in a Model that no failure stops", () => {
+        const s = withStatements("a");
+        expect(retryKeyFailure(s)).toBe(s);
     });
 });
 
@@ -123,7 +185,7 @@ describe("Undo", () => {
         const id = s.statements[1]!.id;
         s = startProcessing(s, id);
         expect(canUndo(s)).toBe(false);
-        s = fail(s, id, "boom");
+        s = fail(s, id, { kind: "statement", reason: "boom" });
         expect(canUndo(s)).toBe(false);
         expect(undo(s)).toBe(s);
     });
@@ -211,5 +273,20 @@ describe("the Elements the last Statement changed", () => {
         const s = processNext(processNext(withStatements("a", "b"), "A"), "B");
         expect(changedElements(s)).toEqual(["B"]);
         expect(changedElements(undo(s))).toEqual(["A"]);
+    });
+});
+
+describe("a Modeler's name", () => {
+    test("is kept trimmed", () => {
+        expect(modelerName("  Ben ").unwrap()).toBe("Ben");
+    });
+
+    test("may be 40 characters long, not more", () => {
+        expect(modelerName("x".repeat(40)).unwrap()).toBe("x".repeat(40));
+        expect(modelerName("x".repeat(41)).unwrapErr()).toEqual({ kind: "invalidModelerName", reason: "tooLong" });
+    });
+
+    test("is not empty", () => {
+        expect(modelerName("   ").unwrapErr()).toEqual({ kind: "invalidModelerName", reason: "empty" });
     });
 });

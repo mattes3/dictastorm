@@ -2,6 +2,7 @@
 // Statements, and drawing the Views (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
+import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
 import { applyChanges, type Model, ValidationError } from "../domain/model";
 import {
@@ -13,26 +14,19 @@ import {
     type StoredModel,
     type VersionConflict,
 } from "../domain/repositories";
+import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
 import { drawsNothing, VIEWS, type View, viewPuml } from "../domain/views";
-import type {
-    ChangeProposer,
-    DiagramRenderer,
-    EventBus,
-    Proposal,
-    ProposeError,
-    RenderError,
-    Transactions,
-} from "./ports";
+import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
 
 export type ModelError = NotFound | VersionConflict;
 
 /** Claude's changes broke a rule of the Model, also after the one retry with the error. */
 export type InvalidChanges = { kind: "invalidChanges"; reason: string };
 
-/** Why a Statement failed: what the Statement's error tells the Modeler. */
-export type StatementError = ProposeError | InvalidChanges | RenderError;
+/** Why a Statement failed, before it becomes the Statement's Failure. */
+type StatementError = Failure | InvalidChanges | RenderError;
 
 /** A View and what drawing it gave. */
 type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
@@ -49,15 +43,13 @@ type Outcome = (state: S.State) => S.State;
 /** How often a change is read and decided again after another write came first. */
 const ATTEMPTS = 3;
 
-const NO_API_KEY: ProposeError = { kind: "noApiKey", message: "Dictastorm has no API Key to ask Claude with." };
-
 export interface ModelServiceDeps {
     transactions: Transactions;
     changeProposer: ChangeProposer;
     diagramRenderer: DiagramRenderer;
     newStatementId: () => string;
-    /** Interim: the host's API Key, until each Room brings its own. */
-    hostApiKey: string | null;
+    /** The time a request to Claude uses the Room's API Key. */
+    now?: () => Date;
 }
 
 export type ModelService = ReturnType<typeof modelService>;
@@ -67,7 +59,7 @@ export function modelService({
     changeProposer,
     diagramRenderer,
     newStatementId,
-    hostApiKey,
+    now = () => new Date(),
 }: ModelServiceDeps) {
     /**
      * Loads the Model, applies `decide` and saves it with a version check, then `fire`s with the
@@ -101,15 +93,52 @@ export function modelService({
             );
     }
 
-    /** Asks Claude for the changes; the one retry passes the rejected changes and why. */
+    /**
+     * The Room's API Key as set now, noted as used: every request to Claude made with it counts,
+     * whether it succeeds or fails. Without one, the Statement fails at once, saying whether the key
+     * was deleted after 30 days without use (ADR 0004).
+     */
+    function useApiKey(room: string): AsyncResult<string, Failure> {
+        return transactions.run(({ apiKeys, rooms }) =>
+            apiKeys
+                .find(room)
+                .andThen((found) => found.toResult({ kind: "noApiKey" } as const))
+                .orElse(() =>
+                    rooms.find(room).andThen(
+                        (found): Result<never, Failure> =>
+                            Err({
+                                kind: "noApiKey",
+                                deletedAt: found.map((r) => r.apiKey.deletedAt).unwrapOr(null),
+                            }),
+                    ),
+                )
+                .map(async (key) => {
+                    await apiKeys.markUsed(room, now());
+                    return key;
+                }),
+        );
+    }
+
+    /**
+     * Asks Claude for the changes, with the Room's API Key as set at this moment; the one retry
+     * passes the rejected changes and why. The adapter logs a failed call with Claude's own words
+     * (#31). A refused key is named by its hint, and marked on the Room, for its badge.
+     */
     function ask(
+        room: string,
         model: Model,
         earlierStatements: string[],
         statement: string,
         rejected?: { changes: unknown; error: string },
-    ): AsyncResult<Proposal, ProposeError> {
-        if (!hostApiKey) return Err(NO_API_KEY).toAsyncResult();
-        return changeProposer.propose(hostApiKey, { model, earlierStatements, statement, rejected });
+    ): AsyncResult<Proposal, Failure> {
+        return useApiKey(room).andThen((apiKey) =>
+            changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }).orElse((error) => {
+                if (error.kind !== "apiKeyRefused") return Err(error);
+                return transactions
+                    .run(({ apiKeys }) => Ok.EMPTY.toAsyncResult().map(() => apiKeys.markRefused(room, apiKey)))
+                    .andThen((): Result<never, Failure> => Err({ kind: "apiKeyRefused", hint: apiKeyHint(apiKey) }));
+            }),
+        );
     }
 
     /**
@@ -117,15 +146,16 @@ export function modelService({
      * Then draws the new Model, so a PlantUML failure fails the Statement.
      */
     function proposeAndDraw(
+        room: string,
         model: Model,
         earlierStatements: string[],
         statement: string,
     ): AsyncResult<Applied, StatementError> {
-        return ask(model, earlierStatements, statement)
+        return ask(room, model, earlierStatements, statement)
             .andThen((proposal) =>
                 new AsyncResult(apply(model, proposal)).orElse((invalid) => {
                     console.warn(`Change list rejected, asking again: ${invalid.reason}`);
-                    return ask(model, earlierStatements, statement, {
+                    return ask(room, model, earlierStatements, statement, {
                         changes: proposal.changes,
                         error: invalid.reason,
                     }).andThen((second) => apply(model, second));
@@ -160,16 +190,16 @@ export function modelService({
         // A Statement is processed only when none is, so the one `processing` is the one claimed.
         const statement = state.statements.find((s) => s.status === "processing");
         if (!statement) return Ok.EMPTY.toAsyncResult();
-        return proposeAndDraw(state.model, S.processedStatements(state), statement.text)
+        return proposeAndDraw(ref.room, state.model, S.processedStatements(state), statement.text)
             .map(
                 (done): Outcome =>
                     (s) =>
                         S.complete(s, statement.id, done.model, done.summary),
             )
             .orElse((error): Result<Outcome, never> => {
-                const text = statementErrorText(error);
-                console.error(`Statement failed: ${text}`);
-                return Ok((s) => S.fail(s, statement.id, text));
+                const failure = statementFailure(error);
+                console.error(`Statement failed: ${failure.kind}`);
+                return Ok((s) => S.fail(s, statement.id, failure));
             })
             .andThen((outcome) =>
                 change(ref, settle(statement.id, state.model, outcome), firedOnDone(ref, statement.id, state.model)),
@@ -317,19 +347,14 @@ function apply(model: Model, proposal: Proposal): Result<Applied, InvalidChanges
     }
 }
 
-/** What a failed Statement shows the Modeler. */
-export function statementErrorText(error: StatementError): string {
+/** Why the Statement failed: invalid changes and a failed drawing are the Statement's own failures. */
+function statementFailure(error: StatementError): Failure {
     switch (error.kind) {
         case "invalidChanges":
-            return `Invalid changes twice: ${error.reason}`;
-        case "noApiKey":
-        case "apiKeyRefused":
-        case "outOfCredit":
-        case "claudeBusy":
-        case "statement":
+            return { kind: "statement", reason: `Invalid changes twice: ${error.reason}` };
         case "renderFailed":
-            return error.message;
+            return { kind: "statement", reason: error.message };
         default:
-            return error satisfies never;
+            return error;
     }
 }

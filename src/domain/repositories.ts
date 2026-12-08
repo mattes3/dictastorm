@@ -60,6 +60,8 @@ export interface ModelRepository {
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
+    /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
+    stoppedInRoom(room: string): AsyncResult<StoredModel[], never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
     saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
@@ -82,6 +84,7 @@ export interface RoomRepository {
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
+    rename(room: string, name: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */
@@ -91,7 +94,47 @@ export interface RoomRepository {
      * another Modeler adding the same name at the same moment.
      */
     createWall(ref: WallRef, wall: Omit<Wall, "number">): AsyncResult<void, WallNameTaken>;
+    /**
+     * Renames the Wall. Its new name may have been taken meanwhile, by another Modeler giving
+     * another Wall the same name at the same moment.
+     */
+    renameWall(ref: WallRef, name: string): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
+    /**
+     * The Room `state.json` was moved into, if it was. Until its transaction ends, another
+     * transaction that asks waits, so that only one moves it.
+     */
+    stateFileMovedTo(): AsyncResult<Option<string>, never>;
+    /** Marks `state.json` as moved into the Room, so that it is never moved again. */
+    markStateFileMoved(room: string): Promise<void>;
+}
+
+/**
+ * A Room's API Key (ADR 0004, ADR 0006). It is kept apart from the Room, so that reading a Room
+ * never reads the key. Its hint is kept with the Room, and `RoomRepository.find` reads that.
+ */
+export interface ApiKeyRepository {
+    /** The Room's API Key, if it has one. Only the worker that calls Claude reads it. */
+    find(room: string): AsyncResult<Option<string>, never>;
+    /**
+     * Keeps the key and its hint, with `at` as its last use, in place of any key the Room had. The
+     * Room forgets that an earlier key was deleted.
+     */
+    set(room: string, apiKey: { key: string; hint: string }, at: Date): Promise<void>;
+    /** Forgets the Room's key and its hint. */
+    remove(room: string): Promise<void>;
+    /** Notes a request to Claude made with the Room's key at `at`. */
+    markUsed(room: string, at: Date): Promise<void>;
+    /**
+     * Notes on the Room that Claude refused `key`, if it is still the Room's key: a Modeler may
+     * have set another meanwhile. Setting or removing a key forgets it.
+     */
+    markRefused(room: string, key: string): Promise<void>;
+    /**
+     * Deletes every key last used before `unusedSince`, forgets its hint, and records `at` as when
+     * it was deleted. Gives the Rooms whose key it deleted.
+     */
+    deleteUnused(unusedSince: Date, at: Date): Promise<string[]>;
 }
 
 /**

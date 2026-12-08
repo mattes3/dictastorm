@@ -1,17 +1,22 @@
 // pg-boss decides which process works on which Model (ADR 0006). The EventBus publishes inside
 // the open transaction, so a rollback leaves no job. Two queues, "process Model" and "draw Model"
 // (ADR 0009), each with policy `stately`, hold at most one waiting and one running job per Model,
-// keyed `<room>/<model>`.
+// keyed `<room>/<model>`. A daily schedule deletes the API Keys unused for 30 days.
 
 import type { SQL } from "bun";
 import { fromBunSql, PgBoss } from "pg-boss";
 import type { ModelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
+import type { RoomService } from "../../application/room-service";
 import type { ModelRef } from "../../domain/repositories";
 import type { EventBusFor } from "../postgres/transactions";
 
 export const PROCESS_MODEL = "process-model";
 export const DRAW_MODEL = "draw-model";
+export const DELETE_UNUSED_API_KEYS = "delete-unused-api-keys";
+
+/** Every day at 03:00 UTC. */
+const DAILY = "0 3 * * *";
 
 /** The events that put a Model's queue to work. */
 const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved"] as const;
@@ -156,5 +161,21 @@ export async function workOnDrawings(boss: PgBoss, drawModel: DrawModel, workers
     const options = { localConcurrency: workers, notifyPollingIntervalSeconds: 5, includeMetadata: true } as const;
     await boss.work<ModelRef, unknown, typeof options>(DRAW_MODEL, options, async (jobs) => {
         for (const job of jobs) await drawModelJob(drawModel, job);
+    });
+}
+
+type DeleteUnusedApiKeys = RoomService["deleteUnusedApiKeys"];
+
+/**
+ * Deletes the API Keys unused for 30 days once a day (#24). pg-boss sends the scheduled job once,
+ * however many processes schedule it, and one of them works on it. A key is deleted at the time
+ * the job runs.
+ */
+export async function deleteUnusedApiKeysDaily(boss: PgBoss, deleteUnusedApiKeys: DeleteUnusedApiKeys): Promise<void> {
+    await boss.createQueue(DELETE_UNUSED_API_KEYS, { policy: "singleton", notify: true });
+    await boss.schedule(DELETE_UNUSED_API_KEYS, DAILY);
+    await boss.work(DELETE_UNUSED_API_KEYS, { notifyPollingIntervalSeconds: 60 }, async () => {
+        const deleted = (await deleteUnusedApiKeys(new Date())).unwrap();
+        if (deleted.length > 0) console.log(`Deleted the API Keys of ${deleted.length} Rooms, unused for 30 days`);
     });
 }

@@ -5,19 +5,24 @@ import type { SQL } from "bun";
 import m001 from "./migrations/001-rooms-and-models.sql" with { type: "text" };
 import m002 from "./migrations/002-drawings.sql" with { type: "text" };
 import m003 from "./migrations/003-wall-order.sql" with { type: "text" };
+import m004 from "./migrations/004-state-file-moved.sql" with { type: "text" };
+import m005 from "./migrations/005-failure-kinds.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
     [1, m001],
     [2, m002],
     [3, m003],
+    [4, m004],
+    [5, m005],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */
 const LOCK = 7_204_118_903;
 
-export async function migrate(sql: SQL): Promise<void> {
-    for (const [version, text] of MIGRATIONS) {
+/** Runs the migrations not run yet; `upTo`, for a test of a later one, stops after that version. */
+export async function migrate(sql: SQL, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+    for (const [version, text] of MIGRATIONS.filter(([version]) => version <= upTo)) {
         await sql.begin(async (tx) => {
             await tx`SELECT pg_advisory_xact_lock(${LOCK})`;
             await tx`CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -34,7 +34,7 @@ flowchart LR
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>plantuml/plantuml-server"]
 
     subgraph dictastorm["Dictastorm"]
-        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js, wall.client.js]<br/>Shows a Wall or a Model and its Statements"]
+        browser["<b>Page</b><br/>[HTML, HTMX, page.client.js, wall.client.js, room.client.js]<br/>Shows a Wall or a Model and its Statements"]
         server["<b>Bun processes, any number</b><br/>[Bun, TypeScript, Hono, pg-boss]<br/>Serve every request and process Models"]
         db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Models, Statements, drawings, API Keys, pg-boss jobs")]
     end
@@ -54,7 +54,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, sends a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for each Model without a drawing, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, and no Model shows "Drawing…" for ever. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, moves `state.json` if it finds one, sends a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for each Model without a drawing, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, and no Model shows "Drawing…" for ever. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 
@@ -62,7 +62,8 @@ Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, re
 web adapter ──▶ ModelService.dictate
                   run { load Model, state.submit, save (version check), EventBus.fireStatementDictated }
 pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loops while a Statement waits)
-                  run { load, requeueInterrupted, startProcessing, save; read the API Key }
+                  run { load, requeueInterrupted, startProcessing, save }
+                  run { read the Room's API Key as set now, note its use }   (before each request)
                   ChangeProposer:  Model + Statements ──▶ Claude ──▶ change list + summary
                   model:           validate and apply the changes (one retry with the error)
                   generator:       Model ──▶ .puml (same output for the same Model, every time)
@@ -89,6 +90,7 @@ flowchart TB
         pgboss["<b>pgboss/</b><br/>EventBus, job handler, schedule"]
         postgres["<b>postgres/</b><br/>Repositories, Transactions, migrations"]
         claudeA["<b>claude/</b><br/>ChangeProposer"]
+        stateFile["<b>state-file/</b><br/>Moves state.json on start-up"]
         plantumlA["<b>plantuml/</b><br/>DiagramRenderer"]
     end
 
@@ -98,13 +100,14 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, room,<br/>summary, generator, responsibility</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
     main["<b>main.ts</b><br/>Composition root"]
 
     web -- "calls" --> services
+    stateFile -- "calls importFirstRoom" --> services
     pgboss -- "calls processModel, drawModel,<br/>deleteUnusedApiKeys" --> services
     services --> rules
     services --> outPorts
@@ -120,7 +123,7 @@ flowchart TB
 
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef pure fill:#85bbf0,stroke:#5d82a8,color:#000
-    class web,pgboss,postgres,claudeA,plantumlA,services,outPorts,main system
+    class web,pgboss,postgres,claudeA,plantumlA,stateFile,services,outPorts,main system
     class rules,repoPorts pure
     style adapters fill:none,stroke:#888,stroke-dasharray:5 5
     style application fill:none,stroke:#888,stroke-dasharray:5 5
@@ -134,52 +137,56 @@ Dependencies point inwards: adapters import the application and the domain, the 
 Pure, unit-tested next to each file. IDs and the time come in as arguments.
 
 - `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). Every rule about what a valid Model is lives here.
-- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler.
+- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler, and the rule for a valid Modeler name lives here. A failed Statement keeps its failure's kind and message; `retryKeyFailure` retries it when a new API Key may cure it.
+- `failure.ts`: the five kinds of failure, which of them a new API Key may cure, and what the status line says about each.
+- `state-file.ts`: the State as `state.json` kept it before Rooms, and the State it becomes as Model 1 of First Room Ever.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
 - `summary.ts`: the check on Claude's one-line summary.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
-- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`), `ApiKeyRepository` (kept apart so reading a Room never reads the key), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).
+- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).
 
 ### Application: `src/application/`
 
 - `ModelService`: dictate, retry, remove, Undo, read for the page and Download, `processModel(room, model)` and `drawModel(room, model)`.
-- `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`), `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
+- `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`, which counts tokens and costs nothing) and remove it, `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
-    - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`. A failed call returns `Err({ kind, message })`, its kind one of `noApiKey`, `apiKeyRefused`, `outOfCredit`, `claudeBusy` or `statement`.
+    - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`. A failed call returns `Err({ kind, message })`, its kind one of `noApiKey`, `apiKeyRefused`, `outOfCredit`, `claudeBusy` or `statement`. `message` holds Claude's own words, for the server log only; for `statement` it is the reason the Modeler reads. `outOfCredit` also says whether the usage tier's monthly spend cap was reached.
     - `DiagramRenderer`: `render(puml)` → SVG.
 
 An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its event included, and the service reads and decides again, up to 3 times.
 
-A Statement that fails keeps the kind of its failure. Setting a new API Key retries, in every Model of the Room, the first failed Statement whose kind is `noApiKey`, `apiKeyRefused` or `outOfCredit`. `processModel` fails a Statement with `noApiKey` itself, without calling Claude, when the Room has no API Key.
+A Statement that fails keeps the kind of its failure, and the message the status line shows, made in `failure.ts` when it fails. Setting a new API Key retries, in every Model of the Room, on a Wall or taken off, the first failed Statement whose kind is `noApiKey`, `apiKeyRefused` or `outOfCredit`, and fires `statementRetried` for each, in the same transaction as setting the key. A Statement that fails with `apiKeyRefused` marks the key refused on the Room, for the badge. `processModel` fails a Statement with `noApiKey` itself, without calling Claude, when the Room has no API Key. It reads the key set at the moment it asks Claude, and every request made with it counts as a use, whether it succeeds or fails. Pasting a key counts as its first use.
 
 ### Adapters: `src/adapters/`
 
-- `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Repositories assume a transaction is open. They never open one and never publish.
+- `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Only `ApiKeyRepository` reads `api_keys`; it also writes the hint and when a key was deleted into `rooms`. Repositories assume a transaction is open. They never open one and never publish.
 - `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`. pg-boss shares the `Bun.sql` pool through `fromBunSql` and migrates its own schema. "process Model" is subscribed to `statementDictated`, `statementRetried` and `statementRemoved`, with heartbeats every 30 s, expiry after 30 min, and NOTIFY to wake the workers. A job that waited while another ran for its Model gets no NOTIFY, so polling finds it within 5 s.
-- `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
+- `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key given explicitly, so that the SDK never reads the host's `ANTHROPIC_API_KEY` ([ADR 0004](../adr/0004-each-room-brings-its-own-api-key-kept-on-the-server.md)). `checkApiKey` counts the tokens of one word on the model. It sorts a failed call into its kind by status, `error.type` and `error_code`; only an empty credit balance and the organization's own spend limit, both a 400 without a code of their own, are told apart by their message.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
-
-Not built yet: the daily schedule, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), and the Room operations beyond create, adding a Wall, setting its order, New, and taking a Model off its Wall and hanging it back. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`.
+- `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link. A `state.json` that shows up once First Room Ever exists is not imported: it stays as it is, and the server log warns about it.
 
 - `web/`: the web adapter.
     - Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
     - Handlers read the Modeler's name from its cookie and call the application services.
-    - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`.
+    - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`. `room-dialog.tsx` is the Room dialog both pages open, pure too.
     - `urls.ts` builds the URLs of Walls and Models for both pages and routes.
     - `POST /rooms/:room/walls` adds a Wall.
-    - The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible. It sends back the fingerprint of what it shows: its Models, its order, the Room's Walls with their numbers of Models, and the Models taken off. While that is unchanged, the answer is 204 and htmx swaps nothing. Otherwise the Models come, with the tabs and the order select out of band.
+    - The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible. It sends back the fingerprint of what it shows: the Room's name, its Models, its order, the Room's Walls with their numbers of Models, and the Models taken off. While that is unchanged, the answer is 204 and htmx swaps nothing. Otherwise the Models come, with the Room's name, the tabs and the order select out of band.
     - `POST` on the same path is New.
     - `POST …/walls/:wall/order` sets the Wall's order. `POST …/models/:model/take-off` takes a Model off its Wall, and `…/hang-back` hangs it back. Each answers like the poll.
     - `wall.client.js`, served as `/wall.js`, keeps the "Taken off" list open across swaps in the browser that opened it.
+    - The Room dialog: the Room's name, and Room… on the Wall page, open it, and `GET /rooms/:room/dialog` brings its body fresh. `POST /rooms/:room/name` renames the Room, `POST …/walls/:wall/name` renames a Wall, and `POST /rooms/:room/walls` from htmx adds a Wall there. Each answers with the dialog's body, a refused name with its message and a 400. A change sends `HX-Trigger: roomChanged` on `<body>`, so the page polls at once. The Wall's fingerprint holds the Room's name, and the Model page's poll brings the line above the field out of band, so every page of the Room shows a new name on its next poll. Names are never part of a URL.
+    - The Room dialog's API Key section shows the key's hint, or "No API Key", and says in one line when the key was deleted after 30 days without use. `POST /rooms/:room/api-key` sets the key once Claude took it, and `POST /rooms/:room/api-key/remove` removes it. Each answers with the dialog's body, a refused key with why and a 400, never with the key. Without an API Key, a red "No API Key" badge stands next to the Room's name on both pages. The Wall's fingerprint holds whether the Room has a key, so the badge comes and goes with the next poll.
+    - `room.client.js`, served as `/room.js` on both pages, opens the Room dialog, puts the cursor into the API Key's field when the badge opened it, and copies the invite link, the Room's absolute URL.
     - `/rooms/:room/models/:model/views/<view>.svg?v=<version>` serves a stored SVG. It is cached for good when `v` is the drawing's version. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
 
 ## Errors
 
-Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds.
+Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds, and it logs each failed call to Claude, once, with Claude's own words.
 
 Errors follow the railway style (`.claude/skills/ts-results-es/SKILL.md`). Ports, adapters and application services return `AsyncResult`, and each service operation is one chain. A lookup returns an `Option`, which becomes `{ kind: "notFound" }` on the chain. Only the boundary looks inside a `Result`: the web adapter's handlers and the job handler `switch` on `error.kind`, checked for exhaustiveness.
 
@@ -196,4 +203,4 @@ Dictastorm's own design and the event storming notation it edits are two models 
 
 ## Frontend
 
-Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. It has two plain scripts, served as is. `src/adapters/web/page.client.js` serves the Model page; it is checked by hand in the browser. `src/adapters/web/wall.client.js` serves the Wall: it keeps the "Taken off" list open across swaps, and its test runs it against a stand-in `document`. `bun run build` puts htmx, both scripts and `GLOSSARY.md` into the bundle as text imports.
+Server-rendered HTML with HTMX, and only as much plain JS as needed. The markup is written as Hono JSX components, rendered on the server ([ADR 0002](../adr/0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md)). The browser gets no frontend framework, and the page has no build step of its own. It has three plain scripts, served as is. `src/adapters/web/page.client.js` serves the Model page; it is checked by hand in the browser. `src/adapters/web/wall.client.js` serves the Wall: it keeps the "Taken off" list open across swaps. `src/adapters/web/room.client.js` serves both pages: it opens the Room dialog, at the API Key when the badge opened it, and copies the invite link. The tests of the last two run them against a stand-in `document`. `bun run build` puts htmx, the scripts and `GLOSSARY.md` into the bundle as text imports.

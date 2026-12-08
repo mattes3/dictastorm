@@ -15,20 +15,34 @@ const event = (id: string, label: string): Change => ({ op: "add_element", id, k
 const proposal = (summary: string, ...changes: Change[]): Result<Proposal, ProposeError> =>
     Ok({ summary, language: "en", changes });
 
+/** The Room's API Key in most tests. */
+const ROOM_KEY = `sk-ant-api03-Roo${"m".repeat(84)}mKey`;
+
 async function setUp(options: { proposer?: ChangeProposer; renderer?: DiagramRenderer; apiKey?: string | null } = {}) {
     const db = fakeDatabase();
-    const rooms = roomService({ transactions: db.transactions, newRoomId: () => ROOM });
+    let minutes = 0;
+    /** Each call is one minute later than the one before. */
+    const now = () => new Date(Date.UTC(2026, 11, 8, 10, minutes++));
+    // The Room checks a pasted key with Claude, here a fake that takes every key.
+    const rooms = roomService({
+        transactions: db.transactions,
+        newRoomId: () => ROOM,
+        now,
+        changeProposer: fakeChangeProposer([]).proposer,
+    });
     await rooms.create("Pizza Shop");
     await rooms.newModel({ room: ROOM, wall: 1 });
+    const apiKey = options.apiKey === undefined ? ROOM_KEY : options.apiKey;
+    if (apiKey) await rooms.setApiKey(ROOM, apiKey);
     let ids = 0;
     const models = modelService({
         transactions: db.transactions,
         changeProposer: options.proposer ?? fakeChangeProposer([]).proposer,
         diagramRenderer: options.renderer ?? fakeDiagramRenderer(),
         newStatementId: () => `s${++ids}`,
-        hostApiKey: options.apiKey === undefined ? "sk-host" : options.apiKey,
+        now,
     });
-    return { db, models };
+    return { db, models, rooms };
 }
 
 const state = (db: ReturnType<typeof fakeDatabase>) => db.model(REF)!.state;
@@ -100,7 +114,7 @@ async function withFailed() {
     setup.db.writeBehindTheBack(REF, (s) => {
         let next = submit(s, { id: "a", text: "a", modeler: "Ann" });
         next = submit(next, { id: "b", text: "b", modeler: "Ann" });
-        return fail(startProcessing(next, "a"), "a", "boom");
+        return fail(startProcessing(next, "a"), "a", { kind: "statement", reason: "boom" });
     });
     return setup;
 }
@@ -131,7 +145,7 @@ describe("a failed Statement", () => {
 });
 
 describe("processing a Model", () => {
-    test("works through the queued Statements in order, with the host's API Key", async () => {
+    test("works through the queued Statements in order, with the Room's API Key", async () => {
         const { proposer, calls } = fakeChangeProposer([
             proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")),
             proposal("Added Pizza Baked", event("baked", "Pizza Baked")),
@@ -148,15 +162,15 @@ describe("processing a Model", () => {
             ["done", "Added Pizza Baked"],
         ]);
         expect(calls.map((c) => [c.apiKey, c.input.statement, c.input.earlierStatements])).toEqual([
-            ["sk-host", "a pizza gets ordered", []],
-            ["sk-host", "then it is baked", ["a pizza gets ordered"]],
+            [ROOM_KEY, "a pizza gets ordered", []],
+            [ROOM_KEY, "then it is baked", ["a pizza gets ordered"]],
         ]);
     });
 
     test("fires modelChanged for each processed Statement, and not for a failed one", async () => {
         const { proposer } = fakeChangeProposer([
             proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")),
-            Err({ kind: "claudeBusy", message: "Claude is busy" }),
+            Err({ kind: "claudeBusy" }),
         ]);
         const { db, models } = await setUp({ proposer });
         await models.dictate(REF, "a pizza gets ordered", "Ann");
@@ -181,15 +195,45 @@ describe("processing a Model", () => {
     });
 
     test("fails a Statement Claude could not handle, and stops there", async () => {
-        const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy", message: "Claude is busy" })]);
+        const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy" })]);
         const { db, models } = await setUp({ proposer });
         await models.dictate(REF, "a", "Ann");
         await models.dictate(REF, "b", "Ann");
         await models.processModel(REF);
-        expect(state(db).statements.map((s) => [s.status, s.error])).toEqual([
-            ["failed", "Claude is busy"],
-            ["pending", null],
+        expect(state(db).statements.map((s) => [s.status, s.failure, s.error])).toEqual([
+            ["failed", "claudeBusy", "Claude is busy. Try again in a minute."],
+            ["pending", null, null],
         ]);
+    });
+
+    test("fails a Statement whose API Key Claude refused, naming the key by its hint, and marks the key refused", async () => {
+        const { proposer } = fakeChangeProposer([Err({ kind: "apiKeyRefused" })]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]).toMatchObject({
+            failure: "apiKeyRefused",
+            error: "Claude refused the API Key sk-ant-api03-Roo…mKey. Paste a new one, and this Model goes on by itself.",
+        });
+        expect(db.room(ROOM)?.apiKey.refused).toBe(true);
+    });
+
+    test("fails a Statement whose organization can't pay, saying whether it resumes on the 1st", async () => {
+        const { proposer } = fakeChangeProposer([Err({ kind: "outOfCredit", tierSpendCap: true })]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]?.failure).toBe("outOfCredit");
+        expect(state(db).statements[0]?.error).toEndWith("Without a change, it resumes on the 1st of the month.");
+        expect(db.room(ROOM)?.apiKey.refused).toBe(false);
+    });
+
+    test("a Statement's own failure gives its reason", async () => {
+        const { proposer } = fakeChangeProposer([Err({ kind: "statement", reason: "Claude's answer was cut off" })]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]).toMatchObject({ failure: "statement", error: "Claude's answer was cut off" });
     });
 
     test("asks once more with the error when the changes break a rule, and uses the second answer", async () => {
@@ -224,13 +268,65 @@ describe("processing a Model", () => {
         expect(state(db).model.elements).toEqual([]);
     });
 
-    test("without an API Key fails the Statement without asking Claude", async () => {
+    test("without an API Key fails the Statement at once, without asking Claude", async () => {
         const { proposer, calls } = fakeChangeProposer([]);
         const { db, models } = await setUp({ proposer, apiKey: null });
         await models.dictate(REF, "a", "Ann");
         await models.processModel(REF);
-        expect(state(db).statements[0]?.status).toBe("failed");
+        expect(state(db).statements[0]).toMatchObject({
+            status: "failed",
+            failure: "noApiKey",
+            error: "This Room has no API Key. Paste one, and this Model goes on by itself.",
+        });
         expect(calls).toEqual([]);
+    });
+
+    test("after the API Key went unused for 30 days, fails the Statement saying when it was deleted", async () => {
+        const { db, models, rooms } = await setUp();
+        await rooms.deleteUnusedApiKeys(new Date(Date.UTC(2027, 0, 20)));
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements[0]).toMatchObject({
+            failure: "noApiKey",
+            error:
+                "This Room's API Key went unused for 30 days and was deleted on January 20, 2027. " +
+                "Paste one again, and this Model goes on by itself.",
+        });
+    });
+
+    test("uses the API Key set when the Statement is processed, not when it was dictated", async () => {
+        const { proposer, calls } = fakeChangeProposer([
+            proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")),
+        ]);
+        const { models, rooms } = await setUp({ proposer });
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        const newKey = `sk-ant-api03-New${"n".repeat(84)}nKey`;
+        await rooms.setApiKey(ROOM, newKey);
+        await models.processModel(REF);
+        expect(calls.map((c) => c.apiKey)).toEqual([newKey]);
+    });
+
+    test("after the API Key was removed while Statements wait, fails the first of them as having no API Key", async () => {
+        const { proposer, calls } = fakeChangeProposer([]);
+        const { db, models, rooms } = await setUp({ proposer });
+        await models.dictate(REF, "a", "Ann");
+        await models.dictate(REF, "b", "Ann");
+        await rooms.removeApiKey(ROOM);
+        await models.processModel(REF);
+        expect(state(db).statements.map((s) => [s.status, s.error])).toEqual([
+            ["failed", "This Room has no API Key. Paste one, and this Model goes on by itself."],
+            ["pending", null],
+        ]);
+        expect(calls).toEqual([]);
+    });
+
+    test("counts every request to Claude as a use of the API Key, also one that fails", async () => {
+        const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy" })]);
+        const { db, models } = await setUp({ proposer });
+        const pasted = db.apiKey(ROOM)!.lastUsedAt;
+        await models.dictate(REF, "a", "Ann");
+        await models.processModel(REF);
+        expect(db.apiKey(ROOM)!.lastUsedAt.getTime()).toBeGreaterThan(pasted.getTime());
     });
 
     test("queues again a Statement an interrupted run left processing", async () => {
@@ -245,8 +341,9 @@ describe("processing a Model", () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         let call = 0;
         const proposer: ChangeProposer = {
+            checkApiKey: () => Ok.EMPTY.toAsyncResult(),
             propose() {
-                if (++call > 1) return Err({ kind: "claudeBusy" as const, message: "busy" }).toAsyncResult();
+                if (++call > 1) return Err({ kind: "claudeBusy" as const }).toAsyncResult();
                 db0.db!.writeBehindTheBack(REF, (s) => submit(s, { id: "late", text: "late", modeler: "Bea" }));
                 return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")).toAsyncResult();
             },
@@ -265,9 +362,12 @@ describe("processing a Model", () => {
     test("drops Claude's result when the Statement is no longer being processed", async () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         const proposer: ChangeProposer = {
+            checkApiKey: () => Ok.EMPTY.toAsyncResult(),
             propose() {
                 // As if another run had already finished this Statement.
-                db0.db!.writeBehindTheBack(REF, (s) => fail(s, s.statements[0]!.id, "taken over"));
+                db0.db!.writeBehindTheBack(REF, (s) =>
+                    fail(s, s.statements[0]!.id, { kind: "statement", reason: "taken over" }),
+                );
                 return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")).toAsyncResult();
             },
         };
@@ -284,6 +384,7 @@ describe("processing a Model", () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         let call = 0;
         const proposer: ChangeProposer = {
+            checkApiKey: () => Ok.EMPTY.toAsyncResult(),
             propose() {
                 if (++call === 1) {
                     db0.db!.writeBehindTheBack(REF, (s) => ({
