@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SQL } from "bun";
-import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
+import { AsyncResult, Err, None, Some } from "ts-results-es";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { applyChanges } from "../../domain/model";
@@ -111,25 +111,23 @@ describe("a Room", () => {
 });
 
 describe("a transaction", () => {
-    /** Records what the EventBus fired and when the transaction committed. */
+    /** Records what the EventBus fired. */
     function recordingBus() {
         const log: string[] = [];
-        const eventBusFor = () => ({
-            eventBus: {
+        const eventBusFor = () =>
+            ({
                 fireStatementDictated: async (ref: ModelRef) => void log.push(`dictated ${ref.model}`),
-            } as unknown as EventBus,
-            afterCommit: () => log.push("committed"),
-        });
+            }) as unknown as EventBus;
         return { log, transactions: postgresTransactions(sql, eventBusFor) };
     }
 
-    test("that returns Ok commits, and then lets the EventBus publish", async () => {
+    test("that returns Ok commits, and lets the EventBus publish inside it", async () => {
         const ref = await aRoom();
         const { log, transactions } = recordingBus();
         await transactions.run(({ models, eventBus }) =>
             models.save(ref, dictated(emptyState(), "a", "first"), 1).map(() => eventBus.fireStatementDictated(ref)),
         );
-        expect(log).toEqual(["dictated 1", "committed"]);
+        expect(log).toEqual(["dictated 1"]);
         expect((await stored(ref)).version).toBe(2);
     });
 
@@ -172,7 +170,7 @@ describe("two Statements dictated into one Model at the same moment", () => {
         };
         let ids = 0;
         const models = modelService({
-            transactions: postgresTransactions(sql, () => ({ eventBus, afterCommit: () => {} })),
+            transactions: postgresTransactions(sql, () => eventBus),
             changeProposer: { propose: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
             diagramRenderer: { render: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
             newStatementId: () => `s${++ids}`,

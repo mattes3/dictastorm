@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Err, Ok, type Result } from "ts-results-es";
-import type { Change } from "../domain/model";
+import { applyChanges, type Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
@@ -248,6 +248,30 @@ describe("processing a Model", () => {
         await models.processModel(REF);
         expect(state(db).statements[0]).toMatchObject({ status: "failed", error: "taken over" });
         expect(state(db).model.elements).toEqual([]);
+    });
+
+    test("drops Claude's result and asks again when the Model changed meanwhile, as after an Undo", async () => {
+        const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
+        let call = 0;
+        const proposer: ChangeProposer = {
+            propose() {
+                if (++call === 1) {
+                    db0.db!.writeBehindTheBack(REF, (s) => ({
+                        ...s,
+                        model: applyChanges(s.model, [event("eaten", "Pizza Eaten")]),
+                    }));
+                    return proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")).toAsyncResult();
+                }
+                return proposal("Added Pizza Baked", event("baked", "Pizza Baked")).toAsyncResult();
+            },
+        };
+        const { db, models } = await setUp({ proposer });
+        db0.db = db;
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        expect(call).toBe(2);
+        expect(state(db).statements[0]).toMatchObject({ status: "done", summary: "Added Pizza Baked" });
+        expect(state(db).model.elements.map((e) => e.label)).toEqual(["Pizza Eaten", "Pizza Baked"]);
     });
 });
 

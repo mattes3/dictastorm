@@ -6,11 +6,8 @@ import { AsyncResult, Err } from "ts-results-es";
 import type { EventBus, InTransaction, Transactions } from "../../application/ports";
 import { modelRepository, roomRepository } from "./repositories";
 
-/**
- * The EventBus for one transaction, bound to it. `afterCommit` runs once the transaction has
- * committed, for an EventBus that cannot publish inside it.
- */
-export type EventBusFor = (tx: SQL) => { eventBus: EventBus; afterCommit: () => void };
+/** The EventBus for one transaction: it publishes through `tx`, so a rollback publishes nothing. */
+export type EventBusFor = (tx: SQL) => EventBus;
 
 /** The private exception that carries an `Err` out of `sql.begin`, so that Bun.sql rolls back. */
 class RollBack {
@@ -20,29 +17,20 @@ class RollBack {
 export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transactions {
     return {
         run<T, E>(work: (tx: InTransaction) => AsyncResult<T, E>): AsyncResult<T, E> {
-            let afterCommit = () => {};
-            const committed = sql.begin(async (tx) => {
-                const bound = eventBusFor(tx);
-                afterCommit = bound.afterCommit;
-                return work({
+            const committed = sql.begin(async (tx) =>
+                work({
                     models: modelRepository(tx),
                     rooms: roomRepository(tx),
-                    eventBus: bound.eventBus,
+                    eventBus: eventBusFor(tx),
                 }).mapErr((error): never => {
                     throw new RollBack(error);
-                });
-            });
+                }),
+            );
             return new AsyncResult(
-                committed.then(
-                    (result) => {
-                        afterCommit();
-                        return result;
-                    },
-                    (thrown: unknown) => {
-                        if (thrown instanceof RollBack) return Err(thrown.error as E);
-                        throw thrown;
-                    },
-                ),
+                committed.catch((thrown: unknown) => {
+                    if (thrown instanceof RollBack) return Err(thrown.error as E);
+                    throw thrown;
+                }),
             );
         },
 

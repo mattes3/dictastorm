@@ -54,7 +54,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, and then serves HTTP. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers and the daily API Key cleanup, sends a "process Model" job for each Model with a Statement waiting or left `processing`, and then serves HTTP. That job is dropped where one already waits, so no Statement is stranded when its job failed for good. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 
@@ -157,12 +157,11 @@ A Statement that fails keeps the kind of its failure. Setting a new API Key retr
 ### Adapters: `src/adapters/`
 
 - `postgres/`: the repositories, `Transactions` on `Bun.sql`, numbered `.sql` migrations. Repositories assume a transaction is open. They never open one and never publish.
-- `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`.
+- `pgboss/`: `EventBus` (`singletonKey = <room>/<model>`, per-call `db` from the open transaction), the "process Model" and "draw Model" handlers that only call `processModel` and `drawModel` ("draw Model" retries 3 times with backoff), and the daily schedule that calls `deleteUnusedApiKeys`. pg-boss shares the `Bun.sql` pool through `fromBunSql` and migrates its own schema. "process Model" is subscribed to `statementDictated`, `statementRetried` and `statementRemoved`, with heartbeats every 30 s, expiry after 30 min, and NOTIFY to wake the workers. A job that waited while another ran for its Model gets no NOTIFY, so polling finds it within 5 s.
 - `claude/`: `ChangeProposer`, with the instructions, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
-- `inprocess/`: interim, until `pgboss/` is built. An `EventBus` that runs `processModel` in the background of the process that committed, at most one run per Model and one more waiting.
 
-Not built yet: `pgboss/`, drawings and `drawModel`, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), the Wall page, and the Room operations beyond create and New. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`, and the page draws its diagram on each request, through a small cache in `plantuml/`.
+Not built yet: the "draw Model" queue, the daily schedule, drawings and `drawModel`, API Keys (`ApiKeyRepository`, `checkApiKey`, a failure's kind kept on the Statement), the Wall page, and the Room operations beyond create and New. Until then `main.ts` hands the Claude adapter the host's `ANTHROPIC_API_KEY`, and the page draws its diagram on each request, through a small cache in `plantuml/`.
 
 - `web/`: Hono sub-routers for `/rooms/:room`, `/rooms/:room/walls/:wall` and `/rooms/:room/models/:model`, each with one lookup middleware that answers the same 404 for anything unknown. Handlers read the Modeler's name from its cookie and call the application services. `page.tsx` (a Model, its Statements and the open View; it takes the Model's URL as `base`) and `wall.tsx` (the landing page and a Wall, whose Views are `<img>` tags served from `drawings`) are pure pages, unit-tested.
 
@@ -170,7 +169,7 @@ Not built yet: `pgboss/`, drawings and `drawModel`, API Keys (`ApiKeyRepository`
 
 Failures a caller can act on are `Result` values from `ts-results-es`: plain objects in a discriminated union on `kind`, one union per port. Bugs and broken infrastructure (Postgres, pg-boss or the network down) throw. The web adapter's one `onError` handler logs them and puts a short message into the status line; in a job, pg-boss retries ([ADR 0010](../adr/0010-expected-failures-are-result-values.md)). The Claude adapter alone turns HTTP errors into failure kinds.
 
-Errors follow the railway style (`.claude/skills/ts-results-es/SKILL.md`). Ports, adapters and application services return `AsyncResult`, and each service operation is one chain. A lookup returns an `Option`, which becomes `{ kind: "notFound" }` on the chain. Only the boundary looks inside a `Result`: the web adapter's handlers and the job handler `switch` on `error.kind`, checked for exhaustiveness. Until pg-boss comes, the in-process EventBus is the job handler.
+Errors follow the railway style (`.claude/skills/ts-results-es/SKILL.md`). Ports, adapters and application services return `AsyncResult`, and each service operation is one chain. A lookup returns an `Option`, which becomes `{ kind: "notFound" }` on the chain. Only the boundary looks inside a `Result`: the web adapter's handlers and the job handler `switch` on `error.kind`, checked for exhaustiveness.
 
 ## Words
 
