@@ -866,7 +866,16 @@ describe("the status line", () => {
     test("names the Modeler of the Statement being processed", () => {
         const queued = submit(oneEvent, "the customer cancels", "Ben");
         const line = statusLine(pageHtml(startProcessing(queued, nextToProcess(queued)!.id), "time", SVG));
-        expect(line).toMatch(/Ben&#39;s Statement is being processed: <q>the customer cancels<\/q>/);
+        expect(line).toMatch(/Ben&#39;s Statement is being processed: <q>the customer cancels<\/q><\/span>/);
+    });
+
+    test("while the queue is being processed, names the Modeler of the newest Statement in it, with those ahead of it", () => {
+        const two = submit(submit(oneEvent, "the customer cancels", "Ann"), "the refund is paid", "Ben");
+        const line = statusLine(pageHtml(startProcessing(two, nextToProcess(two)!.id), "time", SVG));
+        expect(line).toMatch(
+            /Ben&#39;s Statement is being processed: <q>the refund is paid<\/q>, 1 Statement ahead of it/,
+        );
+        expect(line).toContain('class="spin"');
     });
 
     test("names the Modeler of a failed Statement, escaped", () => {

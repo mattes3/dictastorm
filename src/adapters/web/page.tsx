@@ -406,27 +406,22 @@ const StatusText = ({ base, room, state }: { base: string; room: string; state: 
     const s = firstFailed(state) ?? statements.at(-1);
     if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
     switch (s.status) {
-        case "pending": {
+        // The queue is described by its newest Statement, whoever dictated it (#19): it is being
+        // processed while any Statement is, with those ahead of the newest counted.
+        case "pending":
+        case "processing": {
             const ahead = statements.slice(0, statements.indexOf(s)).filter((t) => t.status !== "done").length;
+            const processing = statements.some((t) => t.status === "processing");
             return (
                 <>
-                    <StatusIcon status="pending" />
+                    <StatusIcon status={processing ? "processing" : "pending"} />
                     <span>
-                        {s.modeler}'s Statement is queued: <q>{s.text}</q>
+                        {s.modeler}'s Statement is {processing ? "being processed" : "queued"}: <q>{s.text}</q>
                         {ahead > 0 && `, ${count(ahead, "ahead")} of it`}
                     </span>
                 </>
             );
         }
-        case "processing":
-            return (
-                <>
-                    <StatusIcon status="processing" />
-                    <span>
-                        {s.modeler}'s Statement is being processed: <q>{s.text}</q>
-                    </span>
-                </>
-            );
         case "done":
             return (
                 <>
