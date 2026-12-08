@@ -136,7 +136,7 @@ Dependencies point inwards: adapters import the application and the domain, the 
 Pure, unit-tested next to each file. IDs and the time come in as arguments.
 
 - `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). Every rule about what a valid Model is lives here.
-- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler.
+- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler, and the rule for a valid Modeler name lives here.
 - `state-file.ts`: the State as `state.json` kept it before Rooms, and the State it becomes as Model 1 of First Room Ever.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
 - `summary.ts`: the check on Claude's one-line summary.
