@@ -47,6 +47,7 @@ const ROOM: Room = {
     nextModel: 4,
     apiKeyHint: "sk-ant-api03-R2D…igAA",
     apiKeyDeletedAt: null,
+    apiKeyRefused: false,
 };
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
@@ -891,6 +892,35 @@ describe("the status line", () => {
         expect(line).toMatch(new RegExp(`<button[^>]*hx-post="${BASE}/statements/${id}/retry"[^>]*>Retry</button>`));
         expect(line).toMatch(new RegExp(`<button[^>]*hx-post="${BASE}/statements/${id}/remove"[^>]*>Remove</button>`));
         expect(line).not.toContain("waiting");
+    });
+
+    test("for a key failure, makes “Paste one” a link that opens the Room dialog at the API Key", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const id = nextToProcess(queued)!.id;
+        const noKey = fail(startProcessing(queued, id), id, { kind: "noApiKey", deletedAt: null });
+        const line = statusLine(pageHtml(noKey, "time", SVG));
+        expect(line).toMatch(
+            /failed: This Room has no API Key\. <button type="button" class="paste-api-key"[^>]* data-open-room[^>]* data-open-api-key[^>]*>Paste one<\/button>, and this Model goes on by itself\./,
+        );
+        expect(line).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+    });
+
+    test("for a refused API Key, makes “Paste a new one” the link", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const id = nextToProcess(queued)!.id;
+        const refused = fail(startProcessing(queued, id), id, { kind: "apiKeyRefused", hint: "sk-ant-api03-R2D…igAA" });
+        expect(statusLine(pageHtml(refused, "time", SVG))).toMatch(
+            /Claude refused the API Key sk-ant-api03-R2D…igAA\. <button[^>]*>Paste a new one<\/button>, and this Model/,
+        );
+    });
+
+    test("for any other failure has no link", () => {
+        const queued = submit(oneEvent, "the customer cancels");
+        const id = nextToProcess(queued)!.id;
+        const busy = fail(startProcessing(queued, id), id, { kind: "claudeBusy" });
+        const line = statusLine(pageHtml(busy, "time", SVG));
+        expect(line).toContain("failed: Claude is busy. Try again in a minute.");
+        expect(line).not.toContain("paste-api-key");
     });
 
     test("counts the Statements waiting behind a failed one, and shows the failed one, not the newer ones", () => {

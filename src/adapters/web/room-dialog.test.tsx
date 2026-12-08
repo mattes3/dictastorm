@@ -9,6 +9,7 @@ const ROOM: Room = {
     nextModel: 3,
     apiKeyHint: "sk-ant-api03-R2D…igAA",
     apiKeyDeletedAt: null,
+    apiKeyRefused: false,
 };
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
@@ -127,6 +128,12 @@ describe("the Room's name", () => {
         expect(html).toMatch(/<button type="button" class="no-api-key"[^>]* data-open-room[^>]* data-open-api-key/);
         expect(html).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
         expect(html).toContain(">No API Key</button>");
+    });
+
+    test("with an API Key Claude refused has a badge that names it and opens the Room dialog at the API Key", () => {
+        const html = String(<RoomName room={{ ...ROOM, apiKeyRefused: true }} />);
+        expect(html).toMatch(/<button type="button" class="no-api-key"[^>]* data-open-room[^>]* data-open-api-key/);
+        expect(html).toContain(`>API Key ${ROOM.apiKeyHint} refused</button>`);
     });
 });
 

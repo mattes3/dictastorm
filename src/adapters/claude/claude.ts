@@ -159,11 +159,15 @@ The backend validates every change against these rules. If it rejects your chang
 export interface ClaudeOptions {
     /** Stands in for Claude's HTTP API in tests. */
     fetch?: typeof globalThis.fetch;
+    /** How long to wait for Claude, in milliseconds; 2 minutes unless a test says otherwise. */
+    timeout?: number;
+    /** How often the SDK retries; its own 2, unless a test says otherwise. */
+    maxRetries?: number;
 }
 
-export function claudeChangeProposer({ fetch }: ClaudeOptions = {}): ChangeProposer {
+export function claudeChangeProposer({ fetch, timeout = 120_000, maxRetries }: ClaudeOptions = {}): ChangeProposer {
     /** A client for one call, with the Room's API Key given explicitly, never one from the host's environment. */
-    const clientFor = (apiKey: string) => new Anthropic({ apiKey, timeout: 120_000, fetch });
+    const clientFor = (apiKey: string) => new Anthropic({ apiKey, timeout, maxRetries, fetch });
     return {
         propose: (apiKey, input) => new AsyncResult<Proposal, ProposeError>(propose(clientFor, apiKey, input)),
         checkApiKey: (apiKey) => new AsyncResult<void, ProposeError>(checkApiKey(clientFor, apiKey)),
@@ -192,25 +196,64 @@ async function checkApiKey(
     return Ok.EMPTY;
 }
 
-const failed = (kind: ProposeErrorKind, message: string): Result<never, ProposeError> => Err({ kind, message });
+const failed = (kind: Exclude<ProposeErrorKind, "outOfCredit">, message: string): Result<never, ProposeError> =>
+    Err({ kind, message });
 
-/** Sorts a failed call by what the Modeler or the Room can do about it. */
+/** The `error_code`s of a 429 that says the organization may not spend more, not that Claude is busy. */
+const SPEND_LIMIT_CODES = new Set([
+    "enforced_spend_limit_reached",
+    "contract_spend_limit_reached",
+    "linked_organization_spend_limit_reached",
+]);
+
+/**
+ * The words of a 400 that says the organization can't pay: its credit balance is empty, or it
+ * reached the spend limit it set itself. Neither has an `error_code` of its own, so only the
+ * message tells them apart; it is matched loosely, because its wording may change. The docs quote
+ * "Your credit balance is too low to access the Anthropic API" and "You have reached your
+ * specified API usage limits".
+ */
+const CANNOT_PAY = /credit balance|usage limit|spend limit/i;
+
+/**
+ * Sorts a failed call by what the Modeler or the Room can do about it: by status, then `error.type`
+ * and `error_code`, and only as a last resort by the message text (#31). Claude's own words go
+ * into the message, for the server log. A thrown error that is not Claude's throws on (ADR 0010).
+ */
 function failure(e: unknown): Result<never, ProposeError> {
-    if (e instanceof Anthropic.AuthenticationError) return failed("apiKeyRefused", "Claude: the API Key was refused");
-    if (e instanceof Anthropic.PermissionDeniedError) return failed("apiKeyRefused", `Claude: ${e.message}`);
-    if (
-        e instanceof Anthropic.PaymentRequiredError ||
-        (e instanceof Anthropic.APIError && e.type === "billing_error")
-    ) {
-        return failed("outOfCredit", "Claude: the API Key is out of credit");
+    if (e instanceof Anthropic.APIConnectionError) {
+        const what = e instanceof Anthropic.APIConnectionTimeoutError ? "timed out" : "cannot be reached";
+        return failed("claudeBusy", `Claude ${what}: ${e.message}`);
     }
-    if (e instanceof Anthropic.RateLimitError) return failed("claudeBusy", "Claude: rate limited, try again later");
-    if (e instanceof Anthropic.APIConnectionTimeoutError) return failed("claudeBusy", "Claude: timeout");
-    if (e instanceof Anthropic.APIConnectionError) return failed("claudeBusy", "Claude: cannot be reached");
-    if (e instanceof Anthropic.InternalServerError)
-        return failed("claudeBusy", `Claude: ${e.status ?? "error"} ${e.message}`);
-    if (e instanceof Anthropic.APIError) return failed("statement", `Claude: ${e.status ?? "error"} ${e.message}`);
-    throw e;
+    if (!(e instanceof Anthropic.APIError)) throw e;
+    const message = `Claude ${e.status} ${e.type ?? "error"}: ${e.error ? errorMessage(e.error) : e.message}`;
+    const outOfCredit = (tierSpendCap: boolean): Result<never, ProposeError> =>
+        Err({ kind: "outOfCredit", message, tierSpendCap });
+    switch (true) {
+        case e.status === 401:
+        case e.status === 403 && e.type === "permission_error":
+            return failed("apiKeyRefused", message);
+        case e.status === 402:
+        case e.type === "billing_error":
+            return outOfCredit(false);
+        case e.status === 429 && e.errorCode !== null && SPEND_LIMIT_CODES.has(e.errorCode):
+            return outOfCredit(e.errorCode === "enforced_spend_limit_reached");
+        case e.status === 400 && CANNOT_PAY.test(message):
+            return outOfCredit(false);
+        case e.status === 408:
+        case e.status === 429:
+        case (e.status ?? 0) >= 500:
+            return failed("claudeBusy", message);
+        default:
+            console.error(message);
+            return failed("statement", `Claude could not take this Statement (${e.status}).`);
+    }
+}
+
+/** Claude's own message in an error's body, if it has one. */
+function errorMessage(body: object): string {
+    const inner = (body as { error?: { message?: unknown } }).error?.message;
+    return typeof inner === "string" ? inner : JSON.stringify(body);
 }
 
 /** One call to Claude; `failed` and `failure` sort what goes wrong into a `ProposeError`. */

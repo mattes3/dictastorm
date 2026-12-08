@@ -3,15 +3,18 @@
 // a Model off its Wall and hang it back, set and remove the Room's API Key, delete API Keys unused
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
-import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
+import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
 import {
     type DrawingOnWall,
     type ModelRef,
+    type ModelRepository,
     type ModelTakenOff,
     NOT_FOUND,
     type NotFound,
     type StoredDrawingOnWall,
+    type StoredModel,
     type StoredModelOnWall,
+    type VersionConflict,
     type WallInRoom,
     type WallRef,
 } from "../domain/repositories";
@@ -37,10 +40,10 @@ import {
     wallName,
     wallRename,
 } from "../domain/room";
-import { emptyState, hasWork } from "../domain/state";
+import { emptyState, hasWork, retryKeyFailure } from "../domain/state";
 import { type StateFile, stateFromFile } from "../domain/state-file";
 import { VIEWS, type View } from "../domain/views";
-import type { ChangeProposer, ProposeError, Transactions } from "./ports";
+import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
 
 /** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
 export interface ModelOnWall extends StoredModelOnWall {
@@ -52,6 +55,9 @@ export interface FirstRoom {
     room: string;
     moved: boolean;
 }
+
+/** How often setting the API Key is done again after another write to a Model came first. */
+const ATTEMPTS = 3;
 
 export interface RoomServiceDeps {
     transactions: Transactions;
@@ -79,6 +85,52 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
                     await models.saveHanging(ref, move(hanging));
                     return { room: ref.room, wall: hanging.wall };
                 }),
+        );
+    }
+
+    /**
+     * Keeps the checked API Key and retries, in every Model of the Room, the failed Statement a new
+     * key may cure, firing statementRetried for each. When another write to one of the Models came
+     * first, all of it is done again, up to 3 times.
+     */
+    function keepApiKey(id: string, key: string, attempt = 1): AsyncResult<Room, NotFound | VersionConflict> {
+        return transactions
+            .run(({ rooms, apiKeys, models, eventBus }) =>
+                rooms
+                    .find(id)
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .map(async (room): Promise<Room> => {
+                        const hint = apiKeyHint(key);
+                        await apiKeys.set(id, { key, hint }, now());
+                        return { ...room, apiKeyHint: hint, apiKeyDeletedAt: null, apiKeyRefused: false };
+                    })
+                    .andThen((room) =>
+                        models
+                            .stoppedInRoom(id)
+                            .andThen((stopped) => retryKeyFailures(models, eventBus, stopped))
+                            .map(() => room),
+                    ),
+            )
+            .orElse((error) =>
+                error.kind === "versionConflict" && attempt < ATTEMPTS ? keepApiKey(id, key, attempt + 1) : Err(error),
+            );
+    }
+
+    /** Retries each Model's failed Statement that a new API Key may cure, and fires statementRetried for it. */
+    function retryKeyFailures(
+        models: ModelRepository,
+        eventBus: EventBus,
+        stopped: StoredModel[],
+    ): AsyncResult<void, VersionConflict> {
+        return stopped.reduce(
+            (done, stored) =>
+                done.andThen(() => {
+                    const next = retryKeyFailure(stored.state);
+                    if (next === stored.state) return Ok.EMPTY.toAsyncResult();
+                    const ref = { room: stored.room, model: stored.model };
+                    return models.save(ref, next, stored.version).map(() => eventBus.fireStatementRetried(ref));
+                }),
+            Ok.EMPTY.toAsyncResult() as AsyncResult<void, VersionConflict>,
         );
     }
 
@@ -125,25 +177,15 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /**
          * Sets the Room's API Key, once Claude has taken it. A key that is refused leaves the old
-         * one. Pasting the key is its first use. Any Modeler may set it (ADR 0004).
+         * one. Pasting the key is its first use. Any Modeler may set it (ADR 0004). In the same
+         * transaction, every Model of the Room that a key failure stopped goes on by itself (#31).
          */
-        setApiKey(id: string, raw: string): AsyncResult<Room, NotFound | ApiKeyError | ProposeError> {
+        setApiKey(id: string, raw: string): AsyncResult<Room, NotFound | ApiKeyError | ProposeError | VersionConflict> {
             return pastedApiKey(raw)
                 .toAsyncResult()
                 .andThen((key) => read(id).map(() => key))
                 .andThen((key) => changeProposer.checkApiKey(key).map(() => key))
-                .andThen((key) =>
-                    transactions.run(({ rooms, apiKeys }) =>
-                        rooms
-                            .find(id)
-                            .andThen((found) => found.toResult(NOT_FOUND))
-                            .map(async (room): Promise<Room> => {
-                                const hint = apiKeyHint(key);
-                                await apiKeys.set(id, { key, hint }, now());
-                                return { ...room, apiKeyHint: hint, apiKeyDeletedAt: null };
-                            }),
-                    ),
-                );
+                .andThen((key) => keepApiKey(id, key));
         },
 
         /** Removes the Room's API Key. Any Modeler may remove it (ADR 0004). */
@@ -154,7 +196,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .map(async (room): Promise<Room> => {
                         await apiKeys.remove(id);
-                        return { ...room, apiKeyHint: null, apiKeyDeletedAt: null };
+                        return { ...room, apiKeyHint: null, apiKeyDeletedAt: null, apiKeyRefused: false };
                     }),
             );
         },

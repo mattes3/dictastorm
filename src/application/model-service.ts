@@ -2,6 +2,7 @@
 // Statements, and drawing the Views (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
+import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
 import { applyChanges, type Model, ValidationError } from "../domain/model";
 import {
@@ -13,6 +14,7 @@ import {
     type StoredModel,
     type VersionConflict,
 } from "../domain/repositories";
+import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
 import { drawsNothing, VIEWS, type View, viewPuml } from "../domain/views";
@@ -31,8 +33,8 @@ export type ModelError = NotFound | VersionConflict;
 /** Claude's changes broke a rule of the Model, also after the one retry with the error. */
 export type InvalidChanges = { kind: "invalidChanges"; reason: string };
 
-/** Why a Statement failed: what the Statement's error tells the Modeler. */
-export type StatementError = ProposeError | InvalidChanges | RenderError;
+/** Why a Statement failed, before it becomes the Statement's Failure. */
+type StatementError = Failure | InvalidChanges | RenderError;
 
 /** A View and what drawing it gave. */
 type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
@@ -48,11 +50,6 @@ type Outcome = (state: S.State) => S.State;
 
 /** How often a change is read and decided again after another write came first. */
 const ATTEMPTS = 3;
-
-const NO_API_KEY: ProposeError = {
-    kind: "noApiKey",
-    message: "This Room has no API Key. Paste one, and this Model goes on by itself.",
-};
 
 export interface ModelServiceDeps {
     transactions: Transactions;
@@ -106,13 +103,25 @@ export function modelService({
 
     /**
      * The Room's API Key as set now, noted as used: every request to Claude made with it counts,
-     * whether it succeeds or fails. Without one, the Statement fails at once (ADR 0004).
+     * whether it succeeds or fails. Without one, the Statement fails at once, saying whether the key
+     * was deleted after 30 days without use (ADR 0004).
      */
-    function useApiKey(room: string): AsyncResult<string, ProposeError> {
-        return transactions.run(({ apiKeys }) =>
+    function useApiKey(room: string): AsyncResult<string, Failure> {
+        return transactions.run(({ apiKeys, rooms }) =>
             apiKeys
                 .find(room)
-                .andThen((found) => found.toResult(NO_API_KEY))
+                .andThen(
+                    (found): AsyncResult<string, Failure> =>
+                        found.isSome()
+                            ? Ok(found.value).toAsyncResult()
+                            : rooms.find(room).andThen(
+                                  (r): Result<never, Failure> =>
+                                      Err({
+                                          kind: "noApiKey",
+                                          deletedAt: r.isSome() ? r.value.apiKeyDeletedAt : null,
+                                      }),
+                              ),
+                )
                 .map(async (key) => {
                     await apiKeys.markUsed(room, now());
                     return key;
@@ -122,7 +131,8 @@ export function modelService({
 
     /**
      * Asks Claude for the changes, with the Room's API Key as set at this moment; the one retry
-     * passes the rejected changes and why.
+     * passes the rejected changes and why. Claude's own words about a failure go to the server log
+     * only (#31). A refused key is marked on the Room, for its badge.
      */
     function ask(
         room: string,
@@ -130,9 +140,16 @@ export function modelService({
         earlierStatements: string[],
         statement: string,
         rejected?: { changes: unknown; error: string },
-    ): AsyncResult<Proposal, ProposeError> {
+    ): AsyncResult<Proposal, Failure> {
         return useApiKey(room).andThen((apiKey) =>
-            changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }),
+            changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }).orElse((error) => {
+                console.error(`Asking Claude failed (${error.kind}): ${error.message}`);
+                const failure = failureOf(error, apiKey);
+                if (error.kind !== "apiKeyRefused") return Err(failure);
+                return transactions
+                    .run(({ apiKeys }) => Ok.EMPTY.toAsyncResult().map(() => apiKeys.markRefused(room, apiKey)))
+                    .andThen(() => Err(failure));
+            }),
         );
     }
 
@@ -192,9 +209,9 @@ export function modelService({
                         S.complete(s, statement.id, done.model, done.summary),
             )
             .orElse((error): Result<Outcome, never> => {
-                const text = statementErrorText(error);
-                console.error(`Statement failed: ${text}`);
-                return Ok((s) => S.fail(s, statement.id, text));
+                const failure = statementFailure(error);
+                console.error(`Statement failed: ${failure.kind}`);
+                return Ok((s) => S.fail(s, statement.id, failure));
             })
             .andThen((outcome) =>
                 change(ref, settle(statement.id, state.model, outcome), firedOnDone(ref, statement.id, state.model)),
@@ -342,19 +359,32 @@ function apply(model: Model, proposal: Proposal): Result<Applied, InvalidChanges
     }
 }
 
-/** What a failed Statement shows the Modeler. */
-export function statementErrorText(error: StatementError): string {
+/** The Failure of a call to Claude with `apiKey`, with what its message needs. */
+function failureOf(error: ProposeError, apiKey: string): Failure {
     switch (error.kind) {
-        case "invalidChanges":
-            return `Invalid changes twice: ${error.reason}`;
         case "noApiKey":
+            return { kind: "noApiKey", deletedAt: null };
         case "apiKeyRefused":
+            return { kind: "apiKeyRefused", hint: apiKeyHint(apiKey) };
         case "outOfCredit":
+            return { kind: "outOfCredit", tierSpendCap: error.tierSpendCap };
         case "claudeBusy":
+            return { kind: "claudeBusy" };
         case "statement":
-        case "renderFailed":
-            return error.message;
+            return { kind: "statement", reason: error.message };
         default:
             return error satisfies never;
+    }
+}
+
+/** Why the Statement failed: invalid changes and a failed drawing are the Statement's own failures. */
+function statementFailure(error: StatementError): Failure {
+    switch (error.kind) {
+        case "invalidChanges":
+            return { kind: "statement", reason: `Invalid changes twice: ${error.reason}` };
+        case "renderFailed":
+            return { kind: "statement", reason: error.message };
+        default:
+            return error;
     }
 }

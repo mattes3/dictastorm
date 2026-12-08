@@ -14,6 +14,8 @@ export interface Room {
     apiKeyHint: string | null;
     /** When the API Key was deleted after 30 days without use, until a Modeler pastes a new one. */
     apiKeyDeletedAt: Date | null;
+    /** Whether Claude refused the API Key when a Statement used it, until a Modeler sets or removes one. */
+    apiKeyRefused: boolean;
 }
 
 export interface Wall {
@@ -68,7 +70,15 @@ export const FIRST_ROOM_EVER = "First Room Ever";
 /** A new Room, without an API Key: its first Wall, named "default", empty. New hangs the first Model on it. */
 export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
     return {
-        room: { id, name, nextWall: FIRST_WALL + 1, nextModel: 1, apiKeyHint: null, apiKeyDeletedAt: null },
+        room: {
+            id,
+            name,
+            nextWall: FIRST_WALL + 1,
+            nextModel: 1,
+            apiKeyHint: null,
+            apiKeyDeletedAt: null,
+            apiKeyRefused: false,
+        },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
     };
 }

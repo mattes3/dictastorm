@@ -65,6 +65,7 @@ describe("a new Room", () => {
             nextModel: 1,
             apiKeyHint: null,
             apiKeyDeletedAt: null,
+            apiKeyRefused: false,
         });
     });
 });

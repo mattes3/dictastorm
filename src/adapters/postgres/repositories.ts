@@ -37,6 +37,7 @@ interface StatementRow {
     status: Statement["status"];
     summary: string | null;
     error: string | null;
+    failure: Statement["failure"];
     model_before: Model | null;
 }
 
@@ -48,7 +49,7 @@ function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<
 export function modelRepository(sql: SQL): ModelRepository {
     async function load(row: ModelRow): Promise<StoredModel> {
         const statements: StatementRow[] = await sql`
-            SELECT id, text, modeler, status, summary, error, model_before
+            SELECT id, text, modeler, status, summary, error, failure, model_before
             FROM statements WHERE room = ${row.room} AND model = ${row.number}
             ORDER BY position`;
         return {
@@ -65,6 +66,7 @@ export function modelRepository(sql: SQL): ModelRepository {
                     status: s.status,
                     summary: s.summary,
                     error: s.error,
+                    failure: s.failure,
                     modelBefore: s.model_before,
                 })),
             },
@@ -84,6 +86,7 @@ export function modelRepository(sql: SQL): ModelRepository {
             status: s.status,
             summary: s.summary,
             error: s.error,
+            failure: s.failure,
             model_before: s.modelBefore,
         }));
         const ids = statements.map((s) => s.id);
@@ -93,17 +96,19 @@ export function modelRepository(sql: SQL): ModelRepository {
               AND NOT (id = ANY (SELECT jsonb_array_elements_text(${ids}::jsonb)))`;
         if (rows.length === 0) return;
         await sql`
-            INSERT INTO statements (room, model, id, position, text, modeler, status, summary, error, model_before)
+            INSERT INTO statements (room, model, id, position, text, modeler, status, summary, error, failure,
+                                    model_before)
             SELECT ${ref.room}, ${ref.model}, x.id, x.position, x.text, x.modeler, x.status, x.summary, x.error,
-                   x.model_before
+                   x.failure, x.model_before
             FROM jsonb_to_recordset(${rows}::jsonb) AS x(
                 id text, position integer, text text, modeler text, status text, summary text, error text,
-                model_before jsonb)
+                failure text, model_before jsonb)
             ON CONFLICT (room, model, id) DO UPDATE SET
                 position = excluded.position, status = excluded.status, summary = excluded.summary,
-                error = excluded.error, model_before = excluded.model_before
-            WHERE (statements.position, statements.status, statements.summary, statements.error)
-                IS DISTINCT FROM (excluded.position, excluded.status, excluded.summary, excluded.error)`;
+                error = excluded.error, failure = excluded.failure, model_before = excluded.model_before
+            WHERE (statements.position, statements.status, statements.summary, statements.error, statements.failure)
+                IS DISTINCT FROM (excluded.position, excluded.status, excluded.summary, excluded.error,
+                                  excluded.failure)`;
     }
 
     return {
@@ -132,6 +137,16 @@ export function modelRepository(sql: SQL): ModelRepository {
                 WHERE room = ${ref.room} AND wall = ${ref.wall} AND taken_off_at IS NOT NULL
                 ORDER BY taken_off_at DESC, number DESC`;
             return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        stoppedInRoom(room) {
+            const rows: Promise<ModelRow[]> = sql`
+                SELECT m.room, m.number, m.wall, m.model, m.version FROM models m
+                WHERE m.room = ${room}
+                  AND EXISTS (SELECT 1 FROM statements s
+                              WHERE s.room = m.room AND s.model = m.number AND s.status = 'failed')
+                ORDER BY m.number`;
+            return new AsyncResult(rows.then(async (found) => Ok(await Promise.all(found.map(load)))));
         },
 
         findHanging(ref) {
@@ -216,7 +231,8 @@ export function roomRepository(sql: SQL): RoomRepository {
             // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
             const rows: Promise<Room[]> = sql`
                 SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
-                       api_key_hint AS "apiKeyHint", api_key_deleted_at AS "apiKeyDeletedAt"
+                       api_key_hint AS "apiKeyHint", api_key_deleted_at AS "apiKeyDeletedAt",
+                       api_key_refused AS "apiKeyRefused"
                 FROM rooms WHERE id = ${id}`;
             return first(rows, (row) => ({ ...row }));
         },
@@ -307,12 +323,16 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
             await sql`
                 INSERT INTO api_keys (room, api_key, last_used_at) VALUES (${room}, ${key}, ${at})
                 ON CONFLICT (room) DO UPDATE SET api_key = excluded.api_key, last_used_at = excluded.last_used_at`;
-            await sql`UPDATE rooms SET api_key_hint = ${hint}, api_key_deleted_at = NULL WHERE id = ${room}`;
+            await sql`
+                UPDATE rooms SET api_key_hint = ${hint}, api_key_deleted_at = NULL, api_key_refused = false
+                WHERE id = ${room}`;
         },
 
         async remove(room) {
             await sql`DELETE FROM api_keys WHERE room = ${room}`;
-            await sql`UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = NULL WHERE id = ${room}`;
+            await sql`
+                UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = NULL, api_key_refused = false
+                WHERE id = ${room}`;
         },
 
         async markUsed(room, at) {
@@ -320,10 +340,16 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
             await sql`UPDATE api_keys SET last_used_at = greatest(last_used_at, ${at}) WHERE room = ${room}`;
         },
 
+        async markRefused(room, key) {
+            await sql`
+                UPDATE rooms SET api_key_refused = true
+                WHERE id = ${room} AND EXISTS (SELECT 1 FROM api_keys WHERE room = ${room} AND api_key = ${key})`;
+        },
+
         async deleteUnused(unusedSince, at) {
             const rows: { room: string }[] = await sql`
                 WITH deleted AS (DELETE FROM api_keys WHERE last_used_at < ${unusedSince} RETURNING room)
-                UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = ${at}
+                UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = ${at}, api_key_refused = false
                 FROM deleted WHERE rooms.id = deleted.room
                 RETURNING rooms.id AS room`;
             return rows.map((r) => r.room).sort();
