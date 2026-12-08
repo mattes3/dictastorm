@@ -16,7 +16,8 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./dist:/app:ro
-      # Holds state.json from before Postgres; a later version moves it into the database.
+      # Holds state.json from before Postgres. On start-up it moves into the Room "First Room Ever",
+      # and is kept as state.json.moved-to-<room>.
       - data:/data
     depends_on:
       db:

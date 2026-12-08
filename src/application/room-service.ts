@@ -1,6 +1,6 @@
 // The application service for Rooms: create a Room, read it and its Walls, read what hangs on a
 // Wall and what was taken off it, add a Wall, set a Wall's order, New, and take a Model off its
-// Wall and hang it back (ADR 0007).
+// Wall and hang it back, and move `state.json` into First Room Ever (ADR 0007).
 
 import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import {
@@ -15,6 +15,8 @@ import {
     type WallRef,
 } from "../domain/repositories";
 import {
+    FIRST_ROOM_EVER,
+    FIRST_WALL,
     type Hanging,
     hangBack,
     inWallOrder,
@@ -29,13 +31,20 @@ import {
     type WallOrder,
     wallName,
 } from "../domain/room";
-import { emptyState } from "../domain/state";
+import { emptyState, hasWork } from "../domain/state";
+import { type StateFile, stateFromFile } from "../domain/state-file";
 import { VIEWS, type View } from "../domain/views";
 import type { Transactions } from "./ports";
 
 /** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
 export interface ModelOnWall extends StoredModelOnWall {
     drawings: Record<View, Option<DrawingOnWall>>;
+}
+
+/** The Room `state.json` was moved into, and whether this call moved it. */
+export interface FirstRoom {
+    room: string;
+    moved: boolean;
 }
 
 export interface RoomServiceDeps {
@@ -169,6 +178,29 @@ export function roomService({ transactions, newRoomId, now = () => new Date() }:
         /** Every Model ever taken off the Wall and not hung back, newest first. */
         takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never> {
             return transactions.read(({ models }) => models.takenOff(ref));
+        },
+
+        /**
+         * Moves the State from `state.json` into a new Room, "First Room Ever", as Model 1 on its
+         * Wall 1, "default". The Room starts without an API Key. It fires `modelChanged`, so that the
+         * Views are drawn, and `statementDictated` when a Statement waits. Once moved, it changes
+         * nothing and gives the Room it was moved into.
+         */
+        importFirstRoom(file: StateFile): AsyncResult<FirstRoom, never> {
+            return transactions.run(({ rooms, models, eventBus }) =>
+                rooms.stateFileMovedTo().map(async (movedTo): Promise<FirstRoom> => {
+                    if (movedTo.isSome()) return { room: movedTo.value, moved: false };
+                    const state = stateFromFile(file);
+                    const { room, walls } = newRoom(newRoomId(), FIRST_ROOM_EVER);
+                    await rooms.create(room, walls);
+                    const ref = { room: room.id, model: await rooms.takeModelNumber(room.id) };
+                    await models.create(ref, FIRST_WALL, state);
+                    await rooms.markStateFileMoved(room.id);
+                    await eventBus.fireModelChanged(ref);
+                    if (hasWork(state)) await eventBus.fireStatementDictated(ref);
+                    return { room: room.id, moved: true };
+                }),
+            );
         },
 
         /** New: hangs a new, empty Model on the Wall. */

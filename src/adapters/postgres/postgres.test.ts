@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { SQL } from "bun";
+import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
-import { applyChanges } from "../../domain/model";
+import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
@@ -44,7 +44,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(3);
+        expect(row.n).toBe(4);
     });
 });
 
@@ -426,5 +426,48 @@ describe("the Models without drawings", () => {
         expect(found).toContainEqual(undrawn);
         expect(found).toContainEqual(halfDrawn);
         expect(found).not.toContainEqual(drawn);
+    });
+});
+
+describe("moving state.json into First Room Ever", () => {
+    // The marker is one per database, so these tests have a database of their own.
+    let own: Awaited<ReturnType<typeof testDatabase>>;
+    beforeAll(async () => {
+        own = await testDatabase();
+    });
+    afterAll(() => own.drop());
+
+    const quiet = async () => {};
+    const eventBus: EventBus = {
+        fireStatementDictated: quiet,
+        fireStatementRetried: quiet,
+        fireStatementRemoved: quiet,
+        fireModelChanged: quiet,
+    };
+    const file = { model: { ...emptyModel(), title: "Pizza Shop" }, statements: [] };
+
+    test("by two processes starting at once makes one Room, and both get its ID", async () => {
+        // A pool of its own for each process.
+        const [first, second] = [new SQL(own.url), new SQL(own.url)];
+        const processIn = (pool: SQL, id: string) =>
+            roomService({ transactions: postgresTransactions(pool, () => eventBus), newRoomId: () => id });
+
+        const moves = await Promise.all([
+            processIn(first, "first".padEnd(22, "x")).importFirstRoom(file),
+            processIn(second, "second".padEnd(22, "x")).importFirstRoom(file),
+        ]);
+        await Promise.all([first.close(), second.close()]);
+
+        const results = moves.map((m) => m.unwrap());
+        expect(results.filter((r) => r.moved)).toHaveLength(1);
+        expect(new Set(results.map((r) => r.room)).size).toBe(1);
+        const rows = await own.sql`SELECT id, name FROM rooms`;
+        expect([...rows]).toEqual([{ id: results[0]?.room, name: "First Room Ever" }]);
+        const room = results[0]!.room;
+        expect((await modelRepository(own.sql).find({ room, model: 1 })).unwrap().unwrap()).toMatchObject({
+            wall: 1,
+            version: 1,
+            state: { model: file.model, statements: [] },
+        });
     });
 });

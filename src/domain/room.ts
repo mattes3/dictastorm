@@ -58,6 +58,9 @@ const DEFAULT_WALL = "default";
 /** The number of a Room's first Wall, "default". Every Room has it. */
 export const FIRST_WALL = 1;
 
+/** The name of the Room that `state.json`, kept from before Rooms, is moved into. */
+export const FIRST_ROOM_EVER = "First Room Ever";
+
 /** A new Room: its first Wall, named "default", empty. New hangs the first Model on it. */
 export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
     return {
