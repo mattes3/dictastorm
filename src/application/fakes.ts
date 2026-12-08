@@ -30,6 +30,8 @@ interface Data {
     walls: Map<string, Wall>;
     models: Map<string, StoredModel & Hanging>;
     drawings: Map<string, Drawing>;
+    /** The Room `state.json` was moved into, if it was. */
+    stateFileMovedTo: string | null;
 }
 
 export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
@@ -41,6 +43,7 @@ const copy = (data: Data): Data => ({
     walls: new Map(data.walls),
     models: new Map(data.models),
     drawings: new Map(data.drawings),
+    stateFileMovedTo: data.stateFileMovedTo,
 });
 
 /** The Models hanging on the Wall, in the order they were made. */
@@ -54,7 +57,13 @@ const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
 
 export function fakeDatabase() {
-    let data: Data = { rooms: new Map(), walls: new Map(), models: new Map(), drawings: new Map() };
+    let data: Data = {
+        rooms: new Map(),
+        walls: new Map(),
+        models: new Map(),
+        drawings: new Map(),
+        stateFileMovedTo: null,
+    };
     /** Events published by committed transactions, in order. */
     const fired: FiredEvent[] = [];
     /** Runs before each save, e.g. to let another write come first. */
@@ -143,6 +152,11 @@ export function fakeDatabase() {
         async setWallOrder(ref, order) {
             const wall = d.walls.get(`${ref.room}/${ref.wall}`)!;
             d.walls.set(`${ref.room}/${ref.wall}`, { ...wall, order });
+        },
+        // One transaction at a time runs here, so there is nothing to wait for.
+        stateFileMovedTo: () => found(d.stateFileMovedTo ?? undefined),
+        async markStateFileMoved(room) {
+            d.stateFileMovedTo = room;
         },
     });
 

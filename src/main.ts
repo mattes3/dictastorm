@@ -1,6 +1,6 @@
 // The composition root (ADR 0007): runs the migrations, starts pg-boss, wires the adapters to the
-// application services by hand, works on Models and serves HTTP. Every process does all of it.
-// Nothing starts on import.
+// application services by hand, moves `state.json`, works on Models and serves HTTP. Every process
+// does all of it. Nothing starts on import.
 
 import { SQL } from "bun";
 import { claudeChangeProposer } from "./adapters/claude/claude";
@@ -16,6 +16,7 @@ import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
 import { modelsWithoutDrawings, modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
+import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
 import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
@@ -43,10 +44,14 @@ export async function main(): Promise<void> {
     const rooms = roomService({ transactions, newRoomId });
     await workOnModels(boss, models.processModel);
     await workOnDrawings(boss, models.drawModel);
+    const port = Number(process.env.PORT || 3000);
+    const firstRoom = await moveStateFile(process.env.DATA_DIR || "./data", rooms);
+    if (firstRoom.isSome()) {
+        console.log(`state.json moved into First Room Ever: http://localhost:${port}/rooms/${firstRoom.value}`);
+    }
     await processModelsWithWork(boss, await modelsWithWork(sql));
     await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
 
-    const port = Number(process.env.PORT || 3000);
     Bun.serve({
         port,
         hostname: process.env.HOST || "127.0.0.1",
