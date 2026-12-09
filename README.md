@@ -1,5 +1,6 @@
 # Dictastorm
 
+[![Website](https://img.shields.io/website?url=https%3A%2F%2Fdictastorm.de&label=dictastorm.de)](https://dictastorm.de)
 [![CI](https://github.com/mattes3/dictastorm/actions/workflows/ci.yml/badge.svg)](https://github.com/mattes3/dictastorm/actions/workflows/ci.yml)
 [![License: FSL-1.1-ALv2](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](LICENSE.md)
 [![Bun](https://img.shields.io/badge/runtime-Bun-000?logo=bun&logoColor=white)](https://bun.sh)
@@ -14,6 +15,10 @@ Dictate an event storming model and see it update immediately. Fast feedback for
 You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. Claude turns it into changes to an event storming Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard.
 
 ![Dictastorm with a pizza ordering Model in the Time-based View: the Statement field on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
+
+## Try it
+
+Dictastorm runs live at [dictastorm.de](https://dictastorm.de). Open a Room, paste your own [Anthropic API key](https://console.anthropic.com/) into the Room dialog, and start dictating.
 
 ## Initial creator
 
