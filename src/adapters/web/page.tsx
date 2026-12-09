@@ -21,12 +21,13 @@ import {
 } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
+import { scriptUrl } from "./urls";
 
 export type { View } from "../../domain/views";
 
 /** Where the page is: the Model's URL, and where New posts (the Model's own Wall). */
 export interface At {
-    /** The Model's URL, e.g. `/rooms/<room>/models/3`, without a trailing slash. */
+    /** The Model's URL, e.g. `/app/rooms/<room>/models/3`, without a trailing slash. */
     base: string;
     newModel: string;
 }
@@ -96,9 +97,9 @@ export const Page = ({
             <head>
                 <meta charset="utf-8" />
                 <title>Dictastorm</title>
-                <script src="/htmx.min.js"></script>
-                <script src="/page.js" defer></script>
-                <script src="/room.js" defer></script>
+                <script src={scriptUrl("htmx.min.js")}></script>
+                <script src={scriptUrl("page.js")} defer></script>
+                <script src={scriptUrl("room.js")} defer></script>
                 <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
             </head>
             <body>

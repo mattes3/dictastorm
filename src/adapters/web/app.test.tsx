@@ -8,8 +8,8 @@ import { fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
-const MODEL_URL = `/rooms/${ROOM}/models/1`;
-const WALL_URL = `/rooms/${ROOM}/walls/1`;
+const MODEL_URL = `/app/rooms/${ROOM}/models/1`;
+const WALL_URL = `/app/rooms/${ROOM}/walls/1`;
 const HTMX = { "HX-Request": "true" };
 /** An HTMX request from a browser whose Modeler goes by `name`. */
 const AS = (name: string) => ({ ...HTMX, Cookie: `modeler=${encodeURIComponent(name)}` });
@@ -69,27 +69,58 @@ const KEY = `sk-ant-api03-R2D${"x".repeat(84)}igAA`;
  */
 async function withRoom(override: Parameters<typeof setUp>[0] = {}, { apiKey = true } = {}) {
     const setup = setUp(override);
-    await setup.post("/rooms", { name: "Pizza Shop" }, {});
+    await setup.post("/app/rooms", { name: "Pizza Shop" }, {});
     await setup.post(`${WALL_URL}/models`, {}, {});
-    if (apiKey) await setup.post(`/rooms/${ROOM}/api-key`, { apiKey: KEY });
+    if (apiKey) await setup.post(`/app/rooms/${ROOM}/api-key`, { apiKey: KEY });
     return setup;
 }
 
 const REF = { room: ROOM, model: 1 };
 
+describe("the server's root", () => {
+    test("sends the browser to the app at /app", async () => {
+        const res = await setUp().app.request("/");
+        expect(res.status).toBe(302);
+        expect(res.headers.get("Location")).toBe("/app");
+    });
+});
+
+describe("every URL the server puts in a page", () => {
+    test("starts with /app", async () => {
+        const { app, post } = await withRoom();
+        await post(`${MODEL_URL}/statements`, { text: "Pizza ordered" }, AS("Ann"));
+        const pages = await Promise.all(
+            ["/app", WALL_URL, MODEL_URL, `${MODEL_URL}/main`, `/app/rooms/${ROOM}/dialog`].map(async (url) => {
+                const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
+                expect(res.status).toBe(200);
+                return res.text();
+            }),
+        );
+        const urls = pages.flatMap((html) =>
+            [
+                ...html.matchAll(
+                    /\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite|data-copy-puml)="([^"]*)"/g,
+                ),
+            ].map((m) => m[1]),
+        );
+        expect(urls.length).toBeGreaterThan(20);
+        for (const url of urls) expect(url).toStartWith("/app/");
+    });
+});
+
 describe("the landing page", () => {
     test("offers to start a Room", async () => {
         const { app } = setUp();
-        const res = await app.request("/");
+        const res = await app.request("/app");
         expect(res.status).toBe(200);
-        expect(await res.text()).toContain('action="/rooms"');
+        expect(await res.text()).toContain('action="/app/rooms"');
     });
 });
 
 describe("starting a Room", () => {
     test("creates it and sends the browser to its empty Wall 1, without making a Model", async () => {
         const { db, post } = setUp();
-        const res = await post("/rooms", { name: " Pizza Shop " }, {});
+        const res = await post("/app/rooms", { name: " Pizza Shop " }, {});
         expect(res.status).toBe(303);
         expect(res.headers.get("Location")).toBe(WALL_URL);
         expect(db.room(ROOM)?.name).toBe("Pizza Shop");
@@ -98,7 +129,7 @@ describe("starting a Room", () => {
 
     test("without a name shows the landing page again, saying why", async () => {
         const { db, post } = setUp();
-        const res = await post("/rooms", { name: "  " }, {});
+        const res = await post("/app/rooms", { name: "  " }, {});
         expect(res.status).toBe(400);
         expect(await res.text()).toContain("Give the Room a name.");
         expect(db.room(ROOM)).toBeUndefined();
@@ -108,7 +139,7 @@ describe("starting a Room", () => {
 describe("a Room's link", () => {
     test("sends the browser to the Room's Wall 1", async () => {
         const { app } = await withRoom();
-        const res = await app.request(`/rooms/${ROOM}`);
+        const res = await app.request(`/app/rooms/${ROOM}`);
         expect(res.status).toBe(302);
         expect(res.headers.get("Location")).toBe(WALL_URL);
     });
@@ -117,7 +148,7 @@ describe("a Room's link", () => {
 describe("a Wall", () => {
     test("of a new Room is empty, with the Room's name as its heading, no API Key yet, and New Model", async () => {
         const { app, post } = setUp();
-        await post("/rooms", { name: "Pizza Shop" }, {});
+        await post("/app/rooms", { name: "Pizza Shop" }, {});
         const res = await app.request(WALL_URL);
         expect(res.status).toBe(200);
         const html = await res.text();
@@ -129,7 +160,7 @@ describe("a Wall", () => {
     });
 
     test("has a script of its own, which keeps the “Taken off” list open across swaps", async () => {
-        const res = await setUp().app.request("/wall.js");
+        const res = await setUp().app.request("/app/wall.js");
         expect(res.status).toBe(200);
         expect(res.headers.get("Content-Type")).toBe("text/javascript");
         expect(await res.text()).toContain(".taken-off");
@@ -137,7 +168,7 @@ describe("a Wall", () => {
 
     test("New Model hangs a Model there and opens it", async () => {
         const { app, post } = setUp();
-        await post("/rooms", { name: "Pizza Shop" }, {});
+        await post("/app/rooms", { name: "Pizza Shop" }, {});
         const res = await post(`${WALL_URL}/models`, {}, {});
         expect(res.status).toBe(303);
         expect(res.headers.get("Location")).toBe(MODEL_URL);
@@ -181,34 +212,34 @@ describe("a Wall", () => {
 describe("adding a Wall", () => {
     test("adds it with the name asked for and opens it, as a tab beside the others", async () => {
         const { app, post } = await withRoom();
-        const res = await post(`/rooms/${ROOM}/walls`, { name: " Ideas ", from: "1" }, {});
+        const res = await post(`/app/rooms/${ROOM}/walls`, { name: " Ideas ", from: "1" }, {});
         expect(res.status).toBe(303);
-        expect(res.headers.get("Location")).toBe(`/rooms/${ROOM}/walls/2`);
-        const html = await (await app.request(`/rooms/${ROOM}/walls/2`)).text();
+        expect(res.headers.get("Location")).toBe(`/app/rooms/${ROOM}/walls/2`);
+        const html = await (await app.request(`/app/rooms/${ROOM}/walls/2`)).text();
         expect(html).toContain(`<a href="${WALL_URL}">default <span class="count">1</span></a>`);
         expect(html).toContain(
-            `<a href="/rooms/${ROOM}/walls/2" aria-current="page">Ideas <span class="count">0</span></a>`,
+            `<a href="/app/rooms/${ROOM}/walls/2" aria-current="page">Ideas <span class="count">0</span></a>`,
         );
     });
 
     test("with a name the Room has already, in any case, shows the Wall again, saying why", async () => {
         const { app, post } = await withRoom();
-        await post(`/rooms/${ROOM}/walls`, { name: "Ideas", from: "1" }, {});
-        const res = await post(`/rooms/${ROOM}/walls`, { name: "IDEAS", from: "2" }, {});
+        await post(`/app/rooms/${ROOM}/walls`, { name: "Ideas", from: "1" }, {});
+        const res = await post(`/app/rooms/${ROOM}/walls`, { name: "IDEAS", from: "2" }, {});
         expect(res.status).toBe(400);
         const html = await res.text();
         expect(html).toContain("This Room has a Wall of that name already.");
         expect(html).toContain('value="IDEAS"');
-        expect(html).toContain(`<a href="/rooms/${ROOM}/walls/2" aria-current="page">`);
-        expect((await app.request(`/rooms/${ROOM}/walls/3`)).status).toBe(404);
+        expect(html).toContain(`<a href="/app/rooms/${ROOM}/walls/2" aria-current="page">`);
+        expect((await app.request(`/app/rooms/${ROOM}/walls/3`)).status).toBe(404);
     });
 
     test("with an empty name or one over 80 characters is refused", async () => {
         const { post } = await withRoom();
-        expect(await (await post(`/rooms/${ROOM}/walls`, { name: " ", from: "1" }, {})).text()).toContain(
+        expect(await (await post(`/app/rooms/${ROOM}/walls`, { name: " ", from: "1" }, {})).text()).toContain(
             "Give the Wall a name.",
         );
-        const tooLong = await post(`/rooms/${ROOM}/walls`, { name: "x".repeat(81), from: "1" }, {});
+        const tooLong = await post(`/app/rooms/${ROOM}/walls`, { name: "x".repeat(81), from: "1" }, {});
         expect(tooLong.status).toBe(400);
         expect(await tooLong.text()).toContain("A Wall name has at most 80 characters.");
     });
@@ -217,21 +248,21 @@ describe("adding a Wall", () => {
 describe("the Room dialog", () => {
     /** The Room's name and Walls as the Room dialog shows them now. */
     const dialogOf = async (app: ReturnType<typeof setUp>["app"]) =>
-        (await app.request(`/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
+        (await app.request(`/app/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
 
     test("is fetched fresh, with the Room's name, invite link and Walls", async () => {
         const { app, post } = await withRoom();
-        await post(`/rooms/${ROOM}/walls`, { name: "Ideas" });
+        await post(`/app/rooms/${ROOM}/walls`, { name: "Ideas" });
         const html = await dialogOf(app);
         expect(html).toStartWith('<div id="room-dialog-body"');
         expect(html).toContain('value="Pizza Shop"');
-        expect(html).toContain(`data-copy-invite="/rooms/${ROOM}"`);
-        expect(html).toContain(`hx-post="/rooms/${ROOM}/walls/1/name"`);
-        expect(html).toContain(`hx-post="/rooms/${ROOM}/walls/2/name"`);
+        expect(html).toContain(`data-copy-invite="/app/rooms/${ROOM}"`);
+        expect(html).toContain(`hx-post="/app/rooms/${ROOM}/walls/1/name"`);
+        expect(html).toContain(`hx-post="/app/rooms/${ROOM}/walls/2/name"`);
     });
 
     test("has a script of its own, which opens it and copies the invite link", async () => {
-        const res = await setUp().app.request("/room.js");
+        const res = await setUp().app.request("/app/room.js");
         expect(res.status).toBe(200);
         expect(res.headers.get("Content-Type")).toBe("text/javascript");
         expect(await res.text()).toContain("data-copy-invite");
@@ -240,7 +271,7 @@ describe("the Room dialog", () => {
     test("renames the Room, which every page of the Room shows on its next poll", async () => {
         const { app, post } = await withRoom();
         const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
-        const res = await post(`/rooms/${ROOM}/name`, { name: " Pizza Place " });
+        const res = await post(`/app/rooms/${ROOM}/name`, { name: " Pizza Place " });
         expect(res.status).toBe(200);
         expect(await res.text()).toContain('value="Pizza Place"');
         // The page that renamed it polls at once.
@@ -255,7 +286,7 @@ describe("the Room dialog", () => {
 
     test("refuses an empty Room name, saying why: the old name stays", async () => {
         const { app, post } = await withRoom();
-        const res = await post(`/rooms/${ROOM}/name`, { name: "  " });
+        const res = await post(`/app/rooms/${ROOM}/name`, { name: "  " });
         expect(res.status).toBe(400);
         expect(res.headers.get("HX-Trigger")).toBeNull();
         const html = await res.text();
@@ -286,7 +317,7 @@ describe("the Room dialog", () => {
 
     test("refuses another Wall's name for a Wall, saying why beside it: the old name stays", async () => {
         const { app, post } = await withRoom();
-        await post(`/rooms/${ROOM}/walls`, { name: "Ideas" });
+        await post(`/app/rooms/${ROOM}/walls`, { name: "Ideas" });
         const res = await post(`${WALL_URL}/name`, { name: "IDEAS" });
         expect(res.status).toBe(400);
         const html = await res.text();
@@ -297,18 +328,18 @@ describe("the Room dialog", () => {
 
     test("adds a Wall and lists it, staying open", async () => {
         const { app, post } = await withRoom();
-        const res = await post(`/rooms/${ROOM}/walls`, { name: " Ideas " });
+        const res = await post(`/app/rooms/${ROOM}/walls`, { name: " Ideas " });
         expect(res.status).toBe(200);
         expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
         const html = await res.text();
         expect(html).toStartWith('<div id="room-dialog-body"');
         expect(html).toContain('value="Ideas"');
-        expect((await app.request(`/rooms/${ROOM}/walls/2`)).status).toBe(200);
+        expect((await app.request(`/app/rooms/${ROOM}/walls/2`)).status).toBe(200);
     });
 
     test("refuses a new Wall's name the Room has already, saying why", async () => {
         const { post } = await withRoom();
-        const res = await post(`/rooms/${ROOM}/walls`, { name: "Default" });
+        const res = await post(`/app/rooms/${ROOM}/walls`, { name: "Default" });
         expect(res.status).toBe(400);
         const html = await res.text();
         expect(html).toStartWith('<div id="room-dialog-body"');
@@ -472,7 +503,7 @@ describe("a View as SVG", () => {
 
 describe("the Room's API Key", () => {
     const dialogOf = async (app: ReturnType<typeof setUp>["app"]) =>
-        (await app.request(`/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
+        (await app.request(`/app/rooms/${ROOM}/dialog`, { headers: HTMX })).text();
     const REFUSED = { kind: "apiKeyRefused" } as const;
 
     test("a new Room has none: both pages show the red badge", async () => {
@@ -485,7 +516,7 @@ describe("the Room's API Key", () => {
     test("pasted, is checked and kept: the dialog shows only its hint, and the badge goes on every page's next poll", async () => {
         const { app, post, proposer } = await withRoom({}, { apiKey: false });
         const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
-        const res = await post(`/rooms/${ROOM}/api-key`, { apiKey: ` ${KEY} ` });
+        const res = await post(`/app/rooms/${ROOM}/api-key`, { apiKey: ` ${KEY} ` });
         expect(res.status).toBe(200);
         expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
         const html = await res.text();
@@ -504,7 +535,7 @@ describe("the Room's API Key", () => {
     test("never reaches a browser: no page or fragment of the Room contains it", async () => {
         const { app } = await withRoom();
         const pages = await Promise.all(
-            [WALL_URL, MODEL_URL, `${WALL_URL}/models`, `${MODEL_URL}/statements`, `/rooms/${ROOM}/dialog`].map(
+            [WALL_URL, MODEL_URL, `${WALL_URL}/models`, `${MODEL_URL}/statements`, `/app/rooms/${ROOM}/dialog`].map(
                 async (url) => (await app.request(url, { headers: HTMX })).text(),
             ),
         );
@@ -515,7 +546,7 @@ describe("the Room's API Key", () => {
         const { app, post, proposer } = await withRoom();
         proposer.answerChecks(Err(REFUSED));
         const other = `sk-ant-api03-Zz9${"y".repeat(84)}k0Ok`;
-        const res = await post(`/rooms/${ROOM}/api-key`, { apiKey: other });
+        const res = await post(`/app/rooms/${ROOM}/api-key`, { apiKey: other });
         expect(res.status).toBe(400);
         expect(res.headers.get("HX-Trigger")).toBeNull();
         const html = await res.text();
@@ -526,7 +557,7 @@ describe("the Room's API Key", () => {
 
     test("pasted empty is refused without asking Claude", async () => {
         const { post, proposer } = await withRoom({}, { apiKey: false });
-        const res = await post(`/rooms/${ROOM}/api-key`, { apiKey: "  " });
+        const res = await post(`/app/rooms/${ROOM}/api-key`, { apiKey: "  " });
         expect(res.status).toBe(400);
         expect(await res.text()).toContain("Paste an API Key.");
         expect(proposer.checked).toEqual([]);
@@ -534,7 +565,7 @@ describe("the Room's API Key", () => {
 
     test("removed, is gone, and the badge shows again", async () => {
         const { app, post } = await withRoom();
-        const res = await post(`/rooms/${ROOM}/api-key/remove`);
+        const res = await post(`/app/rooms/${ROOM}/api-key/remove`);
         expect(res.status).toBe(200);
         expect(res.headers.get("HX-Trigger")).toBe('{"roomChanged":{"target":"body"}}');
         expect(await res.text()).toContain('<span class="no-api-key-text">No API Key</span>');
@@ -570,7 +601,7 @@ describe("dictating", () => {
         expect(db.model(REF)?.state.statements[0]).toMatchObject({ text: "a pizza gets ordered", modeler: "Ben" });
         const cookie = res.headers.get("Set-Cookie") ?? "";
         expect(cookie).toStartWith("modeler=Ben;");
-        expect(cookie).toContain("Path=/;");
+        expect(cookie).toContain("Path=/app;");
         expect(Number(cookie.match(/Max-Age=(\d+)/)?.[1])).toBeGreaterThanOrEqual(365 * 24 * 60 * 60);
         const html = await res.text();
         expect(html).toContain("a pizza gets ordered");
@@ -714,13 +745,13 @@ describe("New", () => {
         const { db, post, app } = await withRoom();
         await post(`${MODEL_URL}/statements`, { text: "a pizza gets ordered" }, AS("Ann"));
 
-        const res = await post(`/rooms/${ROOM}/walls/1/models`, {}, {});
+        const res = await post(`/app/rooms/${ROOM}/walls/1/models`, {}, {});
 
         expect(res.status).toBe(303);
-        expect(res.headers.get("Location")).toBe(`/rooms/${ROOM}/models/2`);
+        expect(res.headers.get("Location")).toBe(`/app/rooms/${ROOM}/models/2`);
         expect(db.model({ room: ROOM, model: 2 })?.state.statements).toEqual([]);
         expect(db.model(REF)?.state.statements).toHaveLength(1);
-        expect((await app.request(`/rooms/${ROOM}/models/2`)).status).toBe(200);
+        expect((await app.request(`/app/rooms/${ROOM}/models/2`)).status).toBe(200);
     });
 });
 
@@ -780,8 +811,8 @@ describe("taking a Model off its Wall", () => {
 
     test("of an unknown Model gets the plain 404", async () => {
         const { post } = await withRoom();
-        expect((await post(`/rooms/${ROOM}/models/2/take-off`)).status).toBe(404);
-        expect((await post(`/rooms/${ROOM}/models/2/hang-back`)).status).toBe(404);
+        expect((await post(`/app/rooms/${ROOM}/models/2/take-off`)).status).toBe(404);
+        expect((await post(`/app/rooms/${ROOM}/models/2/hang-back`)).status).toBe(404);
     });
 });
 
@@ -789,35 +820,41 @@ describe("anything unknown", () => {
     test("gets the same plain 404", async () => {
         const { app, post } = await withRoom();
         const responses = await Promise.all([
-            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09/models/1`),
-            app.request(`/rooms/${ROOM}/models/2`),
-            app.request(`/rooms/${ROOM}/models/1x`),
-            app.request(`/rooms/${ROOM}/models/0`),
-            app.request(`/rooms/not-a-room-id/models/1`),
-            app.request(`/rooms/${ROOM}/models/2/statements`),
-            post(`/rooms/${ROOM}/models/2/statements`, { text: "x" }),
-            post(`/rooms/${ROOM}/walls/2/models`, {}, {}),
-            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1/models`, {}, {}),
+            app.request(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/models/1`),
+            app.request(`/app/rooms/${ROOM}/models/2`),
+            app.request(`/app/rooms/${ROOM}/models/1x`),
+            app.request(`/app/rooms/${ROOM}/models/0`),
+            app.request(`/app/rooms/not-a-room-id/models/1`),
+            app.request(`/app/rooms/${ROOM}/models/2/statements`),
+            post(`/app/rooms/${ROOM}/models/2/statements`, { text: "x" }),
+            post(`/app/rooms/${ROOM}/walls/2/models`, {}, {}),
+            post(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1/models`, {}, {}),
             app.request("/statements"),
-            app.request(`/rooms/${ROOM}/walls/2`),
-            app.request(`/rooms/${ROOM}/walls/2/models`),
-            app.request(`/rooms/${ROOM}/walls/x`),
-            app.request(`/rooms/${ROOM}/walls/01`),
-            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1`),
-            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09`),
-            app.request(`/rooms/not-a-room-id`),
-            app.request(`/rooms/not-a-room-id/walls/1`),
-            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas", from: "1" }, {}),
-            post(`/rooms/not-a-room-id/walls`, { name: "Ideas", from: "1" }, {}),
-            post(`/rooms/${ROOM}/walls/2/order`, { order: "alphabetic" }),
-            app.request(`/rooms/BbCdEfGhIjKlMnOpQr-_09/dialog`),
-            app.request(`/rooms/not-a-room-id/dialog`),
-            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/name`, { name: "Pizza Place" }),
-            post(`/rooms/${ROOM}/walls/2/name`, { name: "Ideas" }),
-            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas" }),
-            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/api-key`, { apiKey: KEY }),
-            post(`/rooms/not-a-room-id/api-key`, { apiKey: KEY }),
-            post(`/rooms/BbCdEfGhIjKlMnOpQr-_09/api-key/remove`),
+            app.request(`/rooms/${ROOM}`),
+            app.request(`/rooms/${ROOM}/walls/1`),
+            app.request(`/rooms/${ROOM}/models/1`),
+            app.request("/page.js"),
+            app.request("/htmx.min.js"),
+            post("/rooms", { name: "Pizza Shop" }, {}),
+            app.request(`/app/rooms/${ROOM}/walls/2`),
+            app.request(`/app/rooms/${ROOM}/walls/2/models`),
+            app.request(`/app/rooms/${ROOM}/walls/x`),
+            app.request(`/app/rooms/${ROOM}/walls/01`),
+            app.request(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/walls/1`),
+            app.request(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09`),
+            app.request(`/app/rooms/not-a-room-id`),
+            app.request(`/app/rooms/not-a-room-id/walls/1`),
+            post(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas", from: "1" }, {}),
+            post(`/app/rooms/not-a-room-id/walls`, { name: "Ideas", from: "1" }, {}),
+            post(`/app/rooms/${ROOM}/walls/2/order`, { order: "alphabetic" }),
+            app.request(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/dialog`),
+            app.request(`/app/rooms/not-a-room-id/dialog`),
+            post(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/name`, { name: "Pizza Place" }),
+            post(`/app/rooms/${ROOM}/walls/2/name`, { name: "Ideas" }),
+            post(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/walls`, { name: "Ideas" }),
+            post(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/api-key`, { apiKey: KEY }),
+            post(`/app/rooms/not-a-room-id/api-key`, { apiKey: KEY }),
+            post(`/app/rooms/BbCdEfGhIjKlMnOpQr-_09/api-key/remove`),
         ]);
         for (const res of responses) {
             expect(res.status).toBe(404);

@@ -13,7 +13,7 @@ interface Control {
  * A page in a browser that runs the Room dialog's script, at `href`: a Modeler clicks the Room's
  * name or Copy invite link, and the browser opens the dialog or writes to the clipboard.
  */
-function aPage(href = "https://dictastorm.example/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1") {
+function aPage(href = "https://dictastorm.example/app/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1") {
     const dialog = { open: false, showModal: () => (dialog.open = true), querySelector: () => null };
     /** The field an API Key is pasted into, in the dialog's body as it is now. */
     const apiKeyField = { focused: 0, focus: () => apiKeyField.focused++, scrollIntoView: () => {} };
@@ -58,11 +58,11 @@ describe("the Room dialog's script", () => {
 
     test("copies the Room's link as an absolute URL, and says so on the button", async () => {
         const page = aPage();
-        const button = page.control({ copyInvite: "/rooms/AbCdEfGhIjKlMnOpQr-_09" });
+        const button = page.control({ copyInvite: "/app/rooms/AbCdEfGhIjKlMnOpQr-_09" });
         page.click(button);
         await Promise.resolve();
         await Promise.resolve();
-        expect(page.copied).toEqual(["https://dictastorm.example/rooms/AbCdEfGhIjKlMnOpQr-_09"]);
+        expect(page.copied).toEqual(["https://dictastorm.example/app/rooms/AbCdEfGhIjKlMnOpQr-_09"]);
         expect(button.textContent).toBe("Copied");
     });
 

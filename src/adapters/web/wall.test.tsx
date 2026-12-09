@@ -10,7 +10,7 @@ describe("the landing page", () => {
     test("asks for a Room name and starts the Room with a plain form post", () => {
         const html = String(<Landing />);
         expect(html).toStartWith("<!DOCTYPE html>");
-        expect(html).toMatch(/<form method="post" action="\/rooms">/);
+        expect(html).toMatch(/<form method="post" action="\/app\/rooms">/);
         expect(html).toMatch(/<input [^>]*name="name"[^>]*required[^>]*maxlength="80"/);
         expect(html).toMatch(/<button type="submit">Start a Room<\/button>/);
     });
@@ -47,7 +47,7 @@ const WALLS: WallInRoom[] = [
     { ...WALL, modelCount: 2 },
     { number: 3, name: "Ideas &", position: 2, order: "newestFirst", modelCount: 0 },
 ];
-const MODEL_URL = `/rooms/${ROOM.id}/models/1`;
+const MODEL_URL = `/app/rooms/${ROOM.id}/models/1`;
 
 const titled: Model = applyChanges(emptyModel(), [{ op: "set_title", title: "Pizza Delivery" }]);
 const withComponent: Model = applyChanges(titled, [
@@ -107,25 +107,25 @@ describe("a Wall", () => {
         const html = wallHtml([]);
         expect(html).toMatch(/<button type="button" class="room-button" data-open-room[^>]*>Room…<\/button>/);
         expect(html).toContain('<dialog id="room-dialog"');
-        expect(html).toContain(`hx-post="/rooms/${ROOM.id}/walls/3/name"`);
-        expect(html).toContain('<script src="/room.js" defer=""></script>');
+        expect(html).toContain(`hx-post="/app/rooms/${ROOM.id}/walls/3/name"`);
+        expect(html).toContain('<script src="/app/room.js" defer=""></script>');
     });
 
     test("has a New Model button that hangs a new Model on this Wall and opens it", () => {
         expect(wallHtml([])).toMatch(
             new RegExp(
-                `<form method="post" action="/rooms/${ROOM.id}/walls/1/models"[^>]*><button[^>]*>New Model</button>`,
+                `<form method="post" action="/app/rooms/${ROOM.id}/walls/1/models"[^>]*><button[^>]*>New Model</button>`,
             ),
         );
     });
 
     test("polls its Models every 5 s while its tab is visible", () => {
         const html = wallHtml([onWall()]);
-        expect(html).toContain(`hx-get="/rooms/${ROOM.id}/walls/1/models"`);
+        expect(html).toContain(`hx-get="/app/rooms/${ROOM.id}/walls/1/models"`);
         expect(html).toContain(
             `hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
         );
-        expect(html).toContain('<script src="/htmx.min.js"></script>');
+        expect(html).toContain('<script src="/app/htmx.min.js"></script>');
     });
 
     test("says so while no Model hangs on it", () => {
@@ -143,15 +143,15 @@ describe("the Walls of a Room", () => {
     test("are tabs under the heading, each with its name, escaped, and its number of Models", () => {
         const html = wallHtml([]);
         expect(html).toContain(
-            `<a href="/rooms/${ROOM.id}/walls/1" aria-current="page">default <span class="count">2</span></a>`,
+            `<a href="/app/rooms/${ROOM.id}/walls/1" aria-current="page">default <span class="count">2</span></a>`,
         );
-        expect(html).toContain(`<a href="/rooms/${ROOM.id}/walls/3">Ideas &amp; <span class="count">0</span></a>`);
+        expect(html).toContain(`<a href="/app/rooms/${ROOM.id}/walls/3">Ideas &amp; <span class="count">0</span></a>`);
     });
 
     test("end in a + tab that asks for a name and adds the Wall", () => {
         const html = wallHtml([]);
         expect(html).toMatch(/<summary[^>]*>\+<\/summary>/);
-        expect(html).toMatch(new RegExp(`<form method="post" action="/rooms/${ROOM.id}/walls">`));
+        expect(html).toMatch(new RegExp(`<form method="post" action="/app/rooms/${ROOM.id}/walls">`));
         expect(html).toMatch(/<input [^>]*name="name"[^>]*required[^>]*maxlength="80"/);
         expect(html).toContain('<input type="hidden" name="from" value="1"/>');
     });
@@ -190,7 +190,7 @@ describe("a Wall's order", () => {
     test("is saved as soon as it changes, and the Models come back in the new order", () => {
         expect(wallHtml([])).toMatch(
             new RegExp(
-                `<form[^>]* hx-post="/rooms/${ROOM.id}/walls/1/order" hx-trigger="change" hx-target="#models-on-wall" hx-swap="outerHTML"`,
+                `<form[^>]* hx-post="/app/rooms/${ROOM.id}/walls/1/order" hx-trigger="change" hx-target="#models-on-wall" hx-swap="outerHTML"`,
             ),
         );
     });
@@ -327,10 +327,10 @@ describe("taking a Model off its Wall", () => {
         const list = takenOffListOf(html);
         expect(list).toStartWith('<details class="taken-off"><summary>Taken off (2)</summary>');
         expect(html.indexOf("/models/3")).toBeLessThan(html.indexOf(list));
-        expect(list).toContain(`href="/rooms/${ROOM.id}/models/2">Pizza Delivery</a>`);
+        expect(list).toContain(`href="/app/rooms/${ROOM.id}/models/2">Pizza Delivery</a>`);
         expect(list.indexOf("/models/2")).toBeLessThan(list.indexOf("/models/1"));
         expect(list).toMatch(
-            new RegExp(`<button hx-post="/rooms/${ROOM.id}/models/1/hang-back"[^>]*>Hang back</button>`),
+            new RegExp(`<button hx-post="/app/rooms/${ROOM.id}/models/1/hang-back"[^>]*>Hang back</button>`),
         );
     });
 
@@ -338,7 +338,7 @@ describe("taking a Model off its Wall", () => {
         const html = String(
             <WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} takenOff={[takenOff(1, null)]} />,
         );
-        expect(html).toContain('<script src="/wall.js" defer=""></script>');
+        expect(html).toContain('<script src="/app/wall.js" defer=""></script>');
         expect(takenOffListOf(html)).toStartWith('<details class="taken-off"><summary>');
         expect(takenOffListOf(html)).not.toContain("hx-vals");
     });

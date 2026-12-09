@@ -31,7 +31,7 @@ describe("the Room dialog", () => {
     });
 
     test("renames the Room in its Name section, showing the name as it is, escaped", () => {
-        const form = formFor(body(), `/rooms/${ROOM.id}/name`);
+        const form = formFor(body(), `/app/rooms/${ROOM.id}/name`);
         expect(form).toContain('hx-target="#room-dialog-body"');
         expect(form).toContain('hx-swap="outerHTML"');
         expect(form).toMatch(/<input [^>]*name="name"[^>]*value="Pizza &lt;Shop&gt;"[^>]*maxlength="80"/);
@@ -41,27 +41,29 @@ describe("the Room dialog", () => {
     test("invites with the Room's link, which its script copies", () => {
         const html = body();
         expect(html).toContain("Whoever has the link may enter.");
-        expect(html).toMatch(new RegExp(`<button type="button" data-copy-invite="/rooms/${ROOM.id}">Copy invite link`));
+        expect(html).toMatch(
+            new RegExp(`<button type="button" data-copy-invite="/app/rooms/${ROOM.id}">Copy invite link`),
+        );
     });
 
     test("renames each Wall, default included, in the order they stand", () => {
         const html = body();
-        const first = formFor(html, `/rooms/${ROOM.id}/walls/1/name`);
-        const ideas = formFor(html, `/rooms/${ROOM.id}/walls/3/name`);
+        const first = formFor(html, `/app/rooms/${ROOM.id}/walls/1/name`);
+        const ideas = formFor(html, `/app/rooms/${ROOM.id}/walls/3/name`);
         expect(first).toMatch(/value="default"/);
         expect(ideas).toMatch(/value="Ideas &amp;"/);
         expect(html.indexOf(first)).toBeLessThan(html.indexOf(ideas));
     });
 
     test("adds a Wall", () => {
-        const form = formFor(body(), `/rooms/${ROOM.id}/walls`);
+        const form = formFor(body(), `/app/rooms/${ROOM.id}/walls`);
         expect(form).toMatch(/<input [^>]*name="name"[^>]*required/);
         expect(form).toContain(">Add Wall</button>");
     });
 
     test("says why a Room name was refused, beside it, and keeps what was typed", () => {
         const html = body({ refused: { what: "room", name: "  ", reason: "empty" } });
-        const form = formFor(html, `/rooms/${ROOM.id}/name`);
+        const form = formFor(html, `/app/rooms/${ROOM.id}/name`);
         expect(form).toContain("Give the Room a name.");
         expect(form).toContain('value="  "');
         expect(form).toContain('aria-invalid="true"');
@@ -69,15 +71,15 @@ describe("the Room dialog", () => {
 
     test("says why a Wall name was refused, beside that Wall, and keeps what was typed", () => {
         const html = body({ refused: { what: "wall", wall: 3, name: "DEFAULT", reason: "taken" } });
-        const ideas = formFor(html, `/rooms/${ROOM.id}/walls/3/name`);
+        const ideas = formFor(html, `/app/rooms/${ROOM.id}/walls/3/name`);
         expect(ideas).toContain("This Room has a Wall of that name already.");
         expect(ideas).toContain('value="DEFAULT"');
-        expect(formFor(html, `/rooms/${ROOM.id}/walls/1/name`)).not.toContain("error");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/walls/1/name`)).not.toContain("error");
     });
 
     test("says why a new Wall's name was refused", () => {
         const html = body({ refused: { what: "newWall", name: "x".repeat(81), reason: "tooLong" } });
-        expect(formFor(html, `/rooms/${ROOM.id}/walls`)).toContain("A Wall name has at most 80 characters.");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/walls`)).toContain("A Wall name has at most 80 characters.");
     });
 });
 
@@ -88,17 +90,17 @@ describe("the Room dialog's API Key section", () => {
     test("shows the API Key only as its hint, and offers to replace or remove it", () => {
         const html = body();
         expect(html).toContain("sk-ant-api03-R2D…igAA");
-        const save = formFor(html, `/rooms/${ROOM.id}/api-key`);
+        const save = formFor(html, `/app/rooms/${ROOM.id}/api-key`);
         expect(save).toMatch(/<input [^>]*id="room-dialog-api-key"[^>]*name="apiKey"/);
         expect(save).toContain(">Save</button>");
-        expect(formFor(html, `/rooms/${ROOM.id}/api-key/remove`)).toContain(">Remove the API Key</button>");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/api-key/remove`)).toContain(">Remove the API Key</button>");
     });
 
     test("without an API Key says so, and offers nothing to remove", () => {
         const html = body({ room: NO_KEY });
         expect(html).toContain("No API Key");
-        expect(formFor(html, `/rooms/${ROOM.id}/api-key`)).toContain(">Save</button>");
-        expect(formFor(html, `/rooms/${ROOM.id}/api-key/remove`)).toBe("");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/api-key`)).toContain(">Save</button>");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/api-key/remove`)).toBe("");
     });
 
     test("says in one line when the API Key was deleted after 30 days without use", () => {
@@ -111,14 +113,14 @@ describe("the Room dialog's API Key section", () => {
 
     test("says why a pasted key was refused, without ever showing the key", () => {
         const html = body({ notKept: "apiKeyRefused" });
-        const save = formFor(html, `/rooms/${ROOM.id}/api-key`);
+        const save = formFor(html, `/app/rooms/${ROOM.id}/api-key`);
         expect(save).toContain("Claude refused this API Key. The old one stays.");
         expect(save).toContain('aria-invalid="true"');
         expect(html).not.toContain(KEY);
     });
 
     test("says a pasted key's organization can't pay, as the Failure does", () => {
-        const save = formFor(body({ notKept: "outOfCredit" }), `/rooms/${ROOM.id}/api-key`);
+        const save = formFor(body({ notKept: "outOfCredit" }), `/app/rooms/${ROOM.id}/api-key`);
         expect(save).toContain(
             "The organization behind this API Key can&#39;t pay for Claude right now. The old one stays.",
         );
@@ -133,7 +135,7 @@ describe("the Room's name", () => {
     test("without an API Key has a badge that says so and opens the Room dialog at the API Key", () => {
         const html = String(<RoomName room={{ ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } }} />);
         expect(html).toMatch(/<button type="button" class="no-api-key"[^>]* data-open-room[^>]* data-open-api-key/);
-        expect(html).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+        expect(html).toContain(`hx-get="/app/rooms/${ROOM.id}/dialog"`);
         expect(html).toContain(">No API Key</button>");
     });
 
@@ -148,7 +150,7 @@ describe("the Room's name as a button", () => {
     test("opens the Room dialog, fetching its body fresh", () => {
         const html = String(<RoomButton room={ROOM} />);
         expect(html).toMatch(/^<button type="button"[^>]* data-open-room/);
-        expect(html).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+        expect(html).toContain(`hx-get="/app/rooms/${ROOM.id}/dialog"`);
         expect(html).toContain('hx-target="#room-dialog-body"');
         expect(html).toContain(">Pizza &lt;Shop&gt;</button>");
     });

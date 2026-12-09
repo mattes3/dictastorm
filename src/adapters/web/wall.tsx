@@ -25,7 +25,17 @@ import {
     RoomName,
     WALL_NAME_REFUSED,
 } from "./room-dialog";
-import { hangBackUrl, modelsOnWallUrl, modelUrl, takeOffUrl, wallOrderUrl, wallsUrl, wallUrl } from "./urls";
+import {
+    hangBackUrl,
+    modelsOnWallUrl,
+    modelUrl,
+    roomsUrl,
+    scriptUrl,
+    takeOffUrl,
+    wallOrderUrl,
+    wallsUrl,
+    wallUrl,
+} from "./urls";
 
 /** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
 const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolean; children: unknown }) => (
@@ -35,9 +45,9 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
             <head>
                 <meta charset="utf-8" />
                 <title>{title}</title>
-                {htmx && <script src="/htmx.min.js"></script>}
-                {htmx && <script src="/wall.js" defer></script>}
-                {htmx && <script src="/room.js" defer></script>}
+                {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
+                {htmx && <script src={scriptUrl("wall.js")} defer></script>}
+                {htmx && <script src={scriptUrl("room.js")} defer></script>}
                 <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
             </head>
             <body>{children}</body>
@@ -51,7 +61,7 @@ export const Landing = ({ name = "", reason }: { name?: string; reason?: RoomNam
         <main class="narrow">
             <h1>Dictastorm</h1>
             <p>Dictate an event storming Model, one Statement at a time. Start a Room for your group.</p>
-            <form method="post" action="/rooms">
+            <form method="post" action={roomsUrl}>
                 <label for="room-name">Room name</label>
                 <input
                     id="room-name"
