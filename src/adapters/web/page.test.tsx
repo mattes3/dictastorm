@@ -117,6 +117,27 @@ const tagWithId = (html: string, id: string) => html.match(new RegExp(`<[a-z]+ i
 const button = (html: string, label: string) =>
     html.match(new RegExp(`<button((?!<button)[^>])*>${label}(?=<)`))?.[0] ?? "";
 
+describe("Plausible on the Model page", () => {
+    test("loads its script when it has a URL, and polling never brings it", () => {
+        const url = "https://plausible.io/js/pa-test.js";
+        const html = String(
+            <Page
+                {...AT}
+                walls={WALLS}
+                state={emptyState()}
+                version={VERSION}
+                view="time"
+                drawing={None}
+                modeler={None}
+                plausibleScriptUrl={url}
+            />,
+        );
+        expect(html.slice(0, html.indexOf("</head>"))).toContain(`<script async="" src="${url}"></script>`);
+        expect(pageHtml(emptyState(), "time", None)).not.toContain("plausible");
+        expect(fragmentHtml(emptyState(), "time", null)).not.toContain("plausible");
+    });
+});
+
 describe("the open View", () => {
     test("comes from the request's own URL", () => {
         expect(viewOf("http://localhost/?view=responsibility", null)).toBe("responsibility");

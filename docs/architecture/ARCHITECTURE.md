@@ -175,6 +175,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
     - Handlers read the Modeler's name from its cookie and call the application services.
     - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`. `room-dialog.tsx` is the Room dialog both pages open, pure too.
     - `urls.ts` builds the URLs of Walls and Models for both pages and routes.
+    - `plausible.tsx` puts Plausible's script into the `<head>` of every full page, when `main.ts` passes `PLAUSIBLE_SCRIPT_URL` to `webApp`. Fragments that polling brings never carry it.
     - `POST /app/rooms/:room/walls` adds a Wall.
     - The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible. It sends back the fingerprint of what it shows: the Room's name, its Models, its order, the Room's Walls with their numbers of Models, and the Models taken off. While that is unchanged, the answer is 204 and htmx swaps nothing. Otherwise the Models come, with the Room's name, the tabs and the order select out of band.
     - `POST` on the same path is New.

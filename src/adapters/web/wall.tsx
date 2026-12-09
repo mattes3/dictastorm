@@ -17,6 +17,7 @@ import {
 } from "../../domain/room";
 import { VIEWS, type View } from "../../domain/views";
 import { diagramHint } from "./page";
+import { Plausible, type Tracked } from "./plausible";
 import {
     ROOM_DIALOG_STYLE,
     ROOM_NAME_REFUSED,
@@ -38,7 +39,12 @@ import {
 } from "./urls";
 
 /** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
-const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolean; children: unknown }) => (
+const Shell = ({
+    title,
+    htmx = false,
+    plausibleScriptUrl,
+    children,
+}: { title: string; htmx?: boolean; children: unknown } & Tracked) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -49,6 +55,7 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
                 {htmx && <script src={scriptUrl("wall.js")} defer></script>}
                 {htmx && <script src={scriptUrl("room.js")} defer></script>}
                 <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
+                <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>{children}</body>
         </html>
@@ -56,8 +63,12 @@ const Shell = ({ title, htmx = false, children }: { title: string; htmx?: boolea
 );
 
 /** Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. */
-export const Landing = ({ name = "", reason }: { name?: string; reason?: RoomNameError["reason"] }) => (
-    <Shell title="Dictastorm">
+export const Landing = ({
+    name = "",
+    reason,
+    plausibleScriptUrl,
+}: { name?: string; reason?: RoomNameError["reason"] } & Tracked) => (
+    <Shell title="Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>Dictastorm</h1>
             <p>Dictate an event storming Model, one Statement at a time. Start a Room for your group.</p>
@@ -86,8 +97,8 @@ export const Landing = ({ name = "", reason }: { name?: string; reason?: RoomNam
 );
 
 /** What a full page load shows when Dictastorm is broken, e.g. without its database. */
-export const ErrorPage = ({ message }: { message: string }) => (
-    <Shell title="Dictastorm">
+export const ErrorPage = ({ message, plausibleScriptUrl }: { message: string } & Tracked) => (
+    <Shell title="Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>Dictastorm</h1>
             <p class="error">{message}</p>
@@ -130,10 +141,14 @@ const ORDER_NAMES: Record<WallOrder, string> = {
  * under it the Walls as tabs, the Wall's order and New
  * Model; then the Models hanging on it.
  */
-export const WallPage = ({ addWall, ...props }: WallProps & { addWall?: RefusedWallName }) => {
+export const WallPage = ({
+    addWall,
+    plausibleScriptUrl,
+    ...props
+}: WallProps & Tracked & { addWall?: RefusedWallName }) => {
     const { room, wall } = props;
     return (
-        <Shell title={`${room.name} – Dictastorm`} htmx>
+        <Shell title={`${room.name} – Dictastorm`} htmx plausibleScriptUrl={plausibleScriptUrl}>
             <header>
                 <RoomHeading room={room} />
                 <RoomButton room={room}>Room…</RoomButton>

@@ -60,7 +60,7 @@ export async function main(): Promise<void> {
         port,
         hostname: process.env.HOST || "127.0.0.1",
         idleTimeout: 60,
-        fetch: webApp({ models, rooms }).fetch,
+        fetch: webApp({ models, rooms, plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined }).fetch,
     });
     console.log(`Dictastorm on ${url}`);
 }

@@ -43,6 +43,8 @@ Open <http://localhost:3000/app> and start a Room; `/` redirects there. Whoever 
 
 Every URL of Dictastorm starts with `/app`, so a reverse proxy only needs to forward `/app` to it. The rest of the site, such as a homepage, can live elsewhere.
 
+To count visits with [Plausible](https://plausible.io), set `PLAUSIBLE_SCRIPT_URL` in `.env` to the script URL from your site's snippet. Every full page then loads it. Without it, Dictastorm tracks nothing.
+
 docker compose runs three containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary, htmx and the database migrations included), a stock `postgres:19` keeps the data, and a stock `plantuml/plantuml-server` renders the diagrams. The app creates its tables when it starts. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
 
 The database and its backups hold every Room's API Key, in plain text. Guard them as you would the keys themselves. An API Key unused for 30 days is deleted, and a leaked one can be revoked in the Claude Console.

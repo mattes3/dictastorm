@@ -34,6 +34,8 @@ import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 export interface WebDeps {
     models: ModelService;
     rooms: RoomService;
+    /** Plausible's script for every full page; without it, no page tracks anything. */
+    plausibleScriptUrl?: string;
 }
 
 /**
@@ -108,7 +110,7 @@ const SVG_FILES = new Map<string, View>([
     ["responsibility.svg", "responsibility"],
 ]);
 
-export function webApp({ models, rooms }: WebDeps) {
+export function webApp({ models, rooms, plausibleScriptUrl }: WebDeps) {
     /**
      * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
      * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
@@ -263,6 +265,7 @@ export function webApp({ models, rooms }: WebDeps) {
                     view={view}
                     drawing={drawing}
                     modeler={modelerOf(c)}
+                    plausibleScriptUrl={plausibleScriptUrl}
                 />,
             );
         })
@@ -345,7 +348,9 @@ export function webApp({ models, rooms }: WebDeps) {
     const wall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
-        .get("/", async (c) => c.html(<WallPage {...(await shownOn(c.var.room, c.var.wall))} />))
+        .get("/", async (c) =>
+            c.html(<WallPage {...(await shownOn(c.var.room, c.var.wall))} plausibleScriptUrl={plausibleScriptUrl} />),
+        )
         // The Wall's poll: 204 while the fingerprint it sent is still that of what it shows, so
         // that htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
@@ -463,7 +468,10 @@ export function webApp({ models, rooms }: WebDeps) {
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
                     const shown = await shownOn(found.value.room, found.value.wall);
-                    return c.html(<WallPage {...shown} addWall={{ name, reason }} />, 400);
+                    return c.html(
+                        <WallPage {...shown} addWall={{ name, reason }} plausibleScriptUrl={plausibleScriptUrl} />,
+                        400,
+                    );
                 }
                 default:
                     return added.error satisfies never;
@@ -472,14 +480,21 @@ export function webApp({ models, rooms }: WebDeps) {
 
     // Everything Dictastorm answers lives under APP; the routes here are relative to it.
     const underApp = new Hono()
-        .get("/", (c) => c.html(<Landing />))
+        .get("/", (c) => c.html(<Landing plausibleScriptUrl={plausibleScriptUrl} />))
         .post("/rooms", async (c) => {
             const name = textOf((await c.req.formData()).get("name"));
             const created = await rooms.create(name);
             if (created.isErr()) {
                 switch (created.error.kind) {
                     case "invalidRoomName":
-                        return c.html(<Landing name={name} reason={created.error.reason} />, 400);
+                        return c.html(
+                            <Landing
+                                name={name}
+                                reason={created.error.reason}
+                                plausibleScriptUrl={plausibleScriptUrl}
+                            />,
+                            400,
+                        );
                     default:
                         return created.error.kind satisfies never;
                 }
@@ -506,7 +521,7 @@ export function webApp({ models, rooms }: WebDeps) {
                 // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
                 console.error(`${c.req.method} ${c.req.path} failed:`, err);
                 if (c.req.header("HX-Request")) return intoStatusLine(c, 500, BROKEN);
-                return c.html(<ErrorPage message={BROKEN} />, 500);
+                return c.html(<ErrorPage message={BROKEN} plausibleScriptUrl={plausibleScriptUrl} />, 500);
             })
     );
 }

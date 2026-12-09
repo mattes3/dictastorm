@@ -92,6 +92,16 @@ describe("a Wall", () => {
         );
     });
 
+    test("loads Plausible's script when it has a URL, and no polling brings it", () => {
+        const url = "https://plausible.io/js/pa-test.js";
+        const html = String(
+            <WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={[]} plausibleScriptUrl={url} />,
+        );
+        expect(html.slice(0, html.indexOf("</head>"))).toContain(`<script async="" src="${url}"></script>`);
+        expect(wallHtml([])).not.toContain("plausible");
+        expect(modelsHtml([])).not.toContain("plausible");
+    });
+
     test("without an API Key has the red badge beside the Room's name, also in what its poll brings", () => {
         const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
         const html = String(<WallPage room={noKey} wall={WALL} walls={WALLS} modelsOnWall={[]} />);

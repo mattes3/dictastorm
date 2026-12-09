@@ -20,6 +20,7 @@ import {
     type Statement,
 } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { scriptUrl } from "./urls";
 
@@ -90,7 +91,8 @@ export const Page = ({
     view,
     drawing,
     modeler,
-}: Props & Where & { walls: Wall[]; modeler: Option<string> }) => (
+    plausibleScriptUrl,
+}: Props & Where & Tracked & { walls: Wall[]; modeler: Option<string> }) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -101,6 +103,7 @@ export const Page = ({
                 <script src={scriptUrl("page.js")} defer></script>
                 <script src={scriptUrl("room.js")} defer></script>
                 <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
+                <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>
                 <header>
