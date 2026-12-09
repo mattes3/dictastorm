@@ -18,7 +18,7 @@ The job retries 3 times with backoff. When the last attempt fails, it writes `er
 
 ## The pages
 
-- **Wall**: each View is an `<img>` at `/rooms/:room/models/:model/views/<view>.svg?v=<version>`, served from `drawings` with `Cache-Control: immutable`. The thumbnail is the full SVG, scaled down by CSS. `<img>` also keeps the SVGs' internal `id`s from clashing on one page. The Wall polls every 5 s while its tab is visible. Without a drawing it shows "Drawing…". After a failed drawing it shows the last good SVG, or "Can't draw" if there is none.
+- **Wall**: each View is an `<img>` at `/app/rooms/:room/models/:model/views/<view>.svg?v=<version>`, served from `drawings` with `Cache-Control: immutable`. The thumbnail is the full SVG, scaled down by CSS. `<img>` also keeps the SVGs' internal `id`s from clashing on one page. The Wall polls every 5 s while its tab is visible. Without a drawing it shows "Drawing…". After a failed drawing it shows the last good SVG, or "Can't draw" if there is none.
 - **Model page**: polls every 1 s while the Model has work, otherwise every 5 s while its tab is visible, so every Modeler sees what the others dictate. It swaps the diagram only when the drawing's `version` changes, and outlines the last Statement's changes ([ADR 0003](0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)) only when that `version` equals the Model's. Without a drawing it shows "Drawing…". A drawing's `error` is shown here, in full.
 
 ## Considered Options

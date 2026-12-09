@@ -34,11 +34,11 @@ const DRAWN: Drawing = { version: VERSION, svg: SVG_TEXT, error: null };
 const SVG = Some(DRAWN);
 
 /** The Model's URL, which every request of the page hangs under. */
-const BASE = "/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
+const BASE = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
 /** Where New posts: the Model's own Wall. */
-const NEW_MODEL = "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
+const NEW_MODEL = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1/models";
 /** The Model's Wall and Room, for the line above the field. */
-const WALL = { url: "/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1", name: "default" };
+const WALL = { url: "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/walls/1", name: "default" };
 /** The Model's Room and its Walls, for the Room dialog. */
 const ROOM: Room = {
     id: "AbCdEfGhIjKlMnOpQr-_09",
@@ -327,8 +327,8 @@ describe("the line above the field", () => {
     test("comes with the Room dialog, with the Room's Walls, and its script", () => {
         const html = pageHtml(emptyState(), "time", None);
         expect(html).toContain('<dialog id="room-dialog"');
-        expect(html).toContain(`hx-post="/rooms/${ROOM.id}/walls/2/name"`);
-        expect(html).toContain('<script src="/room.js" defer=""></script>');
+        expect(html).toContain(`hx-post="/app/rooms/${ROOM.id}/walls/2/name"`);
+        expect(html).toContain('<script src="/app/room.js" defer=""></script>');
     });
 
     test("is not in the main area, which switching Views replaces", () => {
@@ -607,7 +607,7 @@ describe("keyboard shortcuts", () => {
         html.match(new RegExp(`<(a|button) [^>]*data-shortcut="${name}"[^>]*>[\\s\\S]*?</\\1>`))?.[0] ?? "";
 
     test("come with the page's script", () => {
-        expect(html).toMatch(/<script src="\/page\.js" defer[^>]*><\/script>/);
+        expect(html).toMatch(/<script src="\/app\/page\.js" defer[^>]*><\/script>/);
     });
 
     test("find Undo, Download and both Views, each showing its shortcut for every platform", () => {
@@ -920,7 +920,7 @@ describe("the status line", () => {
         expect(line).toMatch(
             /failed: This Room has no API Key\. <button type="button" class="paste-api-key"[^>]* data-open-room[^>]* data-open-api-key[^>]*>Paste one<\/button>, and this Model goes on by itself\./,
         );
-        expect(line).toContain(`hx-get="/rooms/${ROOM.id}/dialog"`);
+        expect(line).toContain(`hx-get="/app/rooms/${ROOM.id}/dialog"`);
     });
 
     test("for a refused API Key, makes “Paste a new one” the link", () => {

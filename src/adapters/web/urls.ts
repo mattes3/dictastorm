@@ -3,8 +3,20 @@
 
 import type { ModelRef, WallRef } from "../../domain/repositories";
 
+/**
+ * Where all of Dictastorm lives on its server, so that a reverse proxy can send one prefix to it
+ * and the rest of the site elsewhere (#56). Fixed: it is not a setting.
+ */
+export const APP = "/app";
+
+/** One of the scripts the pages load. */
+export const scriptUrl = (file: "htmx.min.js" | "page.js" | "wall.js" | "room.js") => `${APP}/${file}`;
+
+/** Starting a Room posts here. */
+export const roomsUrl = `${APP}/rooms`;
+
 /** A Room's link: whoever has it may enter. The invite link copies it. */
-export const roomUrl = (room: string) => `/rooms/${room}`;
+export const roomUrl = (room: string) => `${roomsUrl}/${room}`;
 
 /**
  * Where a browser reaches the server: `PUBLIC_URL`, when the server sits behind another address,

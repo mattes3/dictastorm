@@ -27,7 +27,7 @@ import {
 import SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
-import { modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
+import { APP, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
@@ -47,7 +47,7 @@ const MODELER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 const modelerOf = (c: Context): Option<string> => modelerName(getCookie(c, MODELER_COOKIE) ?? "").toOption();
 
 const keepModeler = (c: Context, name: string) =>
-    setCookie(c, MODELER_COOKIE, name, { path: "/", maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
+    setCookie(c, MODELER_COOKIE, name, { path: APP, maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
 
 /** Asks for the Modeler's name in place of the field, keeping the Statement to send along. */
 const askForName = (c: Context<ModelEnv>, text: string, name: string, reason: ModelerNameError["reason"] | null) =>
@@ -470,7 +470,8 @@ export function webApp({ models, rooms }: WebDeps) {
             }
         });
 
-    return new Hono()
+    // Everything Dictastorm answers lives under APP; the routes here are relative to it.
+    const underApp = new Hono()
         .get("/", (c) => c.html(<Landing />))
         .post("/rooms", async (c) => {
             const name = textOf((await c.req.formData()).get("name"));
@@ -491,12 +492,21 @@ export function webApp({ models, rooms }: WebDeps) {
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)
-        .route("/rooms/:room", room)
-        .notFound(notFound)
-        .onError((err, c) => {
-            // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
-            console.error(`${c.req.method} ${c.req.path} failed:`, err);
-            if (c.req.header("HX-Request")) return intoStatusLine(c, 500, BROKEN);
-            return c.html(<ErrorPage message={BROKEN} />, 500);
-        });
+        .route("/rooms/:room", room);
+
+    return (
+        new Hono()
+            // The server's root sends a browser to Dictastorm, so that http://localhost:3000 still
+            // works. So does APP with a slash at its end, as a proxy or a Modeler may write it.
+            .get("/", (c) => c.redirect(APP, 302))
+            .get(`${APP}/`, (c) => c.redirect(APP, 302))
+            .route(APP, underApp)
+            .notFound(notFound)
+            .onError((err, c) => {
+                // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
+                console.error(`${c.req.method} ${c.req.path} failed:`, err);
+                if (c.req.header("HX-Request")) return intoStatusLine(c, 500, BROKEN);
+                return c.html(<ErrorPage message={BROKEN} />, 500);
+            })
+    );
 }
