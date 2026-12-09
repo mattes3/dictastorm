@@ -1,0 +1,126 @@
+# How to use Dictastorm
+
+This page explains how Dictastorm is organised and how to work with it: on your own, or as a small group in a video call. The words in capitals (Room, Wall, Model, Statement, …) mean exactly what [`GLOSSARY.md`](GLOSSARY.md) says.
+
+## The mental model
+
+Think of a building with exhibition rooms.
+
+- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
+- A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day or per subdomain.
+- A **Model** is one event storming model of one process. It hangs on exactly one Wall. On the Wall you see its Title, how many Statements it has, and both Views in small. Click it to work on it.
+- A **Statement** is one sentence you dictate into a Model, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
+
+```
+Room ── API Key, invite link
+ ├── Wall "default"
+ │    ├── Model "Ticket Booking"  ← Statements, one after another
+ │    └── Model "Refunds"
+ └── Wall "Day 2"
+      └── Model …
+```
+
+A few rules follow from this:
+
+- **Statements are processed one at a time**, in the order they arrive. If one fails, its Model's queue stops until someone presses Retry or Remove.
+- **Everyone sees the same thing.** Pages refresh by themselves within a few seconds, so each Modeler sees what the others dictate.
+- **Undo takes back the Model's last Statement**, whoever dictated it.
+- **Nothing is ever deleted.** "Take off" moves a Model to the "Taken off" list at the foot of its Wall, and "Hang back" puts it back. Its link keeps working.
+- **The API Key belongs to the Room.** Every Model in the Room uses it, and its owner pays for the AI. An API Key unused for 30 days is deleted.
+
+Each Model has two Views. The **Time-based View** shows the process along the time line, from its Triggers on the left to its Outcomes on the right. The **Responsibility-based View** shows each Component with the Commands it handles and the Domain Events that result. It fills only once you dictate Components.
+
+## Getting started
+
+1. Open [dictastorm.de](https://dictastorm.de), type a Room name and press **Start a Room**.
+2. Open **Room…**, paste an [Anthropic API key](https://console.anthropic.com/) and press **Save**.
+3. Press **New Model** on the Wall.
+4. Click into the field at the top and dictate your first Statement with your OS or keyboard dictation. Press Enter.
+5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements.
+
+Bookmark the Room's link. It is the only way back in.
+
+## Tell little stories
+
+A Statement doesn't have to be one sticky note. Dictate a whole sentence of what happens, and the AI splits it into Elements of the right kinds and links them in event storming order. A few phrases also tell the AI where in the process you are.
+
+### "The process starts when …"
+
+> The Pizza Ordering process starts when the hungry customer looks at the menu and decides to add one pizza to the shopping cart.
+
+"The process starts when" marks what follows as the **Trigger**: the thing that sets the process going. Dictastorm draws the Trigger in the **Triggers** box at the left edge of the Time-based View. From this one Statement, the AI makes:
+
+| Words | Element | Where it goes |
+| --- | --- | --- |
+| "the hungry customer" | Actor _Hungry Customer_ | Triggers box |
+| "decides to add one pizza to the shopping cart" | Command _Add Pizza to Cart_ | Triggers box |
+| "looks at the menu" | Read Model _Menu_, linked to the Actor | Triggers box, as the information behind the decision |
+| (what the Command results in) | usually a Domain Event, e.g. _Pizza Added to Cart_ | the first step of the process |
+| "Pizza Ordering" | the Model's Title, once the AI sets it | top of the page and on the Wall |
+
+"Looks at" and "decides to" are not steps of their own. The Menu is what the customer reads, and the decision is what they then do, so the AI folds them into the Read Model and the Command and says so in its summary.
+
+A process can also start without a person. Then the Trigger is a Domain Event from outside, or a point in time:
+
+> The process starts when the payment provider reports a chargeback.
+>
+> The process starts at the end of every month.
+
+Other phrases work too: "it begins with …", "first, …".
+
+### "… and then we're done"
+
+The counterpart marks the **Outcomes**, drawn in the **Outcomes** box at the right edge:
+
+> The customer receives the pizza, and then we're done.
+
+An Outcome is a Domain Event (the result for other Systems), a Read Model (the result for the user), or a Command sent to another System that never answers.
+
+### More phrases worth knowing
+
+- **"whenever …, then …"** makes a Policy: "whenever a pizza is added to the cart, the shop shows the cart".
+- **Naming another System** sends the Command there instead of to the System under Design: "the payment provider charges the card".
+- **"we're designing the …"** names the System under Design, e.g. "we're designing the Pizza Shop". Until you do, a Hot Spot asks for its name.
+- **"Hot Spot: …"** records an open question.
+- **"aggregate"** means Component: "the Order aggregate handles Add Pizza to Cart".
+- **"replace the System under Design by a component"** turns a process-level Model into a design-level one in one step.
+
+Keep each story short: one to three steps. If the AI gets a part wrong, correct just that part with the next Statement.
+
+## Working alone
+
+Go from rough to fine, just like on a paper wall.
+
+1. **Say how it starts, then tell the story.** Begin with "the process starts when …". Then dictate what happens, in order, as short stories or as single Domain Events in the past tense: "the order was placed", "the pizza was baked", "the pizza was delivered". Don't worry about structure yet.
+2. **Add who does what.** "The customer places the order." This brings in Actors and Commands. Name other Systems where they act: "the payment provider charges the card".
+3. **Add reactions and information.** Policies: "whenever the order is placed, the kitchen starts baking". Read Models: "the driver sees the delivery address".
+4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
+5. **Go to design level, if you want.** Bring in Components, i.e. Aggregates: "the Order component handles Place Order". Then switch to the Responsibility-based View.
+6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open View.
+
+Tips:
+
+- Say one thing per Statement. Short Statements give better results and are easier to Undo.
+- Read the diagram after each Statement. Dictastorm outlines what the last Statement changed.
+- If the AI got it wrong, say what's wrong ("Seat Reserved comes before Payment Received") or press Undo.
+- Start a new Model for a new process instead of growing one huge Model.
+- Press the menu button to find every action, and filter it by typing.
+
+## Working as a small group in a video call
+
+Dictastorm works best with about two to six people. Everyone joins the call, and everyone opens the Room in their own browser.
+
+**Before the call**, the facilitator starts the Room, pastes the API Key, adds a Wall for the session if needed, and creates the first Model.
+
+**At the start**, the facilitator opens **Room…**, presses **Copy invite link** and pastes it into the call's chat. Each person opens it, clicks the Model, and gives their name with their first Statement.
+
+**Then choose how to dictate.** Two ways work well:
+
+- **One scribe.** The group talks, and one person dictates what the group agrees on. This is calm and works well for groups new to event storming. The facilitator can share their screen, but everyone sees the Model in their own browser anyway.
+- **Everyone dictates.** Each person dictates their own Statements into the same Model. Statements queue up and are processed in order, so nothing gets lost. Agree on one rule: before pressing Undo, say so out loud, since Undo takes back the last Statement, whoever dictated it.
+
+**Split up for bigger topics.** Give each pair or breakout room its own Model on the same Wall, e.g. "Ordering", "Kitchen", "Delivery". Later, everyone meets at the Wall and walks through the Models together.
+
+**Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
+
+**After the call**, the Room stays as it is. Share the link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.

@@ -12,13 +12,17 @@
 
 Dictate an event storming model and see it update immediately. Fast feedback for your fuzzy ideas.
 
-You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. Claude turns it into changes to an event storming Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard.
+You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. The AI turns it into changes to an [EventStorming](https://www.eventstorming.com/book/) Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard.
 
 ![Dictastorm with a pizza ordering Model in the Time-based View: the Statement field on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 
 ## Try it
 
 Dictastorm runs live at [dictastorm.de](https://dictastorm.de). Open a Room, paste your own [Anthropic API key](https://console.anthropic.com/) into the Room dialog, and start dictating.
+
+## How to use it
+
+A Room holds Walls, and Models hang on the Walls. You dictate Statements into a Model, one at a time, and everyone in the Room sees the result. [`HOWTOUSE.md`](HOWTOUSE.md) explains this mental model and what to do in which order, alone or as a small group in a video call.
 
 ## Initial creator
 
@@ -47,6 +51,7 @@ Without Docker for the app: `docker compose up -d db` (or any Postgres), then `b
 
 ## Documentation
 
+- [`HOWTOUSE.md`](HOWTOUSE.md): Rooms, Walls and Models, and how to work with them, alone or in a group.
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language. Code and prose use exactly these terms.
 - [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md): how a Statement becomes a diagram, and where each part lives.
 - [`SPEC.md`](docs/outdated/SPEC.md): the original spec, kept for its reasons. New work is planned in GitHub issues.
