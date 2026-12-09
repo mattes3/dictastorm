@@ -1,6 +1,7 @@
 {
     "name": "dictastorm",
     "private": true,
+    "license": "FSL-1.1-ALv2",
     "type": "module",
     "scripts": {
         "start": "bun run src/main.ts",

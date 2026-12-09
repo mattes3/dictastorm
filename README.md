@@ -41,4 +41,6 @@ Without Docker for the app: `docker compose up -d db` (or any Postgres), then `b
 
 ## License
 
-[MIT](LICENSE)
+Dictastorm is source-available under the [Functional Source License 1.1, Apache 2.0 Future License](LICENSE.md) (FSL-1.1-ALv2). You may use, change and self-host it, also inside your company. You may not offer it to others as a competing commercial product or service, such as a hosted Dictastorm. Each version becomes available under Apache 2.0 two years after its release.
+
+Code up to tag `v0-mit` stays under the MIT License it was released with. [ADR 0011](docs/adr/0011-dictastorm-is-licensed-under-fsl.md) explains why.

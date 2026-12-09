@@ -39,6 +39,10 @@ Before you work on this repo with an AI agent, install [Matt Pocock's agent skil
 
 [`AGENTS.md`](AGENTS.md) holds the instructions for coding agents (Claude Code reads it through `CLAUDE.md`). It is shared project knowledge. When your agent keeps getting something wrong that the code and docs can't tell it, add one line there in your pull request. You are responsible for every line your agent writes: review its diff the way you would review a colleague's.
 
+## Licensing of contributions
+
+Dictastorm is released under the [FSL-1.1-ALv2](LICENSE.md). By opening a pull request, you agree that your contribution is licensed to Matthias Bohlen under the Apache License 2.0, and that it may be released as part of Dictastorm under the FSL. This lets dictastorm.de run the same code it publishes. You keep the copyright on your contribution.
+
 ## Questions and ideas
 
 Open an issue. For a bigger change, describe it in an issue first so we can agree on the approach before you invest the work.
