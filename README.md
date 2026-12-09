@@ -1,5 +1,14 @@
 # Dictastorm
 
+[![CI](https://github.com/mattes3/dictastorm/actions/workflows/ci.yml/badge.svg)](https://github.com/mattes3/dictastorm/actions/workflows/ci.yml)
+[![License: FSL-1.1-ALv2](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](LICENSE.md)
+[![Bun](https://img.shields.io/badge/runtime-Bun-000?logo=bun&logoColor=white)](https://bun.sh)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Hono](https://img.shields.io/badge/Hono-E36002?logo=hono&logoColor=white)](https://hono.dev)
+[![HTMX](https://img.shields.io/badge/HTMX-3366CC?logo=htmx&logoColor=white)](https://htmx.org)
+[![Biome](https://img.shields.io/badge/code_style-Biome-60A5FA?logo=biome&logoColor=white)](https://biomejs.dev)
+[![Built with Claude](https://img.shields.io/badge/built_with-Claude-D97757?logo=claude&logoColor=white)](https://www.anthropic.com/claude)
+
 Dictate an event storming model and see it update immediately. Fast feedback for your fuzzy ideas.
 
 You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. Claude turns it into changes to an event storming Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard.
