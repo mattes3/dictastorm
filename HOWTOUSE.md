@@ -50,13 +50,13 @@ A Statement doesn't have to be one sticky note. Dictate a whole sentence of what
 
 "The process starts when" marks what follows as the **Trigger**: the thing that sets the process going. Dictastorm draws the Trigger in the **Triggers** box at the left edge of the Time-based View. From this one Statement, the AI makes:
 
-| Words | Element | Where it goes |
-| --- | --- | --- |
-| "the hungry customer" | Actor _Hungry Customer_ | Triggers box |
-| "decides to add one pizza to the shopping cart" | Command _Add Pizza to Cart_ | Triggers box |
-| "looks at the menu" | Read Model _Menu_, linked to the Actor | Triggers box, as the information behind the decision |
-| (what the Command results in) | usually a Domain Event, e.g. _Pizza Added to Cart_ | the first step of the process |
-| "Pizza Ordering" | the Model's Title, once the AI sets it | top of the page and on the Wall |
+| Words                                           | Element                                            | Where it goes                                        |
+| ----------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
+| "the hungry customer"                           | Actor _Hungry Customer_                            | Triggers box                                         |
+| "decides to add one pizza to the shopping cart" | Command _Add Pizza to Cart_                        | Triggers box                                         |
+| "looks at the menu"                             | Read Model _Menu_, linked to the Actor             | Triggers box, as the information behind the decision |
+| (what the Command results in)                   | usually a Domain Event, e.g. _Pizza Added to Cart_ | the first step of the process                        |
+| "Pizza Ordering"                                | the Model's Title, once the AI sets it             | top of the page and on the Wall                      |
 
 "Looks at" and "decides to" are not steps of their own. The Menu is what the customer reads, and the decision is what they then do, so the AI folds them into the Read Model and the Command and says so in its summary.
 
