@@ -107,7 +107,7 @@ The one System the Model is about; every Command whose System is not named goes 
 _Avoid_: Our system, main system, the app
 
 **Component**:
-A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. In DDD terms an Aggregate: a dictated "aggregate" means a Component.
+A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. This was formerly called an "Aggregate"; today, we're avoiding that term because the business people don't (need to) understand what it means.
 _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:
