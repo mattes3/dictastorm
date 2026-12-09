@@ -78,8 +78,14 @@ async function withRoom(override: Parameters<typeof setUp>[0] = {}, { apiKey = t
 const REF = { room: ROOM, model: 1 };
 
 describe("the server's root", () => {
-    test("sends the browser to the app at /app", async () => {
+    test("sends the browser to Dictastorm at /app", async () => {
         const res = await setUp().app.request("/");
+        expect(res.status).toBe(302);
+        expect(res.headers.get("Location")).toBe("/app");
+    });
+
+    test("with a slash at its end sends the browser to /app too", async () => {
+        const res = await setUp().app.request("/app/");
         expect(res.status).toBe(302);
         expect(res.headers.get("Location")).toBe("/app");
     });

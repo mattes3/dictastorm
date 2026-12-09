@@ -170,7 +170,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
 - `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link. A `state.json` that shows up once First Room Ever exists is not imported: it stays as it is, and the server log warns about it.
 
 - `web/`: the web adapter.
-    - Every route lives under `/app` (`APP` in `urls.ts`), so a reverse proxy routes on that one prefix. `GET /` redirects to `/app`; anything else outside it gets the 404.
+    - Every route lives under `/app` (`APP` in `urls.ts`), so a reverse proxy routes on that one prefix. `GET /` and `GET /app/` redirect to `/app`; anything else outside it gets the 404.
     - Hono sub-routers for `/app/rooms/:room`, `/app/rooms/:room/walls/:wall` and `/app/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
     - Handlers read the Modeler's name from its cookie and call the application services.
     - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`. `room-dialog.tsx` is the Room dialog both pages open, pure too.

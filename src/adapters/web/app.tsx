@@ -471,7 +471,7 @@ export function webApp({ models, rooms }: WebDeps) {
         });
 
     // Everything Dictastorm answers lives under APP; the routes here are relative to it.
-    const app = new Hono()
+    const underApp = new Hono()
         .get("/", (c) => c.html(<Landing />))
         .post("/rooms", async (c) => {
             const name = textOf((await c.req.formData()).get("name"));
@@ -496,9 +496,11 @@ export function webApp({ models, rooms }: WebDeps) {
 
     return (
         new Hono()
-            // The server's root sends a browser to the app, so that http://localhost:3000 still works.
+            // The server's root sends a browser to Dictastorm, so that http://localhost:3000 still
+            // works. So does APP with a slash at its end, as a proxy or a Modeler may write it.
             .get("/", (c) => c.redirect(APP, 302))
-            .route(APP, app)
+            .get(`${APP}/`, (c) => c.redirect(APP, 302))
+            .route(APP, underApp)
             .notFound(notFound)
             .onError((err, c) => {
                 // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
