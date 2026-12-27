@@ -34,6 +34,10 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `Undecided again without “${note.element}”: ${note.fields
                     .map(({ name, of }) => `“${name}” of “${of}”`)
                     .join(", ")}.`;
+            case "originLost":
+                return `It is open again where these come from: ${note.fields
+                    .map(({ name, of }) => `“${name}” of “${of}”`)
+                    .join(", ")}.`;
             case "createsEachTime":
                 return `“${note.command}” creates a new “${note.aggregate}” each time.`;
         }
@@ -53,6 +57,10 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `Darauf verweisen noch („${note.element}“): ${german(note.models.map(germanQuoted))}.`;
             case "undecidedAgain":
                 return `Ohne „${note.element}“ wieder offen: ${german(
+                    note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
+                )}.`;
+            case "originLost":
+                return `Wieder offen ist, woher das kommt: ${german(
                     note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
                 )}.`;
             case "createsEachTime":

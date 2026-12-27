@@ -11,10 +11,12 @@ import {
     type InvalidRule,
     moveStep,
     type PlaceDescription,
+    placeIn,
     type RuleDescription,
     removeRejection,
     removeRule,
     removeStep,
+    samePlace,
     sentencesOf,
     withoutPlaces,
 } from "./business-rules";
@@ -77,6 +79,8 @@ import {
     addRead,
     type Creation,
     createEachTimeNow,
+    type FieldOrigin,
+    fieldsWithoutOrigin,
     type InvalidOrigin,
     type OriginDescription,
     type ReadDescription,
@@ -84,6 +88,7 @@ import {
     setCreation,
     setFieldOrigin,
     settleOrigins,
+    withSourceFields,
 } from "./origins";
 import {
     idReferenceProblem,
@@ -256,6 +261,8 @@ export type Note =
     | { kind: "stillReferredTo"; element: string; models: string[] }
     /** A Value Object or Entity was removed, so the fields that held it are undecided again. */
     | { kind: "undecidedAgain"; element: string; fields: FieldPlace[] }
+    /** An Element shows other fields since it was given a reference or lost it, and these fields came from there. */
+    | { kind: "originLost"; fields: FieldPlace[] }
     /** The operation of the Command makes a new aggregate each time, and did not before. */
     | { kind: "createsEachTime"; command: string; aggregate: string };
 
@@ -338,6 +345,8 @@ interface Applying {
     skippedFields: Map<string, Element>;
     /** The IDs of the fields that a change described: what they refer to is checked after all changes. */
     described: Set<string>;
+    /** What was dictated about where fields come from, and leads nowhere since a reference was given or ended. */
+    lostOrigins: FieldOrigin[];
 }
 
 /** `applyWithNotes` for a caller that needs only the new Model. */
@@ -363,6 +372,7 @@ export function applyWithNotes(
         skipped: new Set(),
         skippedFields: new Map(),
         described: new Set(),
+        lostOrigins: [],
     };
     changes.forEach((change, i) => {
         try {
@@ -384,18 +394,23 @@ export function applyWithNotes(
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
     m.ddd = withoutTiesOfMoved(model, m);
-    const origins = settleOrigins(model, m, (e) =>
-        e.reference ? originalFields(e, applying.others) : shownFields(m, e),
+    const origins = settleOrigins(
+        model,
+        m,
+        (e) => (e.reference ? originalFields(e, applying.others) : shownFields(m, e)),
+        (o) => changes.some((c) => c.op === "set_field_origin" && c.field === o.field && samePlace(placeIn(c), o)),
     );
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
     tidyDddLayer(m);
     checkDddLayer(m, [...origins.problems, ...eventOrigins.problems, ...settleIdReferences(model, m, applying)]);
+    const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
     return {
         model: m,
         notes: [
             ...applying.notes,
+            ...(withoutOrigin.length > 0 ? [{ kind: "originLost" as const, fields: withoutOrigin }] : []),
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
             ...createEachTimeNow(model, m).map(
@@ -699,16 +714,20 @@ function setDetails(
     m.ddd = withFieldDetails(m, { field, holds, refersTo: reference });
 }
 
-/** Adds copies of these fields after those of `to`, under IDs that are free in the Model. */
-function copyInto(m: Model, to: FieldOwner, from: Field[]): void {
+/** Adds copies of these fields after those of `to`, under IDs that are free in the Model. Returns the ID of each copy. */
+function copyInto(m: Model, to: FieldOwner, from: Field[]): ReadonlyMap<string, string> {
+    const copies = new Map<string, string>();
     const taken = new Set(fieldOwners(m).flatMap((owner) => allFields(owner.fields ?? []).map((f) => f.id)));
     const { fields, details } = copyHeldFields(from, to.fields ?? [], (id) => {
         const copy = firstFree(`${to.id}.${id}`, (free) => taken.has(free));
         taken.add(copy);
+        // What two fields hold is copied twice, and either copy will do.
+        if (!copies.has(id)) copies.set(id, copy);
         return copy;
     });
     setFields(m, to, fields);
     for (const copied of details) m.ddd = withFieldDetails(m, copied);
+    return copies;
 }
 
 /** Gives something these fields; undefined when none are described any more. */
@@ -760,7 +779,7 @@ const withHeldInside = (m: Model, owner: FieldOwner) => allFields(withHeld(m, ow
 function setReference(
     m: Model,
     c: Extract<Change, { op: "set_reference" }>,
-    { number, others, notes }: Applying,
+    { number, others, notes, lostOrigins }: Applying,
 ): void {
     const e = find(m, c.id);
     const insteadAsk = "leave the reference out and add a Hot Spot that asks";
@@ -794,12 +813,20 @@ function setReference(
     if (same) throw new ValidationError(`"${same.id}" already refers to that original; reuse that Element`);
     checkUniqueLabel(m, e.kind, original.element.label, e.id, others);
 
+    const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
     const links = dropOriginLinks(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
     delete e.fields;
-    m.ddd = removeDddElementsOf(m, e.id);
+    const there = shownFields(original.model.model, original.element) ?? [];
+    const followed = withSourceFields(removeDddElementsOf(m, e.id), e.id, (id) => {
+        const name = shownBefore.find((f) => f.id === id)?.name.toLowerCase();
+        // An outermost field first, as when an origin names a field.
+        return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
+    });
+    m.ddd = followed.layer;
+    lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;
     e.label = original.element.label;
@@ -853,7 +880,11 @@ function endReference(m: Model, id: string, applying: Applying): void {
     checkUniqueLabel(m, e.kind, label, e.id, others);
     delete e.reference;
     e.label = label;
-    if (fields) copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
+    const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
+    const followed = withSourceFields(m.ddd ?? {}, id, (field) => copies?.get(field));
+    m.ddd = followed.layer;
+    tidyDddLayer(m);
+    applying.lostOrigins.push(...followed.lost);
 }
 
 /** Refuses a Link that says how an Element is produced or handled which has its original in another Model. */

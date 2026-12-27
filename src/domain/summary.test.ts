@@ -53,6 +53,16 @@ describe("what the backend adds to the summary", () => {
         );
     });
 
+    test("says of which fields nobody knows the origin any more", () => {
+        const note = { kind: "originLost", fields: [{ name: "cost", of: "Order" }] } as const;
+        expect(withNotes("Menu comes from Menu Care", [{ ...note, fields: [...note.fields] }], false, "en")).toBe(
+            "Menu comes from Menu Care. It is open again where these come from: “cost” of “Order”.",
+        );
+        expect(withNotes("Verweis", [{ ...note, fields: [...note.fields] }], false, "de")).toBe(
+            "Verweis. Wieder offen ist, woher das kommt: „cost“ von „Order“.",
+        );
+    });
+
     test("stands alone when no change did anything, in the dictation language", () => {
         const note = { kind: "changedAtOriginal", element: "Order Placed", model: "Order" } as const;
         expect(withNotes("Renamed Order Placed", [note], true, "fr")).toBe(

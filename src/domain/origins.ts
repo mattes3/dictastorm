@@ -17,6 +17,7 @@ import {
     dddElements,
     dddElementsOf,
     type FieldOwner,
+    type FieldPlace,
     fieldOwners,
     shownFields,
     shownLookup,
@@ -427,14 +428,43 @@ export function removeRead(
 const isSameRead = (a: DictatedRead, b: DictatedRead) => samePlace(a, b) && a.readModel === b.readModel;
 
 /**
- * The layer after a Statement, and what is wrong with what the Statement itself said. What was dictated before goes
- * without a word when its place, its field or its source is gone: the Gap is back then. `fieldsOf` gives the fields
- * that an Element shows, also those of an original in another Model.
+ * The layer in which every origin that leads to a field of this source leads to `there(id)` instead, because the source
+ * shows other fields from now on; and the origins that are lost, because it gives none.
+ */
+export function withSourceFields(
+    layer: DddLayer,
+    source: string,
+    there: (fromField: string) => string | undefined,
+): { layer: DddLayer; lost: FieldOrigin[] } {
+    const lost: FieldOrigin[] = [];
+    const origins = layer.origins?.flatMap((o): FieldOrigin[] => {
+        if (o.from !== source || o.fromField === undefined) return [o];
+        const fromField = there(o.fromField);
+        if (fromField !== undefined) return [{ ...o, fromField }];
+        lost.push(o);
+        return [];
+    });
+    return { layer: { ...layer, ...(origins && { origins }) }, lost };
+}
+
+/** Of these lost origins, the fields that are still there and whose origin nobody has said anew. */
+export const fieldsWithoutOrigin = (model: Model, lost: FieldOrigin[]): FieldPlace[] =>
+    lost.flatMap((o) => {
+        if (model.ddd?.origins?.some((other) => samePlace(other, o) && other.field === o.field)) return [];
+        const owner = fieldOwners(model).find(({ fields }) => fields!.some((f) => f.id === o.field));
+        return owner ? [{ name: owner.fields!.find((f) => f.id === o.field)!.name, of: owner.name }] : [];
+    });
+
+/**
+ * The layer after a Statement, and what is wrong with what the Statement itself said: `isSaid` tells for which origins it
+ * did. What was dictated before goes without a word when its place, its field or its source is gone: the Gap is back
+ * then. `fieldsOf` gives the fields that an Element shows, also those of an original in another Model.
  */
 export function settleOrigins(
     before: Model,
     model: Model,
     fieldsOf: (e: Element) => Field[] | undefined,
+    isSaid: (o: FieldOrigin) => boolean,
 ): { layer: DddLayer; problems: string[] } {
     const problems: string[] = [];
     const creations = model.ddd?.creations?.filter((c) => {
@@ -445,9 +475,12 @@ export function settleOrigins(
         return !problem || (isOld && handlerOf(model, c.command) !== undefined);
     });
     const origins = model.ddd?.origins?.flatMap((o): FieldOrigin[] => {
-        const isOld = !!before.ddd?.origins?.some(
-            (b) => samePlace(b, o) && b.field === o.field && b.from === o.from && b.fromField === o.fromField,
-        );
+        // One that only follows its source to another place is old too.
+        const isOld =
+            !isSaid(o) ||
+            !!before.ddd?.origins?.some(
+                (b) => samePlace(b, o) && b.field === o.field && b.from === o.from && b.fromField === o.fromField,
+            );
         const settled = settledOrigin(model, o, fieldsOf, isOld);
         if (settled.isOk()) return [settled.value];
         if (!isOld) problems.push(settled.error.reason);
