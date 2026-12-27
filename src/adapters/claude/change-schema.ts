@@ -33,6 +33,9 @@ const field = {
     optional: bool,
 };
 
+/** What happens when a Business Rule is broken. */
+const ruleBroken = { rejection: str, cannotBeBroken: bool };
+
 /** One kind of change: its `op` and its fields, all required. */
 export const variant = (op: string, properties: Record<string, object>) => ({
     type: "object",
@@ -71,6 +74,18 @@ export const CHANGE_VARIANTS = [
     variant("move_ddd_element", { id: str, belongsTo: str }),
     variant("remove_ddd_element", { id: str }),
     variant("set_keeps_data", { id: str, keepsData: bool }),
+    // `of` is a DDD Element, a Component (for its aggregate), a Command, or a Policy with its Domain Event in `on`.
+    // A sentence is never the last field, because Claude may stop the list of changes after one.
+    variant("add_rule", { id: str, of: str, on: str, text: str, ...ruleBroken }),
+    variant("change_rule", { id: str, text: str, ...ruleBroken }),
+    variant("remove_rule", { id: str }),
+    // `before`: the step it goes before.
+    variant("add_step", { id: str, of: str, on: str, text: str, before: str }),
+    variant("change_step", { text: str, id: str }),
+    variant("move_step", { id: str, before: str }),
+    variant("remove_step", { id: str }),
+    variant("add_rejection", { of: str, on: str, name: str }),
+    variant("remove_rejection", { of: str, on: str, name: str }),
 ];
 
 /** The schema of an answer whose changes are of these kinds. */
@@ -103,6 +118,12 @@ const NOTHING: Record<string, Record<string, string>> = {
     set_title: { title: NO_TEXT },
     add_field: { parent: NO_TEXT, type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT },
     change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT },
+    add_rule: { on: NO_TEXT, rejection: NO_TEXT },
+    change_rule: { rejection: NO_TEXT },
+    add_step: { on: NO_TEXT, before: NO_TEXT },
+    move_step: { before: NO_TEXT },
+    add_rejection: { on: NO_TEXT },
+    remove_rejection: { on: NO_TEXT },
 } satisfies Partial<Record<Change["op"], Record<string, string>>>;
 
 /** The change with each field's value turned into another; `nothing` is what Claude writes there for `null`. */

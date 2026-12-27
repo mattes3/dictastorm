@@ -5,7 +5,7 @@
 //
 // The lists are flat, and things refer to each other by ID. An empty string means "none".
 //
-// What a rule, a step, a Rejection or an input belongs to is named by two fields:
+// What an input or a read belongs to is named by two fields, as for a rule or a step today:
 // - `of`: a dictated DDD Element or operation; the Component, for its aggregate; the Command, for a
 //   computed operation; the Policy, for its operation; the Read Model, for its Projection or lookup.
 // - `on`: the Domain Event, for the operation of a Policy or for a Projection.
@@ -73,20 +73,6 @@ const DDD_ELEMENTS = [
     variant("change_ddd_element", { id: str, kind: dddKind, name: str, creates: str }),
 ];
 
-/** Business Rules, steps and Rejections (#93). The sentence is never the last field: a list may stop after it. */
-const RULES = [
-    variant("add_rule", { id: str, of: str, on: str, text: str, rejection: str, cannotBeBroken: bool }),
-    variant("change_rule", { id: str, text: str, rejection: str, cannotBeBroken: bool }),
-    variant("remove_rule", { id: str }),
-    // `after`: the step before it.
-    variant("add_step", { id: str, of: str, on: str, text: str, after: str }),
-    variant("change_step", { text: str, id: str }),
-    variant("move_step", { id: str, after: str }),
-    variant("remove_step", { id: str }),
-    variant("add_rejection", { of: str, on: str, name: str }),
-    variant("remove_rejection", { of: str, on: str, name: str }),
-];
-
 /** Operations and finders, and which Application Service has a Command (#94). */
 const operation = { name: str, commands: strings, domainEvents: strings, returnsList: bool };
 const OPERATIONS = [
@@ -121,7 +107,6 @@ export const DRAFT_ANSWER_SCHEMA = answerSchema([
     ...CHANGE_VARIANTS.filter((v) => !EXTENDED.has(v.properties.op.const)),
     ...FIELDS,
     ...DDD_ELEMENTS,
-    ...RULES,
     ...OPERATIONS,
     ...ORIGINS,
 ]);

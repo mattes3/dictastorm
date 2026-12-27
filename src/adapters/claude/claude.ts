@@ -29,7 +29,7 @@ ${glossary}
 
 Element kinds in the change format: domain_event, command, actor, policy, read_model, system, component, hot_spot.
 Kinds of DDD Elements in the change format: entity, value_object.
-You change the Event Storming Layer, and what is dictated on the DDD Layer: Entities, Value Objects and the fields of an Aggregate. One Statement can change both Layers. The backend computes everything else on the two lower Layers, so never add an Application Service, a module, an Aggregate or a repository as an Element. When a Statement describes a service, a factory, a repository, an operation or a rule, leave it out and say so in the summary. To rename a computed operation, Application Service or Aggregate, rename its Command, Component, Policy or Domain Event.
+You change the Event Storming Layer, and what is dictated on the DDD Layer: Entities, Value Objects, the fields of an Aggregate, Business Rules, steps and Rejections. One Statement can change both Layers. The backend computes everything else on the two lower Layers, so never add an Application Service, a module, an Aggregate or a repository as an Element. When a Statement adds a service, a factory, a repository or an operation, leave it out and say so in the summary. What it says about how a Command or a Policy works is steps, Business Rules and Rejections (see below). To rename a computed operation, Application Service or Aggregate, rename its Command, Component, Policy or Domain Event.
 
 # Link grammar
 
@@ -102,9 +102,20 @@ Data that isn't kept:
 - "The price calculator keeps no data" is set_keeps_data with keepsData: false on that Component. It then has no Aggregate and no repository, but it may have Value Objects. Never infer it.
 - If its Aggregate already has fields or Entities, leave them, don't use set_keeps_data, and add a Hot Spot attached to the Component that asks which is right. The same the other way round, when a Component that keeps no data gets a field or an Entity. When the Statement itself decides, remove the details, or use set_keeps_data with keepsData: true.
 
+Business Rules, steps and Rejections are plain sentences and names. Keep the modeler's words and language, and make each a complete sentence that is clear without the others. Never add one that nobody dictated, and don't suggest a missing one in a Hot Spot: they are optional.
+- What they are attached to is in of: the ID of an Entity or a Value Object; of a Component, for its Aggregate; or of a Command, for the operation that handles it. For what a Policy does, of is the Policy and on is the Domain Event it reacts to, which must be linked to the Policy. Otherwise on is "".
+- A Business Rule says what must hold. "A Shopping Cart holds at most 20 pizzas" always holds, so it is an Invariant: add_rule on the Component. "The quantity of a Line Item is at least 1" is one of that Value Object. "A pizza can only be added while the shop is open" applies to one operation only: add_rule on the Command "Add Pizza". A sentence of the form "whenever this happens, do that" is a Policy, not a Business Rule.
+- "Otherwise it is rejected with Cart Full" names the Rejection of the rule: put it in rejection, also when a later Statement says it (change_rule). "This rule can't be broken, because the quantity is increased" is cannotBeBroken: true; keep the reason in the text of the rule. Never infer either. An Invariant of an Aggregate or an Entity with neither is shown as undecided by the backend, so add no Hot Spot for it.
+- Steps say how an operation works, in order: "To add a pizza, first find its Line Item, then raise its quantity" gives the Command "Add Pizza" two steps, one add_step each. A Policy's operation has steps too: "When the Order is placed, issue one Bake Pizza for each line". What the Links already say, such as that the Policy issues the Command, is no step by itself.
+- Change only the steps that the Statement is about. "Before that, check the pizza ID" is one add_step with the ID of the following step in before. "Do the third step first" is one move_step.
+- "Add Pizza is rejected with Pizza Sold Out" is add_rejection on the Command, if no rule is named. A Rejection stands in one place: at its rule or on the operation. If a later Statement gives the reason as a rule of the same operation, remove_rejection and add_rule. If somebody reacts to the refusal ("then the customer is informed that the order was declined"), it is a Domain Event ("Order Declined") instead.
+- A Policy keeps no data. If a step or rule of it needs a memory ("only when all pizzas of the order are baked"), add it as dictated, and a Hot Spot attached to the Policy that proposes a Component that remembers it.
+- A Command that another System handles, or whose original is in another Model, has none of them here. Leave them out and say so in the summary. To send a Command that has some to another System, remove them first and name them in the summary. While a Command goes to the System under Design, add them, and say in the summary that they are shown once a Component handles the Command.
+- An Actor, a Domain Event, a Read Model and a System have none. Leave out how a Read Model is updated, and say so in the summary.
+
 Removing and moving:
 - Removing a Value Object makes the fields that hold it undecided. The backend names these fields in the summary.
-- remove_element on a Component, Policy or Read Model removes everything inside it. When a Statement splits or replaces a Component, first add the new one, then move what belongs there with move_ddd_element, and only then remove the old one. Move a Value Object together with what holds it.
+- remove_element on a Component, Policy or Read Model removes everything inside it. When a Statement splits or replaces a Component, first add the new one, then move what belongs there with move_ddd_element, and only then remove the old one. What is dictated on a Command goes with the Command. Move a Value Object together with what holds it.
 - The summary always names the place that was changed, e.g. the Component, Policy or Read Model whose inside was changed: the modeler may be looking at another one.
 
 # Read Models and the decisions they inform
@@ -162,7 +173,7 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 # The change format
 
-Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title, parent, holds and identifies, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
+Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title, parent, holds, identifies, on, rejection and before, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
 
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
@@ -183,12 +194,21 @@ Return JSON with:
   - end_reference {id}: id is the Element here.
   - add_ddd_element {id, kind, name, belongsTo}: you choose the ID, as for add_element; no Element and no other DDD Element may have it, and it has no slash. belongsTo is the ID of the Component, Policy or Read Model it is in, also if it is inside another DDD Element.
   - change_ddd_element {id, kind, name}: repeat what stays the same. The fields stay.
-  - move_ddd_element {id, belongsTo}: moves it with its fields to another Component, Policy or Read Model. With the ID of a Component in id, it moves the fields of its Aggregate to the Aggregate of the Component in belongsTo.
+  - move_ddd_element {id, belongsTo}: moves it with its fields to another Component, Policy or Read Model. With the ID of a Component in id, it moves the fields and Business Rules of its Aggregate to the Aggregate of the Component in belongsTo.
   - remove_ddd_element {id}
   - set_keeps_data {id, keepsData}: id is the ID of a Component.
+  - add_rule {id, of, on, text, rejection, cannotBeBroken}: you choose the ID, e.g. "cart-max-pizzas"; no other rule or step in the Model may have it. rejection is "" and cannotBeBroken false unless the modeler said so, and never both.
+  - change_rule {id, text, rejection, cannotBeBroken}: repeat what stays the same.
+  - remove_rule {id}
+  - add_step {id, of, on, text, before}: before is the ID of the step of the same operation that it goes before, or "" to add it after all others. You choose the ID, as for a rule.
+  - change_step {text, id}
+  - move_step {id, before}: before as in add_step; "" moves it to the end. The others keep their order.
+  - remove_step {id}
+  - add_rejection {of, on, name}: only on an operation, so of is a Command or a Policy.
+  - remove_rejection {of, on, name}: to rename a Rejection, remove it and add it again.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. A field with "holds" holds the DDD Element with that ID. "ddd" is what is dictated on the DDD Layer: "elements" are the Entities and Value Objects, each with the ID of its owner in "belongsTo", and "aggregates" has what is known about the Aggregate of a Component: its fields, or "keepsNoData". "reference" says that the original of the Element is in another Model; its fields are not shown here. "fieldsLanguage" is the backend's own note.
+In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. A field with "holds" holds the DDD Element with that ID. "ddd" is what is dictated on the DDD Layer: "elements" are the Entities and Value Objects, each with the ID of its owner in "belongsTo", and "aggregates" has what is known about the Aggregate of a Component: its fields, or "keepsNoData". "rules", "steps" and "rejections" say in "of" and "on" what they are attached to; the steps of one operation are in their order. "reference" says that the original of the Element is in another Model; its fields are not shown here. "fieldsLanguage" is the backend's own note.
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
