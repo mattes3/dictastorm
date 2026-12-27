@@ -14,6 +14,7 @@ import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../dom
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import type { View } from "../../domain/views";
+import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
 import {
     type Answered,
     type At,
@@ -100,6 +101,9 @@ const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
 const ROOM_CHANGED = { "HX-Trigger": JSON.stringify({ roomChanged: { target: "body" } }) };
 
 const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Current-URL") ?? null);
+
+/** The Element whose field panel the page shows, so that the response brings the panel as it is now. */
+const openElement = (c: Context): string | null => openElementOf(c.req.header(OPEN_ELEMENT));
 
 type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Where } };
 
@@ -209,6 +213,7 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                     view={view}
                     sentKey={sentKey}
                     drawing={drawing}
+                    openElement={openElement(c)}
                     answers={answers}
                 />
                 {named.isSome() && <Dictation base={c.var.at.base} modeler={named} oob />}
@@ -286,6 +291,7 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                     version={stored.version}
                     view={view}
                     drawing={drawing}
+                    openElement={openElement(c)}
                     withToolbar
                 />,
             );
@@ -302,6 +308,10 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                 "Cache-Control": current ? "private, max-age=31536000, immutable" : "no-cache",
             });
         })
+        // The field panel of the Element that a Modeler clicked, named in the request's header.
+        .get("/field-panel", (c) =>
+            c.html(<FieldPanel base={c.var.at.base} model={c.var.stored.state.model} element={openElement(c)} />),
+        )
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
         // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
         // one first; the answer brings the name and the Statement, if there is one, together.

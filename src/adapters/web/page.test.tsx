@@ -12,7 +12,7 @@ import {
     type State,
     startProcessing,
 } from "../../domain/state";
-import { viewPuml } from "../../domain/views";
+import { drawingSource, viewPuml } from "../../domain/views";
 import {
     type Answered,
     Dictation,
@@ -1038,6 +1038,67 @@ describe("the side panel", () => {
 
     test("has a button that collapses and expands it", () => {
         expect(pageHtml(oneEvent, "time", SVG)).toMatch(/<button[^>]*aria-controls="side-panel"[^>]*aria-expanded=/);
+    });
+});
+
+describe("the field panel on the page", () => {
+    const booking = withModel(emptyState(), [
+        { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+        { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+        { op: "add_link", from: "book", to: "ticket" },
+        { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+    ]);
+    const drawnFrom = (state: State, view: View) =>
+        Some({ ...DRAWN, hash: drawingSource(state.model, view).hash }) as Option<Drawing>;
+    const answer = (state: State, drawing: Option<Drawing>, openElement: string | null = null) =>
+        String(
+            <Fragment
+                {...AT}
+                state={state}
+                version={VERSION}
+                view="time"
+                sentKey={null}
+                drawing={drawing}
+                openElement={openElement}
+                answers="polling"
+            />,
+        );
+    const hashOn = (html: string, id: string) => tagWithId(html, id).match(/data-hash="([^"]*)"/)?.[1];
+
+    test("is closed when the page loads, beside the Statements", () => {
+        const html = pageHtml(booking, "time", SVG);
+        expect(tagWithId(html, "statements")).not.toBe("");
+        expect(html).toMatch(/<section id="field-panel"[^>]* hidden/);
+    });
+
+    test("comes with polling only while it is open, and the field with the Statement never does", () => {
+        expect(answer(booking, SVG)).not.toContain('id="field-panel"');
+        const html = answer(booking, SVG, "book");
+        expect(html).toMatch(/<section id="field-panel"[^>]*data-element="book"[^>]*hx-swap-oob="true"/);
+        expect(html).toContain('id="statements"');
+        expect(html).not.toContain('id="dictation"');
+    });
+
+    test("stays open when the Modeler switches Views", () => {
+        const html = String(
+            <Main {...AT} state={booking} version={VERSION} view="responsibility" drawing={SVG} openElement="book" />,
+        );
+        expect(tagWithId(html, "field-panel")).toContain('data-element="book"');
+    });
+
+    test.each<View>(["time", "responsibility"])("is opened by the Command in the %s View, not by others", (view) => {
+        const html = pageHtml(booking, view, drawnFrom(booking, view));
+        expect(tagWithId(html, "openers")).toContain('data-elements="{&quot;e1&quot;:&quot;book&quot;}"');
+        expect(hashOn(html, "openers")).toBe(hashOn(html, "picture")!);
+    });
+
+    test("is not opened from a drawing of an older Model, whose aliases may name other Elements", () => {
+        const later = withModel(booking, [{ op: "remove_element", id: "ticket" }]);
+        const older = drawnFrom(booking, "time");
+        expect(tagWithId(pageHtml(later, "time", older), "openers")).toContain('data-elements="{}"');
+        // A page that shows this drawing already keeps what it knows about it.
+        expect(answer(later, older)).not.toContain('id="openers"');
+        expect(answer(later, drawnFrom(later, "time"))).toContain('id="openers"');
     });
 });
 

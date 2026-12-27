@@ -19,9 +19,18 @@ import {
     type State,
     type Statement,
 } from "../../domain/state";
-import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import {
+    drawingSource,
+    drawnElements,
+    drawsNothing,
+    type View,
+    viewAliases,
+    viewFileName,
+    viewPuml,
+} from "../../domain/views";
 import { DIALOG_STYLE } from "./dialog";
 import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
+import { FIELD_PANEL_STYLE, FieldPanel, Openers } from "./field-panel";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { scriptUrl } from "./urls";
@@ -104,7 +113,7 @@ export const Page = ({
                 <script src={scriptUrl("htmx.min.js")}></script>
                 <script src={scriptUrl("page.js")} defer></script>
                 <script src={scriptUrl("room.js")} defer></script>
-                <style>{raw(STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
+                <style>{raw(STYLE + FIELD_PANEL_STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>
@@ -137,7 +146,8 @@ const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
 /**
  * The main area: tabs, diagram and Statements, as the page loads and as switching Views
  * replaces it (which starts the diagram at its top-left corner). With `withToolbar`, the
- * button bar follows out of band, so that Download gives the open View.
+ * button bar follows out of band, so that Download gives the open View. `openElement` is the
+ * Element whose field panel is open; switching Views keeps it open.
  */
 export const Main = ({
     base,
@@ -146,8 +156,9 @@ export const Main = ({
     version,
     view,
     drawing,
+    openElement = null,
     withToolbar = false,
-}: Props & { withToolbar?: boolean }) => (
+}: Props & { openElement?: string | null; withToolbar?: boolean }) => (
     <>
         <main id="main">
             <Tabs base={base} state={state} view={view} />
@@ -155,8 +166,9 @@ export const Main = ({
                 <div id="diagram">
                     <Picture state={state} version={version} view={view} drawing={drawing} />
                 </div>
-                <SidePanel base={base} state={state} />
+                <SidePanel base={base} state={state} openElement={openElement} />
             </div>
+            <ViewOpeners state={state} view={view} drawing={drawing} />
         </main>
         {withToolbar && <Toolbar base={base} newModel={newModel} state={state} view={view} oob />}
     </>
@@ -247,8 +259,9 @@ const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"])
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the line above the field, the status line, the button bar and, only if the page shows another diagram than `sentKey`,
- * the diagram. The diagram area itself stays, and with it its scroll position.
+ * the line above the field, the status line, the button bar, the field panel if it is open and,
+ * only if the page shows another diagram than `sentKey`, the diagram. The diagram area itself
+ * stays, and with it its scroll position.
  */
 export const Fragment = ({
     base,
@@ -260,14 +273,17 @@ export const Fragment = ({
     view,
     sentKey,
     drawing,
+    openElement = null,
     answers,
-}: Props & Where & { sentKey: string | null; answers: Answered }) => (
+}: Props & Where & { sentKey: string | null; openElement?: string | null; answers: Answered }) => (
     <>
         <Statements base={base} state={state} />
         <WhereLine wall={wall} room={room} oob />
         <StatusLine base={base} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
         <Tabs base={base} state={state} view={view} oob />
+        {openElement !== null && <FieldPanel base={base} model={state.model} element={openElement} oob />}
+        <ViewOpeners state={state} view={view} drawing={drawing} oob />
         {diagramKey(state, view, drawing) !== sentKey && (
             <Picture
                 state={state}
@@ -280,6 +296,17 @@ export const Fragment = ({
         )}
     </>
 );
+
+/**
+ * What opens the field panel in the View's drawing, if it was drawn from the Model as it is now.
+ * An older drawing keeps what the page knows about it, because its aliases may have moved on.
+ */
+const ViewOpeners = ({ state, view, drawing, oob }: Pick<Props, "state" | "view" | "drawing"> & { oob?: boolean }) => {
+    const hash = drawing.unwrapOr(null)?.hash ?? undefined;
+    const current = hash !== undefined && drawingSource(state.model, view).hash === hash;
+    if (!current) return oob ? null : <Openers model={state.model} aliases={{}} hash={undefined} />;
+    return <Openers model={state.model} aliases={viewAliases(state.model, view)} hash={hash} oob={oob} />;
+};
 
 /** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
 function outlineAliases(state: State, view: View): string[] {
@@ -342,6 +369,7 @@ const Picture = ({
         <div
             id="picture"
             data-diagram-key={diagramKey(state, view, drawing)}
+            data-hash={hint ? undefined : (shown?.hash ?? undefined)}
             data-outline={outlined.length ? outlined.join(" ") : undefined}
             data-outline-for={outlined.length ? lastDone?.id : undefined}
             hx-swap-oob={oob ? "true" : undefined}
@@ -380,15 +408,17 @@ const Statements = ({ base, state }: { base: string; state: State }) => (
 );
 
 /**
- * The history of Statements next to the diagram. The page script collapses and expands it,
- * remembers the choice in this browser, and starts it collapsed on a narrow window.
+ * The history of Statements next to the diagram, or the field panel in its place. The page script
+ * collapses and expands the Statements, remembers the choice in this browser, and starts them
+ * collapsed on a narrow window.
  */
-const SidePanel = ({ base, state }: { base: string; state: State }) => (
+const SidePanel = ({ base, state, openElement }: { base: string; state: State; openElement: string | null }) => (
     <aside id="side-panel" aria-label="Statements">
         <button type="button" id="side-panel-toggle" aria-controls="side-panel" aria-expanded="true">
             Statements
         </button>
         <Statements base={base} state={state} />
+        <FieldPanel base={base} model={state.model} element={openElement} />
     </aside>
 );
 
@@ -828,7 +858,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #tabs .count { font-size: .75rem; font-weight: normal; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
 #diagram { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
-#diagram g.outlined { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
+#diagram g.outlined, #diagram g.open { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
 #diagram .hint, #diagram .error, #diagram .drawing { padding: 24px 24px 0; color: var(--muted); }
 #diagram .error { color: var(--danger); }
 #key-empty { padding: 16px 24px 24px; }
