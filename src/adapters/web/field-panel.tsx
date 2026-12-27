@@ -6,13 +6,14 @@ import type { Child } from "hono/jsx";
 import { shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
-import { type Gap, gapsInLookup, gapsShown } from "../../domain/gaps";
+import { type Gap, gapId, gapsInLookup, gapsInPanel, gapsShown, isOfEventStorming } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
 import { originInWords, otherReads } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
 import { modelName, type Original, placeOf } from "../../domain/references";
 import type { View } from "../../domain/views";
-import { DiagramLink, openQuery, stepInside } from "./diagram-link";
+import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
+import { Explained, ExplainedGap } from "./sentences";
 import { otherModelUrl } from "./urls";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
@@ -33,19 +34,20 @@ const KIND_NAMES: Partial<Record<ElementKind, string>> = {
 /**
  * The panel of the open Element, or, with null, the closed one: hidden, and there only so that it
  * can be opened. The script opens it by naming the Element on it; then it fetches itself. Polling
- * brings it again for as long as it is open, also after the Element was removed. `view` is the open
- * tab, which stays open when a Modeler steps inside from here.
+ * brings it again for as long as it is open, also after the Element was removed. `open` is the open
+ * diagram: its tab stays open when a Modeler steps inside from here. In a View, only the Gaps of the
+ * Event Storming Layer are red, and those of the DDD Layer are one folded line.
  */
 export const FieldPanel = ({
     base,
     model,
-    view,
+    open,
     element,
     oob = false,
 }: {
     base: string;
     model: Model;
-    view: View;
+    open: Open;
     element: string | null;
     oob?: boolean;
 }) => (
@@ -60,14 +62,14 @@ export const FieldPanel = ({
         hx-swap-oob={oob ? "true" : undefined}
         hidden={element === null}
     >
-        {element !== null && <Content base={base} model={model} view={view} element={element} />}
+        {element !== null && <Content base={base} model={model} open={open} element={element} />}
     </section>
 );
 
-type ContentProps = { base: string; model: Model; view: View; element: string };
-
-const Content = ({ base, model, view, element }: ContentProps) => {
+const Content = ({ base, model, open, element }: { base: string; model: Model; open: Open; element: string }) => {
     const shown = model.elements.find((e) => e.id === element && carriesData(e.kind));
+    const isRed = open.inside ? () => true : isOfEventStorming;
+    const where: Where = { base, model, view: open.view, isRed };
     return (
         <>
             <header>
@@ -79,17 +81,11 @@ const Content = ({ base, model, view, element }: ContentProps) => {
             <div id="field-panel-body">
                 {shown ? (
                     <>
-                        {shown.original && <Origin base={base} original={shown.original} />}
-                        <Handler base={base} model={model} view={view} of={shown} />
-                        <Fields
-                            base={base}
-                            view={view}
-                            fields={shownFields(model, shown)}
-                            gaps={gapsShown(model, shown)}
-                        />
-                        {shown.kind === "read_model" && !shown.original?.removed && (
-                            <ReadModel base={base} model={model} view={view} of={shown} />
-                        )}
+                        {shown.original && <Origin {...where} of={shown} original={shown.original} />}
+                        <Handler {...where} of={shown} />
+                        <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
+                        <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
                     </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
@@ -99,10 +95,45 @@ const Content = ({ base, model, view, element }: ContentProps) => {
     );
 };
 
+/** Where something is shown: in which Model, under which tab, and which Gaps are red there. */
+interface Where {
+    base: string;
+    model: Model;
+    view: View;
+    isRed: (gap: Gap) => boolean;
+}
+
+/** The Gaps of the DDD Layer in a View, where business people needn't care: one gray line that unfolds. */
+const DesignGaps = ({ base, model, gaps }: Where & { gaps: Gap[] }) =>
+    gaps.length === 0 ? null : (
+        <details id="design-gaps">
+            <summary>
+                {gaps.length} more question{gaps.length === 1 ? "" : "s"} for the design
+            </summary>
+            {gaps.map((gap) => (
+                <Explained base={base} model={model} gap={gap} />
+            ))}
+        </details>
+    );
+
+/** The red text of a Gap, which unfolds what to say about it. */
+const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: Child }) => (
+    <details id={gapId(gap)}>
+        <summary>{children}</summary>
+        <ExplainedGap base={base} model={model} gap={gap} />
+    </details>
+);
+
 /** Where the original of the Element is, with a link to its Model. */
-const Origin = ({ base, original }: { base: string; original: Original }) => {
+const Origin = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
+    const { base } = where;
     const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
-    return original.removed ? <p class="gap">No longer in {link}</p> : <p>↗ {link}</p>;
+    if (!original.removed) return <p>↗ {link}</p>;
+    return (
+        <Unfolds {...where} gap={{ element: of.id, reason: "original removed" }}>
+            <span class="gap">No longer in {link}</span>
+        </Unfolds>
+    );
 };
 
 const Name = ({ of }: { of: Element }) => (
@@ -115,7 +146,7 @@ const Name = ({ of }: { of: Element }) => (
  * The Component or System that handles the Command or produces the Domain Event, as a link inside it. For a Domain
  * Event that none produces, where it comes from.
  */
-const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of: Element }) => {
+const Handler = ({ base, model, view, of }: Where & { of: Element }) => {
     const said = eventOriginInWords(model, of.id);
     if (said) return <p>{capitalized(said)}</p>;
     const byId = (id: string | null | undefined) => model.elements.find((e) => e.id === id);
@@ -132,17 +163,17 @@ const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of
     );
 };
 
-type Where = { base: string; view: View };
-
 const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefined; gaps: Gap[] }) => (
     <>
         {gaps
-            .filter((gap) => gap.field === undefined)
-            .map(({ reason }) => (
-                <p class="gap">{capitalized(reason)}</p>
+            .filter((gap) => gap.field === undefined && where.isRed(gap))
+            .map((gap) => (
+                <Unfolds {...where} gap={gap}>
+                    <span class="gap">{capitalized(gap.reason)}</span>
+                </Unfolds>
             ))}
         {fields?.length === 0 && <p>Carries no data</p>}
-        {fields && fields.length > 0 && <FieldList {...where} fields={fields} gaps={gaps} />}
+        {fields && fields.length > 0 && <FieldList {...where} fields={fields} gaps={gaps.filter(where.isRed)} />}
     </>
 );
 
@@ -150,14 +181,25 @@ const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: 
     <ul class="fields">
         {fields.map((field) => {
             const gap = gaps.find((g) => g.field === field.id);
-            return (
-                <li>
+            const described = (
+                <>
                     <span>
                         {field.name}
                         {field.optional && <small> optional</small>}
                     </span>
                     <span class={gap ? "gap" : "type"}>{typeInWords(field, gap)}</span>
-                    {field.refersTo && <Referred {...where} to={field.refersTo} />}
+                </>
+            );
+            return (
+                <li>
+                    {gap ? (
+                        <Unfolds {...where} gap={gap}>
+                            {described}
+                        </Unfolds>
+                    ) : (
+                        described
+                    )}
+                    {field.refersTo && <Referred {...where} to={field.refersTo} isRed={gap !== undefined} />}
                     {field.fields && <FieldList {...where} fields={field.fields} gaps={gaps} />}
                 </li>
             );
@@ -166,11 +208,11 @@ const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: 
 );
 
 /** The aggregate or Entity that an ID refers to, with a link to its Component, or that it is gone. */
-const Referred = ({ base, view, to }: Where & { to: IdReference }) => {
+const Referred = ({ base, view, to, isRed }: Pick<Where, "base" | "view"> & { to: IdReference; isRed: boolean }) => {
     const { model, target } = to;
     if (!target) {
         const place = model === undefined ? placeOf(to) : <a href={otherModelUrl(base, model)}>{placeOf(to)}</a>;
-        return <span class="refers gap">No longer in {place}</span>;
+        return <span class={isRed ? "refers gap" : "refers"}>No longer in {place}</span>;
     }
     const { id, name } = target.component;
     const open = stepInside(view, { id, kind: "component" });
@@ -191,12 +233,13 @@ const Referred = ({ base, view, to }: Where & { to: IdReference }) => {
 };
 
 /** How the Read Model is found, and its Projections. */
-const ReadModel = ({ model, of, ...where }: Where & { model: Model; of: Element }) => {
+const ReadModel = ({ of, ...where }: Where & { of: Element }) => {
+    const { model } = where;
     const lookup = shownLookup(model, of);
     const gaps = gapsInLookup(of.id, lookup);
     return (
         <>
-            <h3>Lookup</h3>
+            {(lookup || gaps.some(where.isRed)) && <h3>Lookup</h3>}
             {lookup?.onlyOne && <p>There is only one</p>}
             {lookup?.inputs && <p>Found by</p>}
             <Fields {...where} fields={lookup?.inputs} gaps={gaps} />
@@ -286,6 +329,14 @@ export const FIELD_PANEL_STYLE = `
 .fields .fields { flex-basis: 100%; padding-left: 16px; }
 .fields .fields li:last-child { border-bottom: none; padding-bottom: 0; }
 .fields .type { color: var(--muted); }
+.fields details { flex-basis: 100%; }
+.fields .sentences li { display: block; padding: 0; border: none; }
+.fields summary { display: flex; justify-content: space-between; gap: 0 12px; }
+#field-panel summary { cursor: pointer; }
+#field-panel summary .gap { text-decoration: underline dotted; }
+#field-panel details:not(.fields *) { margin: 0 0 8px; }
+#design-gaps { margin-top: 16px; }
+#design-gaps > summary { color: var(--muted); }
 .fields .refers { flex-basis: 100%; font-size: .75rem; }
 #field-panel-body a { color: var(--accent); }
 #field-panel .gap { color: var(--danger); }

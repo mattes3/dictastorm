@@ -36,7 +36,7 @@ Click a **Component, Policy or System** in either View to step inside it. You se
 - Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
 - Inside a System are only its Commands and Domain Events.
 
-What is still undecided is red. The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
+What is still undecided is red. Click a red text to see what you can say about it. The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
 
 ## Getting started
 
@@ -106,7 +106,19 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - A field can be a list, and it can be a group with fields of its own: "the Shopping Cart shows its lines, each with pizza name, quantity and price". The sticky counts the fields inside a group, not the group itself: "3 fields".
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
-- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. Below the fields of a Read Model, you see how it is found and updated. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
+- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. Click a red line to unfold example sentences. Below the fields of a Read Model, you see how it is found and updated. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
+
+### What can I say?
+
+Everything red is a Gap, and each one tells you how to close it. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
+
+> The field “special wishes” of the command Add Pizza is **a text**.
+
+- Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
+- Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
+- The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
+- In a View, only what matters for event storming is red: a Command without a Component, data that nobody has described, and an Element whose Original was removed. The rest is one gray line in the field panel, e.g. "2 more questions for the design". Click it if you want to see them.
+- If the Original is in another Model, the box leads you there.
 
 ### What is inside a Component
 
@@ -190,7 +202,7 @@ A Domain Event that no Command produces is a point in time, or it comes from out
 > End of Month Reached is a point in time: the last day of the month at midnight.
 
 - "The bank reports that the invoice was paid" comes from outside.
-- The AI works it out only if it is obvious, and says so in its summary. Otherwise the field panel says "origin undecided" in red, or "point in time not described" while nobody has said when.
+- The AI works it out only if it is obvious, and says so in its summary. Otherwise the field panel says "origin undecided", or "point in time not described" while nobody has said when: in red inside a Component or Policy, and among the questions for the design in a View.
 
 ### An Element of another Model
 
