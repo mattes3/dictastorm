@@ -1,0 +1,21 @@
+# The Blueprint is a format of its own with a public schema
+
+A Modeler exports one or more Models of a Room as a Blueprint: one JSON file from which a coding agent builds one application (ADR 0016). The Blueprint is computed from the Models by a pure function and has a public JSON Schema. It has one section per Layer. Each fact stands in one place, and other places refer to it by ID. We chose this so that coding agents get a stable contract, even when Dictastorm stores its Models differently one day. Decided in #68.
+
+## Consequences
+
+- The Event Storming Layer and the DDD Layer belong to a Model. The Platform Layer belongs to the whole Blueprint, once per archetype.
+- What is unknown is marked at the place itself. An empty list means "deliberately nothing". A missing list with a mark means "unknown".
+- Hot Spots are in the Blueprint, because a coding agent has to ask about them. Statements are not.
+- The version of the schema is one whole number. It rises only when existing readers would break. Additions keep the number, so readers ignore properties they don't know.
+- Dictastorm serves the schema of every version. The address in a Blueprint is always the one at dictastorm.de, whichever server made it.
+- The same Models and the same choices give a byte-identical Blueprint. It contains no time of export, so Git shows only real changes.
+- A Modeler downloads or copies a Blueprint. When a Model changes, someone exports again.
+
+## Considered Options
+
+- **Publish the Model as Dictastorm stores it.** Rejected: it lacks everything that is computed, and every change inside Dictastorm would break the readers.
+- **Nest everything in the module**, with a Command next to its operation and its adapter. Rejected: processes across several Components would be torn apart, and an Element used twice would appear twice.
+- **Include the Statements**, as the `.puml` does. Rejected: they contain corrections and outdated sentences that a coding agent could take for requirements, and the names of the Modelers.
+- **A URL that a coding agent can fetch.** Rejected for now: every Model's link contains the Room's link, and whoever has that may enter. A read-only link with its own secret can be added later without changing the format.
+- **Call it "Export".** Rejected: that names what Dictastorm does. The developer who keeps the file in their project builds from a Blueprint.
