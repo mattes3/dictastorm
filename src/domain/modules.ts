@@ -3,7 +3,7 @@
 // Blueprint and the diagrams take it from here.
 
 import { type BusinessRule, type Dictated, dictatedOn } from "./business-rules";
-import { aggregateDetails, aggregateId, type DddElement, dddElementsOf } from "./ddd";
+import { aggregateDetails, aggregateId, componentShowing, type DddElement, dddElementsOf } from "./ddd";
 import { holdsData } from "./ddd-kinds";
 import type { Field } from "./fields";
 import type { Element, Model } from "./model";
@@ -15,6 +15,7 @@ import {
     REPOSITORY_OPERATIONS,
     serviceWith,
 } from "./operations";
+import { type Input, type Origins, originsOf } from "./origins";
 
 /**
  * Something computed. Its ID is made from the IDs of Event Storming Elements, never from their
@@ -61,6 +62,8 @@ export interface ServiceOperation extends Operation {
     calls?: string[];
     /** For a Command: the Domain Events that result from it. */
     publishes?: Element[];
+    /** For a Command: what it creates and where its data comes from. */
+    origins?: Origins;
     /** For a Domain Event: the Commands that the Policy issues. */
     issues?: Element[];
 }
@@ -95,8 +98,8 @@ export interface Factory {
 
 /** An operation of an aggregate. It never gets the Command, only what the Command carries. */
 export interface AggregateOperation extends Operation {
-    /** Each input is a field of the Element `from`. Left out while nobody has described the Command's fields. */
-    inputs?: { field: Field; from: Element }[];
+    /** Left out while nobody has described the Command's fields. */
+    inputs?: Input[];
     /** The Domain Events that it hands to the Application Service. */
     handsOver: Element[];
 }
@@ -112,6 +115,8 @@ export interface OwnAggregateOperation extends OwnOperation {
 export interface Aggregate extends Computed {
     /** The dictated fields; left out while nobody has described them. */
     fields?: Field[];
+    /** There is exactly one, so nobody has to name its ID. */
+    onlyOne?: true;
     /** Its Invariants; left out while there are none. */
     rules?: BusinessRule[];
     /** One per Command that uses no dictated one. */
@@ -170,7 +175,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
     const commands = model.elements.filter((e) => e.kind === "command" && e.handledBy === id);
     const aggregate = aggregateId(id);
     const operationId = (command: Element) => `${aggregate}/${command.id}`;
-    const { fields, keepsNoData } = aggregateDetails(model, id) ?? {};
+    const { fields, keepsNoData, onlyOne } = aggregateDetails(model, id) ?? {};
 
     const commandOperation = (command: Element): ServiceOperation => {
         const used = operationsUsedBy(model, command.id).map((o) => o.id);
@@ -182,6 +187,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
             dictated: dictatedOn(model, { of: command.id }),
             ...(!keepsNoData && { calls: used.length > 0 ? used : [operationId(command)] }),
             publishes: resultsOf(model, command),
+            origins: originsOf(model, command),
         };
     };
 
@@ -210,6 +216,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
                     from: component,
                     name,
                     ...(fields && { fields }),
+                    ...(onlyOne && { onlyOne }),
                     ...invariantsOf(model, id),
                     operations: commands
                         .filter((command) => operationsUsedBy(model, command.id).length === 0)
@@ -218,9 +225,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
                             from: command,
                             name: command.label,
                             dictated: dictatedOn(model, { of: command.id }),
-                            ...(command.fields && {
-                                inputs: command.fields.map((field) => ({ field, from: command })),
-                            }),
+                            inputs: originsOf(model, command)?.inputs,
                             handsOver: resultsOf(model, command),
                         })),
                     ownOperations: operationsOf(model, id).map((o) => ownAggregateOperation(model, o)),
@@ -376,19 +381,6 @@ const dictatedIn = (model: Model, owner: Element) => {
 /** The Domain Events that result from the Command. */
 const resultsOf = (model: Model, command: Element) =>
     model.elements.filter((e) => e.kind === "domain_event" && e.resultsFrom === command.id);
-
-/**
- * The Component whose module has the Read Model: the first in the Model with a Domain Event that
- * updates it, so that a Read Model of several Components is in one module only.
- */
-function componentShowing(model: Model, readModel: Element): Element | undefined {
-    const producers = new Set(
-        model.elements
-            .filter((e) => e.kind === "domain_event" && isLinked(model, e, readModel))
-            .map((event) => model.elements.find((c) => c.id === event.resultsFrom)?.handledBy),
-    );
-    return model.elements.find((e) => e.kind === "component" && producers.has(e.id));
-}
 
 const isLinked = (model: Model, from: Element, to: Element) =>
     model.links.some((l) => l.from === from.id && l.to === to.id);

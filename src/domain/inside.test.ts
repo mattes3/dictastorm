@@ -66,9 +66,11 @@ package "Shopping Cart" as module {
   class "Shopping Cart Service" as service <<Application Service>> #FFF6CC;line.dashed {
   --
   <b>Add Pizza</b>
+  <color:#777777>creates Shopping Cart, returns ID</color>
   <color:#777777>steps not described</color>
   --
   <b>Empty Cart</b>
+  <color:#777777>creates Shopping Cart, returns ID</color>
   <color:#777777>steps not described</color>
   }
   class "Shopping Cart" as aggregate <<Aggregate>> #FFE066;line.dashed {

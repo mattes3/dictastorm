@@ -4,7 +4,7 @@
 // same Model gives a byte-identical file.
 
 import type { BusinessRule, Dictated } from "./business-rules";
-import { withHeld } from "./ddd";
+import { aggregateId, withHeld } from "./ddd";
 import { type Field, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import { type GapReason, gapsInFields, gapsOf } from "./gaps";
@@ -20,6 +20,7 @@ import {
     type OwnOperation,
     type ServiceOperation,
 } from "./modules";
+import type { Creation } from "./origins";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
 const SCHEMA_VERSION = 1;
@@ -42,6 +43,8 @@ const ABOUT = [
     "Something without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its module. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.",
     "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.",
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, the Rejection is only logged.",
+    "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, or 'creates if missing'. An operation that creates one gives it a new ID made by the application, unless an input has that ID. 'result' is the ID of the aggregate, for a caller that can't know it before. If it creates an Entity and no input has its ID, the application makes that ID too. If an operation changes an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is exactly one such aggregate, so it needs no ID outside.",
+    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. If something it reads doesn't exist, that is 'not found', and nothing is stored. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. 'origins' lists what these names don't tell. The gap 'origin unknown' means that nobody has said where a field comes from.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
     "An aggregate never gets a Command, only its fields.",
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
@@ -111,6 +114,25 @@ interface Computed {
     name: string;
 }
 
+const ON_AGGREGATE = {
+    creates: "creates",
+    changes: "changes",
+    creates_if_missing: "creates if missing",
+} as const satisfies Record<Creation, string>;
+
+/** Where an operation takes a field from. */
+interface BlueprintOrigin {
+    /** The name of the field. */
+    field: string;
+    /** The aggregate or the Domain Event that has the field. */
+    of: string;
+    /** A Read Model, the Command, or the aggregate. Left out, with a mark, while nobody has said it. */
+    from?: string;
+    /** The name of the field there. Left out for the source as a whole; the aggregate then works the value out. */
+    fromField?: string;
+    marks?: Mark[];
+}
+
 /** A Business Rule, as the sentence that Modelers dictated. */
 interface BlueprintRule {
     rule: string;
@@ -172,6 +194,14 @@ interface BlueprintModule extends Computed {
                 | (Computed &
                       OperationDetails & {
                           input: string;
+                          /** For a Command, unless its fields are unknown or its Component keeps no data. */
+                          onAggregate?: (typeof ON_AGGREGATE)[Creation];
+                          /** For a Command: the IDs of the Read Models it takes data from. Left out while that is unknown. */
+                          reads?: string[];
+                          /** The ID of the aggregate it may have created. */
+                          result?: BlueprintField;
+                          /** What Modelers said and the names don't tell; left out while there is none. */
+                          origins?: BlueprintOrigin[];
                           calls?: string[];
                           publishes?: string[];
                           issues?: string[];
@@ -186,6 +216,7 @@ interface BlueprintModule extends Computed {
     undecidedServices?: BlueprintService[];
     domain: {
         aggregate?: Computed & {
+            onlyOne?: true;
             /** Left out, with a mark, while nobody has described them. */
             fields?: BlueprintField[];
             /** Its Invariants; left out while nobody has dictated any. */
@@ -195,7 +226,7 @@ interface BlueprintModule extends Computed {
                 | (Computed &
                       OperationDetails & {
                           /** Left out while the Command has the Gap "no fields described". */
-                          inputs?: { field: string; from: string }[];
+                          inputs?: Omit<BlueprintOrigin, "of">[];
                           handsOver: string[];
                           marks?: Mark[];
                       })
@@ -297,7 +328,7 @@ function dataIn(modelId: string, model: Model) {
             ...marks(owner),
         };
     };
-    return { data, called };
+    return { data, called, fieldIn };
 }
 
 const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRule => ({
@@ -391,7 +422,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
 
 function ddd(modelId: string, model: Model): DddSection {
     const idOf = idIn(modelId);
-    const { data, called } = dataIn(modelId, model);
+    const { data, called, fieldIn } = dataIn(modelId, model);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({
@@ -428,10 +459,47 @@ function ddd(modelId: string, model: Model): DddSection {
         return { id, name, creates: idOf(creates), ...described };
     };
 
+    /** A source: an original in another Model by its own ID, so that every module that reads it names the same one. */
+    const sourceId = ({ id, kind, original }: Element) => {
+        if (original && !original.removed) return idIn(`m${original.model}`)(original.element);
+        return idOf(kind === "component" ? aggregateId(id) : id);
+    };
+    const originUnknown: { marks: Mark[] } = { marks: [{ mark: "gap", reason: "origin unknown" }] };
+
+    /**
+     * What the operation creates and where its data comes from. What the inputs of the computed operation of the
+     * aggregate say, isn't repeated here.
+     */
+    const origins = ({ input, origins: known, calls }: ServiceOperation, isComputed: (id: string) => boolean) => {
+        if (!known) return {};
+        const { creation, reads, result, dictated, inputs, unknown } = known;
+        const hasInputs = inputs !== undefined && !!calls?.some(isComputed);
+        const aggregate = idOf(aggregateId(input.handledBy!));
+        const listed: BlueprintOrigin[] = [
+            ...dictated
+                .filter(({ from }) => !hasInputs || from.kind !== "read_model")
+                .map(({ field, event, from, fromField }) => ({
+                    field: field.name,
+                    of: event ? idOf(event.id) : aggregate,
+                    from: sourceId(from),
+                    ...(fromField && { fromField: fromField.name }),
+                })),
+            ...(hasInputs ? [] : unknown.map(({ name }) => ({ field: name, of: aggregate, ...originUnknown }))),
+        ];
+        return {
+            ...(creation && { onAggregate: ON_AGGREGATE[creation] }),
+            // Without the fields of the Command, nobody knows yet whether it reads nothing.
+            ...((inputs || reads.length > 0) && { reads: reads.map(sourceId) }),
+            ...(result && { result: fieldIn({ id: result.id })(result) }),
+            ...(listed.length > 0 && { origins: listed }),
+        };
+    };
+
     /** `computedOnes`: the IDs of the operations of the aggregate that were computed, each from a Command. */
     const serviceOperation = (computedOnes: ReadonlySet<string>) => (o: ServiceOperation) => ({
         ...computed(o),
         input: idOf(o.input.id),
+        ...origins(o, (id) => computedOnes.has(id)),
         ...(o.calls && { calls: o.calls.map(idOf) }),
         ...(o.publishes && { publishes: idsOf(o.publishes) }),
         ...(o.issues && { issues: idsOf(o.issues) }),
@@ -440,7 +508,13 @@ function ddd(modelId: string, model: Model): DddSection {
     });
     const aggregateOperation = (o: AggregateOperation) => ({
         ...computed(o),
-        ...(o.inputs && { inputs: o.inputs.map(({ field, from }) => ({ field: field.name, from: idOf(from.id) })) }),
+        ...(o.inputs && {
+            inputs: o.inputs.map(({ field, from, fromField }) => ({
+                field: field.name,
+                ...(from ? { from: sourceId(from) } : originUnknown),
+                ...(fromField && { fromField: fromField.name }),
+            })),
+        }),
         handsOver: idsOf(o.handsOver),
         ...details(o.dictated),
     });
@@ -454,6 +528,7 @@ function ddd(modelId: string, model: Model): DddSection {
         ...(aggregate && {
             aggregate: {
                 ...computed(aggregate),
+                ...(aggregate.onlyOne && { onlyOne: true as const }),
                 ...data(aggregate),
                 operations: [
                     ...aggregate.operations.map(aggregateOperation),

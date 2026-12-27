@@ -45,6 +45,7 @@ import {
     removeDddElementsOf,
     removeOperation,
     setKeepsData,
+    setOnlyOne,
     shownFields,
     splitDescription,
     tidied,
@@ -64,6 +65,15 @@ import {
     type OperationDescription,
     withoutTiesOfMoved,
 } from "./operations";
+import {
+    type Creation,
+    createEachTimeNow,
+    type InvalidOrigin,
+    type OriginDescription,
+    setCreation,
+    setFieldOrigin,
+    settleOrigins,
+} from "./origins";
 import {
     idReferenceProblem,
     modelName,
@@ -180,6 +190,12 @@ export type Change =
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
+    /** There is exactly one aggregate of this Component. */
+    | { op: "set_only_one"; id: string; onlyOne: boolean }
+    /** What the operation of the Command creates; null: what is computed from its fields. */
+    | { op: "set_creation"; command: string; creation: Creation | null }
+    /** Where the operation of the Command takes a field of the aggregate or of its Domain Event from. */
+    | ({ op: "set_field_origin" } & OriginDescription)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
     | ({ op: "add_operation"; id: string; of: string; finder?: boolean } & OperationDescription)
     | ({ op: "change_operation"; id: string } & OperationDescription)
@@ -217,7 +233,9 @@ export type Note =
     /** An Element, aggregate or Entity was removed that these other Models refer to. */
     | { kind: "stillReferredTo"; element: string; models: string[] }
     /** A Value Object or Entity was removed, so the fields that held it are undecided again. */
-    | { kind: "undecidedAgain"; element: string; fields: FieldPlace[] };
+    | { kind: "undecidedAgain"; element: string; fields: FieldPlace[] }
+    /** The operation of the Command makes a new aggregate each time, and did not before. */
+    | { kind: "createsEachTime"; command: string; aggregate: string };
 
 const FIELD_CHANGES: ReadonlyArray<Change["op"]> = [
     "add_field",
@@ -343,14 +361,25 @@ export function applyWithNotes(
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
     m.ddd = withoutTiesOfMoved(model, m);
+    const origins = settleOrigins(model, m, (e) =>
+        e.reference ? originalFields(e, applying.others) : shownFields(m, e),
+    );
+    m.ddd = origins.layer;
     tidyDddLayer(m);
-    checkDddLayer(m, settleIdReferences(model, m, applying));
+    checkDddLayer(m, [...origins.problems, ...settleIdReferences(model, m, applying)]);
     return {
         model: m,
         notes: [
             ...applying.notes,
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
+            ...createEachTimeNow(model, m).map(
+                ({ command, component }): Note => ({
+                    kind: "createsEachTime",
+                    command: command.label,
+                    aggregate: component.label,
+                }),
+            ),
         ],
         nothingDone: changes.length > 0 && changes.every((c) => applying.skipped.has(c)),
     };
@@ -562,6 +591,16 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_keeps_data":
             m.ddd = checked(setKeepsData(m, change.id, change.keepsData));
+            return;
+        case "set_only_one":
+            m.ddd = checked(setOnlyOne(m, change.id, change.onlyOne));
+            tidyDddLayer(m);
+            return;
+        case "set_creation":
+            m.ddd = checked(setCreation(m, change));
+            return;
+        case "set_field_origin":
+            m.ddd = checked(setFieldOrigin(m, change));
             return;
         case "add_operation":
             checked(checkNewId(m, change.id));
@@ -1189,7 +1228,9 @@ function findFieldOwner(m: Model, fieldId: string): { owner: FieldOwner; fields:
 }
 
 /** The value, or a ValidationError with the reason why the change is refused. */
-function checked<T>(result: Result<T, InvalidField | InvalidDddElement | InvalidOperation | InvalidRule>): T {
+function checked<T>(
+    result: Result<T, InvalidField | InvalidDddElement | InvalidOperation | InvalidRule | InvalidOrigin>,
+): T {
     if (result.isErr()) throw new ValidationError(result.error.reason);
     return result.value;
 }

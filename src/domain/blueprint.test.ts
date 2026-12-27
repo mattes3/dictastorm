@@ -215,6 +215,8 @@ describe("the Blueprint of a Model", () => {
                                                 from: "m7/c1",
                                                 name: "Place Order",
                                                 input: "m7/c1",
+                                                onAggregate: "changes",
+                                                reads: [],
                                                 calls: ["m7/k1/aggregate/c1"],
                                                 publishes: ["m7/e1"],
                                                 marks: [{ mark: "steps not described" }],
@@ -236,7 +238,6 @@ describe("the Blueprint of a Model", () => {
                                             from: "m7/c1",
                                             name: "Place Order",
                                             inputs: [
-                                                { field: "order ID", from: "m7/c1" },
                                                 { field: "size", from: "m7/c1" },
                                                 { field: "extras", from: "m7/c1" },
                                             ],
