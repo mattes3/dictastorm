@@ -507,6 +507,23 @@ describe("generator", () => {
             expect(generatePuml(command("Pay", "en", noData), [])).toBe(without);
         });
 
+        test("is on Domain Events and Read Models too, and counts what is inside a group instead of the group", () => {
+            const model = command(
+                "Pay",
+                "en",
+                { op: "add_element", id: "e", kind: "domain_event", label: "Paid" },
+                { op: "add_field", id: "sum", of: "e", name: "sum", type: "amount_of_money" },
+                { op: "add_element", id: "r", kind: "read_model", label: "Shopping Cart" },
+                { op: "add_field", id: "l", of: "r", name: "lines", type: "group", list: true },
+                { op: "add_field", id: "n", of: "r", parent: "l", name: "pizza name", type: "text" },
+                { op: "add_field", id: "x", of: "r", parent: "l", name: "extras" },
+            );
+            const counts = (stereotype: string) =>
+                shownLabels(generatePuml(model, []), stereotype)[0]!.match(/<size:10>[^<]*/g);
+            expect(counts("event")).toEqual(["<size:10>1 field"]);
+            expect(counts("readmodel")).toEqual(["<size:10>2 fields,", "<size:10>1 undecided"]);
+        });
+
         test("makes a sticky taller whose label fills it", () => {
             const label = "Send the Booking Confirmation and the Invoice to the Customer by Mail";
             const plain = shown(command(label, "en"));

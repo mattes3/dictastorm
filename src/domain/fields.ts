@@ -14,6 +14,7 @@ export const FIELD_TYPES = [
     "amount_of_money",
     "choice",
     "id",
+    "group",
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -27,8 +28,12 @@ export interface Field {
     allowedValues?: string[];
     /** ID only: what it identifies, in words, e.g. "Pizza". */
     identifies?: string;
+    /** Left out for a single value. */
+    list?: true;
     /** Left out for a required field. */
     optional?: true;
+    /** Group only: the fields inside it, at least one; left out while nobody has described them. */
+    fields?: Field[];
 }
 
 /** A field as a change describes it. An empty list or text, and null, mean that nothing was said. */
@@ -37,6 +42,7 @@ export interface FieldDescription {
     type?: FieldType | null;
     allowedValues?: string[] | null;
     identifies?: string | null;
+    list?: boolean;
     optional?: boolean;
 }
 
@@ -44,17 +50,84 @@ export type InvalidField = { kind: "invalidField"; reason: string };
 
 const invalid = (reason: string) => Err({ kind: "invalidField" as const, reason });
 
-/** The fields with one more at the end. The caller makes sure that the ID is new in the Model. */
-export function addField(fields: Field[], id: string, description: FieldDescription): Result<Field[], InvalidField> {
-    return described(fields, id, description).map((field) => [...fields, field]);
+/**
+ * The fields with one more at the end, or at the end of the group `parent`. The caller makes sure
+ * that the ID is new in the Model. A new field goes into a group that is already there and never
+ * moves, so no group can contain itself.
+ */
+export function addField(
+    fields: Field[],
+    id: string,
+    description: FieldDescription,
+    parent: string | null = null,
+): Result<Field[], InvalidField> {
+    if (parent === null) return described(fields, id, description).map((field) => [...fields, field]);
+    const group = allFields(fields).find((f) => f.id === parent);
+    if (!group) return invalid(`there is no field with ID "${parent}" to add a field to`);
+    if (group.type !== "group") {
+        return invalid(`the field "${group.name}" is no group, so it has no fields inside; change its type first`);
+    }
+    return addField(group.fields ?? [], id, description).map(
+        (inside) => replaceField(fields, parent, { ...group, fields: inside })!,
+    );
 }
 
-/** The fields with this one described anew: nothing of its old description stays, only its place. */
+/**
+ * The fields with this one described anew, wherever it is: nothing of its old description stays,
+ * only its place and, if it still is a group, the fields inside.
+ */
 export function changeField(fields: Field[], id: string, description: FieldDescription): Result<Field[], InvalidField> {
-    return described(fields, id, description).map((field) => fields.map((f) => (f.id === id ? field : f)));
+    const old = allFields(fields).find((f) => f.id === id);
+    if (!old) return invalid(`there is no field with ID "${id}"`);
+    return described(siblingsOf(fields, id), id, description).map((field) => {
+        const inside = field.type === "group" && old.fields ? { fields: old.fields } : {};
+        return replaceField(fields, id, { ...field, ...inside })!;
+    });
 }
 
-/** The field that the description gives, if it keeps to the rules beside the other `fields`. */
+/**
+ * The fields without this one, wherever it is, and without the fields inside it. Without its last
+ * field, a group or an Element is no longer described: undefined, never an empty list.
+ */
+export const removeField = (fields: Field[], id: string): Field[] | undefined => replaceField(fields, id, null);
+
+/**
+ * The fields `to`, followed by copies of the fields `from` with everything inside them. A field of
+ * `to` stays as it is, and one of the same name isn't copied. `newId` gives the ID of each copy.
+ */
+export function copyFields(from: Field[], to: Field[], newId: (id: string) => string): Field[] {
+    const copy = (field: Field): Field => ({
+        ...field,
+        id: newId(field.id),
+        ...(field.allowedValues && { allowedValues: [...field.allowedValues] }),
+        ...(field.fields && { fields: field.fields.map(copy) }),
+    });
+    return [...to, ...from.filter((f) => !to.some((own) => sameWord(own.name, f.name))).map(copy)];
+}
+
+/** Every field, at any depth: each group, then the fields inside it. */
+export const allFields = (fields: Field[]): Field[] => fields.flatMap((f) => [f, ...allFields(f.fields ?? [])]);
+
+/** The fields beside which this one stands, itself included. */
+function siblingsOf(fields: Field[], id: string): Field[] {
+    if (fields.some((f) => f.id === id)) return fields;
+    const group = allFields(fields).find((f) => f.fields?.some((inside) => inside.id === id));
+    return group?.fields ?? [];
+}
+
+/** The fields with another one in the place of this one, at any depth, or with none there; undefined if none is left. */
+function replaceField(fields: Field[], id: string, by: Field | null): Field[] | undefined {
+    const left = fields.flatMap((field): Field[] => {
+        if (field.id === id) return by ? [by] : [];
+        if (!field.fields) return [field];
+        const { fields: inside, ...group } = field;
+        const kept = replaceField(inside, id, by);
+        return [kept ? { ...group, fields: kept } : group];
+    });
+    return left.length > 0 ? left : undefined;
+}
+
+/** The field that the description gives, if it keeps to the rules beside the other `fields`, which may hold its old self. */
 function described(fields: Field[], id: string, description: FieldDescription): Result<Field, InvalidField> {
     const name = trimmed(description.name);
     const type = description.type ?? null;
@@ -91,15 +164,21 @@ function described(fields: Field[], id: string, description: FieldDescription): 
         type,
         ...(type === "choice" && { allowedValues }),
         ...(type === "id" && { identifies }),
+        ...(description.list && { list: true as const }),
         ...(description.optional && { optional: true as const }),
     });
 }
 
-export const isUndecided = (field: Field): boolean => field.type === null;
+/** Whether nobody has said yet what is in the group. */
+export const isEmptyGroup = (field: Field): boolean => field.type === "group" && !field.fields;
 
-/** How many fields there are, and how many of them are undecided. */
+/** Whether the field's own structure is unknown; a group with fields is decided, whatever they are. */
+export const isUndecided = (field: Field): boolean => field.type === null || isEmptyGroup(field);
+
+/** How many fields there are, and how many of them are undecided. A group doesn't count, only the fields inside it. */
 export function countFields(fields: Field[]): { all: number; undecided: number } {
-    return { all: fields.length, undecided: fields.filter(isUndecided).length };
+    const counted = allFields(fields).filter((f) => !f.fields);
+    return { all: counted.length, undecided: counted.filter(isUndecided).length };
 }
 
 /** Whether both are described the same. No list ("no fields described") differs from an empty one ("carries no data"). */
@@ -114,7 +193,9 @@ function sameField(a: Field, b: Field): boolean {
         a.name === b.name &&
         a.type === b.type &&
         a.identifies === b.identifies &&
+        !!a.list === !!b.list &&
         !!a.optional === !!b.optional &&
+        sameFields(a.fields, b.fields) &&
         JSON.stringify(a.allowedValues) === JSON.stringify(b.allowedValues)
     );
 }

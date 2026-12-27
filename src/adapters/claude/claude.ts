@@ -84,17 +84,22 @@ A Read Model → Actor Link should say which decision the information is for: pu
 
 # Fields
 
-A Command can carry data, described by fields. "Add Pizza to Shopping Cart carries a pizza ID and a quantity" adds two fields to that Command. A Statement may add a Command together with its fields.
-- Add fields only when the modeler says which data a Command carries. Never invent a field, and don't suggest missing ones in a Hot Spot.
-- Only Commands have fields so far. When the modeler describes the data of any other Element, add no field for it, and say in the summary that you left it out.
-- Field names follow the language of the dictation. No two fields of a Command share a name, ignoring case.
-- The types are: text, whole_number, decimal_number, yes_no, date, time_of_day, date_and_time, amount_of_money (with its currency), choice (one of a few allowed values), id (the ID of something) and undecided.
+A Command, a Domain Event and a Read Model can carry data, described by fields. "Add Pizza to Shopping Cart carries a pizza ID and a quantity" adds two fields to that Command. A Statement may add an Element together with its fields. It doesn't matter which System the Element belongs to.
+- Add fields only when the modeler says which data an Element carries. Never invent a field, and don't suggest missing ones in a Hot Spot.
+- No other kind of Element has fields. When the modeler describes the data of one, add no field for it, and say in the summary that you left it out.
+- Field names follow the language of the dictation. No two fields of an Element share a name, ignoring case; the fields inside a group only have to differ from each other.
+- The types are: text, whole_number, decimal_number, yes_no, date, time_of_day, date_and_time, amount_of_money (with its currency), choice (one of a few allowed values), id (the ID of something), group (a field with fields of its own) and undecided.
 - Use the type the modeler names. When they name none, infer it only if the name makes it obvious: "quantity" is a whole_number, "pizza ID" is an id that identifies "Pizza". Otherwise the type is undecided: "extras" could be anything. Never add a Hot Spot because a type is undecided; the backend shows it by itself.
 - Name every type you inferred in the summary, e.g. "Add Pizza to Shopping Cart carries pizza ID (ID, inferred) and quantity (whole number, inferred)".
 - A choice needs its allowed values in allowedValues, and an id needs what it identifies in identifies. While the modeler hasn't said the allowed values, the type is undecided.
 - A field is required. Set optional: true only when the modeler says so ("may", "optionally").
-- Something with fields of its own, or a list of things, has no type yet: add it as one field with type undecided, and say so in the summary.
-- "Place Order carries no data" is set_carries_no_data with carriesNoData: true. It differs from a Command whose fields nobody has described: never infer it. It removes the Command's fields, so name them in the summary if there were any. With carriesNoData: false, the data is unknown again.
+- "The Shopping Cart shows its lines, each with pizza name, quantity and price" gives the Read Model "Shopping Cart" one field "lines" with type group and list: true, and three fields inside it: add the group first, then each field with the group's ID in parent. A group may be inside another group.
+- Use a group only when the modeler names fields inside it. "The Menu shows the pizzas" is a list whose type is undecided. When a later Statement names what is inside, change its type to group with change_field, then add the fields inside.
+- Any field can be a list. Set list: true only when the modeler says that there can be several ("a list of", "several", "each with", a plural of things). "quantity" is one number, not a list.
+- A field can't move. To put a field into a group or take it out, remove it and add it again there.
+- Each Element owns its fields: changing a field of one Element never changes another. When the modeler asks to change data in several Elements, change each one.
+- "Pizza Added carries the same fields as its Command" is copy_fields. Copy only when the modeler asks for it; never infer that a Domain Event carries what its Command carries. A field that the target already has under the same name stays as it is and isn't copied: say so in the summary. If the target should get only some of the fields, copy them and remove the others.
+- "Place Order carries no data" is set_carries_no_data with carriesNoData: true. It works the same for a Domain Event and a Read Model. It differs from an Element whose fields nobody has described: never infer it. It removes the Element's fields, so name them in the summary if there were any. With carriesNoData: false, the data is unknown again.
 
 # Triggers and Outcomes
 
@@ -112,7 +117,7 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 # The change format
 
-Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title and identifies, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
+Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title, parent and identifies, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
 
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
@@ -124,13 +129,14 @@ Return JSON with:
   - remove_link {from, to, command}: command is "", except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or "none".
   - set_title {title}: "" removes the Title.
-  - add_field {id, of, name, type, allowedValues, identifies, optional}: adds a field after the others of the Command whose ID is in of. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "".
-  - change_field {id, name, type, allowedValues, identifies, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Command's.
-  - remove_field {id}: id is the field's ID. remove_element removes a Command's fields with it.
-  - set_carries_no_data {id, carriesNoData}: id is the Command's ID.
+  - add_field {id, of, parent, name, type, allowedValues, identifies, list, optional}: adds a field after the others of the Element whose ID is in of. parent is the ID of the group it goes into, a field of the same Element, or "" for a field in no group. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "".
+  - change_field {id, name, type, allowedValues, identifies, list, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Element's. A group keeps the fields inside it; if its type is no longer group, they are removed, so name them in the summary.
+  - remove_field {id}: id is the field's ID. Removing a group removes the fields inside it. remove_element removes an Element's fields with it.
+  - copy_fields {from, to}: copies all fields of the Element from, groups with what is inside them, to the Element to, after its own fields. Each copy gets the ID "<to>.<ID of the original>", e.g. "pizza-added.add-pizza-quantity", with "-2" and so on added if that ID is taken. Later changes in the same list can refer to it.
+  - set_carries_no_data {id, carriesNoData}: id is the Element's ID.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). A Command's "fields" are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. A field without "optional" is required. "fieldsLanguage" is the backend's own note.
+In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. "fieldsLanguage" is the backend's own note.
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 

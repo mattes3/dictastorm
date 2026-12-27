@@ -652,11 +652,99 @@ describe("fields", () => {
         expect(() => apply(CART, [{ op: "remove_field", id: "x" }])).toThrow(/no field with ID "x"/);
     });
 
-    test("are for Commands only", () => {
-        const m = apply(CART, [{ op: "add_element", id: "e", kind: "domain_event", label: "Pizza Added" }]);
-        const message = /a Domain Event cannot have fields; allowed: Command/;
-        expect(() => apply(m, [{ op: "add_field", id: "x", of: "e", name: "x" }])).toThrow(message);
-        expect(() => apply(m, [{ op: "set_carries_no_data", id: "e", carriesNoData: true }])).toThrow(message);
+    test.each(["domain_event", "read_model"] as const)("belong to a %s as they do to a Command", (kind) => {
+        const m = apply(CART, [
+            { op: "add_element", id: "x", kind, label: "Pizza Added" },
+            { op: "add_field", id: "q2", of: "x", name: "quantity", type: "whole_number" },
+        ]);
+        expect(names(m, "x")).toEqual(["quantity"]);
+        expect(el(apply(m, [{ op: "set_carries_no_data", id: "x", carriesNoData: true }]), "x")!.fields).toEqual([]);
+    });
+
+    test("are for Commands, Domain Events and Read Models only", () => {
+        const m = apply(CART, [{ op: "add_element", id: "a", kind: "actor", label: "Customer" }]);
+        const message = /an? Actor cannot have fields; allowed: Command, Domain Event, Read Model/;
+        expect(() => apply(m, [{ op: "add_field", id: "x", of: "a", name: "x" }])).toThrow(message);
+        expect(() => apply(m, [{ op: "set_carries_no_data", id: "a", carriesNoData: true }])).toThrow(message);
+        expect(() => apply(m, [{ op: "copy_fields", from: "add", to: "a" }])).toThrow(message);
+    });
+
+    test("may be groups, each field inside naming its group", () => {
+        const m = apply(CART, [
+            { op: "add_element", id: "cart", kind: "read_model", label: "Shopping Cart" },
+            { op: "add_field", id: "l", of: "cart", name: "lines", type: "group", list: true },
+            { op: "add_field", id: "ln", of: "cart", parent: "l", name: "pizza name", type: "text" },
+            { op: "add_field", id: "lp", of: "cart", parent: "l", name: "price", type: "text" },
+            { op: "change_field", id: "lp", name: "price", type: "amount_of_money" },
+        ]);
+        expect(el(m, "cart")!.fields).toEqual([
+            {
+                id: "l",
+                name: "lines",
+                type: "group",
+                list: true,
+                fields: [
+                    { id: "ln", name: "pizza name", type: "text" },
+                    { id: "lp", name: "price", type: "amount_of_money" },
+                ],
+            },
+        ]);
+        expect(() => apply(m, [{ op: "add_field", id: "lp", of: "add", name: "price" }])).toThrow(
+            /field with ID "lp" already exists, in "cart"/,
+        );
+        expect(() => apply(m, [{ op: "add_field", id: "x", of: "add", parent: "l", name: "x" }])).toThrow(
+            /no field with ID "l"/,
+        );
+        expect(() => apply(m, [{ op: "add_field", id: "g", of: "cart", parent: "g", name: "g" }])).toThrow(
+            /no field with ID "g"/,
+        );
+        const without = apply(m, [{ op: "remove_field", id: "l" }]);
+        expect(el(without, "cart")!).not.toHaveProperty("fields");
+        expect(() => apply(without, [{ op: "remove_field", id: "ln" }])).toThrow(/no field with ID "ln"/);
+    });
+
+    describe("copied from one Element to another", () => {
+        const COPIED = apply(CART, [
+            { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
+            { op: "copy_fields", from: "add", to: "added" },
+        ]);
+
+        test("are independent of each other", () => {
+            expect(el(COPIED, "added")!.fields).toEqual([
+                { id: "added.p", name: "pizza ID", type: "id", identifies: "Pizza" },
+                { id: "added.q", name: "quantity", type: "whole_number" },
+            ]);
+            const m = apply(COPIED, [
+                { op: "change_field", id: "q", name: "amount", type: "text" },
+                { op: "remove_field", id: "p" },
+            ]);
+            expect(names(m)).toEqual(["amount"]);
+            expect(el(m, "added")!.fields).toEqual(el(COPIED, "added")!.fields);
+        });
+
+        test("get IDs that no other field has", () => {
+            const m = apply(COPIED, [
+                { op: "change_field", id: "added.q", name: "number of pizzas", type: "whole_number" },
+                { op: "copy_fields", from: "add", to: "added" },
+            ]);
+            expect(el(m, "added")!.fields!.map((f) => f.id)).toEqual(["added.p", "added.q", "added.q-2"]);
+            const both = apply(m, [
+                { op: "change_field", id: "added.q-2", name: "amount", type: "whole_number" },
+                { op: "change_field", id: "added.p", name: "pizza", type: "text" },
+                { op: "add_field", id: "p-2", of: "add", name: "special wishes", type: "text" },
+                { op: "copy_fields", from: "add", to: "added" },
+            ]);
+            const ids = el(both, "added")!.fields!.map((f) => f.id);
+            expect(ids).toHaveLength(6);
+            expect(new Set(ids).size).toBe(6);
+        });
+
+        test("have to be there", () => {
+            const copy: Change = { op: "copy_fields", from: "order", to: "add" };
+            expect(() => apply(CART, [copy])).toThrow(/"order" has no fields to copy/);
+            const noData: Change = { op: "set_carries_no_data", id: "order", carriesNoData: true };
+            expect(() => apply(CART, [noData, copy])).toThrow(/"order" has no fields to copy/);
+        });
     });
 
     test("are gone with their Command", () => {
@@ -688,6 +776,7 @@ describe("fields", () => {
         const renamed = apply(CART, [{ op: "rename_element", id: "order", label: "Bestellen" }], "de");
         expect(renamed.fieldsLanguage).toBe("en");
         expect(apply(renamed, [{ op: "remove_field", id: "q" }], "de").fieldsLanguage).toBe("de");
+        expect(apply(renamed, [{ op: "copy_fields", from: "add", to: "order" }], "de").fieldsLanguage).toBe("de");
         expect(apply(emptyModel(), [])).not.toHaveProperty("fieldsLanguage");
     });
 });

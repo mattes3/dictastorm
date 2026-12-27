@@ -36,6 +36,26 @@ describe("the Gaps of a Model", () => {
         ]);
     });
 
+    test("are the Domain Events and Read Models without described fields, and what is undecided inside a group", () => {
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
+            { op: "add_element", id: "month", kind: "domain_event", label: "End of Month Reached" },
+            { op: "set_carries_no_data", id: "month", carriesNoData: true },
+            { op: "add_element", id: "menu", kind: "read_model", label: "Menu" },
+            { op: "add_element", id: "cart", kind: "read_model", label: "Shopping Cart" },
+            { op: "add_field", id: "l", of: "cart", name: "lines", type: "group", list: true },
+            { op: "add_field", id: "n", of: "cart", parent: "l", name: "pizza name", type: "text" },
+            { op: "add_field", id: "x", of: "cart", parent: "l", name: "extras" },
+            { op: "add_field", id: "a", of: "cart", name: "address", type: "group" },
+        ]);
+        expect(gapsOf(model)).toEqual([
+            { element: "added", reason: "no fields described" },
+            { element: "menu", reason: "no fields described" },
+            { element: "cart", field: "x", reason: "type undecided" },
+            { element: "cart", field: "a", reason: "no fields described" },
+        ]);
+    });
+
     test("are no Commands that go to a Component or to another System and carry no data", () => {
         const model = applyChanges(emptyModel(), [
             { op: "add_element", id: "shop", kind: "system", label: "Pizza Shop", systemUnderDesign: true },

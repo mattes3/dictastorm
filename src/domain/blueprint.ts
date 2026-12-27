@@ -21,7 +21,7 @@ const ABOUT = [
     "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
-    "'fields' is the data that a Command carries. A field is required unless it says 'optional'.",
+    "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
 ].join("\n");
@@ -40,17 +40,20 @@ interface Named {
 
 export interface BlueprintField {
     name: string;
-    /** Left out, with a mark, while it is undecided. */
+    /** Left out for a group, and, with a mark, while it is undecided. */
     type?: string;
     /** The allowed values of a choice. */
     values?: string[];
     identifies?: string;
+    list?: true;
     optional?: true;
+    /** The fields inside a group; left out, with a mark, while nobody has described them. */
+    fields?: BlueprintField[];
     marks?: Mark[];
 }
 
-/** The field types as the Blueprint names them. */
-const TYPE_NAMES: Record<FieldType, string> = {
+/** The field types as the Blueprint names them. A group has none: it has fields instead. */
+const TYPE_NAMES: Record<Exclude<FieldType, "group">, string> = {
     text: "text",
     whole_number: "whole number",
     decimal_number: "decimal number",
@@ -71,9 +74,20 @@ interface Handler extends Named {
 export interface EventStormingSection {
     actors: (Named & { issues: string[]; sees: string[] })[];
     commands: (Named & { issuedBy: string[]; handledBy: string; fields?: BlueprintField[]; marks?: Mark[] })[];
-    domainEvents: (Named & { resultsFrom?: string; updates: string[]; triggers: string[] })[];
+    domainEvents: (Named & {
+        resultsFrom?: string;
+        updates: string[];
+        triggers: string[];
+        fields?: BlueprintField[];
+        marks?: Mark[];
+    })[];
     policies: (Named & { triggeredBy: string[]; issues: string[] })[];
-    readModels: (Named & { builtFrom: string[]; seenBy: { actor: string; toIssue?: string }[] })[];
+    readModels: (Named & {
+        builtFrom: string[];
+        seenBy: { actor: string; toIssue?: string }[];
+        fields?: BlueprintField[];
+        marks?: Mark[];
+    })[];
     components: Handler[];
     systems: (Handler & { systemUnderDesign?: true })[];
     hotSpots: { id: string; text: string; attachedTo?: string }[];
@@ -141,18 +155,21 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
 
     /** The data an Element carries: an empty list for none, and no list while nobody has described it. */
     const fields = (e: Element): { fields?: BlueprintField[] } =>
-        e.fields
-            ? {
-                  fields: e.fields.map((f) => ({
-                      name: f.name,
-                      ...(f.type && { type: TYPE_NAMES[f.type] }),
-                      ...(f.allowedValues && { values: f.allowedValues }),
-                      ...(f.identifies && { identifies: f.identifies }),
-                      ...(f.optional && { optional: true as const }),
-                      ...marks(e, f),
-                  })),
-              }
-            : {};
+        e.fields ? { fields: e.fields.map(fieldIn(e)) } : {};
+
+    /** A field of the Element, with the fields inside it if it is a group. */
+    const fieldIn =
+        (e: Element) =>
+        (f: Field): BlueprintField => ({
+            name: f.name,
+            ...(f.type && f.type !== "group" && { type: TYPE_NAMES[f.type] }),
+            ...(f.allowedValues && { values: f.allowedValues }),
+            ...(f.identifies && { identifies: f.identifies }),
+            ...(f.list && { list: true as const }),
+            ...(f.optional && { optional: true as const }),
+            ...(f.fields && { fields: f.fields.map(fieldIn(e)) }),
+            ...marks(e, f),
+        });
 
     /** The Actors who see the Read Model, once for each Command they issue based on it. */
     const seenBy = (readModel: Element) =>
@@ -184,6 +201,8 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             ...(e.resultsFrom && { resultsFrom: idOf(e.resultsFrom) }),
             updates: to(e, "read_model"),
             triggers: to(e, "policy"),
+            ...fields(e),
+            ...marks(e),
         })),
         policies: ofKind("policy").map((e) => ({
             ...named(e),
@@ -194,6 +213,8 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             ...named(e),
             builtFrom: from(e, "domain_event"),
             seenBy: seenBy(e),
+            ...fields(e),
+            ...marks(e),
         })),
         components: ofKind("component").map((e) => ({ ...named(e), ...handled(e) })),
         systems: ofKind("system").map((e) => ({

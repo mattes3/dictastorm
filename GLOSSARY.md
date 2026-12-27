@@ -85,7 +85,7 @@ The tab that shows each Component once, with the Commands it handles on the left
 _Avoid_: Design view, component view, aggregate view
 
 **Field**:
-One piece of data that a Command carries, such as "quantity". It has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
+One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". It has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
 ### Element kinds
