@@ -213,6 +213,13 @@ export function fakeDatabase() {
                     : { version, ...drawn, error: null },
             );
         },
+        async keepOnly(ref, diagrams, version) {
+            const kept = new Set(diagrams.map((diagram) => drawingKey(ref, diagram)));
+            for (const [stored, drawing] of [...d.drawings]) {
+                const gone = stored.startsWith(`${key(ref)}/`) && !kept.has(stored) && drawing.version <= version;
+                if (gone) d.drawings.delete(stored);
+            }
+        },
     });
 
     const apiKeysOf = (d: Data): ApiKeyRepository => {

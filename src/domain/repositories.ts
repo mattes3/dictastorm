@@ -178,4 +178,9 @@ export interface DrawingRepository {
      * version is stored already. A failure keeps the last good SVG and its hash.
      */
     save(ref: ModelRef, diagram: Diagram, version: number, drawn: Drawn): Promise<void>;
+    /**
+     * Deletes the drawings of all other diagrams than these, which are those the Model has at
+     * `version`. A drawing of a newer version stays: its diagram came later.
+     */
+    keepOnly(ref: ModelRef, diagrams: Diagram[], version: number): Promise<void>;
 }

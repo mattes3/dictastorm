@@ -3,6 +3,7 @@ import { AsyncResult, Err, None, Ok, type Result } from "ts-results-es";
 import { applyChanges, type Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../domain/state";
+import { insideDiagram } from "../domain/views";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
 import type { ChangeProposer, DiagramRenderer, Proposal, ProposeError, RenderError } from "./ports";
@@ -623,6 +624,47 @@ describe("drawing a Model", () => {
         await models.drawModel(REF, { lastAttempt: false });
 
         expect((await drawingOf(models, "time")).unwrap().error).toBeNull();
+    });
+
+    describe("with a Component that a Modeler can step inside", () => {
+        const inside = async (models: Awaited<ReturnType<typeof setUp>>["models"]) =>
+            (await models.drawing(REF, insideDiagram("cart"))).unwrap();
+
+        test("draws its inside too", async () => {
+            const { db, models } = await drawable();
+            await models.drawModel(REF, { lastAttempt: false });
+            expect((await inside(models)).unwrap()).toMatchObject({ version: db.model(REF)!.version, error: null });
+        });
+
+        test("deletes the drawing of its inside when it is removed", async () => {
+            const { db, models } = await drawable();
+            await models.drawModel(REF, { lastAttempt: false });
+            const remove: Change = { op: "remove_element", id: "cart" };
+            db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [remove]) }));
+            await models.drawModel(REF, { lastAttempt: false });
+            expect(await inside(models)).toEqual(None);
+            expect((await drawingOf(models, "time")).isSome()).toBe(true);
+        });
+
+        test("completes the Statement although PlantUML can't draw its inside, and draws the Views", async () => {
+            const broken: DiagramRenderer = {
+                render: (puml) =>
+                    puml.includes("package")
+                        ? Err({ kind: "renderFailed" as const, message: "PlantUML server: HTTP 400" }).toAsyncResult()
+                        : Ok("<svg/>").toAsyncResult(),
+            };
+            const { proposer } = fakeChangeProposer([proposal("Added Cart", component)]);
+            const { db, models } = await setUp({ proposer, renderer: broken });
+            await models.dictate(REF, "the cart is a component", "Ann");
+            await models.processModel(REF);
+            await models.drawModel(REF, { lastAttempt: true });
+
+            expect(state(db).statements[0]).toMatchObject({ status: "done" });
+            expect((await inside(models)).unwrap().error).toBe("PlantUML server: HTTP 400");
+            for (const view of ["time", "responsibility"] as const) {
+                expect((await drawingOf(models, view)).unwrap()).toMatchObject({ svg: "<svg/>", error: null });
+            }
+        });
     });
 
     test("of an unknown Model is not found", async () => {

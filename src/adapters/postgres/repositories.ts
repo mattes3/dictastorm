@@ -3,6 +3,7 @@
 
 import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import { KINDS_WITH_INSIDE } from "../../domain/inside";
 import type { Model } from "../../domain/model";
 import type {
     ApiKeyRepository,
@@ -27,7 +28,7 @@ import {
     type WallNameTaken,
 } from "../../domain/room";
 import type { State, Statement } from "../../domain/state";
-import { VIEWS, type View } from "../../domain/views";
+import { insideDiagram, VIEWS, type View } from "../../domain/views";
 
 interface ModelRow {
     room: string;
@@ -423,6 +424,13 @@ export function drawingRepository(sql: SQL): DrawingRepository {
                     error = excluded.error
                 WHERE drawings.version <= excluded.version`;
         },
+
+        async keepOnly(ref, diagrams, version) {
+            await sql`
+                DELETE FROM drawings
+                WHERE room = ${ref.room} AND model = ${ref.model} AND version <= ${version}
+                    AND diagram NOT IN ${sql(diagrams)}`;
+        },
     };
 }
 
@@ -437,8 +445,9 @@ export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
 }
 
 /**
- * The Models with a View no drawing was stored for yet. A Model that existed before drawings did,
- * or whose "draw Model" job got lost, would show "Drawing…" until its next change.
+ * The Models with a diagram no drawing was stored for yet: a View, or the inside of an Element. A
+ * Model that existed before such drawings did, or whose "draw Model" job got lost, would show
+ * "Drawing…" until its next change.
  */
 export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
     const rows: { room: string; model: number }[] = await sql`
@@ -446,6 +455,13 @@ export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
         WHERE (
             SELECT count(*) FROM drawings d
             WHERE d.room = m.room AND d.model = m.number AND d.diagram IN ${sql(VIEWS)}
-        ) < ${VIEWS.length}`;
+        ) < ${VIEWS.length}
+        OR EXISTS (
+            SELECT 1 FROM jsonb_array_elements(m.model->'elements') e
+            WHERE e->>'kind' IN ${sql(KINDS_WITH_INSIDE)} AND NOT EXISTS (
+                SELECT 1 FROM drawings d
+                WHERE d.room = m.room AND d.model = m.number AND d.diagram = ${insideDiagram("")} || (e->>'id')
+            )
+        )`;
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }
