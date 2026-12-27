@@ -13,20 +13,11 @@
 
 import { answerSchema, CHANGE_VARIANTS, oneOf, str, variant } from "./change-schema";
 
-/** What an operation creates and reads (#95), lookups, and where Domain Events come from (#96). */
+/** What is read beyond the origins of fields, lookups, and where Domain Events come from (#96). */
 const ORIGINS = [
-    variant("set_creation", {
-        command: str,
-        creates: oneOf("computed", "new", "existing", "new_if_missing", "only_one"),
-    }),
     // A Read Model that an operation or a Projection uses, whatever for.
     variant("add_read", { of: str, on: str, readModel: str }),
     variant("remove_read", { of: str, on: str, readModel: str }),
-    // Where one input of an operation comes from: "Place Order takes the lines from the Shopping Cart."
-    // `field`: the input's name. For a Command with a Domain Event in `on`, a field of that Domain Event.
-    // `from`: a Read Model, the Command, or the Component, for its aggregate; "" makes it undecided again.
-    // `fromField`: the field there, whose name may differ.
-    variant("set_field_origin", { of: str, on: str, field: str, from: str, fromField: str }),
     variant("set_lookup", { readModel: str, lookup: oneOf("by_inputs", "only_one", "undecided") }),
     variant("set_origin", { domainEvent: str, when: str, origin: oneOf("point_in_time", "outside", "undecided") }),
 ];
