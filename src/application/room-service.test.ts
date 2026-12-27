@@ -346,10 +346,9 @@ describe("the Models on a Wall", () => {
         await models.drawModel(ref, { lastAttempt: false });
 
         const [modelOnWall] = (await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap();
-        const version = db.model(ref)!.version;
         expect(modelOnWall?.statementCount).toBe(1);
-        expect(modelOnWall?.drawings.time.unwrap()).toEqual({ version, hasSvg: true, error: null });
-        expect(modelOnWall?.drawings.responsibility.unwrap()).toEqual({ version, hasSvg: false, error: null });
+        expect(modelOnWall?.drawings.time.unwrap()).toEqual({ hash: expect.any(String), error: null });
+        expect(modelOnWall?.drawings.responsibility.unwrap()).toEqual({ hash: null, error: null });
     });
 
     test("are none on a new Room's Wall", async () => {

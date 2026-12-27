@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { AsyncResult, Err, None, Ok, type Result } from "ts-results-es";
 import { applyChanges, type Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
-import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
+import { complete, emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
 import type { ChangeProposer, DiagramRenderer, Proposal, ProposeError, RenderError } from "./ports";
@@ -488,8 +488,13 @@ describe("drawing a Model", () => {
         await models.drawModel(REF, { lastAttempt: false });
 
         expect(control.calls).toBe(0);
-        expect((await drawingOf(models, "time")).unwrap()).toEqual({ version: 1, svg: null, error: null });
-        expect((await drawingOf(models, "responsibility")).unwrap()).toEqual({ version: 1, svg: null, error: null });
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ version: 1, hash: null, svg: null, error: null });
+        expect((await drawingOf(models, "responsibility")).unwrap()).toEqual({
+            version: 1,
+            hash: null,
+            svg: null,
+            error: null,
+        });
     });
 
     test("never replaces a drawing with one of an older version of the Model", async () => {
@@ -521,16 +526,90 @@ describe("drawing a Model", () => {
     test("on the last attempt stores why it failed, with the version, and keeps the last good SVG", async () => {
         const { db, models, control } = await drawable();
         await models.drawModel(REF, { lastAttempt: false });
-        const good = (await drawingOf(models, "time")).unwrap().svg;
+        const good = (await drawingOf(models, "time")).unwrap();
         db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
         control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
 
         expect((await models.drawModel(REF, { lastAttempt: true })).isOk()).toBe(true);
 
         expect((await drawingOf(models, "time")).unwrap()).toEqual({
+            ...good,
             version: db.model(REF)!.version,
-            svg: good,
             error: "PlantUML server: timeout",
+        });
+    });
+
+    /** A Statement that is processed and changes nothing in the Model, as another process would write it. */
+    const processNothing = (db: ReturnType<typeof fakeDatabase>) =>
+        db.writeBehindTheBack(REF, (s) => {
+            const queued = submit(s, { id: "nothing", text: "that's it for now", modeler: "Ann" });
+            return complete(startProcessing(queued, "nothing"), "nothing", s.model, "no change");
+        });
+
+    test("asks PlantUML for nothing after a Statement that changes nothing drawn, and stores the new version", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const before = (await drawingOf(models, "time")).unwrap();
+        control.calls = 0;
+
+        processNothing(db);
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(0);
+        const version = db.model(REF)!.version;
+        expect(version).toBeGreaterThan(before.version);
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ ...before, version });
+        expect((await drawingOf(models, "responsibility")).unwrap().version).toBe(version);
+    });
+
+    test("asks PlantUML only for the View that changed", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const time = (await drawingOf(models, "time")).unwrap();
+        const responsibility = (await drawingOf(models, "responsibility")).unwrap();
+        control.calls = 0;
+
+        // The Responsibility-based View leaves out a Domain Event that no Command leads to.
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(1);
+        expect((await drawingOf(models, "time")).unwrap().hash).not.toBe(time.hash);
+        expect((await drawingOf(models, "responsibility")).unwrap().hash).toBe(responsibility.hash);
+    });
+
+    test("tries a failed drawing again after the next change, also when it is of the same content", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const good = (await drawingOf(models, "time")).unwrap();
+        const drawnModel = db.model(REF)!.state.model;
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
+        control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
+        await models.drawModel(REF, { lastAttempt: true });
+        control.failing = null;
+        control.calls = 0;
+
+        // Back to what the last good SVG shows; only the Time-based View had failed.
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: drawnModel }));
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(1);
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ ...good, version: db.model(REF)!.version });
+    });
+
+    test("tries again what never was drawn, after a Statement that changes nothing drawn", async () => {
+        const { db, models, control } = await drawable();
+        control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
+        await models.drawModel(REF, { lastAttempt: true });
+        control.failing = null;
+
+        processNothing(db);
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect((await drawingOf(models, "time")).unwrap()).toMatchObject({
+            version: db.model(REF)!.version,
+            svg: expect.stringContaining("<svg>"),
+            error: null,
         });
     });
 

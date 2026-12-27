@@ -17,7 +17,7 @@ import {
 import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
-import { drawsNothing, VIEWS, type View, viewPuml } from "../domain/views";
+import { type Diagram, drawingSource, drawsNothing, VIEWS } from "../domain/views";
 import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
 
 export type ModelError = NotFound | VersionConflict;
@@ -28,8 +28,8 @@ export type InvalidChanges = { kind: "invalidChanges"; reason: string };
 /** Why a Statement failed, before it becomes the Statement's Failure. */
 type StatementError = Failure | InvalidChanges | RenderError;
 
-/** A View and what drawing it gave. */
-type DrawnView = { view: View; drawn: Result<Drawn, RenderError> };
+/** A diagram and what drawing it gave. */
+type DrawnDiagram = { diagram: Diagram; drawn: Result<Drawn, RenderError> };
 
 /** Why drawing a Model stopped: it is gone, or PlantUML failed before the last attempt. */
 export type DrawError = NotFound | RenderError;
@@ -231,31 +231,41 @@ export function modelService({
     };
 
     /**
-     * Draws one View. PlantUML's failure is an `Err`, unless this is the last attempt: then it is
-     * what gets stored.
+     * Draws one diagram. PlantUML is asked only when the stored drawing is of another content or
+     * failed; otherwise the stored SVG is still right. PlantUML's failure is an `Err`, unless this is
+     * the last attempt: then it is what gets stored.
      */
-    function drawView(state: S.State, view: View, lastAttempt: boolean): AsyncResult<Drawn, RenderError> {
-        if (drawsNothing(state.model, view)) return Ok({ svg: null }).toAsyncResult();
-        return diagramRenderer
-            .render(viewPuml(state, view))
-            .map((svg): Drawn => ({ svg }))
-            .orElse((error) => (lastAttempt ? Ok({ error: error.message }) : Err(error)));
+    function drawDiagram(stored: StoredModel, diagram: Diagram, lastAttempt: boolean): AsyncResult<Drawn, RenderError> {
+        const { model } = stored.state;
+        if (drawsNothing(model, diagram)) return Ok({ svg: null, hash: null }).toAsyncResult();
+        const { puml, hash } = drawingSource(model, diagram);
+        return readDrawing(stored, diagram).andThen((found): AsyncResult<Drawn, RenderError> => {
+            const last = found.unwrapOr(null);
+            if (last?.svg && last.hash === hash && !last.error) return Ok({ svg: last.svg, hash }).toAsyncResult();
+            return diagramRenderer
+                .render(puml)
+                .map((svg): Drawn => ({ svg, hash }))
+                .orElse((error) => (lastAttempt ? Ok({ error: error.message }) : Err(error)));
+        });
     }
 
-    /** Draws both Views, each on its own: one View's failure does not stop the other. */
-    async function drawViews(state: S.State, lastAttempt: boolean): Promise<Result<DrawnView[], never>> {
-        const drawn = VIEWS.map(async (view) => ({ view, drawn: await drawView(state, view, lastAttempt) }));
+    /** Draws every diagram, each on its own: one diagram's failure does not stop the others. */
+    async function drawDiagrams(stored: StoredModel, lastAttempt: boolean): Promise<Result<DrawnDiagram[], never>> {
+        const drawn = VIEWS.map(async (diagram) => ({
+            diagram,
+            drawn: await drawDiagram(stored, diagram, lastAttempt),
+        }));
         return Ok(await Promise.all(drawn));
     }
 
-    /** Stores the Views that were drawn, with the version they were drawn from. */
-    function store(stored: StoredModel, views: DrawnView[]): AsyncResult<void, never> {
+    /** Stores the diagrams that were drawn or stayed the same, with the Model's version. */
+    function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, never> {
         return transactions.run(
             ({ drawings }) =>
                 new AsyncResult(
                     (async (): Promise<Result<void, never>> => {
-                        for (const { view, drawn } of views) {
-                            if (drawn.isOk()) await drawings.save(stored, view, stored.version, drawn.value);
+                        for (const { diagram, drawn } of diagrams) {
+                            if (drawn.isOk()) await drawings.save(stored, diagram, stored.version, drawn.value);
                         }
                         return Ok.EMPTY;
                     })(),
@@ -267,13 +277,15 @@ export function modelService({
         return transactions.read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)));
     }
 
+    function readDrawing(ref: ModelRef, diagram: Diagram): AsyncResult<Option<Drawing>, never> {
+        return transactions.read(({ drawings }) => drawings.find(ref, diagram));
+    }
+
     return {
         read,
 
-        /** The View's drawing as stored, if the Model has one yet. */
-        drawing(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never> {
-            return transactions.read(({ drawings }) => drawings.find(ref, view));
-        },
+        /** The diagram's drawing as stored, if the Model has one yet. */
+        drawing: readDrawing,
 
         dictate(ref: ModelRef, text: string, modeler: string) {
             const id = newStatementId();
@@ -305,17 +317,18 @@ export function modelService({
         },
 
         /**
-         * The projection of modelChanged (ADR 0009): draws both Views of the Model as it is now,
-         * outside any transaction, and stores each with the Model's version. The store keeps a
-         * newer drawing. A View PlantUML failed to draw is stored only on the last attempt, with
-         * its error; before that the drawing fails, so that it is tried again.
+         * The projection of modelChanged (ADR 0009): draws every diagram of the Model as it is now,
+         * outside any transaction, and stores each with the Model's version. PlantUML gets only
+         * those whose content changed. The store keeps a newer drawing. A diagram PlantUML failed
+         * to draw is stored only on the last attempt, with its error; before that the drawing
+         * fails, so that it is tried again.
          */
         drawModel(ref: ModelRef, { lastAttempt }: { lastAttempt: boolean }): AsyncResult<void, DrawError> {
             return read(ref).andThen((stored) =>
-                new AsyncResult(drawViews(stored.state, lastAttempt))
-                    .andThen((views) => store(stored, views).map(() => views))
-                    .andThen((views): Result<void, RenderError> => {
-                        const failed = views.find((v) => v.drawn.isErr())?.drawn;
+                new AsyncResult(drawDiagrams(stored, lastAttempt))
+                    .andThen((diagrams) => store(stored, diagrams).map(() => diagrams))
+                    .andThen((diagrams): Result<void, RenderError> => {
+                        const failed = diagrams.find((d) => d.drawn.isErr())?.drawn;
                         return failed?.isErr() ? Err(failed.error) : Ok.EMPTY;
                     }),
             );

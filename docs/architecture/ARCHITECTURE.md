@@ -72,12 +72,14 @@ pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loo
                         save (version check); on complete, if the Model changed:
                         EventBus.fireModelChanged }
 pg-boss ──▶ "draw Model" job ──▶ ModelService.drawModel
-                  load the Model as it is now; generator ──▶ both Views' .puml
-                  DiagramRenderer: .puml ──▶ SVG; upsert drawings if the version is newer
+                  load the Model as it is now; generator ──▶ every diagram's .puml and its hash
+                  DiagramRenderer: .puml ──▶ SVG, only if the hash differs from the stored drawing's
+                                   or that one failed
+                  upsert drawings, unless the stored version is newer
 page, Wall ◀──HTMX polling── web adapter ◀── Transactions.read (Models, drawings)
 ```
 
-Undo and moving `state.json` fire `modelChanged` too. Pages never call PlantUML: they read `drawings`, the projection of `modelChanged` ([ADR 0009](../adr/0009-views-are-drawn-by-a-projection-of-model-changed.md)). The Wall shows each View as an `<img>` whose URL carries the drawing's version, so the browser fetches it again only after a change.
+Undo and moving `state.json` fire `modelChanged` too. Pages never call PlantUML: they read `drawings`, the projection of `modelChanged` ([ADR 0009](../adr/0009-views-are-drawn-by-a-projection-of-model-changed.md)). The Wall shows each View as an `<img>` whose URL carries the drawing's hash, so the browser fetches it again only when it looks different. The Model page swaps its diagram by the same hash.
 
 Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore. The Claude call is never inside a transaction.
 
@@ -144,12 +146,12 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `summary.ts`: the check on Claude's one-line summary.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `file-name.ts`: a Title as the first part of a file name, for the `.puml` and the Blueprint.
-- `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
+- `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw. `Diagram` is what a drawing is of, today one of the two Views. `drawingSource` gives a diagram's `.puml` without the Statements, and the hash by which its drawing is recognised.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design. Everything that shows or marks a Gap takes it from here.
 - `blueprint.ts`: a Model and its number → its Blueprint, with the Links written at both ends, and its file name. The same Model gives a byte-identical file ([ADR 0017](../adr/0017-the-blueprint-is-a-format-of-its-own.md)).
 - `schemas/blueprint/1.json`: the Blueprint's public JSON Schema, one file per version. It explains every property. A property added to `blueprint.ts` is added here too; `blueprint.test.ts` fails otherwise.
-- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).
+- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and diagram, with the hash of what the SVG was drawn from and the Model version it is right for; `save` never replaces a newer version, and a failure keeps the last good SVG and its hash; `onWall` gives the Views' drawings on a Wall without their SVGs).
 
 ### Application: `src/application/`
 
@@ -194,7 +196,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
     - The Room dialog: the Room's name, and Room… on the Wall page, open it, and `GET /app/rooms/:room/dialog` brings its body fresh. `POST /app/rooms/:room/name` renames the Room, `POST …/walls/:wall/name` renames a Wall, and `POST /app/rooms/:room/walls` from htmx adds a Wall there. Each answers with the dialog's body, a refused name with its message and a 400. A change sends `HX-Trigger: roomChanged` on `<body>`, so the page polls at once. The Wall's fingerprint holds the Room's name, and the Model page's poll brings the line above the field out of band, so every page of the Room shows a new name on its next poll. Names are never part of a URL.
     - The Room dialog's API Key section shows the key's hint, or "No API Key", and says in one line when the key was deleted after 30 days without use. `POST /app/rooms/:room/api-key` sets the key once Claude took it, and `POST /app/rooms/:room/api-key/remove` removes it. Each answers with the dialog's body, a refused key with why and a 400, never with the key. Without an API Key, a red "No API Key" badge stands next to the Room's name on both pages. The Wall's fingerprint holds whether the Room has a key, so the badge comes and goes with the next poll.
     - `room.client.js`, served as `/app/room.js` on both pages, opens the Room dialog, puts the cursor into the API Key's field when the badge opened it, and copies the invite link, the Room's absolute URL.
-    - `/app/rooms/:room/models/:model/views/<view>.svg?v=<version>` serves a stored SVG. It is cached for good when `v` is the drawing's version. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
+    - `/app/rooms/:room/models/:model/views/<view>.svg?v=<hash>` serves a stored SVG. It is cached for good when `v` is the drawing's hash. The Model page inlines its View's SVG instead, so that the page script can outline the changed Elements.
 
 ## Errors
 

@@ -185,7 +185,7 @@ describe("a Wall", () => {
     });
 
     test("polling brings a processed Statement onto its Model, and never calls PlantUML", async () => {
-        const { app, db, models, forbidRendering } = await withRoom();
+        const { app, models, forbidRendering } = await withRoom();
         const before = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
         expect(before).toStartWith('<div id="models-on-wall"');
         expect(before).toContain("0 Statements");
@@ -199,7 +199,7 @@ describe("a Wall", () => {
         expect(res.status).toBe(200);
         const after = await res.text();
         expect(after).toContain("1 Statement<");
-        expect(after).toContain(`<img src="${MODEL_URL}/views/time.svg?v=${db.model(REF)!.version}"`);
+        expect(after).toContain(`<img src="${MODEL_URL}/views/time.svg?v=${await hashOf(models)}"`);
         expect(fingerprintOf(after)).not.toBe(fingerprintOf(before));
     });
 
@@ -432,6 +432,9 @@ describe("the Model page", () => {
     });
 });
 
+/** The hash of the Time-based View's stored drawing. */
+const hashOf = async (models: ModelService) => (await models.drawing(REF, "time")).unwrap().unwrap().hash;
+
 /** A Model with one processed Statement and its drawing. */
 async function withDrawing() {
     const setup = await withRoom();
@@ -443,15 +446,15 @@ async function withDrawing() {
 
 describe("the diagram", () => {
     test("comes from the stored drawing: no page request calls PlantUML", async () => {
-        const { app, db, post, forbidRendering } = await withDrawing();
+        const { app, models, post, forbidRendering } = await withDrawing();
         forbidRendering();
-        const version = db.model(REF)!.version;
+        const hash = await hashOf(models);
         const responses = [
             await app.request(MODEL_URL),
             await app.request(`${MODEL_URL}?view=responsibility`),
             await app.request(`${MODEL_URL}/main?view=time`, { headers: HTMX }),
             await app.request(`${MODEL_URL}/statements`, { headers: { ...HTMX, "Diagram-Key": "stale" } }),
-            await app.request(`${MODEL_URL}/views/time.svg?v=${version}`),
+            await app.request(`${MODEL_URL}/views/time.svg?v=${hash}`),
             await app.request(`${MODEL_URL}/download?view=time`),
             await post(`${MODEL_URL}/statements`, { text: "it gets baked" }, AS("Ann")),
             await post(`${MODEL_URL}/undo`),
@@ -484,16 +487,15 @@ describe("the diagram", () => {
 });
 
 describe("a View as SVG", () => {
-    test("is the stored drawing, cached for good under its version", async () => {
-        const { app, db } = await withDrawing();
-        const version = db.model(REF)!.version;
-        const res = await app.request(`${MODEL_URL}/views/time.svg?v=${version}`);
+    test("is the stored drawing, cached for good under its hash", async () => {
+        const { app, models } = await withDrawing();
+        const res = await app.request(`${MODEL_URL}/views/time.svg?v=${await hashOf(models)}`);
         expect(res.headers.get("Content-Type")).toStartWith("image/svg+xml");
         expect(res.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
         expect(await res.text()).toStartWith("<svg>");
     });
 
-    test("is not cached under another version than the drawing's", async () => {
+    test("is not cached under another hash than the drawing's", async () => {
         const { app } = await withDrawing();
         const res = await app.request(`${MODEL_URL}/views/time.svg?v=1`);
         expect(res.status).toBe(200);

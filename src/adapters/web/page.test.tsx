@@ -32,7 +32,7 @@ import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 /** The Model's version the pages are drawn from, and a drawing of the Model at that version. */
 const VERSION = 7;
 const SVG_TEXT = "<svg><g>the diagram</g></svg>";
-const DRAWN: Drawing = { version: VERSION, svg: SVG_TEXT, error: null };
+const DRAWN: Drawing = { version: VERSION, hash: "h7", svg: SVG_TEXT, error: null };
 const SVG = Some(DRAWN);
 
 /** The Model's URL, which every request of the page hangs under. */
@@ -176,12 +176,12 @@ describe("the diagram area", () => {
     });
 
     test("shows “Drawing…” while the drawing is of a Model that had nothing to draw", () => {
-        const html = mainHtml(oneEvent, "time", Some({ ...DRAWN, svg: null }), false);
+        const html = mainHtml(oneEvent, "time", Some({ ...DRAWN, hash: null, svg: null }), false);
         expect(html).toContain('<p class="drawing">Drawing…</p>');
     });
 
     test("shows why drawing failed, in full and escaped, when there is no SVG", () => {
-        const failed = Some({ version: VERSION, svg: null, error: "PlantUML server: HTTP <500>" });
+        const failed = Some({ version: VERSION, hash: null, svg: null, error: "PlantUML server: HTTP <500>" });
         const html = mainHtml(oneEvent, "time", failed, false);
         expect(html).toContain('<p class="error">PlantUML server: HTTP &lt;500&gt;</p>');
         expect(html).not.toContain("Drawing…");
@@ -249,12 +249,22 @@ describe("polling", () => {
 });
 
 describe("the diagram key", () => {
-    test("follows the drawing's version and the View", () => {
+    test("follows the drawing's hash and the View", () => {
         expect(diagramKey(oneEvent, "time", SVG)).toBe(diagramKey(structuredClone(oneEvent), "time", SVG));
         expect(diagramKey(oneEvent, "time", SVG)).not.toBe(
-            diagramKey(oneEvent, "time", Some({ ...DRAWN, version: 8 })),
+            diagramKey(oneEvent, "time", Some({ ...DRAWN, hash: "h8" })),
         );
         expect(diagramKey(withComponent, "time", SVG)).not.toBe(diagramKey(withComponent, "responsibility", SVG));
+    });
+
+    test("stays when only the drawing's version changes, because it looks the same", () => {
+        expect(diagramKey(oneEvent, "time", Some({ ...DRAWN, version: 8 }))).toBe(diagramKey(oneEvent, "time", SVG));
+    });
+
+    test("changes when a drawing of the same content fails, fails for another reason, or is good again", () => {
+        const failed = (error: string) => diagramKey(oneEvent, "time", Some({ ...DRAWN, error }));
+        expect(failed("timeout")).not.toBe(diagramKey(oneEvent, "time", SVG));
+        expect(failed("timeout")).not.toBe(failed("HTTP 500"));
     });
 
     test("stays while the Model changes, until a new drawing comes", () => {
@@ -705,7 +715,7 @@ describe("the outline of the Elements the last Statement changed", () => {
                 state={state}
                 version={VERSION}
                 view={view}
-                sentKey={diagramKey(commands, view, Some({ ...DRAWN, version: VERSION - 2 }))}
+                sentKey={diagramKey(commands, view, Some({ ...DRAWN, version: VERSION - 2, hash: "h5" }))}
                 drawing={Some({ ...DRAWN, version: drawn })}
                 answers={answers}
             />,

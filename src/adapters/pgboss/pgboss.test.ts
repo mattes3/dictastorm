@@ -146,8 +146,8 @@ describe("at startup", () => {
     test("each Model without a drawing gets one draw Model job", async () => {
         const undrawn = await aRoom();
         const drawn = await aRoom();
-        await drawingRepository(sql).save(drawn, "time", 1, { svg: null });
-        await drawingRepository(sql).save(drawn, "responsibility", 1, { svg: null });
+        await drawingRepository(sql).save(drawn, "time", 1, { svg: null, hash: null });
+        await drawingRepository(sql).save(drawn, "responsibility", 1, { svg: null, hash: null });
 
         await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
         await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));

@@ -375,21 +375,25 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
 
 export function drawingRepository(sql: SQL): DrawingRepository {
     return {
-        find(ref, view) {
+        find(ref, diagram) {
             const rows: Promise<Drawing[]> = sql`
-                SELECT version, svg, error FROM drawings
-                WHERE room = ${ref.room} AND model = ${ref.model} AND view = ${view}`;
-            return first(rows, (row) => ({ version: row.version, svg: row.svg, error: row.error }));
+                SELECT version, hash, svg, error FROM drawings
+                WHERE room = ${ref.room} AND model = ${ref.model} AND diagram = ${diagram}`;
+            return first(rows, (row) => ({
+                version: row.version,
+                hash: row.hash,
+                svg: row.svg,
+                error: row.error,
+            }));
         },
 
         onWall(ref) {
             // Without the SVGs: the Wall's thumbnails fetch them on their own.
-            const rows: Promise<
-                { model: number; view: View; version: number; has_svg: boolean; error: string | null }[]
-            > = sql`
-                SELECT d.model, d.view, d.version, d.svg IS NOT NULL AS has_svg, d.error
+            const rows: Promise<{ model: number; view: View; hash: string | null; error: string | null }[]> = sql`
+                SELECT d.model, d.diagram AS view, d.hash, d.error
                 FROM drawings d JOIN models m ON m.room = d.room AND m.number = d.model
-                WHERE m.room = ${ref.room} AND m.wall = ${ref.wall} AND m.taken_off_at IS NULL`;
+                WHERE m.room = ${ref.room} AND m.wall = ${ref.wall} AND m.taken_off_at IS NULL
+                    AND d.diagram IN ${sql(VIEWS)}`;
             return new AsyncResult(
                 rows.then((found) =>
                     Ok(
@@ -397,7 +401,7 @@ export function drawingRepository(sql: SQL): DrawingRepository {
                             (row): StoredDrawingOnWall => ({
                                 model: row.model,
                                 view: row.view,
-                                drawing: { version: row.version, hasSvg: row.has_svg, error: row.error },
+                                drawing: { hash: row.hash, error: row.error },
                             }),
                         ),
                     ),
@@ -405,17 +409,19 @@ export function drawingRepository(sql: SQL): DrawingRepository {
             );
         },
 
-        async save(ref, view, version, drawn) {
-            const [svg, error] = "error" in drawn ? [null, drawn.error] : [drawn.svg, null];
-            // Only a newer version is written. A failure keeps the last good SVG.
+        async save(ref, diagram, version, drawn) {
+            const { hash, svg, error } =
+                "error" in drawn ? { hash: null, svg: null, error: drawn.error } : { ...drawn, error: null };
+            // An older version is never written. A failure keeps the last good SVG and its hash.
             await sql`
-                INSERT INTO drawings (room, model, view, version, svg, error)
-                VALUES (${ref.room}, ${ref.model}, ${view}, ${version}, ${svg}, ${error})
-                ON CONFLICT (room, model, view) DO UPDATE SET
+                INSERT INTO drawings (room, model, diagram, version, hash, svg, error)
+                VALUES (${ref.room}, ${ref.model}, ${diagram}, ${version}, ${hash}, ${svg}, ${error})
+                ON CONFLICT (room, model, diagram) DO UPDATE SET
                     version = excluded.version,
+                    hash = CASE WHEN excluded.error IS NULL THEN excluded.hash ELSE drawings.hash END,
                     svg = CASE WHEN excluded.error IS NULL THEN excluded.svg ELSE drawings.svg END,
                     error = excluded.error
-                WHERE drawings.version < excluded.version`;
+                WHERE drawings.version <= excluded.version`;
         },
     };
 }
@@ -437,6 +443,9 @@ export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
 export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
     const rows: { room: string; model: number }[] = await sql`
         SELECT m.room, m.number AS model FROM models m
-        WHERE (SELECT count(*) FROM drawings d WHERE d.room = m.room AND d.model = m.number) < ${VIEWS.length}`;
+        WHERE (
+            SELECT count(*) FROM drawings d
+            WHERE d.room = m.room AND d.model = m.number AND d.diagram IN ${sql(VIEWS)}
+        ) < ${VIEWS.length}`;
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }
