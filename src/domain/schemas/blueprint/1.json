@@ -109,7 +109,7 @@
                     },
                     "ddd": {
                         "type": "object",
-                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with what Modelers dictated: Entities, Value Objects, services, factories, operations, fields, Business Rules, steps and Rejections.",
+                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with what Modelers dictated: Entities, Value Objects, services, factories, operations, fields, Business Rules, steps, Rejections, and how Read Models are found and updated.",
                         "required": ["modules", "valueObjects"],
                         "properties": {
                             "modules": {

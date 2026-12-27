@@ -6,7 +6,7 @@ import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { MENU, ORDER, pizzaRoom, resolvedIn } from "./pizza-models";
 import SCHEMA from "./schemas/blueprint/1.json";
-import { changedElements, complete, emptyState, startProcessing, submit } from "./state";
+import { changedElements, complete, emptyState, startProcessing, submit, undo } from "./state";
 
 const element = (kind: Extract<Change, { op: "add_element" }>["kind"], id: string, label: string): Change => ({
     op: "add_element",
@@ -317,6 +317,19 @@ describe("the details of a Read Model or Domain Event", () => {
         expect(withoutEvent).not.toHaveProperty("reads");
         expect(withoutEvent.origins).toHaveLength(1);
         expect(applyChanges(DETAILS, [{ op: "remove_element", id: "prices" }]).ddd).not.toHaveProperty("reads");
+    });
+
+    test("come back with Undo, also after a Link was removed", () => {
+        for (const change of [
+            { op: "remove_element", id: "tracking" },
+            { op: "remove_element", id: "sent" },
+            { op: "remove_link", from: "sent", to: "tracking" },
+        ] satisfies Change[]) {
+            const started = submit({ ...emptyState(), model: DETAILS }, { id: "s1", text: "x", modeler: "Ann" });
+            const after = applyChanges(DETAILS, [change]);
+            expect(after.ddd).not.toEqual(DETAILS.ddd);
+            expect(undo(complete(startProcessing(started, "s1"), "s1", after, "x")).model).toEqual(DETAILS);
+        }
     });
 
     test("are named when the original turns out to be in another Model, which has its own", () => {

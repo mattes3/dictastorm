@@ -118,7 +118,7 @@ _Avoid_: Rule, process manager
 
 **Read Model**:
 The information an Actor needs to make a decision (green).
-_Avoid_: View, query, projection
+_Avoid_: View, query, projection (for this Element kind only; a Projection updates a Read Model)
 
 **System**:
 What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink).
@@ -162,6 +162,10 @@ _Avoid_: Data type, struct, DTO
 A dictated operation of a repository that returns Aggregates, e.g. "Find Customers with High Revenue".
 _Avoid_: Query, search, Read Model (that is what an Actor looks at)
 
+**Projection**:
+What updates a Read Model when a Domain Event happens. There is one for each pair of Domain Event and Read Model.
+_Avoid_: Policy, sync, listener
+
 **Business Rule**:
 A plain sentence that says what must hold, attached to a DDD Element or to one operation. Dictastorm keeps it and doesn't interpret it.
 _Avoid_: Policy (that is an Element kind), constraint, validation
@@ -171,7 +175,7 @@ A Business Rule attached to an Aggregate, Entity or Value Object, so it always h
 _Avoid_: Constraint, check
 
 **Step**:
-One plain sentence in the ordered list that says how an operation works.
+One plain sentence in the ordered list that says how an operation or a Projection works.
 _Avoid_: Logic, pseudocode, instruction
 
 **Rejection**:
