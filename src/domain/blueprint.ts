@@ -1,0 +1,164 @@
+// The Blueprint (ADR 0017): a Model as one JSON file from which a coding agent builds an
+// application. It is a format of its own, described by `schemas/blueprint/1.json`. A property added
+// here is added and explained there too. Every list follows the order of the Model's Elements, so the
+// same Model gives a byte-identical file.
+
+import { type GapReason, gapsOf } from "./gaps";
+import { fileSlug } from "./generator";
+import type { Element, ElementKind, Model, Role } from "./model";
+
+/** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
+const SCHEMA_VERSION = 1;
+
+/** Always the address at dictastorm.de, whichever server made the Blueprint. */
+const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VERSION}.json`;
+
+/** For a coding agent that can't open the schema's address. */
+const ABOUT = [
+    "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result.",
+    "Each fact stands in one place. Other places refer to it by ID.",
+    "A relation is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
+    "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent.",
+    "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
+    "'role' says where the process starts ('trigger') and where it ends ('outcome').",
+    "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
+].join("\n");
+
+export interface Mark {
+    mark: "gap";
+    reason: GapReason;
+}
+
+interface Named {
+    id: string;
+    name: string;
+    /** Left out for an Element that is neither a Trigger nor an Outcome. */
+    role?: NonNullable<Role>;
+}
+
+interface Handler extends Named {
+    handles: string[];
+    produces: string[];
+}
+
+export interface EventStormingSection {
+    actors: (Named & { issues: string[]; sees: string[] })[];
+    commands: (Named & { issuedBy: string[]; handledBy: string; marks?: Mark[] })[];
+    domainEvents: (Named & { resultsFrom?: string; updates: string[]; triggers: string[] })[];
+    policies: (Named & { triggeredBy: string[]; issues: string[] })[];
+    readModels: (Named & { builtFrom: string[]; seenBy: { actor: string; toIssue?: string }[] })[];
+    components: Handler[];
+    systems: (Handler & { systemUnderDesign?: true })[];
+    hotSpots: { id: string; text: string; attachedTo?: string }[];
+}
+
+export interface Blueprint {
+    $schema: string;
+    schemaVersion: number;
+    about: string;
+    models: { id: string; title: string | null; eventStorming: EventStormingSection }[];
+}
+
+/** The Blueprint of the Model with this number in its Room. */
+export function blueprintOf(number: number, model: Model): Blueprint {
+    const id = `m${number}`;
+    return {
+        $schema: SCHEMA_ADDRESS,
+        schemaVersion: SCHEMA_VERSION,
+        about: ABOUT,
+        models: [{ id, title: model.title, eventStorming: eventStorming(id, model) }],
+    };
+}
+
+/** The Blueprint as its file holds it. */
+export const blueprintText = (blueprint: Blueprint): string => `${JSON.stringify(blueprint, null, 2)}\n`;
+
+/** The file name of the Blueprint of a Model with this Title. */
+export const blueprintFileName = (title: string | null): string => `${fileSlug(title)}.blueprint.json`;
+
+function eventStorming(modelId: string, model: Model): EventStormingSection {
+    const { elements, links } = model;
+    const gaps = gapsOf(model);
+
+    /** An Element's ID in the Blueprint: Element IDs are unique only within one Model. */
+    const idOf = (id: string) => `${modelId}/${id}`;
+    const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
+    const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
+    const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
+
+    /** The Elements of a kind that a Link leads to from `e`, or from which one leads to `e`. */
+    const to = (e: Element, kind: ElementKind) => idsOf((x) => x.kind === kind && isLinked(e.id, x.id));
+    const from = (e: Element, ...kinds: ElementKind[]) => idsOf((x) => kinds.includes(x.kind) && isLinked(x.id, e.id));
+
+    const named = (e: Element): Named => ({
+        id: idOf(e.id),
+        name: e.label,
+        ...(e.role && { role: e.role }),
+    });
+
+    const handled = (handler: Element) => {
+        const commands = new Set(ofKind("command").flatMap((c) => (c.handledBy === handler.id ? [c.id] : [])));
+        return {
+            handles: idsOf((e) => commands.has(e.id)),
+            produces: idsOf((e) => e.kind === "domain_event" && !!e.resultsFrom && commands.has(e.resultsFrom)),
+        };
+    };
+
+    const marks = (e: Element): { marks?: Mark[] } => {
+        const found = gaps.filter((g) => g.element === e.id).map(({ reason }): Mark => ({ mark: "gap", reason }));
+        return found.length > 0 ? { marks: found } : {};
+    };
+
+    /** The Actors who see the Read Model, once for each Command they issue based on it. */
+    const seenBy = (readModel: Element) =>
+        ofKind("actor").flatMap((actor) => {
+            const seen = links.filter((l) => l.from === readModel.id && l.to === actor.id);
+            const toIssue = elements.filter((e) => seen.some((l) => l.command === e.id));
+            return [
+                ...(seen.some((l) => !l.command) ? [{ actor: idOf(actor.id) }] : []),
+                ...toIssue.map((command) => ({ actor: idOf(actor.id), toIssue: idOf(command.id) })),
+            ];
+        });
+
+    return {
+        actors: ofKind("actor").map((e) => ({
+            ...named(e),
+            issues: to(e, "command"),
+            sees: from(e, "read_model"),
+        })),
+        commands: ofKind("command").map((e) => ({
+            ...named(e),
+            issuedBy: from(e, "actor", "policy"),
+            // applyChanges sends every Command to one System or Component.
+            handledBy: idOf(e.handledBy!),
+            ...marks(e),
+        })),
+        domainEvents: ofKind("domain_event").map((e) => ({
+            ...named(e),
+            ...(e.resultsFrom && { resultsFrom: idOf(e.resultsFrom) }),
+            updates: to(e, "read_model"),
+            triggers: to(e, "policy"),
+        })),
+        policies: ofKind("policy").map((e) => ({
+            ...named(e),
+            triggeredBy: from(e, "domain_event"),
+            issues: to(e, "command"),
+        })),
+        readModels: ofKind("read_model").map((e) => ({
+            ...named(e),
+            builtFrom: from(e, "domain_event"),
+            seenBy: seenBy(e),
+        })),
+        components: ofKind("component").map((e) => ({ ...named(e), ...handled(e) })),
+        systems: ofKind("system").map((e) => ({
+            ...named(e),
+            ...(e.systemUnderDesign && { systemUnderDesign: true as const }),
+            ...handled(e),
+        })),
+        hotSpots: ofKind("hot_spot").map((e) => ({
+            id: idOf(e.id),
+            text: e.label,
+            ...(e.attachedTo && { attachedTo: idOf(e.attachedTo) }),
+        })),
+    };
+}

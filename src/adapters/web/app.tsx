@@ -6,10 +6,12 @@ import { getCookie, setCookie } from "hono/cookie";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import { type AsyncResult, None, type Option, Some } from "ts-results-es";
+import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
+import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import type { View } from "../../domain/views";
 import {
@@ -34,6 +36,7 @@ import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 export interface WebDeps {
     models: ModelService;
     rooms: RoomService;
+    blueprints: BlueprintService;
     /** Plausible's script for every full page; without it, no page tracks anything. */
     plausibleScriptUrl?: string;
 }
@@ -57,6 +60,8 @@ const askForName = (c: Context<ModelEnv>, text: string, name: string, reason: Mo
         "HX-Retarget": "#dictation",
         "HX-Reswap": "outerHTML",
     });
+
+const BLUEPRINT_SCHEMA_TEXT = `${JSON.stringify(BLUEPRINT_SCHEMA, null, 4)}\n`;
 
 const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
@@ -110,7 +115,7 @@ const SVG_FILES = new Map<string, View>([
     ["responsibility.svg", "responsibility"],
 ]);
 
-export function webApp({ models, rooms, plausibleScriptUrl }: WebDeps) {
+export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDeps) {
     /**
      * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
      * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
@@ -329,6 +334,17 @@ export function webApp({ models, rooms, plausibleScriptUrl }: WebDeps) {
             // `?inline` serves the same text for Copy .puml.
             const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
+        })
+        // The Model as a Blueprint, for the Export dialog. `?inline` serves the same text for Copy.
+        .get("/blueprint", async (c) => {
+            const file = await blueprints.exportModel(c.var.ref);
+            if (file.isErr()) return notFoundFor(c, file.error);
+            const { name, text } = file.value;
+            const inline = c.req.query("inline") !== undefined;
+            return c.body(text, 200, {
+                "Content-Type": "application/json; charset=utf-8",
+                "Content-Disposition": inline ? "inline" : `attachment; filename="${name}"`,
+            });
         });
 
     /** Looks up the Wall in the request's URL: a Wall and its Room, or the 404 for anything unknown. */
@@ -505,6 +521,10 @@ export function webApp({ models, rooms, plausibleScriptUrl }: WebDeps) {
         .get("/wall.js", (c) => c.body(WALL_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/room.js", (c) => c.body(ROOM_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
+        // The Blueprint's schema, for readers that have no Room. The schemas of older versions stay here too.
+        .get("/schemas/blueprint/1.json", (c) =>
+            c.body(BLUEPRINT_SCHEMA_TEXT, 200, { "Content-Type": "application/json; charset=utf-8" }),
+        )
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)
         .route("/rooms/:room", room);

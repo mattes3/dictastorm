@@ -26,6 +26,8 @@ import {
     type View,
     viewOf,
 } from "./page";
+import PAGE_SCRIPT from "./page.client.js" with { type: "text" };
+import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 
 /** The Model's version the pages are drawn from, and a drawing of the Model at that version. */
 const VERSION = 7;
@@ -470,6 +472,14 @@ describe("the button bar", () => {
         );
     });
 
+    test("opens the Export dialog with Export…, next to Download", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html).toMatch(/Download\s*<kbd>[\s\S]*?<\/a>\s*<button [^>]*data-open-export[^>]*>\s*Export…/);
+        const dialog = html.match(/<dialog id="export-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? "";
+        expect(dialog).toMatch(new RegExp(`<a href="${BASE}/blueprint" download[^>]*>\\s*Download`));
+        expect(button(dialog, "Copy")).toContain(`data-copy-blueprint="${BASE}/blueprint?inline"`);
+    });
+
     test("fits the diagram to the diagram area, returns it to 100%, and shows the zoom level", () => {
         const html = pageHtml(oneEvent, "time", SVG);
         expect(button(html, "Fit")).toContain('data-zoom="fit"');
@@ -631,6 +641,12 @@ describe("keyboard shortcuts", () => {
         expect(html).toMatch(/<script src="\/app\/page\.js" defer[^>]*><\/script>/);
     });
 
+    test("come with no function that the Room dialog's script on the same page declares too, and would replace", () => {
+        const declared = (script: string) => [...script.matchAll(/^function (\w+)/gm)].map(([, name]) => name!);
+        expect(declared(ROOM_SCRIPT).length).toBeGreaterThan(0);
+        expect(declared(PAGE_SCRIPT).filter((name) => declared(ROOM_SCRIPT).includes(name))).toEqual([]);
+    });
+
     test("find Undo, Download and both Views, each showing its shortcut for every platform", () => {
         const cases: [string, string, string, string][] = [
             ["undo", "Undo", "Ctrl+", "⌘"],
@@ -767,7 +783,16 @@ const paletteEntries = (html: string) => {
 const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label);
 
 describe("the menu", () => {
-    const always = ["Download", "Copy .puml", "New", "Time-based View", "Responsibility-based View", "Fit", "100%"];
+    const always = [
+        "Download",
+        "Export…",
+        "Copy .puml",
+        "New",
+        "Time-based View",
+        "Responsibility-based View",
+        "Fit",
+        "100%",
+    ];
 
     test("comes with the page, as a dialog with a filter field", () => {
         const html = pageHtml(emptyState(), "time", None);
@@ -816,6 +841,7 @@ describe("the menu", () => {
         const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
         expect(runs).toMatchObject({
             Download: '[data-shortcut="download"]',
+            "Export…": "[data-open-export]",
             "Copy .puml": "[data-copy-puml]",
             New: "[data-new-model]",
             "Time-based View": '[data-shortcut="time"]',
@@ -826,7 +852,13 @@ describe("the menu", () => {
             "Retry “the customer cancels”": `#status-line [hx-post="${BASE}/statements/${id}/retry"]`,
             "Remove “the customer cancels”": `#status-line [hx-post="${BASE}/statements/${id}/remove"]`,
         });
-        for (const attribute of ['data-shortcut="download"', "data-copy-puml", "data-new-model", 'data-zoom="fit"']) {
+        for (const attribute of [
+            'data-shortcut="download"',
+            "data-open-export",
+            "data-copy-puml",
+            "data-new-model",
+            'data-zoom="fit"',
+        ]) {
             expect(html).toContain(attribute);
         }
         expect(statusLine(html)).toContain(`hx-post="${BASE}/statements/${id}/retry"`);
