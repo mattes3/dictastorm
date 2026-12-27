@@ -1,0 +1,79 @@
+// The schema that Claude's structured answer keeps to: the change schema, with the language and the
+// summary around it. Claude's model limits how many fields may have a union type, and every
+// nullable field is one. So every field is required and none is nullable: an explicit value says
+// that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
+// `change-schema.test.ts` guards the budget.
+
+import { type Change, ELEMENT_KINDS } from "../../domain/model";
+
+export const str = { type: "string" };
+export const bool = { type: "boolean" };
+export const oneOf = (...values: string[]) => ({ type: "string", enum: values });
+
+const role = oneOf("trigger", "outcome", "none");
+
+/** One kind of change: its `op` and its fields, all required. */
+export const variant = (op: string, properties: Record<string, object>) => ({
+    type: "object",
+    properties: { op: { type: "string", const: op }, ...properties },
+    required: ["op", ...Object.keys(properties)],
+    additionalProperties: false,
+});
+
+/** The kinds of changes that `applyChanges` takes. */
+export const CHANGE_VARIANTS = [
+    variant("add_element", {
+        id: str,
+        kind: oneOf(...ELEMENT_KINDS),
+        label: str,
+        role,
+        attachedTo: str,
+        systemUnderDesign: bool,
+    }),
+    variant("rename_element", { id: str, label: str }),
+    variant("remove_element", { id: str }),
+    variant("add_link", { from: str, to: str, command: str }),
+    variant("remove_link", { from: str, to: str, command: str }),
+    variant("set_role", { id: str, role }),
+    variant("set_title", { title: str }),
+];
+
+/** The schema of an answer whose changes are of these kinds. */
+export const answerSchema = (variants: object[]) => ({
+    type: "object",
+    properties: {
+        language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
+        changes: { type: "array", items: { anyOf: variants } },
+        // After the changes, so the summary describes the change list Claude actually wrote.
+        summary: {
+            type: "string",
+            description: "One line, in the dictation language, describing exactly the changes above",
+        },
+    },
+    required: ["language", "changes", "summary"],
+    additionalProperties: false,
+});
+
+export const ANSWER_SCHEMA = answerSchema(CHANGE_VARIANTS);
+
+/** What Claude writes in these fields where a `Change` has `null`. */
+const NOTHING = new Map([
+    ["role", "none"],
+    ["attachedTo", ""],
+    ["command", ""],
+    ["title", ""],
+]);
+
+/** A change as Claude wrote it, turned into a `Change`. */
+export function fromAnswer(change: object): Change {
+    const fields = Object.entries(change).map(([field, value]) => {
+        // Claude 5.5 and earlier don't guarantee the capitalization of a value from a fixed list.
+        const said = field === "role" ? String(value).toLowerCase() : value;
+        return [field, NOTHING.get(field) === said ? null : said];
+    });
+    return Object.fromEntries(fields) as Change;
+}
+
+/** Changes as JSON, written the way Claude writes them. */
+export const asAnswered = (changes: unknown) =>
+    JSON.stringify(changes, (field, value) => (value === null ? (NOTHING.get(field) ?? null) : value));
