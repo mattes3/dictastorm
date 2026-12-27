@@ -21,9 +21,22 @@ The job retries 3 times with backoff. When the last attempt fails, it writes `er
 - **Wall**: each View is an `<img>` at `/app/rooms/:room/models/:model/views/<view>.svg?v=<version>`, served from `drawings` with `Cache-Control: immutable`. The thumbnail is the full SVG, scaled down by CSS. `<img>` also keeps the SVGs' internal `id`s from clashing on one page. The Wall polls every 5 s while its tab is visible. Without a drawing it shows "Drawing…". After a failed drawing it shows the last good SVG, or "Can't draw" if there is none.
 - **Model page**: polls every 1 s while the Model has work, otherwise every 5 s while its tab is visible, so every Modeler sees what the others dictate. It swaps the diagram only when the drawing's `version` changes, and outlines the last Statement's changes ([ADR 0003](0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)) only when that `version` equals the Model's. Without a drawing it shows "Drawing…". A drawing's `error` is shown here, in full.
 
+## The inside of a Component
+
+Added in #74. A Modeler can step inside a Component, Policy or System and sees one class diagram of it (#67). These diagrams are drawings too, made by the same projection.
+
+- **All diagrams are drawn after each change**, whether somebody looks at them or not. The job generates the `.puml` of every diagram and sends PlantUML only those that differ from the stored drawing. It deletes the drawings of Components, Policies and Systems that are gone.
+- **A drawing is recognised by its content.** It keeps a hash of its `.puml`, made without the Statements in the comments, because they change with every Statement and draw nothing. The hash replaces the version in the thumbnail's URL and tells the Model page when to swap the diagram.
+- **The Model's version stays next to the hash**, also when the drawing itself didn't change. An older drawing never replaces a newer one, and changes are outlined only when the version equals the Model's. A drawing of the same version may replace another, because an original in another Model can change.
+- **A change to an original renews the drawings of the Models that refer to it** ([ADR 0015](0015-an-element-has-one-original-and-other-models-refer-to-it.md)). A "draw Model" job is sent for each of them. Their version stays the same. One round is enough, because a reference always leads to the original.
+- **The worker's check stays as it is.** It draws the Time-based View only. If the inside of a Component can't be drawn, the Statement is completed, the error is shown inside that Component, and the other diagrams are drawn as usual.
+
 ## Considered Options
 
 - **Render on each request, with the per-process cache.** Rejected: with stateless processes the cache rarely hits, and a 20-entry cache cannot hold one Wall.
 - **A shared cache in Postgres keyed by the `.puml`'s hash.** It needs no rule about who renders when, but GET requests would still call PlantUML on a miss, and the cache needs its own cleanup. Rejected in favour of a projection of an event the services already have the place to publish.
 - **The worker stores the SVGs itself, in the transaction that completes the Statement.** Rejected: Undo and moving `state.json` change the Model without the worker, and would each need their own rendering.
 - **Drop the worker's check render** and let the projection's `error` be the only sign of a broken `.puml`. Rejected: a Statement that breaks the diagram should fail, as it does today.
+- **Draw the inside of a Component when a Modeler first steps inside.** Rejected: the first Modeler would wait after each change, and a GET request would have to start a drawing.
+- **Give a Model a new version when an original in another Model changes.** Rejected: it would write to a Model in which nobody dictated anything, and a Statement being processed there would be sent to Claude again.
+- **Check every changed diagram before a Statement is completed.** Rejected: a Statement would wait for several more calls to PlantUML. A class diagram that can't be drawn is a bug in the generator, which a Modeler can't fix by dictating differently.
