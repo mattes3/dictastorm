@@ -139,8 +139,12 @@ _Avoid_: Issue, problem, todo
 ### DDD Layer
 
 **Application Service**:
-The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events.
+The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
+
+**Domain Service**:
+A DDD Element for logic that belongs to no single Aggregate, Entity or Value Object.
+_Avoid_: Helper, manager
 
 **Aggregate**:
 The DDD Element inside a Component that holds its data and keeps its Business Rules. A Component has at most one, and none if it keeps no data. A Modeler who says that an Aggregate handles a Command means the Component that contains it.
@@ -153,6 +157,10 @@ _Avoid_: Object, record, Component
 **Value Object**:
 A DDD Element without an ID that is described only by its fields and never changes; a new value replaces the old one, e.g. a Line Item. It may contain other Value Objects, but no Entities.
 _Avoid_: Data type, struct, DTO
+
+**Finder**:
+A dictated operation of a repository that returns Aggregates, e.g. "Find Customers with High Revenue".
+_Avoid_: Query, search, Read Model (that is what an Actor looks at)
 
 **Business Rule**:
 A plain sentence that says what must hold, attached to a DDD Element or to one operation. Dictastorm keeps it and doesn't interpret it.

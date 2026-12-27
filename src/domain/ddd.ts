@@ -7,6 +7,7 @@
 
 import { Err, Ok, type Result } from "ts-results-es";
 import { type RuleLists, ruleProblems, withoutPlaces, withRulesMoved } from "./business-rules";
+import { DDD_KIND_NAMES, DDD_KINDS, type DddKind, holdsData, isService } from "./ddd-kinds";
 import {
     allFields,
     copyFields,
@@ -17,9 +18,18 @@ import {
     isEmptyGroup,
 } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
-
-export const DDD_KINDS = ["entity", "value_object"] as const;
-export type DddKind = (typeof DDD_KINDS)[number];
+import {
+    dictatedOperations,
+    findersOf,
+    findOperation,
+    type InvalidOperation,
+    type OperationLists,
+    operationProblems,
+    operationsOf,
+    withOperation,
+    withOperationsMoved,
+    withoutOperations,
+} from "./operations";
 
 /** What a change says as the type of a field that holds an Entity or a Value Object. */
 export const DDD_ELEMENT = "ddd_element";
@@ -31,8 +41,12 @@ export interface DddElement {
     name: string;
     /** The ID of the Component, Policy or Read Model it belongs to. */
     belongsTo: string;
-    /** Left out while no fields are described; never empty. */
+    /** Entity and Value Object only. Left out while no fields are described; never empty. */
     fields?: Field[];
+    /** Factory only: the ID of the Entity or Value Object it creates, or of its Component, for the aggregate. */
+    creates?: string;
+    /** Factory only: what it is called with. Empty when it takes nothing; left out while nobody has described it. */
+    inputs?: Field[];
 }
 
 /** What Modelers said about the computed aggregate of a Component. */
@@ -58,7 +72,7 @@ export interface FieldDetails {
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
-export interface DddLayer extends RuleLists {
+export interface DddLayer extends RuleLists, OperationLists {
     elements?: DddElement[];
     aggregates?: AggregateDetails[];
     fields?: FieldDetails[];
@@ -119,24 +133,60 @@ export function lookedUp({ model: number, element }: IdReference, its: Model | u
     };
 }
 
-/** Something that has fields: an Element that carries data, the aggregate of a Component, or a DDD Element. */
+/** Which fields of something are meant: its data, or what an operation or a factory takes or returns. */
+export const FIELD_PARTS = ["fields", "inputs", "result"] as const;
+export type FieldPart = (typeof FIELD_PARTS)[number];
+
+/**
+ * Something that has fields: an Element that carries data, the aggregate of a Component, a DDD Element, or a
+ * dictated operation, once for its inputs and once for its result.
+ */
 export interface FieldOwner {
     /** For an aggregate, the ID of its Component. */
     id: string;
     name: string;
     fields?: Field[];
-    is: "element" | "aggregate" | DddKind;
+    is: "element" | "aggregate" | DddKind | "operation";
+    part: FieldPart;
 }
 
 /** Everything in the Model whose fields are described, on both Layers. */
 export const fieldOwners = (model: Model): FieldOwner[] =>
     [
-        ...model.elements.map((e): FieldOwner => ({ id: e.id, name: e.label, fields: e.fields, is: "element" })),
-        ...(model.ddd?.aggregates ?? []).map(
-            ({ component: id, fields }): FieldOwner => ({ id, name: labelOf(model, id), fields, is: "aggregate" }),
+        ...model.elements.map(
+            (e): FieldOwner => ({ id: e.id, name: e.label, fields: e.fields, is: "element", part: "fields" }),
         ),
-        ...dddElements(model).map(({ id, name, fields, kind }): FieldOwner => ({ id, name, fields, is: kind })),
+        ...(model.ddd?.aggregates ?? []).map(
+            ({ component: id, fields }): FieldOwner => ({
+                id,
+                name: labelOf(model, id),
+                fields,
+                is: "aggregate",
+                part: "fields",
+            }),
+        ),
+        ...[...dddElements(model), ...dictatedOperations(model)].flatMap(({ id }) => dddFieldOwners(model, id)),
     ].filter((owner) => owner.fields);
+
+/** The DDD Element or dictated operation with this ID, for each part of it that can have fields; a service has none. */
+export function dddFieldOwners(model: Model, id: string): FieldOwner[] {
+    const d = dddElements(model).find((x) => x.id === id);
+    if (d && holdsData(d.kind)) return [{ id, name: d.name, fields: d.fields, is: d.kind, part: "fields" }];
+    if (d) return d.kind === "factory" ? [{ id, name: d.name, fields: d.inputs, is: d.kind, part: "inputs" }] : [];
+    const operation = dictatedOperations(model).find((o) => o.id === id);
+    if (!operation) return [];
+    const { name, inputs, result, finder } = operation;
+    return [
+        { id, name, fields: inputs, is: "operation", part: "inputs" },
+        ...(finder
+            ? []
+            : [{ id, name, fields: result && [result], is: "operation" as const, part: "result" as const }]),
+    ];
+}
+
+/** Whether something on the DDD Layer that Modelers dictated has this ID: a DDD Element or an operation. */
+export const isDictated = (model: Model, id: string): boolean =>
+    [...dddElements(model), ...dictatedOperations(model)].some((x) => x.id === id);
 
 const labelOf = (model: Model, id: string): string => model.elements.find((e) => e.id === id)?.label ?? id;
 
@@ -191,27 +241,41 @@ export const withoutHeld = (fields: Field[]): Field[] =>
 
 export function addDddElement(
     model: Model,
-    { id, kind, name, belongsTo }: Omit<DddElement, "fields">,
+    { id, belongsTo, ...description }: { id: string; belongsTo: string } & DddDescription,
 ): Result<DddLayer, InvalidDddElement> {
-    if (typeof id !== "string" || id.trim() === "") return invalid("a DDD Element needs an ID");
-    if (id.includes("/")) return invalid(`the ID "${id}" of a DDD Element can't have a slash; computed parts have one`);
-    if (model.elements.some((e) => e.id === id) || dddElements(model).some((d) => d.id === id)) {
-        return invalid(`an Element with ID "${id}" already exists`);
-    }
-    return named(kind, name).map((own) => ({
-        ...model.ddd,
-        elements: [...dddElements(model), { id, ...own, belongsTo }],
-    }));
+    return checkNewId(model, id)
+        .andThen(() => described(description))
+        .map((own) => ({ ...model.ddd, elements: [...dddElements(model), { id, ...own, belongsTo }] }));
 }
 
-/** Gives the DDD Element this name and kind; its fields stay. */
+/** Whether a new DDD Element or operation can have this ID. */
+export function checkNewId(model: Model, id: string): Result<void, InvalidDddElement> {
+    if (typeof id !== "string" || id.trim() === "") return invalid("a DDD Element or operation needs an ID");
+    if (id.includes("/")) return invalid(`the ID "${id}" of a DDD Element can't have a slash; computed parts have one`);
+    if (model.elements.some((e) => e.id === id) || isDictated(model, id)) {
+        return invalid(`an Element or operation with ID "${id}" already exists`);
+    }
+    return Ok.EMPTY;
+}
+
+/** Gives the DDD Element this name and kind, and lets a factory create this; everything else stays. */
 export const changeDddElement = (
     model: Model,
-    { id, kind, name }: { id: string; kind: DddKind; name: string },
+    { id, ...description }: { id: string } & DddDescription,
 ): Result<DddLayer, InvalidDddElement> =>
-    find(model, id)
-        .andThen(() => named(kind, name))
-        .map((own) => replaced(model, id, (d) => ({ ...d, ...own })));
+    find(model, id).andThen((old) =>
+        described(description).andThen((own) => {
+            if (sortOf(old.kind) !== sortOf(own.kind)) {
+                return invalid(
+                    `the ${inWords(old)} can't become a ${DDD_KIND_NAMES[own.kind]}: remove it and add a new one`,
+                );
+            }
+            return Ok(replaced(model, id, (d) => ({ ...d, ...own })));
+        }),
+    );
+
+/** A DDD Element can change its kind only within its sort, because the others have other parts. */
+const sortOf = (kind: DddKind) => (holdsData(kind) ? "data" : isService(kind) ? "service" : kind);
 
 /**
  * Moves a DDD Element to another Component, Policy or Read Model. With the ID of a Component, it moves what was
@@ -222,13 +286,16 @@ export function moveDddElement(
     { id, belongsTo }: { id: string; belongsTo: string },
 ): Result<DddLayer, InvalidDddElement> {
     if (kindOf(model, id) !== "component") {
-        return find(model, id).map(() => replaced(model, id, (d) => ({ ...d, belongsTo })));
+        return find(model, id).map(({ belongsTo: old }) =>
+            // What creates the aggregate of one Component creates that of the other from then on.
+            replaced(model, id, (d) => ({ ...d, belongsTo, ...(d.creates === old && { creates: belongsTo }) })),
+        );
     }
     if (kindOf(model, belongsTo) !== "component") {
         return invalid(`the details of an aggregate can only move to another Component, and "${belongsTo}" is none`);
     }
-    const hasRules = model.ddd?.rules?.some((r) => r.of === id);
-    const from = aggregateDetails(model, id) ?? (hasRules ? { component: id } : undefined);
+    const hasOthers = [...(model.ddd?.rules ?? []), ...dictatedOperations(model)].some((x) => x.of === id);
+    const from = aggregateDetails(model, id) ?? (hasOthers ? { component: id } : undefined);
     if (!from || id === belongsTo) return invalid(`there are no details of the aggregate in "${id}" to move`);
     const to = aggregateDetails(model, belongsTo);
     const same = from.fields?.find((f) => to?.fields?.some((own) => sameWord(own.name, f.name)));
@@ -246,23 +313,24 @@ export function moveDddElement(
             ...((from.keepsNoData || to?.keepsNoData) && { keepsNoData: true as const }),
         },
     );
-    return Ok(withRulesMoved(moved, id, belongsTo));
+    return Ok(withOperationsMoved(withRulesMoved(moved, id, belongsTo), id, belongsTo));
 }
 
 /** The layer without this DDD Element. The fields that held it are undecided from then on. */
 export const removeDddElement = (model: Model, id: string): Result<DddLayer, InvalidDddElement> =>
-    find(model, id).map(() => without(model, (d) => d.id === id));
+    find(model, id).map(() => without(model, new Set([id])));
+
+/** The layer without this dictated operation or finder, and without what is dictated on it. */
+export const removeOperation = (model: Model, id: string): Result<DddLayer, InvalidOperation> =>
+    findOperation(model, id).map(() => without(model, new Set([id])));
 
 /**
- * The layer without everything that belongs to this Element, or is dictated on it. What a Policy does on a Domain
- * Event is dictated on the Policy, so it stays.
+ * The layer without everything that belongs to this Element, or is dictated on it or names it. What a Policy does
+ * on a Domain Event is dictated on the Policy, so it stays.
  */
 export const removeDddElementsOf = (model: Model, owner: string): DddLayer => {
-    const left = without(model, (d) => d.belongsTo === owner);
-    return withoutPlaces(
-        { ...left, aggregates: left.aggregates?.filter((a) => a.component !== owner) },
-        ({ of }) => of === owner,
-    );
+    const left = without(model, new Set([owner, ...dddElementsOf(model, owner).map((d) => d.id)]));
+    return { ...left, aggregates: left.aggregates?.filter((a) => a.component !== owner) };
 };
 
 export function setKeepsData(model: Model, component: string, keepsData: boolean): Result<DddLayer, InvalidDddElement> {
@@ -278,12 +346,32 @@ const find = (model: Model, id: string): Result<DddElement, InvalidDddElement> =
     return element ? Ok(element) : invalid(`there is no DDD Element with ID "${id}"`);
 };
 
-function named(kind: DddKind, name: string): Result<{ kind: DddKind; name: string }, InvalidDddElement> {
+/** A DDD Element as a change describes it. */
+export interface DddDescription {
+    kind: DddKind;
+    name: string;
+    /** Factory only: the ID of what it creates; that of its Component means the aggregate. */
+    creates?: string | null;
+}
+
+function described({
+    kind,
+    name,
+    creates,
+}: DddDescription): Result<Pick<DddElement, "kind" | "name" | "creates">, InvalidDddElement> {
     if (!DDD_KINDS.includes(kind)) {
         return invalid(`unknown kind "${kind}" of DDD Element; allowed: ${DDD_KINDS.join(", ")}`);
     }
     const trimmed = typeof name === "string" ? name.trim() : "";
-    return trimmed ? Ok({ kind, name: trimmed }) : invalid("a DDD Element needs a non-empty name");
+    if (!trimmed) return invalid("a DDD Element needs a non-empty name");
+    if (creates && kind !== "factory") return invalid(`only a factory creates something, and "${trimmed}" is none`);
+    if (!creates && kind === "factory") {
+        return invalid(
+            `the factory "${trimmed}" needs the ID of what it creates, in creates: an Entity, a Value Object, or the ` +
+                "Component for its aggregate. If nobody has said it, leave the factory out and add a Hot Spot that asks",
+        );
+    }
+    return Ok({ kind, name: trimmed, ...(creates && { creates }) });
 }
 
 const replaced = (model: Model, id: string, by: (d: DddElement) => DddElement): DddLayer => ({
@@ -291,18 +379,17 @@ const replaced = (model: Model, id: string, by: (d: DddElement) => DddElement): 
     elements: dddElements(model).map((d) => (d.id === id ? by(d) : d)),
 });
 
-function without(model: Model, isGone: (d: DddElement) => boolean): DddLayer {
-    const gone = new Set(
-        dddElements(model)
-            .filter(isGone)
-            .map((d) => d.id),
-    );
+/** The layer without these Elements and operations, what belongs to them and what is dictated on them. */
+function without(model: Model, gone: ReadonlySet<string>): DddLayer {
+    const isGone = (id: string) => gone.has(id);
+    const operations = dictatedOperations(model).filter((o) => isGone(o.id) || isGone(o.of));
+    const places = new Set([...gone, ...operations.map((o) => o.id)]);
     const left = {
-        ...model.ddd,
-        elements: dddElements(model).filter((d) => !gone.has(d.id)),
-        fields: model.ddd?.fields?.filter((f) => !f.holds || !gone.has(f.holds)),
+        ...withoutOperations(model.ddd ?? {}, isGone),
+        elements: dddElements(model).filter((d) => !isGone(d.id)),
+        fields: model.ddd?.fields?.filter((f) => !f.holds || !isGone(f.holds)),
     };
-    return withoutPlaces(left, ({ of }) => gone.has(of));
+    return withoutPlaces(left, ({ of }) => places.has(of));
 }
 
 /** The layer with these details in the place of all others about the aggregate of the same Component. */
@@ -380,14 +467,28 @@ export const withFieldDetails = (model: Model, { field, holds, refersTo }: Field
     ],
 });
 
-/** The layer with these fields in the aggregate of a Component or in a DDD Element. */
-export function withFieldsOf(model: Model, owner: string, fields: Field[] | undefined): DddLayer {
+/** The layer with these fields in the aggregate of a Component, in a DDD Element or in a dictated operation. */
+export function withFieldsOf(model: Model, { id, is, part }: FieldOwner, fields: Field[] | undefined): DddLayer {
     const described = fields?.length ? { fields } : {};
-    if (kindOf(model, owner) === "component") {
-        const { fields: _, ...details } = aggregateDetails(model, owner) ?? { component: owner };
+    // No inputs differ from inputs that nobody has described.
+    const inputs = fields && { inputs: fields };
+    if (is === "aggregate") {
+        const { fields: _, ...details } = aggregateDetails(model, id) ?? { component: id };
         return withAggregate(model, { ...details, ...described });
     }
-    return replaced(model, owner, ({ fields: _, ...d }) => ({ ...d, ...described }));
+    if (is !== "operation") {
+        return replaced(model, id, ({ fields: _, inputs: __, ...d }) => ({
+            ...d,
+            ...(part === "inputs" ? inputs : described),
+        }));
+    }
+    const operation = dictatedOperations(model).find((o) => o.id === id)!;
+    if (part === "result") {
+        const { result: _, ...others } = operation;
+        return withOperation(model, { ...others, ...(fields?.[0] && { result: fields[0] }) });
+    }
+    const { inputs: _, ...others } = operation;
+    return withOperation(model, { ...others, ...inputs });
 }
 
 /**
@@ -458,11 +559,25 @@ export const dddProblems = (model: Model): string[] => [
         allFields(owner.fields!).flatMap((field) => holdingProblem(model, owner, field) ?? []),
     ),
     ...circleProblems(model),
+    ...dddElements(model).flatMap((d) => createsProblem(model, d) ?? []),
+    ...operationProblems(model),
     ...ruleProblems(model),
 ];
 
-const KIND_WORDS: Record<DddKind, string> = { entity: "Entity", value_object: "Value Object" };
-const inWords = (d: DddElement) => `${KIND_WORDS[d.kind]} "${d.name}" (ID "${d.id}")`;
+const inWords = (d: DddElement) => `${DDD_KIND_NAMES[d.kind]} "${d.name}" (ID "${d.id}")`;
+
+/** What is wrong with what a factory creates. */
+function createsProblem(model: Model, d: DddElement): string | undefined {
+    if (d.creates === undefined || (d.creates === d.belongsTo && kindOf(model, d.creates) === "component")) {
+        return undefined;
+    }
+    const created = dddElements(model).find((x) => x.id === d.creates);
+    if (created && holdsData(created.kind) && created.belongsTo === d.belongsTo) return undefined;
+    return (
+        `the ${inWords(d)} creates "${d.creates}", which is no Entity, Value Object or aggregate of "${d.belongsTo}". ` +
+        "Let it create something there with change_ddd_element, or remove or move it together with what it creates"
+    );
+}
 
 /** What is wrong with where the DDD Element is. */
 function placeProblem(model: Model, d: DddElement, index: number): string | undefined {
@@ -479,6 +594,9 @@ function placeProblem(model: Model, d: DddElement, index: number): string | unde
             `the ${inWords(d)} can't belong to "${owner.id}", whose original is in Model ${owner.reference.model}: ` +
             "its data is described only there. Leave it out"
         );
+    }
+    if (owner.kind === "read_model" && !holdsData(d.kind)) {
+        return `the Read Model "${owner.id}" only shows data, so the ${inWords(d)} can't belong to it; let it belong to a Component`;
     }
     if (d.kind === "entity" && owner.kind === "policy") {
         return (
@@ -507,6 +625,11 @@ function keepsNoDataProblem(model: Model, { component, fields, keepsNoData }: Ag
             .filter((d) => d.kind === "entity")
             .map((d) => `the ${inWords(d)}`),
         ...(model.ddd?.rules ?? []).filter((r) => r.of === component).map((r) => `the Invariant "${r.text}"`),
+        ...operationsOf(model, component).map((o) => `the operation "${o.name}"`),
+        ...findersOf(model, component).map((o) => `the finder "${o.name}"`),
+        ...dddElements(model)
+            .filter((d) => d.creates === component)
+            .map((d) => `the ${inWords(d)}`),
     ];
     if (details.length === 0) return undefined;
     return (
@@ -528,6 +651,7 @@ function holdingProblem(model: Model, owner: FieldOwner, field: Field): string |
             ? `${where} can't hold "${holds}": another aggregate is referred to only by its ID, so ${byId}`
             : `${where} can't hold "${holds}": there is no Entity or Value Object with this ID`;
     }
+    if (!holdsData(held.kind)) return `${where} can't hold the ${inWords(held)}, only an Entity or a Value Object`;
     const isOfComponent = kindOf(model, held.belongsTo) === "component";
     if (owner.is === "element") {
         if (held.kind === "entity") {
@@ -545,7 +669,15 @@ function holdingProblem(model: Model, owner: FieldOwner, field: Field): string |
             `or make "${owner.name}" an Entity`
         );
     }
-    const home = owner.is === "aggregate" ? owner.id : dddElements(model).find((d) => d.id === owner.id)?.belongsTo;
+    const of = dictatedOperations(model).find((o) => o.id === owner.id)?.of ?? owner.id;
+    const ofElement = dddElements(model).find((d) => d.id === of);
+    if (owner.is === "operation" && ofElement?.kind === "application_service" && held.kind === "entity") {
+        return (
+            `${where} can't hold the ${inWords(held)}, because an Application Service is called from outside and an ` +
+            `Entity never leaves its Component; ${byId}, or use a Value Object`
+        );
+    }
+    const home = ofElement ? ofElement.belongsTo : of;
     if (held.belongsTo === home) return undefined;
     // A Read Model may use the Value Objects of every Component, and so may those that belong to it.
     if (home && kindOf(model, home) === "read_model" && isOfComponent && held.kind === "value_object") return undefined;

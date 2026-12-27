@@ -7,7 +7,16 @@
 // A reference holds no Room. Its number is only ever looked up among the Models of the same Room, which
 // the caller passes in, so it can't lead into another Room, whatever Claude returns.
 
-import { type FieldDetails, identifiableIn, identifiables, lookedUp, shownFields, withoutAggregate } from "./ddd";
+import {
+    dddElements,
+    type FieldDetails,
+    identifiableIn,
+    identifiables,
+    lookedUp,
+    shownFields,
+    withoutAggregate,
+} from "./ddd";
+import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { allFields, type Field, type Identifiable, type IdReference } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
 
@@ -100,8 +109,9 @@ export function idReferenceProblem(
     if (identifiableIn(its, element)) return undefined;
     const id = withoutAggregate(element);
     const where = number === undefined ? "this Model" : `Model ${number}`;
-    if (its.ddd?.elements?.some((d) => d.id === id)) {
-        return `the ID "${name}" can't refer to "${id}": a Value Object has no ID. Refer to an Entity or an aggregate, or leave the reference out`;
+    const target = dddElements(its).find((d) => d.id === id);
+    if (target) {
+        return `the ID "${name}" can't refer to "${id}": a ${DDD_KIND_NAMES[target.kind]} has no ID. Refer to an Entity or an aggregate, or leave the reference out`;
     }
     if (its.elements.some((e) => e.id === id && e.kind === "component")) {
         return `the ID "${name}" can't refer to the aggregate of "${id}", because that Component keeps no data; ${insteadAsk}`;

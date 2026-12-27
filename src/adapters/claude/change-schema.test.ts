@@ -116,6 +116,67 @@ test('a rule, a step and a Rejection can be said in the change schema, and "" me
     expect(modelAsAnswered(model)).toMatchObject({ ddd: model.ddd });
 });
 
+test("operations, services, factories and finders can be said in the change schema, and Claude reads them the same way", () => {
+    const operation = { commands: [], handsOver: [], returnsList: false };
+    const field = { allowedValues: [], identifies: "", refersTo: "", refersToModel: 0, list: false, optional: false };
+    const changes = [
+        { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart", creates: "" },
+        { op: "add_ddd_element", id: "f", kind: "factory", name: "Cart Factory", belongsTo: "cart", creates: "cart" },
+        { op: "add_ddd_element", id: "s", kind: "application_service", name: "Till", belongsTo: "cart", creates: "" },
+        { op: "assign_command", command: "add", service: "s" },
+        { op: "add_operation", id: "put", of: "cart", finder: false, name: "Put", ...operation, commands: ["add"] },
+        { op: "add_operation", id: "full", of: "cart", finder: true, name: "Find Full Ones", ...operation },
+        { op: "change_operation", id: "full", name: "Find Full Carts", ...operation, returnsList: true },
+        ...["inputs", "result"].map((part) => ({
+            op: "add_field",
+            id: `put-${part}`,
+            of: "put",
+            part,
+            parent: "",
+            name: "line",
+            type: "ddd_element",
+            holds: "line",
+            ...field,
+        })),
+        { op: "set_carries_no_data", id: "f", carriesNoData: true },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Described Shopping Cart" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), [
+        { op: "add_element", id: "cart", kind: "component", label: "Cart" },
+        { op: "add_element", id: "add", kind: "command", label: "Add Pizza" },
+        { op: "add_link", from: "add", to: "cart" },
+        ...changes.map(fromAnswer),
+    ]);
+    const line = { name: "line", type: "ddd_element", holds: "line" };
+    expect((modelAsAnswered(model) as { ddd: object }).ddd).toEqual({
+        elements: [
+            { id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" },
+            { id: "f", kind: "factory", name: "Cart Factory", belongsTo: "cart", creates: "cart", inputs: [] },
+            { id: "s", kind: "application_service", name: "Till", belongsTo: "cart" },
+        ],
+        assignments: [{ command: "add", service: "s" }],
+        operations: [
+            {
+                id: "put",
+                of: "cart",
+                name: "Put",
+                commands: ["add"],
+                inputs: [{ id: "put-inputs", ...line }],
+                result: { id: "put-result", ...line },
+            },
+            { id: "full", of: "cart", finder: true, name: "Find Full Carts", returnsList: true },
+        ],
+    });
+    const back = applyChanges(model, [
+        fromAnswer({ op: "assign_command", command: "add", service: "" }),
+        fromAnswer({ op: "set_carries_no_data", id: "f", carriesNoData: false }),
+    ]);
+    expect(back.ddd).not.toHaveProperty("assignments");
+    expect(back.ddd!.elements![1]).not.toHaveProperty("inputs");
+});
+
 test("an explicit value for nothing counts only in the kinds of changes where it means nothing", () => {
     const later = { op: "rename_field", title: "", command: "", role: "none" };
     expect(fromAnswer(later) as object).toEqual(later);
@@ -142,11 +203,12 @@ describe("what a field holds or refers to", () => {
             attachedTo: "",
             systemUnderDesign: false,
         },
-        { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" },
+        { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart", creates: "" },
         ...["cart", "view"].map((of) => ({
             op: "add_field",
             id: `${of}-lines`,
             of,
+            part: "fields",
             parent: "",
             name: "lines",
             type: "ddd_element",
@@ -162,6 +224,7 @@ describe("what a field holds or refers to", () => {
             op: "add_field",
             id: "of",
             of: "line",
+            part: "fields",
             parent: "",
             name: "cart ID",
             type: "id",

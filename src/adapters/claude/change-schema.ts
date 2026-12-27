@@ -4,7 +4,8 @@
 // that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
 // `change-schema.test.ts` guards the budget.
 
-import { DDD_ELEMENT, DDD_KINDS, withHeld, withoutAggregate } from "../../domain/ddd";
+import { DDD_ELEMENT, FIELD_PARTS, withHeld, withoutAggregate } from "../../domain/ddd";
+import { DDD_KINDS } from "../../domain/ddd-kinds";
 import { FIELD_TYPES, type Field } from "../../domain/fields";
 import { type Change, ELEMENT_KINDS, type Model } from "../../domain/model";
 
@@ -19,6 +20,8 @@ const NO_ROLE = "none";
 const UNDECIDED = "undecided";
 const NO_TEXT = "";
 
+const strings = { type: "array", items: str };
+
 const role = oneOf("trigger", "outcome", NO_ROLE);
 
 /** What a change says about a field. */
@@ -27,7 +30,7 @@ const field = {
     type: oneOf(...FIELD_TYPES, DDD_ELEMENT, UNDECIDED),
     /** The Entity or Value Object it holds. */
     holds: str,
-    allowedValues: { type: "array", items: str },
+    allowedValues: strings,
     identifies: str,
     /** The Entity its ID refers to, or the Component for its aggregate. */
     refersTo: str,
@@ -36,6 +39,12 @@ const field = {
     list: bool,
     optional: bool,
 };
+
+/** What a change says about a DDD Element. `creates`: what a factory creates. */
+const dddElement = { kind: oneOf(...DDD_KINDS), name: str, creates: str };
+
+/** What a change says about a dictated operation or finder; its inputs and its result are fields. */
+const operation = { name: str, commands: strings, handsOver: strings, returnsList: bool };
 
 /** What happens when a Business Rule is broken. */
 const ruleBroken = { rejection: str, cannotBeBroken: bool };
@@ -64,7 +73,7 @@ export const CHANGE_VARIANTS = [
     variant("remove_link", { from: str, to: str, command: str }),
     variant("set_role", { id: str, role }),
     variant("set_title", { title: str }),
-    variant("add_field", { id: str, of: str, parent: str, ...field }),
+    variant("add_field", { id: str, of: str, part: oneOf(...FIELD_PARTS), parent: str, ...field }),
     variant("change_field", { id: str, ...field }),
     variant("remove_field", { id: str }),
     variant("copy_fields", { from: str, to: str }),
@@ -72,13 +81,18 @@ export const CHANGE_VARIANTS = [
     // The original is an Element of the Room's Model with this number.
     variant("set_reference", { id: str, model: modelNumber, original: str }),
     variant("end_reference", { id: str }),
-    variant("add_ddd_element", { id: str, kind: oneOf(...DDD_KINDS), name: str, belongsTo: str }),
-    variant("change_ddd_element", { id: str, kind: oneOf(...DDD_KINDS), name: str }),
+    variant("add_ddd_element", { id: str, belongsTo: str, ...dddElement }),
+    variant("change_ddd_element", { id: str, ...dddElement }),
     // The ID of a Component moves the details of its aggregate.
     variant("move_ddd_element", { id: str, belongsTo: str }),
     variant("remove_ddd_element", { id: str }),
     variant("set_keeps_data", { id: str, keepsData: bool }),
-    // `of` is a DDD Element, a Component (for its aggregate), a Command, or a Policy with its Domain Event in `on`.
+    // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.
+    variant("add_operation", { id: str, of: str, finder: bool, ...operation }),
+    variant("change_operation", { id: str, ...operation }),
+    variant("remove_operation", { id: str }),
+    variant("assign_command", { command: str, service: str }),
+    // `of` is a DDD Element, a dictated operation, a Component (for its aggregate), a Command, or a Policy with its Domain Event in `on`.
     // A sentence is never the last field, because Claude may stop the list of changes after one.
     variant("add_rule", { id: str, of: str, on: str, text: str, ...ruleBroken }),
     variant("change_rule", { id: str, text: str, ...ruleBroken }),
@@ -122,6 +136,9 @@ const NOTHING: Record<string, Record<string, string>> = {
     set_title: { title: NO_TEXT },
     add_field: { parent: NO_TEXT, type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT, refersTo: NO_TEXT },
     change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT, refersTo: NO_TEXT },
+    add_ddd_element: { creates: NO_TEXT },
+    change_ddd_element: { creates: NO_TEXT },
+    assign_command: { service: NO_TEXT },
     add_rule: { on: NO_TEXT, rejection: NO_TEXT },
     change_rule: { rejection: NO_TEXT },
     add_step: { on: NO_TEXT, before: NO_TEXT },
@@ -159,9 +176,14 @@ export function modelAsAnswered(model: Model): object {
             ...(refersTo && { refersTo: withoutAggregate(refersTo.element), refersToModel: refersTo.model ?? 0 }),
             ...(field.fields && { fields: asAnswered(field.fields) }),
         }));
-    const described = <T extends { fields?: Field[] }>(owner: T) =>
-        owner.fields ? { ...owner, fields: asAnswered(withHeld(model, owner.fields)) } : owner;
-    const { elements, aggregates, fields: _, ...others } = model.ddd;
+    const shown = (fields: Field[]) => asAnswered(withHeld(model, fields));
+    const described = <T extends { fields?: Field[]; inputs?: Field[]; result?: Field }>(owner: T) => ({
+        ...owner,
+        ...(owner.fields && { fields: shown(owner.fields) }),
+        ...(owner.inputs && { inputs: shown(owner.inputs) }),
+        ...(owner.result && { result: shown([owner.result])[0] }),
+    });
+    const { elements, aggregates, operations, fields: _, ...others } = model.ddd;
     return {
         ...model,
         elements: model.elements.map(described),
@@ -169,6 +191,7 @@ export function modelAsAnswered(model: Model): object {
             ...others,
             ...(elements && { elements: elements.map(described) }),
             ...(aggregates && { aggregates: aggregates.map(described) }),
+            ...(operations && { operations: operations.map(described) }),
         },
     };
 }
