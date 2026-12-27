@@ -153,3 +153,19 @@ _Avoid_: Object, record, Component
 **Value Object**:
 A DDD Element without an ID that is described only by its fields and never changes; a new value replaces the old one, e.g. a Line Item. It may contain other Value Objects, but no Entities.
 _Avoid_: Data type, struct, DTO
+
+**Business Rule**:
+A plain sentence that says what must hold, attached to a DDD Element or to one operation. Dictastorm keeps it and doesn't interpret it.
+_Avoid_: Policy (that is an Element kind), constraint, validation
+
+**Invariant**:
+A Business Rule attached to an Aggregate, Entity or Value Object, so it always holds. A rule attached to an operation applies to that operation only.
+_Avoid_: Constraint, check
+
+**Step**:
+One plain sentence in the ordered list that says how an operation works.
+_Avoid_: Logic, pseudocode, instruction
+
+**Rejection**:
+The named reason why an operation refuses, e.g. "Cart Full". Nothing is stored or published then. If someone should react to the refusal, it is a Domain Event instead.
+_Avoid_: Error, exception, Failure (that is why a Statement failed)

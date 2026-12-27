@@ -2,6 +2,7 @@
 // computed each time (ADR 0012), together with the DDD Elements that Modelers dictated, which `ddd.ts` owns. The
 // Blueprint and the diagrams take it from here.
 
+import { type BusinessRule, type Dictated, dictatedOn } from "./business-rules";
 import { aggregateDetails, aggregateId, type DddElement, dddElementsOf } from "./ddd";
 import type { Field } from "./fields";
 import type { Element, Model } from "./model";
@@ -17,8 +18,16 @@ interface Computed {
     name: string;
 }
 
-/** An operation of an Application Service. Nobody can describe the steps of an operation yet. */
-export interface ServiceOperation extends Computed {
+/** An operation, with the Business Rules, steps and Rejections dictated on it. */
+interface Operation extends Computed {
+    dictated: Dictated;
+}
+
+/**
+ * An operation of an Application Service. What is dictated on its Command is also at the operation of the
+ * aggregate that was computed from the same Command.
+ */
+export interface ServiceOperation extends Operation {
     /** The Command it handles, or the Domain Event it reacts to. */
     input: Element;
     /** For a Command, unless its Component keeps no data: the IDs of the operations of the aggregate that it calls. */
@@ -34,7 +43,7 @@ export interface ApplicationService extends Computed {
 }
 
 /** An operation of an aggregate. It never gets the Command, only what the Command carries. */
-export interface AggregateOperation extends Computed {
+export interface AggregateOperation extends Operation {
     /** Each input is a field of the Element `from`. Left out while nobody has described the Command's fields. */
     inputs?: { field: Field; from: Element }[];
     /** The Domain Events that it hands to the Application Service. */
@@ -44,6 +53,8 @@ export interface AggregateOperation extends Computed {
 export interface Aggregate extends Computed {
     /** The dictated fields; left out while nobody has described them. */
     fields?: Field[];
+    /** Its Invariants; left out while there are none. */
+    rules?: BusinessRule[];
     operations: AggregateOperation[];
 }
 
@@ -55,11 +66,19 @@ export interface Module extends Computed {
     /** The application part: how the module is called, and what it shows. */
     application: { services: ApplicationService[]; readModels: Element[] };
     /**
-     * The domain part, with the dictated Entities and Value Objects. A Policy, or a Component of which Modelers say
+     * The domain part, with the dictated Entities and Value Objects and their Invariants. A Policy, or a Component of which Modelers say
      * so, keeps no data, so it has neither an aggregate nor a repository.
      */
-    domain: { aggregate?: Aggregate; repository?: Repository; entities: DddElement[]; valueObjects: DddElement[] };
+    domain: {
+        aggregate?: Aggregate;
+        repository?: Repository;
+        entities: DictatedElement[];
+        valueObjects: DictatedElement[];
+    };
 }
+
+/** A dictated Entity or Value Object with its Invariants, which are left out while there are none. */
+export type DictatedElement = DddElement & { rules?: BusinessRule[] };
 
 const REPOSITORY_OPERATIONS = ["Find by ID", "Add", "Remove"] as const;
 
@@ -102,6 +121,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
                         from: command,
                         name: command.label,
                         input: command,
+                        dictated: dictatedOn(model, { of: command.id }),
                         ...(!keepsNoData && { calls: [operationId(command)] }),
                         publishes: resultsOf(model, command),
                     })),
@@ -118,10 +138,12 @@ function moduleOfComponent(model: Model, component: Element): Module {
                     from: component,
                     name,
                     ...(fields && { fields }),
+                    ...invariantsOf(model, id),
                     operations: commands.map((command) => ({
                         id: operationId(command),
                         from: command,
                         name: command.label,
+                        dictated: dictatedOn(model, { of: command.id }),
                         ...(command.fields && { inputs: command.fields.map((field) => ({ field, from: command })) }),
                         handsOver: resultsOf(model, command),
                     })),
@@ -154,6 +176,7 @@ function moduleOfPolicy(model: Model, policy: Element): Module {
                         id: `${id}/on-${event.id}`,
                         from: policy,
                         name: `On ${event.label}`,
+                        dictated: dictatedOn(model, { of: id, on: event.id }),
                         input: event,
                         issues,
                     })),
@@ -165,8 +188,18 @@ function moduleOfPolicy(model: Model, policy: Element): Module {
     };
 }
 
+/** The Entities and Value Objects that belong to this Component, Policy or Read Model, with their Invariants. */
+export const dictatedElementsOf = (model: Model, owner: string): DictatedElement[] =>
+    dddElementsOf(model, owner).map((d) => ({ ...d, ...invariantsOf(model, d.id) }));
+
+/** The Invariants of an Entity or a Value Object, or, with the ID of a Component, of its aggregate. */
+function invariantsOf(model: Model, of: string): { rules?: BusinessRule[] } {
+    const { rules } = dictatedOn(model, { of });
+    return rules ? { rules } : {};
+}
+
 const dictatedIn = (model: Model, owner: Element) => {
-    const elements = dddElementsOf(model, owner.id);
+    const elements = dictatedElementsOf(model, owner.id);
     return {
         entities: elements.filter((d) => d.kind === "entity"),
         valueObjects: elements.filter((d) => d.kind === "value_object"),

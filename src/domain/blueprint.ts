@@ -3,12 +3,20 @@
 // here is added and explained there too. Every list follows the order of the Model's Elements, so the
 // same Model gives a byte-identical file.
 
-import { type DddElement, dddElementsOf, withHeld } from "./ddd";
+import type { BusinessRule, Dictated } from "./business-rules";
+import { withHeld } from "./ddd";
 import { type Field, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import { type GapReason, gapsInFields, gapsOf } from "./gaps";
 import type { Element, ElementKind, Model, Role } from "./model";
-import { type AggregateOperation, type Module, modulesOf, type ServiceOperation } from "./modules";
+import {
+    type AggregateOperation,
+    type DictatedElement,
+    dictatedElementsOf,
+    type Module,
+    modulesOf,
+    type ServiceOperation,
+} from "./modules";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
 const SCHEMA_VERSION = 1;
@@ -28,6 +36,8 @@ const ABOUT = [
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
+    "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls one of the aggregate, the Business Rules, steps and Rejections stand only at the one it calls.",
+    "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, the Rejection is only logged.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
     "An aggregate never gets a Command, only its fields.",
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
@@ -95,25 +105,46 @@ interface Computed {
     name: string;
 }
 
+/** A Business Rule, as the sentence that Modelers dictated. */
+interface BlueprintRule {
+    rule: string;
+    /** The name of the Rejection that a broken rule leads to. */
+    rejection?: string;
+    cannotBeBroken?: true;
+    marks?: Mark[];
+}
+
+/** What Modelers dictated on an operation. Each list is left out while nobody has dictated any. */
+interface OperationDetails {
+    rules?: BlueprintRule[];
+    /** Left out, with a mark, while nobody has described them. */
+    steps?: string[];
+    /** Those that stand at no Business Rule. */
+    rejections?: string[];
+}
+
 /** An Entity or a Value Object that Modelers dictated. */
 interface BlueprintDddElement {
     id: string;
     name: string;
     /** Left out, with a mark, while nobody has described them. */
     fields?: BlueprintField[];
+    /** Its Invariants; left out while nobody has dictated any. */
+    rules?: BlueprintRule[];
     marks?: Mark[];
 }
 
 interface BlueprintModule extends Computed {
     application: {
         applicationServices: (Computed & {
-            operations: (Computed & {
-                input: string;
-                calls?: string[];
-                publishes?: string[];
-                issues?: string[];
-                marks?: Mark[];
-            })[];
+            operations: (Computed &
+                OperationDetails & {
+                    input: string;
+                    calls?: string[];
+                    publishes?: string[];
+                    issues?: string[];
+                    marks?: Mark[];
+                })[];
         })[];
         readModels: { from: string }[];
     };
@@ -121,13 +152,16 @@ interface BlueprintModule extends Computed {
         aggregate?: Computed & {
             /** Left out, with a mark, while nobody has described them. */
             fields?: BlueprintField[];
+            /** Its Invariants; left out while nobody has dictated any. */
+            rules?: BlueprintRule[];
             marks?: Mark[];
-            operations: (Computed & {
-                /** Left out while the Command has the Gap "no fields described". */
-                inputs?: { field: string; from: string }[];
-                handsOver: string[];
-                marks?: Mark[];
-            })[];
+            operations: (Computed &
+                OperationDetails & {
+                    /** Left out while the Command has the Gap "no fields described". */
+                    inputs?: { field: string; from: string }[];
+                    handsOver: string[];
+                    marks?: Mark[];
+                })[];
         };
         entities: BlueprintDddElement[];
         valueObjects: BlueprintDddElement[];
@@ -169,7 +203,7 @@ export const blueprintFileName = (title: string | null): string => `${fileSlug(t
 const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
 
 /** Something that has fields and that Gaps name by its ID. */
-type Owner = Pick<Element, "id" | "fields" | "original">;
+type Owner = Pick<Element, "id" | "fields" | "original"> & { rules?: BusinessRule[] };
 
 /** How the fields and the marks of the Model are written, on every Layer. */
 function dataIn(modelId: string, model: Model) {
@@ -177,10 +211,10 @@ function dataIn(modelId: string, model: Model) {
     const originals = model.elements.filter((e) => e.original && !e.original.removed);
     const gaps = [...gapsOf(model), ...originals.flatMap((e) => gapsInFields(e.id, e.fields))];
 
-    /** The marks of an owner, or of one of its fields. */
-    const marks = (owner: Owner, field?: Field): { marks?: Mark[] } => {
+    /** The marks of an owner, or of one of its fields or rules. */
+    const marks = (owner: Owner, { field, rule }: { field?: Field; rule?: BusinessRule } = {}): { marks?: Mark[] } => {
         const found = gaps
-            .filter((g) => g.element === owner.id && g.field === field?.id)
+            .filter((g) => g.element === owner.id && g.field === field?.id && g.rule === rule?.id)
             .map(({ reason }): Mark => ({ mark: "gap", reason }));
         return found.length > 0 ? { marks: found } : {};
     };
@@ -197,15 +231,25 @@ function dataIn(modelId: string, model: Model) {
             ...(f.list && { list: true as const }),
             ...(f.optional && { optional: true as const }),
             ...(f.fields && { fields: f.fields.map(fieldIn(owner)) }),
-            ...marks(owner, f),
+            ...marks(owner, { field: f }),
         });
 
     /** The data of an owner: an empty list for none, and no list, with a mark, while nobody has described it. */
-    return (owner: Owner): { fields?: BlueprintField[]; marks?: Mark[] } => {
+    return (owner: Owner): { fields?: BlueprintField[]; rules?: BlueprintRule[]; marks?: Mark[] } => {
         const fields = owner.original ? owner.fields : owner.fields && withHeld(model, owner.fields);
-        return { ...(fields && { fields: fields.map(fieldIn(owner)) }), ...marks(owner) };
+        return {
+            ...(fields && { fields: fields.map(fieldIn(owner)) }),
+            ...(owner.rules && { rules: owner.rules.map((r) => ({ ...ruleIn(r), ...marks(owner, { rule: r }) })) }),
+            ...marks(owner),
+        };
     };
 }
+
+const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRule => ({
+    rule: text,
+    ...(rejection && { rejection }),
+    ...(cannotBeBroken && { cannotBeBroken }),
+});
 
 function eventStorming(modelId: string, model: Model): EventStormingSection {
     const { elements, links } = model;
@@ -300,8 +344,12 @@ function ddd(modelId: string, model: Model): DddSection {
         from: idOf(c.from.id),
         name: c.name,
     });
-    /** On every operation, because no steps can be dictated yet. */
     const stepsNotDescribed: { marks: Mark[] } = { marks: [{ mark: "steps not described" }] };
+    const details = ({ rules, steps, rejections }: Dictated): OperationDetails & { marks?: Mark[] } => ({
+        ...(rules && { rules: rules.map(ruleIn) }),
+        ...(steps ? { steps: steps.map((s) => s.text) } : stepsNotDescribed),
+        ...(rejections && { rejections }),
+    });
 
     const serviceOperation = (o: ServiceOperation) => ({
         ...computed(o),
@@ -309,15 +357,16 @@ function ddd(modelId: string, model: Model): DddSection {
         ...(o.calls && { calls: o.calls.map(idOf) }),
         ...(o.publishes && { publishes: idsOf(o.publishes) }),
         ...(o.issues && { issues: idsOf(o.issues) }),
-        ...stepsNotDescribed,
+        // What it calls has the same dictated on it, and each fact stands in one place.
+        ...(o.calls ? !o.dictated.steps && stepsNotDescribed : details(o.dictated)),
     });
     const aggregateOperation = (o: AggregateOperation) => ({
         ...computed(o),
         ...(o.inputs && { inputs: o.inputs.map(({ field, from }) => ({ field: field.name, from: idOf(from.id) })) }),
         handsOver: idsOf(o.handsOver),
-        ...stepsNotDescribed,
+        ...details(o.dictated),
     });
-    const dictated = (d: DddElement) => ({ id: idOf(d.id), name: d.name, ...data(d) });
+    const dictated = (d: DictatedElement) => ({ id: idOf(d.id), name: d.name, ...data(d) });
     const domain = ({ aggregate, repository, entities, valueObjects }: Module["domain"]) => ({
         ...(aggregate && {
             aggregate: {
@@ -345,6 +394,6 @@ function ddd(modelId: string, model: Model): DddSection {
         })),
         valueObjects: model.elements
             .filter((e) => e.kind === "read_model")
-            .flatMap((e) => dddElementsOf(model, e.id).map((d) => ({ ...dictated(d), belongsTo: idOf(e.id) }))),
+            .flatMap((e) => dictatedElementsOf(model, e.id).map((d) => ({ ...dictated(d), belongsTo: idOf(e.id) }))),
     };
 }

@@ -3,6 +3,22 @@
 
 import type { Result } from "ts-results-es";
 import {
+    addRejection,
+    addRule,
+    addStep,
+    changeRule,
+    changeStep,
+    type InvalidRule,
+    moveStep,
+    type PlaceDescription,
+    type RuleDescription,
+    removeRejection,
+    removeRule,
+    removeStep,
+    sentencesOf,
+    withoutPlaces,
+} from "./business-rules";
+import {
     type AnyFieldDescription,
     addDddElement,
     changeDddElement,
@@ -139,13 +155,26 @@ export type Change =
     /** With the ID of a Component, it moves the details of its aggregate. */
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
-    | { op: "set_keeps_data"; id: string; keepsData: boolean };
+    | { op: "set_keeps_data"; id: string; keepsData: boolean }
+    | ({ op: "add_rule"; id: string } & PlaceDescription & RuleDescription)
+    | ({ op: "change_rule"; id: string } & RuleDescription)
+    | { op: "remove_rule"; id: string }
+    /** `before`: the step of the same operation that it goes before; without one, it goes to the end. */
+    | ({ op: "add_step"; id: string; text: string; before?: string | null } & PlaceDescription)
+    | { op: "change_step"; id: string; text: string }
+    | { op: "move_step"; id: string; before?: string | null }
+    | { op: "remove_step"; id: string }
+    | ({ op: "add_rejection"; name: string } & PlaceDescription)
+    | ({ op: "remove_rejection"; name: string } & PlaceDescription);
 
 /** What the summary of a Statement has to say beyond Claude's words, because only the backend knows it for sure. */
 export type Note =
     /** A change to the name or the fields of an Element did nothing, because its original is in another Model. */
     | { kind: "changedAtOriginal"; element: string; model: string }
-    /** What an Element lost here when it was given a reference: its own fields and Value Objects, and Links to these Elements. */
+    /**
+     * What an Element lost here when it was given a reference: its own fields and Value Objects, Links to these
+     * Elements, and the Business Rules, steps and Rejections dictated on it.
+     */
     | {
           kind: "droppedForReference";
           element: string;
@@ -153,6 +182,7 @@ export type Note =
           fields: string[];
           links: string[];
           valueObjects?: string[];
+          sentences?: string[];
       }
     /** An Element was removed that these other Models refer to. */
     | { kind: "stillReferredTo"; element: string; models: string[] }
@@ -451,6 +481,33 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
         case "set_keeps_data":
             m.ddd = checked(setKeepsData(m, change.id, change.keepsData));
             return;
+        case "add_rule":
+            m.ddd = checked(addRule(m, change));
+            return;
+        case "change_rule":
+            m.ddd = checked(changeRule(m, change));
+            return;
+        case "remove_rule":
+            m.ddd = checked(removeRule(m, change.id));
+            return;
+        case "add_step":
+            m.ddd = checked(addStep(m, change));
+            return;
+        case "change_step":
+            m.ddd = checked(changeStep(m, change));
+            return;
+        case "move_step":
+            m.ddd = checked(moveStep(m, change));
+            return;
+        case "remove_step":
+            m.ddd = checked(removeStep(m, change.id));
+            return;
+        case "add_rejection":
+            m.ddd = checked(addRejection(m, change));
+            return;
+        case "remove_rejection":
+            m.ddd = checked(removeRejection(m, change));
+            return;
         case "set_reference":
             return setReference(m, change, applying);
         case "end_reference":
@@ -552,12 +609,13 @@ function setReference(
     const fields = (e.fields ?? []).map((f) => f.name);
     const links = dropOriginLinks(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
+    const sentences = sentencesOf(m, e.id);
     delete e.fields;
     m.ddd = removeDddElementsOf(m, e.id);
     tidyDddLayer(m);
     e.reference = reference;
     e.label = original.element.label;
-    if (fields.length > 0 || links.length > 0 || valueObjects.length > 0) {
+    if ([fields, links, valueObjects, sentences].some((lost) => lost.length > 0)) {
         const model = modelName(reference.model, original.model.model.title);
         notes.push({
             kind: "droppedForReference",
@@ -566,6 +624,7 @@ function setReference(
             fields,
             links,
             ...(valueObjects.length > 0 && { valueObjects }),
+            ...(sentences.length > 0 && { sentences }),
         });
     }
 }
@@ -654,7 +713,7 @@ function removeElement(m: Model, id: string): void {
     const removed = new Set([id]);
     for (const e of m.elements) if (e.kind === "hot_spot" && e.attachedTo === id) removed.add(e.id);
     m.elements = m.elements.filter((e) => !removed.has(e.id));
-    m.ddd = removeDddElementsOf(m, id);
+    m.ddd = withoutPlaces(removeDddElementsOf(m, id), ({ on }) => on === id);
     tidyDddLayer(m);
     m.links = m.links.filter(
         (l) => !removed.has(l.from) && !removed.has(l.to) && !(l.command && removed.has(l.command)),
@@ -764,6 +823,11 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
         (l) => !(l.from === fromId && l.to === toId && (commandId === null || l.command === commandId)),
     );
     if (m.links.length === before) throw new ValidationError(`there is no Link "${fromId}" → "${toId}"`);
+    // A Policy that no longer reacts to a Domain Event has no operation for it.
+    if (to.kind === "policy" && m.ddd) {
+        m.ddd = withoutPlaces(m.ddd, ({ of, on }) => of === toId && on === fromId);
+        tidyDddLayer(m);
+    }
     // An Actor who no longer issues a Command decides nothing on it any more.
     if (from.kind === "actor" && to.kind === "command") {
         m.links = m.links.filter((l) => !(l.to === fromId && l.command === toId));
@@ -999,7 +1063,7 @@ function findFieldOwner(m: Model, fieldId: string): { owner: FieldOwner; fields:
 }
 
 /** The value, or a ValidationError with the reason why the change is refused. */
-function checked<T>(result: Result<T, InvalidField | InvalidDddElement>): T {
+function checked<T>(result: Result<T, InvalidField | InvalidDddElement | InvalidRule>): T {
     if (result.isErr()) throw new ValidationError(result.error.reason);
     return result.value;
 }

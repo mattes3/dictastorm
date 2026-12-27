@@ -1,37 +1,53 @@
 // The Gaps of a Model: where its structure is still undecided. Everything that shows or marks a Gap
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
+import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
 import { aggregateDetails, aggregateId, dddElements, shownFields, withHeld } from "./ddd";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { carriesData, type Element, type Model } from "./model";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
-export type GapReason = "not assigned to a Component" | "no fields described" | "type undecided" | "original removed";
+export type GapReason =
+    | "not assigned to a Component"
+    | "no fields described"
+    | "type undecided"
+    | "rejection not named"
+    | "original removed";
 
 export interface Gap {
     /** The ID of the Element where the structure is undecided; it may be a DDD Element or a computed aggregate. */
     element: string;
     /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
     field?: string;
+    /** The ID of the Business Rule, when only this rule of the Element is undecided. */
+    rule?: string;
     reason: GapReason;
 }
 
 /**
  * Every Gap of the Model, in the order of its Elements, then those of the aggregates and of the dictated DDD
- * Elements; those of fields follow the owner's own. The Model's references are resolved, or an original that was
+ * Elements; those of fields and then of rules follow the owner's own. The Model's references are resolved, or an original that was
  * removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
  */
 export function gapsOf(model: Model): Gap[] {
     const aggregates = model.elements.filter(
         (e) => e.kind === "component" && !aggregateDetails(model, e.id)?.keepsNoData,
     );
+    const inRules = (id: string, of: string) => gapsInRules(id, dictatedOn(model, { of }).rules);
     const inFields = (id: string, fields: Field[] | undefined) => gapsInFields(id, fields && withHeld(model, fields));
     return [
         ...model.elements
             .filter((e) => carriesData(e.kind))
             .flatMap((e) => [...ownGaps(model, e), ...(e.reference ? [] : inFields(e.id, e.fields))]),
-        ...aggregates.flatMap((e) => inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields)),
-        ...dddElements(model).flatMap((d) => inFields(d.id, d.fields)),
+        ...aggregates.flatMap((e) => [
+            ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
+            ...inRules(aggregateId(e.id), e.id),
+        ]),
+        ...dddElements(model).flatMap((d) => [
+            ...inFields(d.id, d.fields),
+            // Breaking a rule of a Value Object is invalid data, which needs no name.
+            ...(d.kind === "entity" ? inRules(d.id, d.id) : []),
+        ]),
     ];
 }
 
@@ -56,6 +72,10 @@ export function gapsInFields(element: string, fields: Field[] | undefined): Gap[
         .filter(isUndecided)
         .map((f) => ({ element, field: f.id, reason: lacksFields(f) ? "no fields described" : "type undecided" }));
 }
+
+/** What is undecided about the Invariants of an aggregate or an Entity. */
+export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>
+    rulesWithoutRejection(rules).map((r) => ({ element, rule: r.id, reason: "rejection not named" }));
 
 /**
  * The Gaps to mark where an Element is shown with these fields: its own, and those of what it shows of a Value
