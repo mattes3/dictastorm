@@ -100,7 +100,7 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>gaps, blueprint, file-name</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>fields, gaps, blueprint, file-name</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
@@ -136,7 +136,8 @@ Dependencies point inwards: adapters import the application and the domain, the 
 
 Pure, unit-tested next to each file. IDs and the time come in as arguments.
 
-- `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). Every rule about what a valid Model is lives here.
+- `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). Every rule about what a valid Model is lives here, except those of a single field.
+- `fields.ts`: what a field is, its rules, and how fields are counted. `model.ts` calls it, and `applyChanges` stays the only way in ([ADR 0013](../adr/0013-each-element-owns-its-fields.md)).
 - `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler, and the rule for a valid Modeler name lives here. A failed Statement keeps its failure's kind and message; `retryKeyFailure` retries it when a new API Key may cure it.
 - `failure.ts`: the five kinds of failure, which of them a new API Key may cure, and what the status line says about each.
 - `state-file.ts`: the State as `state.json` kept it before Rooms, and the State it becomes as Model 1 of First Room Ever.
@@ -146,7 +147,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `file-name.ts`: a Title as the first part of a file name, for the `.puml` and the Blueprint.
 - `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
-- `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design. Everything that shows or marks a Gap takes it from here.
+- `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design, a Command without described fields, or a field without a type. Everything that shows or marks a Gap takes it from here.
 - `blueprint.ts`: a Model and its number → its Blueprint, with the Links written at both ends, and its file name. The same Model gives a byte-identical file ([ADR 0017](../adr/0017-the-blueprint-is-a-format-of-its-own.md)).
 - `schemas/blueprint/1.json`: the Blueprint's public JSON Schema, one file per version. It explains every property. A property added to `blueprint.ts` is added here too; `blueprint.test.ts` fails otherwise.
 - Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).

@@ -3,6 +3,7 @@
 
 import { Err, Ok, type Result } from "ts-results-es";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
+import { sameFields } from "./fields";
 import { type Element, emptyModel, type Model, sameLink } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
@@ -155,8 +156,8 @@ export function changedElements(state: State): string[] {
 }
 
 /**
- * Whether an Element is the same as before: its kind, label and role, the Elements it hangs on,
- * and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
+ * Whether an Element is the same as before: its kind, label, role and fields, the Elements it hangs
+ * on, and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
  * once, when the backend adds that Hot Spot, and the generator does not draw it.
  */
 function sameElement(a: Element | undefined, b: Element): boolean {
@@ -168,7 +169,8 @@ function sameElement(a: Element | undefined, b: Element): boolean {
         (a.handledBy ?? null) === (b.handledBy ?? null) &&
         (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
         (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
-        !!a.systemUnderDesign === !!b.systemUnderDesign
+        !!a.systemUnderDesign === !!b.systemUnderDesign &&
+        sameFields(a.fields, b.fields)
     );
 }
 

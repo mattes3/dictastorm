@@ -1,6 +1,9 @@
 // The event storming Model (process level, with Components for design level) and the changes Claude proposes to it.
 // Terms follow GLOSSARY.md.
 
+import type { Result } from "ts-results-es";
+import { addField, changeField, type Field, type FieldDescription, type InvalidField } from "./fields";
+
 export const ELEMENT_KINDS = [
     "domain_event",
     "command",
@@ -30,6 +33,11 @@ export interface Element {
     systemUnderDesign?: boolean;
     /** Hot Spot only: the question asking what the System under Design is called. */
     asksSystemUnderDesignName?: boolean;
+    /**
+     * Command only: the data it carries (ADR 0013). Empty when a Modeler said that it carries no
+     * data; left out while no fields are described.
+     */
+    fields?: Field[];
 }
 
 /**
@@ -53,6 +61,8 @@ export interface Model {
     title: string | null;
     elements: Element[];
     links: Link[];
+    /** The dictation language of the last Statement that changed a field, for the counts on the stickies. */
+    fieldsLanguage?: string;
 }
 
 export type Change =
@@ -70,7 +80,13 @@ export type Change =
     | { op: "add_link"; from: string; to: string; command?: string | null }
     | { op: "remove_link"; from: string; to: string; command?: string | null }
     | { op: "set_role"; id: string; role: Role }
-    | { op: "set_title"; title: string | null };
+    | { op: "set_title"; title: string | null }
+    | ({ op: "add_field"; id: string; of: string } & FieldDescription)
+    | ({ op: "change_field"; id: string } & FieldDescription)
+    | { op: "remove_field"; id: string }
+    | { op: "set_carries_no_data"; id: string; carriesNoData: boolean };
+
+const FIELD_CHANGES: ReadonlyArray<Change["op"]> = ["add_field", "change_field", "remove_field", "set_carries_no_data"];
 
 export class ValidationError extends Error {
     override name = "ValidationError";
@@ -95,6 +111,9 @@ const PLAIN_LINKS: ReadonlyArray<readonly [ElementKind, ElementKind]> = [
 /** The kinds that handle a Command and produce its Domain Events. */
 export const HANDLER_KINDS: ReadonlyArray<ElementKind> = ["system", "component"];
 export const isHandler = (kind: ElementKind) => HANDLER_KINDS.includes(kind);
+
+/** The kinds that carry data, described by fields. */
+const DATA_KINDS: ReadonlyArray<ElementKind> = ["command"];
 
 const ALLOWED_LINKS_TEXT =
     "Actor → Command, Command → System or Component, System or Component → Domain Event, Domain Event → Policy, " +
@@ -142,6 +161,7 @@ export function applyChanges(model: Model, changes: Change[], options: ApplyOpti
     checkRoles(m);
     checkReadModelCommands(m);
     ensureSystemUnderDesign(m, options.language ?? "en");
+    if (options.language && changes.some((c) => FIELD_CHANGES.includes(c.op))) m.fieldsLanguage = options.language;
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
     return m;
@@ -173,6 +193,35 @@ function applyChange(m: Model, change: Change): void {
         case "set_title": {
             const title = change.title?.trim();
             m.title = title ? title : null;
+            return;
+        }
+        case "add_field": {
+            const e = findDataElement(m, change.of);
+            if (typeof change.id !== "string" || change.id.trim() === "") {
+                throw new ValidationError("a field needs an ID");
+            }
+            const taken = m.elements.find((x) => x.fields?.some((f) => f.id === change.id));
+            if (taken) throw new ValidationError(`a field with ID "${change.id}" already exists, in "${taken.id}"`);
+            e.fields = checked(addField(e.fields ?? [], change.id, change));
+            return;
+        }
+        case "change_field": {
+            const { element, fields } = findFieldOwner(m, change.id);
+            element.fields = checked(changeField(fields, change.id, change));
+            return;
+        }
+        case "remove_field": {
+            const { element, fields } = findFieldOwner(m, change.id);
+            const left = fields.filter((f) => f.id !== change.id);
+            // Without its last field, nothing is described; "carries no data" is only ever dictated.
+            if (left.length > 0) element.fields = left;
+            else delete element.fields;
+            return;
+        }
+        case "set_carries_no_data": {
+            const e = findDataElement(m, change.id);
+            if (change.carriesNoData) e.fields = [];
+            else if (e.fields?.length === 0) delete e.fields;
             return;
         }
         default:
@@ -489,6 +538,31 @@ function find(m: Model, id: string): Element {
     const e = m.elements.find((x) => x.id === id);
     if (!e) throw new ValidationError(`there is no Element with ID "${id}"`);
     return e;
+}
+
+/** The Element with this ID, if it is of a kind that carries data. */
+function findDataElement(m: Model, id: string): Element {
+    const e = find(m, id);
+    if (!DATA_KINDS.includes(e.kind)) {
+        const allowed = DATA_KINDS.map(kindName).join(", ");
+        throw new ValidationError(`a ${kindName(e.kind)} cannot have fields; allowed: ${allowed}`);
+    }
+    return e;
+}
+
+/** The Element that has the field with this ID, and all its fields. */
+function findFieldOwner(m: Model, fieldId: string): { element: Element; fields: Field[] } {
+    for (const element of m.elements) {
+        const { fields } = element;
+        if (fields?.some((f) => f.id === fieldId)) return { element, fields };
+    }
+    throw new ValidationError(`there is no field with ID "${fieldId}"`);
+}
+
+/** The value, or a ValidationError with the reason why the field is refused. */
+function checked<T>(result: Result<T, InvalidField>): T {
+    if (result.isErr()) throw new ValidationError(result.error.reason);
+    return result.value;
 }
 
 function requireLabel(label: string): string {

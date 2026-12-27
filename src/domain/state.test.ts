@@ -169,6 +169,16 @@ describe("Undo", () => {
         expect(s.model.elements.map((e) => e.id)).toEqual(["A"]);
     });
 
+    test("takes back fields", () => {
+        const command: Element = { id: "c", kind: "command", label: "Add Pizza", role: null };
+        const before: Model = { title: null, elements: [command], links: [] };
+        const after = applyChanges(before, [{ op: "add_field", id: "q", of: "c", name: "quantity" }]);
+        expect(after.elements[0]!.fields).toHaveLength(1);
+        const s = { ...withStatements("x"), model: before };
+        const id = s.statements[0]!.id;
+        expect(undo(complete(startProcessing(s, id), id, after, "summary")).model).toEqual(before);
+    });
+
     test("can be repeated all the way back to an empty Model", () => {
         let s = processNext(processNext(withStatements("a", "b"), "A"), "B");
         s = undo(undo(s));
@@ -228,6 +238,8 @@ describe("the Elements the last Statement changed", () => {
             { kind: "hot_spot", attachedTo: null },
             { kind: "hot_spot", attachedTo: "C1" },
         ],
+        ["a field", { fields: [] }, { fields: [{ id: "q", name: "quantity", type: null }] }],
+        ["that it carries no data", {}, { fields: [] }],
         ["the System under Design marking", { kind: "system" }, { kind: "system", systemUnderDesign: true }],
     ])("lists an Element if %s changed", (_, old, now) => {
         const s = processed(model([el("A"), el("B", old)]), model([el("A"), el("B", now)]));
