@@ -289,6 +289,26 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
 
 /** The Proposal in Claude's answer, or why there is none. */
 function answerOf(response: Anthropic.Beta.BetaMessage): Result<Proposal, ProposeError> {
+    return textsOf(response)
+        .andThen((texts) =>
+            // In a stream, a fallback model may go on with the text the first model began. Then all texts are one answer.
+            parseJson(texts.at(-1)!)
+                .orElse(() => parseJson(texts.join("")))
+                .orElse(() => statementFailed("Claude returned invalid JSON")),
+        )
+        .andThen(proposalIn)
+        .map((proposal) => {
+            const { model, usage } = response;
+            console.log(
+                `Claude ${model}: in ${usage.input_tokens}, cache read ${usage.cache_read_input_tokens ?? 0}, ` +
+                    `cache write ${usage.cache_creation_input_tokens ?? 0}, out ${usage.output_tokens}`,
+            );
+            return proposal;
+        });
+}
+
+/** The texts of a complete answer, at least one, or why Claude didn't complete it. */
+function textsOf(response: Anthropic.Beta.BetaMessage): Result<string[], ProposeError> {
     // Models later than Claude 5.5 also stop with `schema_enforcement_failed`, which the SDK's type doesn't list yet.
     const stopReason: string | null = response.stop_reason;
     switch (stopReason) {
@@ -302,20 +322,16 @@ function answerOf(response: Anthropic.Beta.BetaMessage): Result<Proposal, Propos
         case "schema_enforcement_failed":
             return statementFailed("Claude's answer did not keep to the format for changes");
     }
-
     const texts = response.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-    if (texts.length === 0) return statementFailed("Claude returned no answer");
-    // In a stream, a fallback model may go on with the text the first model began. Then all texts are one answer.
-    const parsed = parseJson(texts.at(-1)!).orElse(() => parseJson(texts.join("")));
-    if (parsed.isErr()) return statementFailed("Claude returned invalid JSON");
-    const answer = parsed.value as { summary?: unknown; language?: string; changes?: unknown } | null;
+    return texts.length > 0 ? Ok(texts) : statementFailed("Claude returned no answer");
+}
+
+/** The parsed answer as a Proposal, if it has the right shape. */
+function proposalIn(parsed: unknown): Result<Proposal, ProposeError> {
+    const answer = parsed as { summary?: unknown; language?: string; changes?: unknown } | null;
     if (!answer || typeof answer.summary !== "string" || !Array.isArray(answer.changes)) {
         return statementFailed("Claude's answer has the wrong shape");
     }
-    console.log(
-        `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
-            `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
-    );
     return Ok({
         summary: answer.summary,
         language: answer.language || "en",
