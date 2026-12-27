@@ -5,7 +5,7 @@ import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { State } from "./state";
-import type { View } from "./views";
+import type { Diagram, View } from "./views";
 
 /** Where a Model is: its Room and its number in that Room. */
 export interface ModelRef {
@@ -138,19 +138,21 @@ export interface ApiKeyRepository {
 }
 
 /**
- * One View of a Model as drawn from the Model at `version` (ADR 0009). `svg` is null when the View
- * had nothing to draw. After a failed drawing, `error` says why and `svg` is the last good one.
+ * One diagram of a Model as it is at `version` (ADR 0009). `hash` is that of the `.puml` that `svg`
+ * was drawn from, so the same hash means the same picture. Both are null when there was nothing to
+ * draw. After a failed drawing, `error` says why, and `svg` and `hash` are those of the last good one.
  */
 export interface Drawing {
     version: number;
+    hash: string | null;
     svg: string | null;
     error: string | null;
 }
 
-/** A drawing as the Wall needs it: without its SVG, which the browser fetches by the version. */
+/** A drawing as the Wall needs it: without its SVG, which the browser fetches by the hash. */
 export interface DrawingOnWall {
-    version: number;
-    hasSvg: boolean;
+    /** Null without an SVG. */
+    hash: string | null;
     error: string | null;
 }
 
@@ -161,16 +163,19 @@ export interface StoredDrawingOnWall {
     drawing: DrawingOnWall;
 }
 
-/** What drawing one View gave: its SVG, null when it had nothing to draw, or why it failed. */
-export type Drawn = { svg: string | null } | { error: string };
+/**
+ * What drawing one diagram gave: its SVG and the hash of its `.puml`, both null when it had nothing to
+ * draw, or why it failed.
+ */
+export type Drawn = { svg: string; hash: string } | { svg: null; hash: null } | { error: string };
 
 export interface DrawingRepository {
-    find(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never>;
-    /** The drawings of the Models hanging on the Wall, each with its Model and View. */
+    find(ref: ModelRef, diagram: Diagram): AsyncResult<Option<Drawing>, never>;
+    /** The drawings of the Views of the Models hanging on the Wall, each with its Model and View. */
     onWall(ref: WallRef): AsyncResult<StoredDrawingOnWall[], never>;
     /**
-     * Stores what drawing the View of the Model at `version` gave, unless a drawing of the same or
-     * a newer version is stored already. A failure keeps the last good SVG.
+     * Stores what drawing the diagram of the Model at `version` gave, unless a drawing of a newer
+     * version is stored already. A failure keeps the last good SVG and its hash.
      */
-    save(ref: ModelRef, view: View, version: number, drawn: Drawn): Promise<void>;
+    save(ref: ModelRef, diagram: Diagram, version: number, drawn: Drawn): Promise<void>;
 }

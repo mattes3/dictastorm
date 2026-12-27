@@ -290,13 +290,13 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                 />,
             );
         })
-        // The stored SVG; its URL carries the drawing's version, so it may be cached for good.
+        // The stored SVG; its URL carries the drawing's hash, so it may be cached for good.
         .get("/views/:file", async (c) => {
             const view = SVG_FILES.get(c.req.param("file"));
             if (!view) return notFound(c);
             const drawing = (await drawingOf(c.var.ref, view)).unwrapOr(null);
             if (!drawing?.svg) return notFound(c);
-            const current = c.req.query("v") === String(drawing.version);
+            const current = c.req.query("v") === drawing.hash;
             return c.body(drawing.svg, 200, {
                 "Content-Type": "image/svg+xml; charset=utf-8",
                 "Cache-Control": current ? "private, max-age=31536000, immutable" : "no-cache",

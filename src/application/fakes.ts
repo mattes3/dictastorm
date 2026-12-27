@@ -14,7 +14,7 @@ import type {
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
 import type { State } from "../domain/state";
-import { VIEWS, type View } from "../domain/views";
+import { type Diagram, VIEWS } from "../domain/views";
 import type {
     ChangeProposer,
     DiagramRenderer,
@@ -46,7 +46,7 @@ export interface StoredApiKey {
 export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
 
 const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
-const drawingKey = (ref: ModelRef, view: View) => `${key(ref)}/${view}`;
+const drawingKey = (ref: ModelRef, diagram: Diagram) => `${key(ref)}/${diagram}`;
 const copy = (data: Data): Data => ({
     rooms: new Map(data.rooms),
     walls: new Map(data.walls),
@@ -191,26 +191,26 @@ export function fakeDatabase() {
     });
 
     const drawingsOf = (d: Data): DrawingRepository => ({
-        find: (ref, view) => found(d.drawings.get(drawingKey(ref, view))),
+        find: (ref, diagram) => found(d.drawings.get(drawingKey(ref, diagram))),
         onWall: (ref) =>
             Ok(
                 hangingOn(d, ref).flatMap((m) =>
                     VIEWS.flatMap((view) => {
                         const drawing = d.drawings.get(drawingKey(m, view));
                         if (!drawing) return [];
-                        const { version, svg, error } = drawing;
-                        return [{ model: m.model, view, drawing: { version, hasSvg: svg !== null, error } }];
+                        const { hash, error } = drawing;
+                        return [{ model: m.model, view, drawing: { hash, error } }];
                     }),
                 ),
             ).toAsyncResult(),
-        async save(ref, view, version, drawn) {
-            const stored = d.drawings.get(drawingKey(ref, view));
-            if (stored && stored.version >= version) return;
+        async save(ref, diagram, version, drawn) {
+            const stored = d.drawings.get(drawingKey(ref, diagram));
+            if (stored && stored.version > version) return;
             d.drawings.set(
-                drawingKey(ref, view),
+                drawingKey(ref, diagram),
                 "error" in drawn
-                    ? { version, svg: stored?.svg ?? null, error: drawn.error }
-                    : { version, svg: drawn.svg, error: null },
+                    ? { version, hash: stored?.hash ?? null, svg: stored?.svg ?? null, error: drawn.error }
+                    : { version, ...drawn, error: null },
             );
         },
     });

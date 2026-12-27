@@ -64,8 +64,7 @@ const onWall = (over: Partial<ModelOnWall> = {}): ModelOnWall => ({
     ...over,
 });
 
-const drawing = (version: number, hasSvg: boolean, error: string | null = null): Option<DrawingOnWall> =>
-    Some({ version, hasSvg, error });
+const drawing = (hash: string | null, error: string | null = null): Option<DrawingOnWall> => Some({ hash, error });
 
 const wallHtml = (modelsOnWall: ModelOnWall[]) =>
     String(<WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={modelsOnWall} />);
@@ -231,9 +230,9 @@ describe("the fingerprint of the Models on a Wall", () => {
         expect(fingerprint({ version: 4 })).not.toBe(before);
         expect(fingerprint({ model: emptyModel() })).not.toBe(before);
         expect(fingerprint({ statementCount: 3 })).not.toBe(before);
-        expect(fingerprint({ drawings: { time: drawing(3, true), responsibility: None } })).not.toBe(before);
-        expect(fingerprint({ drawings: { time: drawing(3, false, "timeout"), responsibility: None } })).not.toBe(
-            fingerprint({ drawings: { time: drawing(3, false), responsibility: None } }),
+        expect(fingerprint({ drawings: { time: drawing("h3"), responsibility: None } })).not.toBe(before);
+        expect(fingerprint({ drawings: { time: drawing(null, "timeout"), responsibility: None } })).not.toBe(
+            fingerprint({ drawings: { time: drawing(null), responsibility: None } }),
         );
     });
 
@@ -376,25 +375,25 @@ describe("a thumbnail", () => {
         expect(html).not.toContain("<img");
     });
 
-    test("of a drawing is the stored SVG, with the drawing's version in its URL", () => {
-        const html = thumbnail(onWall({ drawings: { time: drawing(5, true), responsibility: None } }), "time");
-        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=5"`);
+    test("of a drawing is the stored SVG, with the drawing's hash in its URL", () => {
+        const html = thumbnail(onWall({ drawings: { time: drawing("h5"), responsibility: None } }), "time");
+        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=h5"`);
         expect(html).not.toContain("Drawing…");
     });
 
     test("after a failure shows the last good SVG, and not the error", () => {
         const failed = onWall({
-            drawings: { time: drawing(6, true, "PlantUML server: timeout"), responsibility: None },
+            drawings: { time: drawing("h5", "PlantUML server: timeout"), responsibility: None },
         });
         const html = thumbnail(failed, "time");
-        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=6"`);
+        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=h5"`);
         expect(html).not.toContain("PlantUML");
         expect(html).not.toContain("Can&#39;t draw");
     });
 
     test("after a failure without a good SVG says it can't draw", () => {
         const failed = onWall({
-            drawings: { time: drawing(6, false, "PlantUML server: timeout"), responsibility: None },
+            drawings: { time: drawing(null, "PlantUML server: timeout"), responsibility: None },
         });
         const html = thumbnail(failed, "time");
         expect(html).toContain("Can&#39;t draw");
@@ -403,7 +402,7 @@ describe("a thumbnail", () => {
     });
 
     test("of an empty View shows the hint in small type, whatever is stored", () => {
-        const empty = onWall({ model: titled, drawings: { time: None, responsibility: drawing(4, false) } });
+        const empty = onWall({ model: titled, drawings: { time: None, responsibility: drawing(null) } });
         expect(thumbnail(empty, "responsibility")).toContain(
             '<p class="hint">The Time-based View has no Components yet.',
         );

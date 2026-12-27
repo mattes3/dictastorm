@@ -1,6 +1,7 @@
 // The two Views of a Model: what each draws, its `.puml`, and when it has nothing to draw. Both the
 // Model page and the drawings (ADR 0009) are made from this.
 
+import { createHash } from "node:crypto";
 import {
     generatePuml,
     generateResponsibilityPuml,
@@ -16,6 +17,12 @@ import { processedStatements, type State } from "./state";
 export type View = "time" | "responsibility";
 
 export const VIEWS: readonly View[] = ["time", "responsibility"];
+
+/**
+ * What a drawing is of, as the key it is stored under (ADR 0009): one of the two Views, and later
+ * also the inside of one Element.
+ */
+export type Diagram = View;
 
 /**
  * What the generator gives for each View: its `.puml`, the aliases it draws each Element with,
@@ -48,9 +55,18 @@ const GENERATED: Record<
     },
 };
 
-/** The `.puml` of the View, with the processed Statements as comments: what is drawn and downloaded. */
+/** The `.puml` of the View, with the processed Statements as comments: what is downloaded. */
 export function viewPuml(state: State, view: View): string {
     return GENERATED[view].puml(state.model, processedStatements(state));
+}
+
+/**
+ * What a drawing is made from: the diagram's `.puml` without the Statements, because they change each
+ * time and draw nothing, and its hash, by which the drawing is recognised.
+ */
+export function drawingSource(model: Model, diagram: Diagram): { puml: string; hash: string } {
+    const puml = GENERATED[diagram].puml(model, []);
+    return { puml, hash: createHash("sha256").update(puml).digest("hex") };
 }
 
 /** The aliases the View draws each Element with, every copy included. */

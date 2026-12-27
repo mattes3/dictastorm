@@ -305,14 +305,16 @@ export const contentDisposition = (fileName: string, inline: boolean) => ({
 });
 
 /**
- * What the diagram area shows, as a short key: the hint, the View's drawing by its version, or
- * “Drawing…”. A stored drawing never changes, so the same key means the same picture, and a
+ * What the diagram area shows, as a short key: the hint, the View's drawing by its hash and its
+ * error, or “Drawing…”. The same key means the same picture, whatever the drawing's version, and a
  * response carries the diagram only when the page shows another key.
  */
 export function diagramKey(state: State, view: View, drawing: Option<Drawing>): string {
     const hint = diagramHint(state.model, view);
     if (hint) return `hint-${Bun.hash(hint).toString(36)}`;
-    return drawing.map((d) => `${view}-${d.version}`).unwrapOr("drawing");
+    const { hash, error } = drawing.unwrapOr({ hash: null, error: null });
+    if (!hash && !error) return "drawing";
+    return `${view}-${hash}${error ? `-failed-${Bun.hash(error).toString(36)}` : ""}`;
 }
 
 const isEmpty = (state: State) => state.model.elements.length === 0 && !state.model.title;

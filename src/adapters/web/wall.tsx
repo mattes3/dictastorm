@@ -284,7 +284,7 @@ export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = []
  * The Models hanging on the Wall. They poll every 5 s while the tab is visible, so that each
  * Modeler sees what the others dictate, and at once after a change in the Room dialog. Each poll sends back the fingerprint of what is shown;
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
- * with its drawing, so after a change the browser fetches only the thumbnails that changed.
+ * with its drawing's content, so after a change the browser fetches only the thumbnails that changed.
  */
 export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], tookOff }: ModelsOnWallProps) => (
     <div
@@ -404,8 +404,8 @@ const Thumbnail = ({
         <a class="thumbnail" data-view={view} href={`${url}?view=${view}`} title={VIEW_NAMES[view]}>
             {hint ? (
                 <p class="hint">{hint}</p>
-            ) : shown?.hasSvg ? (
-                <img src={`${url}/views/${view}.svg?v=${shown.version}`} alt={VIEW_NAMES[view]} />
+            ) : shown?.hash ? (
+                <img src={`${url}/views/${view}.svg?v=${shown.hash}`} alt={VIEW_NAMES[view]} />
             ) : shown?.error ? (
                 <p class="drawing">Can't draw</p>
             ) : (
