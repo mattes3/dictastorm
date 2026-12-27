@@ -5,6 +5,7 @@
 import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
+import { modelName } from "./references";
 import { componentGroups } from "./responsibility";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
@@ -339,33 +340,54 @@ function nodeLine(n: Node, language: string | undefined): string {
 }
 
 /**
- * The label wrapped to its sticky's width and centered in its fixed number of lines. The count of
- * the fields, if there are any, takes the lowest of these lines.
+ * The label wrapped to its sticky's width and centered in its fixed number of lines. Where its original is,
+ * if that is in another Model, stands right below it. The count of the fields, if there are any, takes the lowest
+ * of these lines.
  */
 function shaped(e: Element, language: string | undefined): string {
     const { width, lines } = SHAPE[e.kind];
     const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
+    wrapped.push(...originLines(e, language));
     const count = fieldCount(e, language);
     const blank = Math.max(0, lines - count.length - wrapped.length);
     const above = Math.floor(blank / 2);
     return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill(""), ...count].join("\\n");
 }
 
-/** The words of the count, per dictation language; any other language gets the English ones. */
-const FIELD_WORDS: Record<string, { field: string; fields: string; undecided: string }> = {
-    en: { field: "field", fields: "fields", undecided: "undecided" },
-    de: { field: "Feld", fields: "Felder", undecided: "offen" },
+/** The words below a label, per dictation language; any other language gets the English ones. */
+const WORDS: Record<string, { field: string; fields: string; undecided: string; noLongerIn: string }> = {
+    en: { field: "field", fields: "fields", undecided: "undecided", noLongerIn: "no longer in" },
+    de: { field: "Feld", fields: "Felder", undecided: "offen", noLongerIn: "nicht mehr in" },
 };
+const wordsIn = (language: string | undefined) => WORDS[language ?? "en"] ?? WORDS.en!;
+
+/** The font size of what a sticky says below its label. */
+const SMALL = 10;
+const small = (line: string) => `<size:${SMALL}>${line}</size>`;
+
+/**
+ * "↗ Order", for an Element with its original in the Model "Order"; "no longer in Order", in red, if it was
+ * removed there. No line for an Element without a reference.
+ */
+function originLines({ kind, original }: Element, language: string | undefined): string[] {
+    if (!original) return [];
+    const model = label(modelName(original.model, original.title));
+    const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
+    if (!original.removed) return wrap(`↗ ${model}`, perLine).map(small);
+    return wrap(`${wordsIn(language).noLongerIn} ${model}`, perLine).map((line) =>
+        small(`<color:#B00020>${line}</color>`),
+    );
+}
 
 /** "5 fields, 2 undecided", in lines short enough for a sticky; no line for an Element without fields. */
 function fieldCount(e: Element, language: string | undefined): string[] {
     const { all, undecided } = countFields(e.fields ?? []);
     if (all === 0) return [];
-    const words = FIELD_WORDS[language ?? "en"] ?? FIELD_WORDS.en!;
+    const words = wordsIn(language);
     const fields = `${all} ${all === 1 ? words.field : words.fields}`;
     const lines = undecided === 0 ? [fields] : [`${fields},`, `${undecided} ${words.undecided}`];
-    return lines.map((line) => `<size:10>${line}</size>`);
+    return lines.map(small);
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */

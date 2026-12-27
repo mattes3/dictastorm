@@ -3,6 +3,7 @@ import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
 import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/1.json";
 
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
@@ -307,6 +308,44 @@ describe("the fields in a Blueprint", () => {
     });
 });
 
+/** A Model whose Domain Event, Command and Read Model have their originals in Model 7. */
+function referring(originals: Model) {
+    const models = [{ number: 7, model: ORDERING }];
+    const add = (id: string, kind: "command" | "domain_event" | "read_model", original: string): Change[] => [
+        { op: "add_element", id, kind, label: id },
+        { op: "set_reference", id, model: 7, original },
+    ];
+    const changes = [...add("c", "command", "c1"), ...add("e", "domain_event", "e2"), ...add("r", "read_model", "r1")];
+    const model = applyChanges(emptyModel(), changes, { room: { number: 8, models } });
+    return blueprintOf(8, resolveReferences(model, [{ number: 7, model: originals }]));
+}
+
+describe("an Element with its original in another Model, in a Blueprint", () => {
+    test("names the original, and has its name and fields, marked where they are undecided", () => {
+        const { commands, domainEvents, readModels } = referring(ORDERING).models[0]!.eventStorming;
+        const its = blueprintOf(7, ORDERING).models[0]!.eventStorming;
+        expect(commands).toEqual([
+            { id: "m8/c", name: "Place Order", refersTo: "m7/c1", issuedBy: [], fields: its.commands[0]!.fields! },
+        ]);
+        expect(domainEvents).toEqual([
+            { id: "m8/e", name: "Pizza Baked", refersTo: "m7/e2", updates: [], triggers: [], fields: [] },
+        ]);
+        expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", builtFrom: [], fields: its.readModels[0]!.fields! });
+    });
+
+    test("is marked as a Gap once the original was removed", () => {
+        expect(referring(emptyModel()).models[0]!.eventStorming.commands).toEqual([
+            {
+                id: "m8/c",
+                name: "Place Order",
+                refersTo: "m7/c1",
+                issuedBy: [],
+                marks: [{ mark: "gap", reason: "original removed" }],
+            },
+        ]);
+    });
+});
+
 describe("the Blueprint as a file", () => {
     test("is byte-identical for the same Model, in whatever order its Links were dictated", () => {
         const reordered = { ...structuredClone(ORDERING), links: ORDERING.links.toReversed() };
@@ -360,6 +399,8 @@ describe("the Blueprint's schema", () => {
         expect(problems(blueprintOf(7, ORDERING))).toEqual([]);
         expect(problems(blueprintOf(3, PROCESS_LEVEL))).toEqual([]);
         expect(problems(blueprintOf(1, emptyModel()))).toEqual([]);
+        expect(problems(referring(ORDERING))).toEqual([]);
+        expect(problems(referring(emptyModel()))).toEqual([]);
     });
 
     test("refuses a Command without its handler, and a reason it doesn't list", () => {

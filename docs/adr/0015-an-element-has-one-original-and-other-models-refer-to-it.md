@@ -9,6 +9,9 @@ A Domain Event, Command or Read Model can matter to several Models of a Room: "O
 - Removing an original is never blocked. The Elements that refer to it stay, marked as a gap that is computed, not stored. If Undo brings the original back, the references work again.
 - A Statement changes only the Model it was dictated in. Fields of the original can't be changed from another Model.
 - References stay inside one Room. A reference to another Room would have to store its link, and whoever has the link may enter (ADR 0004).
+- A reference holds only a Model number, never a Room. It is looked up among the Models of the Room that the Statement was dictated in, so it can't lead into another Room, whatever Claude returns.
+- A reference is made to the original itself. If that original is given a reference later, the older reference goes on from there. If Models end up referring to each other in a circle, as after an Undo, there is no original, and all of them are marked as if it had been removed.
+- Claude's changes are applied a second time when the Statement is completed, to the Room's Models as they are then. If an original is gone by then, Claude is asked again. Changes to the Models of one Room are saved one after the other, so that two Models never start to refer to each other without knowing it, and a Model that just began to refer to another is drawn again when that one changes.
 - How the Element is produced or handled is modeled at the original only. The Model that refers to it has no such Link.
 
 ## Considered Options

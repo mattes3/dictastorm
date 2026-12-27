@@ -1,4 +1,7 @@
-// Checks Claude's one-line summary of a change list (SPEC §6.3).
+// The one-line summary of a change list: the check on Claude's words (SPEC §6.3), and what the backend
+// adds about references to other Models, because only it knows that for sure (ADR 0015).
+
+import type { Note } from "./model";
 
 /** Why the summary is unusable, or null if it is fine. */
 export function summaryProblem(summary: string): string | null {
@@ -7,4 +10,46 @@ export function summaryProblem(summary: string): string | null {
         return `the summary ${JSON.stringify(summary)} does not describe the changes; write one line saying what the change list does`;
     }
     return null;
+}
+
+const quoted = (names: string[]) => names.map((name) => `“${name}”`).join(", ");
+
+/** What a note says, per dictation language; any other language gets the English words. */
+const NOTE_TEXTS: Record<string, (note: Note) => string> = {
+    en: (note) => {
+        switch (note.kind) {
+            case "changedAtOriginal":
+                return `“${note.element}” stays as it is here: dictate changes to its name or fields in “${note.model}”.`;
+            case "droppedForReference":
+                return `“${note.element}” is now described in “${note.model}”, so here it lost ${[
+                    ...(note.fields.length > 0 ? [`its fields ${quoted(note.fields)}`] : []),
+                    ...(note.links.length > 0 ? [`the Links to ${quoted(note.links)}`] : []),
+                ].join(" and ")}.`;
+            case "stillReferredTo":
+                return `Still referring to “${note.element}”: ${quoted(note.models)}.`;
+        }
+    },
+    de: (note) => {
+        switch (note.kind) {
+            case "changedAtOriginal":
+                return `„${note.element}“ bleibt hier, wie es ist: Name und Felder bitte in „${note.model}“ ändern.`;
+            case "droppedForReference":
+                return `„${note.element}“ ist jetzt in „${note.model}“ beschrieben. Hier entfallen: ${german([
+                    ...note.fields.map((name) => `Feld ${germanQuoted(name)}`),
+                    ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),
+                ])}.`;
+            case "stillReferredTo":
+                return `Darauf verweisen noch („${note.element}“): ${german(note.models.map(germanQuoted))}.`;
+        }
+    },
+};
+const germanQuoted = (name: string) => `„${name}“`;
+const german = (parts: string[]) => parts.join(", ");
+
+/** Claude's summary, followed by the notes; only the notes, if none of the changes did anything. */
+export function withNotes(summary: string, notes: Note[], nothingDone: boolean, language: string): string {
+    const text = NOTE_TEXTS[language] ?? NOTE_TEXTS.en!;
+    const own = summary.trim();
+    const claudes = nothingDone ? [] : [notes.length > 0 && !/[.!?]$/.test(own) ? `${own}.` : own];
+    return [...claudes, ...notes.map(text)].join(" ");
 }

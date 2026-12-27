@@ -158,19 +158,21 @@ export function changedElements(state: State): string[] {
 /**
  * Whether an Element is the same as before: its kind, label, role and fields, the Elements it hangs
  * on, and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
- * once, when the backend adds that Hot Spot, and the generator does not draw it.
+ * once, when the backend adds that Hot Spot, and the generator does not draw it. The name and fields of an
+ * original in another Model are left out too: no Statement in this Model changes them.
  */
 function sameElement(a: Element | undefined, b: Element): boolean {
     return (
         !!a &&
         a.kind === b.kind &&
-        a.label === b.label &&
+        a.reference?.model === b.reference?.model &&
+        a.reference?.element === b.reference?.element &&
+        (!!b.reference || (a.label === b.label && sameFields(a.fields, b.fields))) &&
         a.role === b.role &&
         (a.handledBy ?? null) === (b.handledBy ?? null) &&
         (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
         (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
-        !!a.systemUnderDesign === !!b.systemUnderDesign &&
-        sameFields(a.fields, b.fields)
+        !!a.systemUnderDesign === !!b.systemUnderDesign
     );
 }
 

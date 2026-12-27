@@ -79,7 +79,7 @@ An Element that starts the process: a Domain Event from outside it (including a 
 _Avoid_: Start, input, entry point
 
 **Outcome**:
-An Element with which the process ends: a Domain Event (the Outcome for other Systems), a Read Model (the Outcome for the user), or a Command that leaves the process, i.e. one sent to a System other than the System under Design, with no Domain Event coming back from it.
+An Element with which the process ends: a Domain Event (the Outcome for other Systems), a Read Model (the Outcome for the user), or a Command that leaves the process, i.e. one sent to a System other than the System under Design, with no Domain Event coming back from it, or one whose Original is in another Model.
 _Avoid_: Result, end state, output
 
 **Time-based View**:
@@ -94,6 +94,10 @@ _Avoid_: Design view, component view, aggregate view
 One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". It has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
+**Original**:
+The one place where a Command, Domain Event or Read Model is described: in the Model where it is produced or handled. Other Models of the same Room refer to it and show its name and fields, e.g. the kitchen Model starts with "Order Placed" from the order Model.
+_Avoid_: Source, master, copy, import, shared Element
+
 #### Element kinds
 
 **Domain Event**:
@@ -101,7 +105,7 @@ Something that happened in the domain that a domain expert cares about, phrased 
 _Avoid_: Event (alone, for this Element kind), fact, timer, time trigger
 
 **Command**:
-A decision or intention to do something, always addressed to one System or Component (blue).
+A decision or intention to do something, always addressed to one System or Component, if necessary in the Model of its Original (blue).
 _Avoid_: Action, request
 
 **Actor**:

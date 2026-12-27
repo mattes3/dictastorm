@@ -8,7 +8,8 @@ import {
     pumlFileName,
     responsibilityPumlAliases,
 } from "./generator";
-import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { applyChanges, type Change, type Element, emptyModel, type Model } from "./model";
+import type { Original } from "./references";
 
 const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -626,5 +627,35 @@ describe("download file name", () => {
     test("is event-storming.puml without a Title", () => {
         expect(pumlFileName(null)).toBe("event-storming.puml");
         expect(pumlFileName("!!!")).toBe("event-storming.puml");
+    });
+});
+
+describe("an Element with its original in another Model", () => {
+    const shown = (original: Original, fieldsLanguage?: string) => {
+        const element: Element = { id: "e", kind: "domain_event", label: "Paid", role: null, original };
+        const puml = generatePuml({ title: null, elements: [element], links: [], fieldsLanguage }, []);
+        return puml.match(/rectangle "([^"]*)" <<event>>/)![1]!.split("\\n");
+    };
+
+    test("says below its name where the original is", () => {
+        expect(shown({ model: 1, element: "x", title: "Order" })).toEqual([
+            "",
+            "",
+            "Paid",
+            "<size:10>↗ Order</size>",
+            "",
+            "",
+        ]);
+        expect(shown({ model: 4, element: "x", title: null })).toContain("<size:10>↗ Model 4</size>");
+    });
+
+    test("says in red that the original was removed, in the dictation language", () => {
+        const gone = { model: 1, element: "x", title: "Order", removed: true } as const;
+        expect(shown(gone).filter(Boolean)).toEqual([
+            "Paid",
+            "<size:10><color:#B00020>no longer in</color></size>",
+            "<size:10><color:#B00020>Order</color></size>",
+        ]);
+        expect(shown(gone, "de").join(" ")).toContain("nicht mehr in");
     });
 });
