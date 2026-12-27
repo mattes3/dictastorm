@@ -6,14 +6,16 @@
 // needs nothing of its own to have them, whether it is computed or dictated.
 
 import { Err, Ok, type Result } from "ts-results-es";
-import type { DddKind, DddLayer } from "./ddd";
+import type { DddLayer } from "./ddd";
+import { DDD_KIND_NAMES, holdsData, isService } from "./ddd-kinds";
 import type { Element, Model } from "./model";
 
 /** What a Business Rule, a step or a Rejection is attached to. */
 export interface Place {
     /**
-     * The ID of an Entity or a Value Object; of a Component, for its aggregate; of a Command, for its computed
-     * operation; or of a Policy, for the computed operation that reacts to the Domain Event `on`.
+     * The ID of an Entity, a Value Object or a factory; of a Component, for its aggregate; of a dictated operation or
+     * finder; of a Command, for its computed operation; or of a Policy, for the computed operation that reacts to the
+     * Domain Event `on`.
      */
     of: string;
     /** Policy only: the ID of the Domain Event. */
@@ -253,20 +255,30 @@ export function ruleProblems(model: Model): string[] {
     ];
 }
 
-const KIND_WORDS: Record<DddKind, string> = { entity: "Entity", value_object: "Value Object" };
-
 /** What is wrong with the place. Only a Business Rule may be on a DDD Element; everything may be on an operation. */
 function placeProblem(model: Model, { of, on }: Place, isRule: boolean): string | undefined {
     const what = isRule ? "a Business Rule" : "a step or a Rejection";
     const onOperation =
-        "belongs to an operation: name the Command whose operation it is, or the Policy with its Domain Event";
+        "belongs to an operation: name the dictated operation, the Command whose operation it is, or the Policy with " +
+        "its Domain Event";
     const e = model.elements.find((x) => x.id === of);
     if (on !== undefined && e?.kind !== "policy") {
         return `"on" is only for a Policy, and "${of}" is none; leave it empty there`;
     }
+    const operation = model.ddd?.operations?.find((o) => o.id === of);
+    if (operation?.finder && !isRule) {
+        return `${what} can't be on the finder "${operation.name}", only a Business Rule; say with one what it finds`;
+    }
+    if (operation) return undefined;
     const element = model.ddd?.elements?.find((d) => d.id === of);
-    if (element && isRule) return undefined;
-    if (element) return `${what} can't be on the ${KIND_WORDS[element.kind]} "${element.name}": it ${onOperation}`;
+    // A factory is an operation itself.
+    if (element?.kind === "factory" || (element && holdsData(element.kind) && isRule)) return undefined;
+    if (element) {
+        const where = `${what} can't be on the ${DDD_KIND_NAMES[element.kind]} "${element.name}"`;
+        return isService(element.kind)
+            ? `${where}: name the one of its operations that it belongs to`
+            : `${where}: it ${onOperation}`;
+    }
     switch (e?.kind) {
         case undefined:
             return `there is no Element with ID "${of}" that ${what} could be on`;
@@ -280,7 +292,7 @@ function placeProblem(model: Model, { of, on }: Place, isRule: boolean): string 
             return (
                 `${what} can't be on "${of}", which is a ${e!.kind.split("_").map(capitalized).join(" ")}. Only a ` +
                 "Component (for its Aggregate), an Entity and a Value Object can have Business Rules, and only the " +
-                "operation of a Command or of a Policy can have steps and Rejections too. Leave it out and say so in the summary"
+                "operation of a Command or of a Policy, a dictated operation and a factory can have steps and Rejections too. Leave it out and say so in the summary"
             );
     }
 }

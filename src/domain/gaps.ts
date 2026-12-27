@@ -2,20 +2,25 @@
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
 import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
-import { aggregateDetails, aggregateId, dddElements, shownFields, withHeld } from "./ddd";
+import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, shownFields, withHeld } from "./ddd";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { carriesData, type Element, type Model } from "./model";
+import { type DictatedOperation, dictatedOperations } from "./operations";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export type GapReason =
     | "not assigned to a Component"
     | "no fields described"
     | "type undecided"
+    | "sort of service undecided"
     | "rejection not named"
     | "original removed";
 
 export interface Gap {
-    /** The ID of the Element where the structure is undecided; it may be a DDD Element or a computed aggregate. */
+    /**
+     * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation or a
+     * computed aggregate.
+     */
     element: string;
     /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
     field?: string;
@@ -25,8 +30,8 @@ export interface Gap {
 }
 
 /**
- * Every Gap of the Model, in the order of its Elements, then those of the aggregates and of the dictated DDD
- * Elements; those of fields and then of rules follow the owner's own. The Model's references are resolved, or an original that was
+ * Every Gap of the Model, in the order of its Elements, then those of the aggregates, of the dictated DDD Elements
+ * and of the dictated operations; those of fields and then of rules follow the owner's own. The Model's references are resolved, or an original that was
  * removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
  */
 export function gapsOf(model: Model): Gap[] {
@@ -44,10 +49,20 @@ export function gapsOf(model: Model): Gap[] {
             ...inRules(aggregateId(e.id), e.id),
         ]),
         ...dddElements(model).flatMap((d) => [
-            ...inFields(d.id, d.fields),
+            ...(d.kind === "undecided_service"
+                ? [{ element: d.id, reason: "sort of service undecided" as const }]
+                : []),
+            ...dddFieldOwners(model, d.id).flatMap(({ fields }) => inFields(d.id, fields)),
             // Breaking a rule of a Value Object is invalid data, which needs no name.
             ...(d.kind === "entity" ? inRules(d.id, d.id) : []),
         ]),
+        ...dictatedOperations(model).flatMap((o) =>
+            gapsInOperation({
+                ...o,
+                inputs: o.inputs && withHeld(model, o.inputs),
+                result: o.result && withHeld(model, [o.result])[0],
+            }),
+        ),
     ];
 }
 
@@ -73,6 +88,20 @@ export function gapsInFields(element: string, fields: Field[] | undefined): Gap[
         .filter((f) => isUndecided(f) || f.refersTo?.removed)
         .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
 }
+
+/**
+ * What is undecided about the inputs and the result of a dictated operation. A finder may need no input, because its
+ * name and its Business Rules say what it finds. Nobody has to say that an operation returns nothing.
+ */
+export const gapsInOperation = ({
+    id,
+    finder,
+    inputs,
+    result,
+}: Pick<DictatedOperation, "id" | "finder" | "inputs" | "result">): Gap[] => [
+    ...gapsInFields(id, finder ? (inputs ?? []) : inputs),
+    ...gapsInFields(id, result ? [result] : []),
+];
 
 function reasonOf(field: Field): GapReason {
     if (field.refersTo?.removed) return "original removed";

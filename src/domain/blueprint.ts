@@ -13,8 +13,11 @@ import {
     type AggregateOperation,
     type DictatedElement,
     dictatedElementsOf,
+    type Factory,
     type Module,
     modulesOf,
+    type OwnAggregateOperation,
+    type OwnOperation,
     type ServiceOperation,
 } from "./modules";
 
@@ -36,7 +39,8 @@ const ABOUT = [
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
-    "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls one of the aggregate, the Business Rules, steps and Rejections stand only at the one it calls.",
+    "Something without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its module. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.",
+    "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.",
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, the Rejection is only logged.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
     "An aggregate never gets a Command, only its fields.",
@@ -125,6 +129,27 @@ interface OperationDetails {
     rejections?: string[];
 }
 
+/** An operation that Modelers dictated. */
+interface BlueprintOperation extends OperationDetails {
+    id: string;
+    name: string;
+    /** Empty when it takes nothing. Left out while nobody has described them, with a mark, except at a finder. */
+    inputs?: BlueprintField[];
+    /** Left out when nobody said that it returns something. */
+    result?: BlueprintField;
+    /** Of an aggregate only. */
+    handsOver?: string[];
+    marks?: Mark[];
+}
+
+/** A Domain Service, or a service whose sort is undecided. */
+interface BlueprintService {
+    id: string;
+    name: string;
+    operations: BlueprintOperation[];
+    marks?: Mark[];
+}
+
 /** An Entity or a Value Object that Modelers dictated. */
 interface BlueprintDddElement {
     id: string;
@@ -133,23 +158,32 @@ interface BlueprintDddElement {
     fields?: BlueprintField[];
     /** Its Invariants; left out while nobody has dictated any. */
     rules?: BlueprintRule[];
+    /** Left out while nobody has dictated any. */
+    operations?: BlueprintOperation[];
     marks?: Mark[];
 }
 
 interface BlueprintModule extends Computed {
     application: {
-        applicationServices: (Computed & {
-            operations: (Computed &
-                OperationDetails & {
-                    input: string;
-                    calls?: string[];
-                    publishes?: string[];
-                    issues?: string[];
-                    marks?: Mark[];
-                })[];
+        /** A dictated one has no `from`. */
+        applicationServices: (Omit<Computed, "from"> & {
+            from?: string;
+            operations: (
+                | (Computed &
+                      OperationDetails & {
+                          input: string;
+                          calls?: string[];
+                          publishes?: string[];
+                          issues?: string[];
+                          marks?: Mark[];
+                      })
+                | BlueprintOperation
+            )[];
         })[];
         readModels: { from: string }[];
     };
+    /** Left out while there are none. */
+    undecidedServices?: BlueprintService[];
     domain: {
         aggregate?: Computed & {
             /** Left out, with a mark, while nobody has described them. */
@@ -157,17 +191,22 @@ interface BlueprintModule extends Computed {
             /** Its Invariants; left out while nobody has dictated any. */
             rules?: BlueprintRule[];
             marks?: Mark[];
-            operations: (Computed &
-                OperationDetails & {
-                    /** Left out while the Command has the Gap "no fields described". */
-                    inputs?: { field: string; from: string }[];
-                    handsOver: string[];
-                    marks?: Mark[];
-                })[];
+            operations: (
+                | (Computed &
+                      OperationDetails & {
+                          /** Left out while the Command has the Gap "no fields described". */
+                          inputs?: { field: string; from: string }[];
+                          handsOver: string[];
+                          marks?: Mark[];
+                      })
+                | BlueprintOperation
+            )[];
         };
         entities: BlueprintDddElement[];
         valueObjects: BlueprintDddElement[];
-        repository?: Computed & { operations: readonly string[] };
+        domainServices: BlueprintService[];
+        factories: (BlueprintOperation & { creates: string })[];
+        repository?: Computed & { operations: readonly string[]; finders: BlueprintOperation[] };
     };
 }
 
@@ -239,8 +278,18 @@ function dataIn(modelId: string, model: Model) {
             ...marks(owner, { field: f }),
         });
 
+    /** What an operation is called with and what it returns; what is undecided about it as a whole is in its marks. */
+    const called = ({ id, inputs, result }: Pick<OwnOperation, "id" | "inputs" | "result">) => {
+        const written = (field: Field) => fieldIn({ id })(withHeld(model, [field])[0]!);
+        return {
+            ...(inputs && { inputs: inputs.map(written) }),
+            ...(result && { result: written(result) }),
+            ...marks({ id }),
+        };
+    };
+
     /** The data of an owner: an empty list for none, and no list, with a mark, while nobody has described it. */
-    return (owner: Owner): { fields?: BlueprintField[]; rules?: BlueprintRule[]; marks?: Mark[] } => {
+    const data = (owner: Owner): { fields?: BlueprintField[]; rules?: BlueprintRule[]; marks?: Mark[] } => {
         const fields = owner.original ? owner.fields : owner.fields && withHeld(model, owner.fields);
         return {
             ...(fields && { fields: fields.map(fieldIn(owner)) }),
@@ -248,6 +297,7 @@ function dataIn(modelId: string, model: Model) {
             ...marks(owner),
         };
     };
+    return { data, called };
 }
 
 const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRule => ({
@@ -259,7 +309,7 @@ const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRul
 function eventStorming(modelId: string, model: Model): EventStormingSection {
     const { elements, links } = model;
     const idOf = idIn(modelId);
-    const data = dataIn(modelId, model);
+    const { data } = dataIn(modelId, model);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
     const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
@@ -341,7 +391,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
 
 function ddd(modelId: string, model: Model): DddSection {
     const idOf = idIn(modelId);
-    const data = dataIn(modelId, model);
+    const { data, called } = dataIn(modelId, model);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({
@@ -356,14 +406,37 @@ function ddd(modelId: string, model: Model): DddSection {
         ...(rejections && { rejections }),
     });
 
-    const serviceOperation = (o: ServiceOperation) => ({
+    const operation = ({ dictated, ...o }: OwnOperation): BlueprintOperation => {
+        const { marks = [], ...described } = called(o);
+        const { marks: ofSteps = [], ...said } = details(dictated);
+        // How a finder works is up to the repository.
+        const all = [...marks, ...(o.finder ? [] : ofSteps)];
+        return { id: idOf(o.id), name: o.name, ...described, ...said, ...(all.length > 0 && { marks: all }) };
+    };
+    const ownAggregateOperation = (o: OwnAggregateOperation) => {
+        const { marks, ...described } = operation(o);
+        return { ...described, handsOver: idsOf(o.handsOver), ...(marks && { marks }) };
+    };
+    const service = (s: { id: string; name: string; ownOperations: OwnOperation[] }): BlueprintService => ({
+        id: idOf(s.id),
+        name: s.name,
+        ...data({ id: s.id }),
+        operations: s.ownOperations.map(operation),
+    });
+    const factory = ({ creates, ...f }: Factory) => {
+        const { id, name, ...described } = operation(f);
+        return { id, name, creates: idOf(creates), ...described };
+    };
+
+    /** `computedOnes`: the IDs of the operations of the aggregate that were computed, each from a Command. */
+    const serviceOperation = (computedOnes: ReadonlySet<string>) => (o: ServiceOperation) => ({
         ...computed(o),
         input: idOf(o.input.id),
         ...(o.calls && { calls: o.calls.map(idOf) }),
         ...(o.publishes && { publishes: idsOf(o.publishes) }),
         ...(o.issues && { issues: idsOf(o.issues) }),
-        // What it calls has the same dictated on it, and each fact stands in one place.
-        ...(o.calls ? !o.dictated.steps && stepsNotDescribed : details(o.dictated)),
+        // The one computed from the same Command has the same dictated on it, and each fact stands in one place.
+        ...(o.calls?.some((id) => computedOnes.has(id)) ? !o.dictated.steps && stepsNotDescribed : details(o.dictated)),
     });
     const aggregateOperation = (o: AggregateOperation) => ({
         ...computed(o),
@@ -371,30 +444,52 @@ function ddd(modelId: string, model: Model): DddSection {
         handsOver: idsOf(o.handsOver),
         ...details(o.dictated),
     });
-    const dictated = (d: DictatedElement) => ({ id: idOf(d.id), name: d.name, ...data(d) });
-    const domain = ({ aggregate, repository, entities, valueObjects }: Module["domain"]) => ({
+    const dictated = (d: DictatedElement) => ({
+        id: idOf(d.id),
+        name: d.name,
+        ...data(d),
+        ...(d.ownOperations.length > 0 && { operations: d.ownOperations.map(operation) }),
+    });
+    const domain = ({ aggregate, repository, entities, valueObjects, services, factories }: Module["domain"]) => ({
         ...(aggregate && {
             aggregate: {
                 ...computed(aggregate),
                 ...data(aggregate),
-                operations: aggregate.operations.map(aggregateOperation),
+                operations: [
+                    ...aggregate.operations.map(aggregateOperation),
+                    ...aggregate.ownOperations.map(ownAggregateOperation),
+                ],
             },
         }),
         entities: entities.map(dictated),
         valueObjects: valueObjects.map(dictated),
-        ...(repository && { repository: { ...computed(repository), operations: repository.operations } }),
+        domainServices: services.map(service),
+        factories: factories.map(factory),
+        ...(repository && {
+            repository: {
+                ...computed(repository),
+                operations: repository.operations,
+                finders: repository.finders.map(operation),
+            },
+        }),
     });
 
     return {
         modules: modulesOf(model).map((m) => ({
             ...computed(m),
             application: {
-                applicationServices: m.application.services.map((service) => ({
-                    ...computed(service),
-                    operations: service.operations.map(serviceOperation),
+                applicationServices: m.application.services.map(({ id, from, name, operations, ownOperations }) => ({
+                    id: idOf(id),
+                    ...(from && { from: idOf(from.id) }),
+                    name,
+                    operations: [
+                        ...operations.map(serviceOperation(new Set(m.domain.aggregate?.operations.map((o) => o.id)))),
+                        ...ownOperations.map(operation),
+                    ],
                 })),
                 readModels: idsOf(m.application.readModels).map((from) => ({ from })),
             },
+            ...(m.undecidedServices.length > 0 && { undecidedServices: m.undecidedServices.map(service) }),
             domain: domain(m.domain),
         })),
         valueObjects: model.elements

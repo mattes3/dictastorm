@@ -5,81 +5,13 @@
 //
 // The lists are flat, and things refer to each other by ID. An empty string means "none".
 //
-// What an input or a read belongs to is named by two fields, as for a rule or a step today:
+// The inputs with which a Read Model is looked up are fields: `add_field` with the part "inputs" (#96).
+// What a read belongs to is named by two fields, as for a rule or a step today:
 // - `of`: a dictated DDD Element or operation; the Component, for its aggregate; the Command, for a
 //   computed operation; the Policy, for its operation; the Read Model, for its Projection or lookup.
 // - `on`: the Domain Event, for the operation of a Policy or for a Projection.
 
-import { answerSchema, bool, CHANGE_VARIANTS, modelNumber, oneOf, str, variant } from "./change-schema";
-
-const strings = { type: "array", items: str };
-
-/** What a field is (#84, #85), what it holds (#91), and what its ID refers to (#98). */
-const field = {
-    name: str,
-    type: oneOf(
-        "text",
-        "whole_number",
-        "decimal_number",
-        "yes_no",
-        "date",
-        "time_of_day",
-        "date_and_time",
-        "amount_of_money",
-        "choice",
-        "id",
-        "group",
-        "ddd_element",
-        "undecided",
-    ),
-    allowedValues: strings,
-    /** What an ID identifies, in words. */
-    identifies: str,
-    holds: str,
-    /** The aggregate or Entity its ID refers to. */
-    refersTo: str,
-    /** The Model that is in; 0 is this Model. */
-    refersToModel: modelNumber,
-    list: bool,
-    optional: bool,
-};
-
-const dddKind = oneOf(
-    "entity",
-    "value_object",
-    "application_service",
-    "domain_service",
-    "undecided_service",
-    "factory",
-);
-
-/** Those of `change-schema.ts` that are complete there are left out here. */
-const FIELDS = [
-    variant("add_field", {
-        id: str,
-        of: str,
-        on: str,
-        part: oneOf("fields", "inputs", "result"),
-        parent: str,
-        ...field,
-    }),
-];
-
-/** Services and factories (#94), besides the Entities and Value Objects of today. */
-const DDD_ELEMENTS = [
-    // `creates`: what a factory creates.
-    variant("add_ddd_element", { id: str, kind: dddKind, name: str, belongsTo: str, creates: str }),
-    variant("change_ddd_element", { id: str, kind: dddKind, name: str, creates: str }),
-];
-
-/** Operations and finders, and which Application Service has a Command (#94). */
-const operation = { name: str, commands: strings, domainEvents: strings, returnsList: bool };
-const OPERATIONS = [
-    variant("add_operation", { id: str, of: str, kind: oneOf("operation", "finder"), ...operation }),
-    variant("change_operation", { id: str, ...operation }),
-    variant("remove_operation", { id: str }),
-    variant("assign_command", { command: str, service: str }),
-];
+import { answerSchema, CHANGE_VARIANTS, oneOf, str, variant } from "./change-schema";
 
 /** What an operation creates and reads (#95), lookups, and where Domain Events come from (#96). */
 const ORIGINS = [
@@ -99,13 +31,4 @@ const ORIGINS = [
     variant("set_origin", { domainEvent: str, when: str, origin: oneOf("point_in_time", "outside", "undecided") }),
 ];
 
-/** The changes that the draft still extends: they take the place of today's. */
-const EXTENDED = new Set([...FIELDS, ...DDD_ELEMENTS].map((v) => v.properties.op.const));
-
-export const DRAFT_ANSWER_SCHEMA = answerSchema([
-    ...CHANGE_VARIANTS.filter((v) => !EXTENDED.has(v.properties.op.const)),
-    ...FIELDS,
-    ...DDD_ELEMENTS,
-    ...OPERATIONS,
-    ...ORIGINS,
-]);
+export const DRAFT_ANSWER_SCHEMA = answerSchema([...CHANGE_VARIANTS, ...ORIGINS]);

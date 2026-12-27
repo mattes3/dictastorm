@@ -197,7 +197,7 @@ describe("the Blueprint of a Model", () => {
                                 ],
                                 readModels: [],
                             },
-                            domain: { entities: [], valueObjects: [] },
+                            domain: { entities: [], valueObjects: [], domainServices: [], factories: [] },
                         },
                         {
                             id: "m7/k1/module",
@@ -247,11 +247,14 @@ describe("the Blueprint of a Model", () => {
                                 },
                                 entities: [],
                                 valueObjects: [],
+                                domainServices: [],
+                                factories: [],
                                 repository: {
                                     id: "m7/k1/repository",
                                     from: "m7/k1",
                                     name: "Order Repository",
                                     operations: ["Find by ID", "Add", "Remove"],
+                                    finders: [],
                                 },
                             },
                         },

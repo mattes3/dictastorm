@@ -303,7 +303,7 @@ describe("a Component that keeps no data", () => {
             NO_DATA,
         ]);
         const module = modulesOf(model).find((m) => m.from.id === "order")!;
-        expect(module.domain).toEqual({ entities: [], valueObjects: [] });
+        expect(module.domain).toEqual({ entities: [], valueObjects: [], services: [], factories: [] });
         expect(module.application.services[0]!.operations[0]).not.toHaveProperty("calls");
         expect(gapsOf(model).map((g) => g.element)).not.toContain("order/aggregate");
         expect(inside(model, "order")).not.toMatch(/<<(Aggregate|Repository)>>/);

@@ -109,7 +109,7 @@
                     },
                     "ddd": {
                         "type": "object",
-                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with the Entities, Value Objects, fields, Business Rules, steps and Rejections that Modelers dictated.",
+                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with what Modelers dictated: Entities, Value Objects, services, factories, operations, fields, Business Rules, steps and Rejections.",
                         "required": ["modules", "valueObjects"],
                         "properties": {
                             "modules": {
@@ -152,10 +152,11 @@
                         "not assigned to a Component",
                         "no fields described",
                         "type undecided",
+                        "sort of service undecided",
                         "rejection not named",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 }
             },
             "if": {
@@ -613,7 +614,7 @@
                             "items": {
                                 "$ref": "#/$defs/applicationService"
                             },
-                            "description": "The Application Services of this module."
+                            "description": "The Application Services of this module: the computed one, unless dictated ones have all of its Commands, and the dictated ones. Each Command is in exactly one of them."
                         },
                         "readModels": {
                             "type": "array",
@@ -632,10 +633,18 @@
                         }
                     }
                 },
+                "undecidedServices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/service"
+                    },
+                    "minItems": 1,
+                    "description": "Services of which nobody has said yet whether they are Application Services or Domain Services. Each has the mark 'sort of service undecided'. Missing: there are none."
+                },
                 "domain": {
                     "type": "object",
                     "description": "The domain part: the objects that hold the data and make the decisions.",
-                    "required": ["entities", "valueObjects"],
+                    "required": ["entities", "valueObjects", "domainServices", "factories"],
                     "properties": {
                         "aggregate": {
                             "$ref": "#/$defs/aggregate",
@@ -655,6 +664,20 @@
                             },
                             "description": "The Value Objects of this module. Those of a Component may also be held by Commands, Domain Events and Read Models. Other modules can't use them."
                         },
+                        "domainServices": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/service"
+                            },
+                            "description": "The Domain Services of this module: logic that belongs to no single aggregate, Entity or Value Object. Empty: nobody has dictated any."
+                        },
+                        "factories": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/factory"
+                            },
+                            "description": "The factories of this module. Empty: nobody has dictated any."
+                        },
                         "repository": {
                             "$ref": "#/$defs/repository",
                             "description": "Where the aggregates are kept. Missing: the module keeps no data."
@@ -666,7 +689,7 @@
         "applicationService": {
             "type": "object",
             "description": "An Application Service, through which the module is called. It finds the aggregates, calls them, stores them and publishes their Domain Events.",
-            "required": ["id", "from", "name", "operations"],
+            "required": ["id", "name", "operations"],
             "properties": {
                 "id": {
                     "$ref": "#/$defs/id",
@@ -674,24 +697,31 @@
                 },
                 "from": {
                     "$ref": "#/$defs/id",
-                    "description": "The Component or Policy it was computed from."
+                    "description": "The Component or Policy it was computed from. Missing: it was dictated."
                 },
                 "name": {
                     "type": "string",
-                    "description": "The name of this Application Service: that of its Component or Policy, and 'Service'."
+                    "description": "The name of this Application Service: that of its Component or Policy, and 'Service', or the dictated one."
                 },
                 "operations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/$defs/serviceOperation"
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/serviceOperation"
+                            },
+                            {
+                                "$ref": "#/$defs/operation"
+                            }
+                        ]
                     },
-                    "description": "Its operations: one per Command that the Component handles, or one per Domain Event that the Policy reacts to."
+                    "description": "Its operations: one per Command it handles, or one per Domain Event that the Policy reacts to, each with an 'input'. Then those that were dictated, without an 'input'."
                 }
             }
         },
         "serviceOperation": {
             "type": "object",
-            "description": "An operation of an Application Service.",
+            "description": "An operation of an Application Service that handles a Command or reacts to a Domain Event.",
             "required": ["id", "from", "name", "input"],
             "properties": {
                 "id": {
@@ -715,7 +745,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The operations of the aggregate that it calls. Missing: it belongs to a Policy, or to a Component that keeps no data."
+                    "description": "The operations of the aggregate that it calls: the dictated ones that its Command uses, in the order of the dictation, or else the one computed from the same Command. If there are several, 'steps' say how, also whether they work on different aggregates of this kind. Missing: it belongs to a Policy, or to a Component that keeps no data."
                 },
                 "publishes": {
                     "type": "array",
@@ -737,7 +767,7 @@
                         "$ref": "#/$defs/rule"
                     },
                     "minItems": 1,
-                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls one of the aggregate: then they stand there."
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls the one of the aggregate that was computed from the same Command: then they stand there."
                 },
                 "steps": {
                     "type": "array",
@@ -745,7 +775,7 @@
                         "type": "string"
                     },
                     "minItems": 1,
-                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Also missing if this operation calls one of the aggregate: then they stand there."
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Also missing if this operation calls the one of the aggregate that was computed from the same Command: then they stand there."
                 },
                 "rejections": {
                     "type": "array",
@@ -753,7 +783,7 @@
                         "type": "string"
                     },
                     "minItems": 1,
-                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls one of the aggregate: then they stand there."
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls the one of the aggregate that was computed from the same Command: then they stand there."
                 },
                 "marks": {
                     "type": "array",
@@ -807,9 +837,16 @@
                 "operations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/$defs/aggregateOperation"
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/aggregateOperation"
+                            },
+                            {
+                                "$ref": "#/$defs/operation"
+                            }
+                        ]
                     },
-                    "description": "Its operations: one per Command that the Component handles."
+                    "description": "Its operations. Those with 'from' are computed, one per Command that the Component handles, unless the Command uses dictated ones. Those without 'from' are dictated."
                 }
             }
         },
@@ -841,6 +878,14 @@
                     },
                     "minItems": 1,
                     "description": "The Invariants of this Entity, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "minItems": 1,
+                    "description": "The operations of this Entity, in the order of the dictation. They may change it, and are called only from inside its module. Missing: nobody has dictated any, and that is no gap."
                 },
                 "marks": {
                     "type": "array",
@@ -880,6 +925,14 @@
                     "minItems": 1,
                     "description": "The Invariants of this Value Object, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
                 },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "minItems": 1,
+                    "description": "The operations of this Value Object, in the order of the dictation. They never change it, but return a new one. Missing: nobody has dictated any, and that is no gap."
+                },
                 "marks": {
                     "type": "array",
                     "items": {
@@ -895,7 +948,7 @@
         },
         "aggregateOperation": {
             "type": "object",
-            "description": "An operation of an aggregate. It never gets the Command itself, only its fields.",
+            "description": "An operation of an aggregate, computed from a Command. It never gets the Command itself, only its fields.",
             "required": ["id", "from", "name", "handsOver"],
             "properties": {
                 "id": {
@@ -972,7 +1025,7 @@
         "repository": {
             "type": "object",
             "description": "Where the aggregates of a module are kept. It behaves like a set.",
-            "required": ["id", "from", "name", "operations"],
+            "required": ["id", "from", "name", "operations", "finders"],
             "properties": {
                 "id": {
                     "$ref": "#/$defs/id",
@@ -991,7 +1044,164 @@
                     "items": {
                         "enum": ["Find by ID", "Add", "Remove"]
                     },
-                    "description": "Its operations. 'Add' replaces an aggregate with the same ID. 'Remove' is no error if the aggregate is already gone."
+                    "description": "Its computed operations. 'Add' replaces an aggregate with the same ID. 'Remove' is no error if the aggregate is already gone."
+                },
+                "finders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "description": "Its dictated operations: each returns the aggregates that its name and its Business Rules describe, one or a list, as 'result' says. Empty: nobody has dictated any."
+                }
+            }
+        },
+        "operation": {
+            "type": "object",
+            "description": "An operation that was dictated: of a service, an aggregate, an Entity, a Value Object or a repository.",
+            "required": ["id", "name"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this operation."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this operation, in the language of the dictation."
+                },
+                "inputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "What it is called with, in the order of the dictation. Empty: it deliberately takes nothing. Missing, with the mark 'no fields described': unknown. Missing at a finder: nobody has said that it needs any, and that is no gap."
+                },
+                "result": {
+                    "$ref": "#/$defs/field",
+                    "description": "What it returns. At an operation of a Value Object, a new one unless something else was dictated. At a finder, 'holds' is the ID of the aggregate. Missing: nobody has said that it returns anything."
+                },
+                "handsOver": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "Only at an operation of an aggregate, and always there: the Domain Events that it hands to the Application Service, which publishes them. If a Domain Event that the Application Service publishes is at none of the operations it calls, nobody has said yet which one hands it over."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Also missing, without a mark, at a finder."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: the gap 'no fields described' while nobody has said what it is called with, and 'steps not described' while nobody has said how it works. Missing: nothing."
+                }
+            }
+        },
+        "factory": {
+            "type": "object",
+            "description": "A factory: an operation that creates an aggregate, an Entity or a Value Object of its module.",
+            "required": ["id", "name", "creates"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this factory."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this factory, in the language of the dictation."
+                },
+                "creates": {
+                    "$ref": "#/$defs/id",
+                    "description": "The aggregate, Entity or Value Object that it creates and returns."
+                },
+                "inputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "What it is called with, in the order of the dictation. Empty: it deliberately takes nothing. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: the gap 'no fields described' while nobody has said what it is called with, and 'steps not described' while nobody has said how it works. Missing: nothing."
+                }
+            }
+        },
+        "service": {
+            "type": "object",
+            "description": "A dictated service that is no Application Service, or of which nobody has said yet which sort it is.",
+            "required": ["id", "name", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this service."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this service, in the language of the dictation."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "description": "Its operations, in the order of the dictation. Empty: nobody has dictated any."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this service: the gap 'sort of service undecided' while nobody has said which sort it is. Missing: nothing."
                 }
             }
         }

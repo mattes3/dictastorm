@@ -21,23 +21,29 @@ import {
 import {
     type AnyFieldDescription,
     addDddElement,
+    aggregateDetails,
     changeDddElement,
+    checkNewId,
     checkSameLayer,
     copyHeldFields,
-    type DddKind,
+    type DddDescription,
     type DddLayer,
     dddElements,
+    dddFieldOwners,
     dddProblems,
     type FieldDetails,
     type FieldOwner,
+    type FieldPart,
     type FieldPlace,
     fieldOwners,
     type InvalidDddElement,
     identifiableIn,
     identifiables,
+    isDictated,
     moveDddElement,
     removeDddElement,
     removeDddElementsOf,
+    removeOperation,
     setKeepsData,
     shownFields,
     splitDescription,
@@ -50,6 +56,14 @@ import {
     withoutHeld,
 } from "./ddd";
 import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
+import {
+    addOperation,
+    assignCommand,
+    changeOperation,
+    type InvalidOperation,
+    type OperationDescription,
+    withoutTiesOfMoved,
+} from "./operations";
 import {
     idReferenceProblem,
     modelName,
@@ -149,20 +163,29 @@ export type Change =
     | { op: "remove_link"; from: string; to: string; command?: string | null }
     | { op: "set_role"; id: string; role: Role }
     | { op: "set_title"; title: string | null }
-    /** `of`: an Element that carries data, a DDD Element, or a Component, for its aggregate. */
-    | ({ op: "add_field"; id: string; of: string; parent?: string | null } & AnyFieldDescription)
+    /**
+     * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
+     * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
+     */
+    | ({ op: "add_field"; id: string; of: string; part?: FieldPart; parent?: string | null } & AnyFieldDescription)
     | ({ op: "change_field"; id: string } & AnyFieldDescription)
     | { op: "remove_field"; id: string }
     | { op: "copy_fields"; from: string; to: string }
     | { op: "set_carries_no_data"; id: string; carriesNoData: boolean }
     | { op: "set_reference"; id: string; model: number; original: string }
     | { op: "end_reference"; id: string }
-    | { op: "add_ddd_element"; id: string; kind: DddKind; name: string; belongsTo: string }
-    | { op: "change_ddd_element"; id: string; kind: DddKind; name: string }
+    | ({ op: "add_ddd_element"; id: string; belongsTo: string } & DddDescription)
+    | ({ op: "change_ddd_element"; id: string } & DddDescription)
     /** With the ID of a Component, it moves the details of its aggregate. */
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
+    /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
+    | ({ op: "add_operation"; id: string; of: string; finder?: boolean } & OperationDescription)
+    | ({ op: "change_operation"; id: string } & OperationDescription)
+    | { op: "remove_operation"; id: string }
+    /** Without a service, the computed Application Service has the Command again. */
+    | { op: "assign_command"; command: string; service: string | null }
     | ({ op: "add_rule"; id: string } & PlaceDescription & RuleDescription)
     | ({ op: "change_rule"; id: string } & RuleDescription)
     | { op: "remove_rule"; id: string }
@@ -319,6 +342,7 @@ export function applyWithNotes(
     }
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
+    m.ddd = withoutTiesOfMoved(model, m);
     tidyDddLayer(m);
     checkDddLayer(m, settleIdReferences(model, m, applying));
     return {
@@ -473,7 +497,7 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         }
         case "add_field": {
-            const owner = findFieldOwnerByItsId(m, change.of);
+            const owner = findFieldOwnerByItsId(m, change.of, change.part);
             if (typeof change.id !== "string" || change.id.trim() === "") {
                 throw new ValidationError("a field needs an ID");
             }
@@ -511,6 +535,12 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         }
         case "set_carries_no_data": {
+            const called = dddFieldOwners(m, change.id).find((owner) => owner.part === "inputs");
+            if (called) {
+                if (change.carriesNoData) setFields(m, called, []);
+                else if (called.fields?.length === 0) setFields(m, called, undefined);
+                return;
+            }
             const e = findDataElement(m, change.id);
             if (change.carriesNoData) e.fields = [];
             else if (e.fields?.length === 0) delete e.fields;
@@ -532,6 +562,20 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_keeps_data":
             m.ddd = checked(setKeepsData(m, change.id, change.keepsData));
+            return;
+        case "add_operation":
+            checked(checkNewId(m, change.id));
+            m.ddd = checked(addOperation(m, change));
+            return;
+        case "change_operation":
+            m.ddd = checked(changeOperation(m, change));
+            return;
+        case "remove_operation":
+            m.ddd = checked(removeOperation(m, change.id));
+            tidyDddLayer(m);
+            return;
+        case "assign_command":
+            m.ddd = checked(assignCommand(m, change));
             return;
         case "add_rule":
             m.ddd = checked(addRule(m, change));
@@ -593,14 +637,20 @@ function copyInto(m: Model, to: FieldOwner, from: Field[]): void {
     for (const copied of details) m.ddd = withFieldDetails(m, copied);
 }
 
-/** Gives an Element, an aggregate or a DDD Element these fields; undefined when none are described any more. */
+/** Gives something these fields; undefined when none are described any more. */
 function setFields(m: Model, owner: FieldOwner, fields: Field[] | undefined): void {
+    if (owner.part === "result" && fields && fields.length > 1) {
+        throw new ValidationError(
+            `the operation "${owner.id}" returns at most one result and already has one; change that field, or put ` +
+                "several values into a group or a Value Object",
+        );
+    }
     if (owner.is === "element") {
         const e = find(m, owner.id);
         if (fields) e.fields = fields;
         else delete e.fields;
     } else {
-        m.ddd = withFieldsOf(m, owner.id, fields);
+        m.ddd = withFieldsOf(m, owner, fields);
     }
     tidyDddLayer(m);
 }
@@ -729,7 +779,7 @@ function endReference(m: Model, id: string, applying: Applying): void {
     checkUniqueLabel(m, e.kind, label, e.id, others);
     delete e.reference;
     e.label = label;
-    if (fields) copyInto(m, { id, name: label, is: "element" }, fields);
+    if (fields) copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
 }
 
 /** Refuses a Link that says how an Element is produced or handled which has its original in another Model. */
@@ -743,7 +793,7 @@ function checkOriginIsHere(e: Element, how: "handled" | "produced"): void {
 
 function addElement(m: Model, c: Extract<Change, { op: "add_element" }>, others: RoomModel[]): void {
     if (typeof c.id !== "string" || c.id.trim() === "") throw new ValidationError("an Element needs an ID");
-    if ([...m.elements, ...dddElements(m)].some((e) => e.id === c.id))
+    if (m.elements.some((e) => e.id === c.id) || isDictated(m, c.id))
         throw new ValidationError(`an Element with ID "${c.id}" already exists`);
     if (!ELEMENT_KINDS.includes(c.kind)) {
         throw new ValidationError(`unknown Element kind "${c.kind}"; allowed: ${ELEMENT_KINDS.join(", ")}`);
@@ -1042,7 +1092,7 @@ function ensureSystemUnderDesign(m: Model, language: string): void {
 }
 
 function freeId(m: Model, base: string): string {
-    return firstFree(base, (id) => [...m.elements, ...dddElements(m)].some((e) => e.id === id));
+    return firstFree(base, (id) => m.elements.some((e) => e.id === id) || isDictated(m, id));
 }
 
 /** The ID `base`, or if it is taken, the first one free of `base-2`, `base-3` and so on. */
@@ -1079,10 +1129,9 @@ function checkUniqueLabel(
 function find(m: Model, id: string): Element {
     const e = m.elements.find((x) => x.id === id);
     if (!e) {
-        const d = dddElements(m).find((x) => x.id === id);
         throw new ValidationError(
-            d
-                ? `"${id}" is a DDD Element, not an Element of the Event Storming Layer; use the changes for DDD Elements`
+            isDictated(m, id)
+                ? `"${id}" is on the DDD Layer, not an Element of the Event Storming Layer; use the changes for DDD Elements and operations`
                 : `there is no Element with ID "${id}"`,
         );
     }
@@ -1100,18 +1149,31 @@ function findDataElement(m: Model, id: string): Element {
     return e;
 }
 
-/** What has fields and this ID: an Element that carries data, a DDD Element, or the aggregate of a Component. */
-function findFieldOwnerByItsId(m: Model, id: string): FieldOwner {
-    const d = dddElements(m).find((x) => x.id === id);
-    if (d) return { id, name: d.name, fields: d.fields, is: d.kind };
+/**
+ * What has fields and this ID: an Element that carries data, a DDD Element, a dictated operation, or the aggregate of
+ * a Component. `part` says which fields of it are meant.
+ */
+function findFieldOwnerByItsId(m: Model, id: string, part?: FieldPart): FieldOwner {
+    const owners = isDictated(m, id) ? dddFieldOwners(m, id) : [eventStormingFieldOwner(m, id)];
+    const owner = part ? owners.find((o) => o.part === part) : owners[0];
+    if (owner) return owner;
+    const allowed = owners.map((o) => `"${o.part}"`).join(" or ");
+    throw new ValidationError(
+        allowed
+            ? `"${id}" has no part "${part}"; use ${allowed}`
+            : `the service "${id}" has no fields itself; add them to one of its operations`,
+    );
+}
+
+function eventStormingFieldOwner(m: Model, id: string): FieldOwner {
     const e = find(m, id);
-    if (e.kind === "component") {
-        return { id, name: e.label, fields: fieldOwners(m).find((o) => o.id === id)?.fields, is: "aggregate" };
-    }
-    if (carriesData(e.kind)) return { id, name: e.label, fields: e.fields, is: "element" };
+    const owner = { id, name: e.label, part: "fields" as const };
+    if (e.kind === "component") return { ...owner, fields: aggregateDetails(m, id)?.fields, is: "aggregate" };
+    if (carriesData(e.kind)) return { ...owner, fields: e.fields, is: "element" };
     const allowed = DATA_KINDS.map(kindName).join(", ");
     throw new ValidationError(
-        `a ${kindName(e.kind)} cannot have fields; allowed: ${allowed}, Component (for its aggregate), Entity, Value Object`,
+        `a ${kindName(e.kind)} cannot have fields; allowed: ${allowed}, Component (for its aggregate), Entity, Value ` +
+            "Object, dictated operation, factory",
     );
 }
 
@@ -1127,7 +1189,7 @@ function findFieldOwner(m: Model, fieldId: string): { owner: FieldOwner; fields:
 }
 
 /** The value, or a ValidationError with the reason why the change is refused. */
-function checked<T>(result: Result<T, InvalidField | InvalidDddElement | InvalidRule>): T {
+function checked<T>(result: Result<T, InvalidField | InvalidDddElement | InvalidOperation | InvalidRule>): T {
     if (result.isErr()) throw new ValidationError(result.error.reason);
     return result.value;
 }
