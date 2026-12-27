@@ -25,6 +25,7 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `“${note.element}” is now described in “${note.model}”, so here it lost ${[
                     ...(note.fields.length > 0 ? [`its fields ${quoted(note.fields)}`] : []),
                     ...(note.valueObjects ? [`its Value Objects ${quoted(note.valueObjects)}`] : []),
+                    ...(note.sentences ? [`its Business Rules, steps and Rejections ${quoted(note.sentences)}`] : []),
                     ...(note.links.length > 0 ? [`the Links to ${quoted(note.links)}`] : []),
                 ].join(" and ")}.`;
             case "stillReferredTo":
@@ -43,6 +44,7 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `„${note.element}“ ist jetzt in „${note.model}“ beschrieben. Hier entfallen: ${german([
                     ...note.fields.map((name) => `Feld ${germanQuoted(name)}`),
                     ...(note.valueObjects ?? []).map((name) => `Value Object ${germanQuoted(name)}`),
+                    ...(note.sentences ?? []).map(germanQuoted),
                     ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),
                 ])}.`;
             case "stillReferredTo":

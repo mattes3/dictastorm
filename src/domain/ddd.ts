@@ -6,6 +6,7 @@
 // checked once, by `dddProblems`, after a whole change list: a Statement may move things one by one.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { type RuleLists, ruleProblems, withoutPlaces, withRulesMoved } from "./business-rules";
 import {
     allFields,
     copyFields,
@@ -57,7 +58,7 @@ export interface FieldDetails {
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
-export interface DddLayer {
+export interface DddLayer extends RuleLists {
     elements?: DddElement[];
     aggregates?: AggregateDetails[];
     fields?: FieldDetails[];
@@ -226,7 +227,8 @@ export function moveDddElement(
     if (kindOf(model, belongsTo) !== "component") {
         return invalid(`the details of an aggregate can only move to another Component, and "${belongsTo}" is none`);
     }
-    const from = aggregateDetails(model, id);
+    const hasRules = model.ddd?.rules?.some((r) => r.of === id);
+    const from = aggregateDetails(model, id) ?? (hasRules ? { component: id } : undefined);
     if (!from || id === belongsTo) return invalid(`there are no details of the aggregate in "${id}" to move`);
     const to = aggregateDetails(model, belongsTo);
     const same = from.fields?.find((f) => to?.fields?.some((own) => sameWord(own.name, f.name)));
@@ -236,26 +238,31 @@ export function moveDddElement(
         );
     }
     const fields = [...(to?.fields ?? []), ...(from.fields ?? [])];
-    return Ok(
-        withAggregate(
-            { ...model, ddd: withAggregate(model, { component: id }) },
-            {
-                component: belongsTo,
-                ...(fields.length > 0 && { fields }),
-                ...((from.keepsNoData || to?.keepsNoData) && { keepsNoData: true as const }),
-            },
-        ),
+    const moved = withAggregate(
+        { ...model, ddd: withAggregate(model, { component: id }) },
+        {
+            component: belongsTo,
+            ...(fields.length > 0 && { fields }),
+            ...((from.keepsNoData || to?.keepsNoData) && { keepsNoData: true as const }),
+        },
     );
+    return Ok(withRulesMoved(moved, id, belongsTo));
 }
 
 /** The layer without this DDD Element. The fields that held it are undecided from then on. */
 export const removeDddElement = (model: Model, id: string): Result<DddLayer, InvalidDddElement> =>
     find(model, id).map(() => without(model, (d) => d.id === id));
 
-/** The layer without everything that belongs to this Component, Policy or Read Model. */
+/**
+ * The layer without everything that belongs to this Element, or is dictated on it. What a Policy does on a Domain
+ * Event is dictated on the Policy, so it stays.
+ */
 export const removeDddElementsOf = (model: Model, owner: string): DddLayer => {
     const left = without(model, (d) => d.belongsTo === owner);
-    return { ...left, aggregates: left.aggregates?.filter((a) => a.component !== owner) };
+    return withoutPlaces(
+        { ...left, aggregates: left.aggregates?.filter((a) => a.component !== owner) },
+        ({ of }) => of === owner,
+    );
 };
 
 export function setKeepsData(model: Model, component: string, keepsData: boolean): Result<DddLayer, InvalidDddElement> {
@@ -290,11 +297,12 @@ function without(model: Model, isGone: (d: DddElement) => boolean): DddLayer {
             .filter(isGone)
             .map((d) => d.id),
     );
-    return {
+    const left = {
         ...model.ddd,
         elements: dddElements(model).filter((d) => !gone.has(d.id)),
         fields: model.ddd?.fields?.filter((f) => !f.holds || !gone.has(f.holds)),
     };
+    return withoutPlaces(left, ({ of }) => gone.has(of));
 }
 
 /** The layer with these details in the place of all others about the aggregate of the same Component. */
@@ -406,16 +414,13 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { elements = [], aggregates = [], fields = [] } = model.ddd ?? {};
-    const described = aggregates.filter((a) => a.fields || a.keepsNoData);
-    const details = fields.filter((f) => ids.has(f.field));
+    const { aggregates, fields } = model.ddd ?? {};
     const left: DddLayer = {
         ...model.ddd,
-        elements: elements.length > 0 ? elements : undefined,
-        aggregates: described.length > 0 ? described : undefined,
-        fields: details.length > 0 ? details : undefined,
+        aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData),
+        fields: fields?.filter((f) => ids.has(f.field)),
     };
-    const lists = Object.entries(left).filter(([, list]) => list !== undefined);
+    const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;
 }
 
@@ -453,6 +458,7 @@ export const dddProblems = (model: Model): string[] => [
         allFields(owner.fields!).flatMap((field) => holdingProblem(model, owner, field) ?? []),
     ),
     ...circleProblems(model),
+    ...ruleProblems(model),
 ];
 
 const KIND_WORDS: Record<DddKind, string> = { entity: "Entity", value_object: "Value Object" };
@@ -500,6 +506,7 @@ function keepsNoDataProblem(model: Model, { component, fields, keepsNoData }: Ag
         ...dddElementsOf(model, component)
             .filter((d) => d.kind === "entity")
             .map((d) => `the ${inWords(d)}`),
+        ...(model.ddd?.rules ?? []).filter((r) => r.of === component).map((r) => `the Invariant "${r.text}"`),
     ];
     if (details.length === 0) return undefined;
     return (

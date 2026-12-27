@@ -79,12 +79,41 @@ test("in the draft, a change says where a single input comes from", () => {
     expect(validate(answer)).toBe(true);
 });
 
-test("in the draft, no change ends with a plain sentence, after which Claude may stop the list", () => {
-    const last = DRAFT_ANSWER_SCHEMA.properties.changes.items.anyOf.map((v) =>
-        (v as { required: string[] }).required.at(-1),
-    );
+test.each([
+    ["today's change schema", ANSWER_SCHEMA],
+    ["the draft", DRAFT_ANSWER_SCHEMA],
+])("in %s, no change ends with a plain sentence, after which Claude may stop the list", (_name, schema) => {
+    const last = schema.properties.changes.items.anyOf.map((v) => (v as { required: string[] }).required.at(-1));
     expect(last).not.toContain("text");
     expect(last).not.toContain("when");
+});
+
+test('a rule, a step and a Rejection can be said in the change schema, and "" means nothing where it may', () => {
+    const changes = [
+        { op: "add_rule", id: "max", of: "cart", on: "", text: "At most 20.", rejection: "", cannotBeBroken: false },
+        { op: "add_step", id: "find", of: "add", on: "", text: "Find the line.", before: "" },
+        { op: "add_step", id: "check", of: "add", on: "", text: "Check the pizza.", before: "find" },
+        { op: "move_step", id: "check", before: "" },
+        { op: "add_rejection", of: "add", on: "", name: "Sold Out" },
+        { op: "remove_rejection", of: "add", on: "", name: "Sold Out" },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Described Add Pizza" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), [
+        { op: "add_element", id: "cart", kind: "component", label: "Cart" },
+        { op: "add_element", id: "add", kind: "command", label: "Add Pizza" },
+        ...changes.map(fromAnswer),
+    ]);
+    expect(model.ddd).toEqual({
+        rules: [{ id: "max", of: "cart", text: "At most 20." }],
+        steps: [
+            { id: "find", of: "add", text: "Find the line." },
+            { id: "check", of: "add", text: "Check the pizza." },
+        ],
+    });
+    // Claude reads them as they are stored.
+    expect(modelAsAnswered(model)).toMatchObject({ ddd: model.ddd });
 });
 
 test("an explicit value for nothing counts only in the kinds of changes where it means nothing", () => {

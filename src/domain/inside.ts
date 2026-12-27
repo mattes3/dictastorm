@@ -2,12 +2,13 @@
 // module from the DDD Layer, with its Commands on the left and its Domain Events on the right. The
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
-import { type DddElement, shownFields, withHeld } from "./ddd";
+import type { BusinessRule, Dictated } from "./business-rules";
+import { shownFields, withHeld } from "./ddd";
 import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
-import { type Gap, gapsInFields, gapsShown } from "./gaps";
+import { type Gap, gapsInFields, gapsInRules, gapsShown } from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
-import { type Module, moduleOf, type ServiceOperation } from "./modules";
+import { type DictatedElement, type Module, moduleOf, type ServiceOperation } from "./modules";
 import { modelName, placeOf } from "./references";
 
 /** The kinds that a Modeler can step inside. */
@@ -69,7 +70,7 @@ const isLinked = (model: Model, from: Element, to: Element) =>
 export const insideElements = (model: Model, element: Element): Element[] => insideOf(model, element).around;
 
 /** The dictated Entities and Value Objects that the inside of the Element shows. */
-const dictatedIn = (module: Module | undefined): DddElement[] =>
+const dictatedIn = (module: Module | undefined): DictatedElement[] =>
     module ? [...module.domain.entities, ...module.domain.valueObjects] : [];
 
 /** The alias drawn inside the Element for the ID of each Element it shows, on both Layers: one each. */
@@ -160,7 +161,7 @@ function originLines({ original }: Element): string[] {
 
 /**
  * The module as a package. What is computed has a dashed border, and what is dictated a solid one, also the
- * aggregate once Modelers described its fields.
+ * aggregate once Modelers described its fields or an Invariant.
  */
 function moduleLines(
     { from, name, application, domain }: Module,
@@ -172,9 +173,17 @@ function moduleLines(
         return fields && fieldLines(fields, gapsInFields(owner.id, fields));
     };
     const { aggregate } = domain;
-    const aggregateFields = aggregate && described(aggregate);
-    const dictatedBox = (stereotype: string) => (d: DddElement) =>
-        box(aliasOf(d.id), d.name, stereotype, DICTATED_COLOR, [described(d) ?? [red("no fields described")]]);
+    const isDictated = aggregate?.fields || aggregate?.rules;
+    /** An Invariant of a Value Object needs no Rejection, so none is missing there. */
+    const elementSections = (
+        owner: { id: string; fields?: Field[]; rules?: BusinessRule[] },
+        needsRejections: boolean,
+    ) => [
+        described(owner) ?? [red("no fields described")],
+        ruleLines(owner.rules ?? [], needsRejections ? gapsInRules(owner.id, owner.rules) : []),
+    ];
+    const dictatedBox = (stereotype: string) => (d: DictatedElement) =>
+        box(aliasOf(d.id), d.name, stereotype, DICTATED_COLOR, elementSections(d, d.kind === "entity"));
     const boxes = [
         ...application.services.flatMap((service) =>
             box(
@@ -190,8 +199,8 @@ function moduleLines(
                   "aggregate",
                   aggregate.name,
                   "Aggregate",
-                  aggregateFields ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
-                  [aggregateFields ?? [red("nothing dictated yet")]],
+                  isDictated ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
+                  isDictated ? elementSections(aggregate, true) : [[red("nothing dictated yet")]],
               )
             : []),
         ...domain.entities.flatMap(dictatedBox("Entity")),
@@ -208,7 +217,10 @@ export interface ModuleBox {
     /** Stays the same when anything is renamed. */
     id: string;
     alias: string;
-    /** What the box says, each part under the ID of what it comes from: an Element, a DDD Element or the aggregate. */
+    /**
+     * What the box says, each part under the ID of what it comes from: an Element, a DDD Element, the aggregate, or
+     * an operation, for what is dictated on it.
+     */
     says: Record<string, string>;
 }
 
@@ -220,9 +232,13 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     const module = moduleOf(model, element);
     if (!module) return [];
     const { application, domain } = module;
-    const describedBox = (box: ModuleBox, { id, fields }: { id: string; fields?: Field[] }, title = ""): ModuleBox => ({
+    const describedBox = (
+        box: ModuleBox,
+        { id, fields, rules }: { id: string; fields?: Field[]; rules?: BusinessRule[] },
+        title = "",
+    ): ModuleBox => ({
         ...box,
-        says: { ...box.says, [id]: `${title} ${JSON.stringify(withHeld(model, fields ?? []), ownParts)}` },
+        says: { ...box.says, [id]: `${title} ${JSON.stringify([withHeld(model, fields ?? []), rules], ownParts)}` },
     });
     const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): ModuleBox => ({
         id,
@@ -233,7 +249,11 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
         named("module", module),
         ...application.services.map((service) => {
             const box = named("service", service);
-            for (const { input, name } of service.operations) box.says[input.id] = name;
+            for (const { id, input, name, dictated } of service.operations) {
+                box.says[input.id] = name;
+                // Without details there is no entry, so a new Command alone isn't a change to the inside only.
+                if (Object.keys(dictated).length > 0) box.says[id] = JSON.stringify(dictated);
+            }
             return box;
         }),
         ...(domain.aggregate ? [describedBox(named("aggregate", domain.aggregate), domain.aggregate)] : []),
@@ -244,10 +264,32 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     ];
 }
 
-const operationLines = (operation: ServiceOperation): string[] => [
-    ...wrapped(operation.name).map((line) => `<b>${line}</b>`),
-    gray("steps not described"),
+const operationLines = ({ name, dictated }: ServiceOperation): string[] => [
+    ...wrapped(name).map((line) => `<b>${line}</b>`),
+    ...dictatedLines(dictated),
 ];
+
+/** What is dictated on an operation: its Business Rules, its numbered steps, and the Rejections that stand at no rule. */
+const dictatedLines = ({ rules = [], steps, rejections = [] }: Dictated): string[] => [
+    ...ruleLines(rules, []),
+    ...(steps ? steps.flatMap((step, i) => sentenceLines(`${i + 1}. ${step.text}`)) : [gray("steps not described")]),
+    ...rejections.flatMap((name) => lines(`rejects with ${name}`).map(gray)),
+];
+
+/** Each Business Rule after a "§", and below it its Rejection, or in red that it needs one. */
+const ruleLines = (rules: BusinessRule[], gaps: Gap[]): string[] =>
+    rules.flatMap((rule) => {
+        const gap = gaps.find((g) => g.rule === rule.id);
+        const broken = [
+            ...(rule.rejection ? lines(`otherwise ${rule.rejection}`).map(gray) : []),
+            ...(rule.cannotBeBroken ? [gray("can't be broken")] : []),
+            ...(gap ? [red(gap.reason)] : []),
+        ];
+        return [...sentenceLines(`§ ${rule.text}`), ...broken.map((line) => `${INDENT}${line}`)];
+    });
+
+/** A sentence, indented from its second line on. */
+const sentenceLines = (text: string): string[] => wrapped(text).map((line, i) => `${i > 0 ? INDENT : ""}${line}`);
 
 /**
  * A class with its sections. It starts with a separator, because PlantUML would otherwise move the

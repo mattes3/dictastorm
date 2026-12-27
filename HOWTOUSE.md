@@ -126,6 +126,20 @@ Dictastorm adds the module, the service, the aggregate and the repository by its
 - A Policy can have Value Objects too, but it keeps no data. If a rule needs a memory, make it a Component.
 - "Move Line Item to Order" moves a Value Object to another Component. If you remove a Component, everything inside goes with it.
 
+### Business Rules, steps and Rejections
+
+Say in plain sentences what must hold and how something works. Dictastorm keeps your sentences, shows them inside the Component and puts them into the Blueprint. It doesn't interpret them.
+
+> A Shopping Cart holds at most 20 pizzas. Otherwise it is rejected with Cart Full.
+
+- A **Business Rule** about an aggregate, an Entity or a Value Object is an **Invariant**: it always holds. One about a Command applies only there: "a pizza can only be added while the shop is open". Inside the Component, each starts with "§".
+- An Invariant of an aggregate or an Entity needs the name of its **Rejection**. Until then it says in red "rejection not named", and the Blueprint marks a Gap. If nothing can break the rule, say so: "this rule can't be broken, because the quantity is increased". An Invariant of a Value Object needs no Rejection.
+- **Steps** say how a Command is handled, or what a Policy does when its Domain Event happens: "to add a pizza, first find its Line Item, then raise its quantity". They are numbered. Change one at a time: "before that, check the pizza ID", "do the third step first", "remove the last step".
+- A Rejection can also stand on its own: "Add Pizza is rejected with Pizza Sold Out". If someone should react to the refusal, dictate a Domain Event instead.
+- All of this is optional. No rules and no Rejections are not a Gap. A Command without steps only says "steps not described".
+- Steps and rules of a Command stay with it when another Component handles it, and go away when you remove it. While no Component handles it yet, they are kept but not shown. A Command of another System has none.
+- A Policy keeps no data. If one of its steps needs a memory, such as "only when all pizzas are baked", a Hot Spot proposes a Component.
+
 ### An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
@@ -150,7 +164,7 @@ Go from rough to fine, just like on a paper wall.
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
-7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
+7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these, only their Business Rules, steps and Rejections: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
 
 Tips:
 

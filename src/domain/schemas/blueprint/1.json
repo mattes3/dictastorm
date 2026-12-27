@@ -109,7 +109,7 @@
                     },
                     "ddd": {
                         "type": "object",
-                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with the Entities, Value Objects and fields that Modelers dictated.",
+                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with the Entities, Value Objects, fields, Business Rules, steps and Rejections that Modelers dictated.",
                         "required": ["modules", "valueObjects"],
                         "properties": {
                             "modules": {
@@ -152,9 +152,10 @@
                         "not assigned to a Component",
                         "no fields described",
                         "type undecided",
+                        "rejection not named",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 }
             },
             "if": {
@@ -240,6 +241,32 @@
                         "$ref": "#/$defs/mark"
                     },
                     "description": "What is unknown about this field. Missing: nothing."
+                }
+            }
+        },
+        "rule": {
+            "type": "object",
+            "description": "A Business Rule: what must hold, as a plain sentence. On an aggregate, an Entity or a Value Object it is an Invariant and always holds: check it after each operation of the aggregate, before the aggregate is stored, and when a Value Object is created. On an operation it applies to that operation only.",
+            "required": ["rule"],
+            "properties": {
+                "rule": {
+                    "type": "string",
+                    "description": "The complete sentence, in the language of the dictation."
+                },
+                "rejection": {
+                    "type": "string",
+                    "description": "The name of the Rejection that a broken rule leads to, in the language of the dictation. Missing on an Invariant of an aggregate or an Entity: see 'cannotBeBroken' and the mark 'rejection not named'. Missing on a Value Object: breaking the rule is 'invalid data'. Missing on an operation: nobody has named one."
+                },
+                "cannotBeBroken": {
+                    "const": true,
+                    "description": "The people who made the Model say that nothing can break this rule. If the code breaks it anyway, that is a technical error. Missing: they didn't say so."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this rule. Missing: nothing."
                 }
             }
         },
@@ -704,6 +731,30 @@
                     },
                     "description": "The Commands that the Policy issues. Missing: it belongs to a Component."
                 },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls one of the aggregate: then they stand there."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Also missing if this operation calls one of the aggregate: then they stand there."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls one of the aggregate: then they stand there."
+                },
                 "marks": {
                     "type": "array",
                     "items": {
@@ -737,6 +788,14 @@
                     },
                     "minItems": 1,
                     "description": "The fields of this aggregate, in the order of the dictation. They also say what it contains. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Invariants of this aggregate, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
                 },
                 "marks": {
                     "type": "array",
@@ -775,6 +834,14 @@
                     "minItems": 1,
                     "description": "The fields of this Entity, in the order of the dictation. They also say what it contains. Missing, with the mark 'no fields described': unknown."
                 },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Invariants of this Entity, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
                 "marks": {
                     "type": "array",
                     "items": {
@@ -804,6 +871,14 @@
                     },
                     "minItems": 1,
                     "description": "The fields of this Value Object, in the order of the dictation. They also say what it contains. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Invariants of this Value Object, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
                 },
                 "marks": {
                     "type": "array",
@@ -860,6 +935,30 @@
                         "$ref": "#/$defs/id"
                     },
                     "description": "The Domain Events that it hands to the Application Service, which publishes them."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap."
                 },
                 "marks": {
                     "type": "array",

@@ -303,3 +303,83 @@ test("Claude's list of the other Models names their aggregates and Entities, and
         },
     ]);
 });
+
+describe("Business Rules on what an ID refers to", () => {
+    /** An Entity and the aggregate each have an Invariant, and an ID in the aggregate refers to each. */
+    const both = inOrder(BASE, [
+        { op: "add_ddd_element", id: "topping", kind: "entity", name: "Topping", belongsTo: "cart" },
+        id("t", "cart", "topping"),
+        id("c", "cart", "cart"),
+        id("far", "cart", "pizza", MENU),
+        { op: "add_rule", id: "max", of: "cart", text: "At most 20 pizzas." },
+        { op: "add_rule", id: "once", of: "topping", text: "Each topping only once." },
+    ]).model;
+    const NO_TOPPING: Change = { op: "remove_ddd_element", id: "topping" };
+    const NO_DATA: Change = { op: "set_keeps_data", id: "cart", keepsData: false };
+    const gapsIn = (model: Model) =>
+        gapsOf(resolveReferences(model, room(menu, model)))
+            .filter((g) => g.field || g.rule)
+            .map((g) => `${g.element} ${g.field ?? g.rule}: ${g.reason}`);
+    const MAX = "cart/aggregate max: rejection not named";
+    const ONCE = "topping once: rejection not named";
+    const BROKEN = "cart/aggregate t: original removed";
+    const outlined = (before: Model, after: Model, menuNow = menu) => {
+        const state = startProcessing(
+            submit({ ...emptyState(), model: before }, { id: "s", text: "x", modeler: "Ann" }),
+            "s",
+        );
+        const done = complete(state, "s", after, "ok");
+        return outlineOf({ ...done, model: resolveReferences(after, room(menuNow, after)) }, "inside/cart").aliases;
+    };
+
+    test("go away with the Entity, and the ID that referred to it is a Gap", () => {
+        expect(gapsIn(both)).toEqual([MAX, ONCE]);
+        const { model } = inOrder(both, [NO_TOPPING]);
+        expect(model.ddd?.rules?.map((r) => r.id)).toEqual(["max"]);
+        expect(gapsIn(model)).toEqual([BROKEN, MAX]);
+    });
+
+    test("stay on an Entity that becomes a Value Object, which has no ID and needs no Rejection", () => {
+        const { model } = inOrder(both, [
+            { op: "change_ddd_element", id: "topping", kind: "value_object", name: "Topping" },
+        ]);
+        expect(model.ddd?.rules).toEqual(both.ddd!.rules!);
+        expect(gapsIn(model)).toEqual([BROKEN, MAX]);
+    });
+
+    test("move with an Entity, and the ID still refers to it", () => {
+        const { model } = inOrder(both, [
+            { op: "add_element", id: "extras", kind: "component", label: "Extras" },
+            { op: "move_ddd_element", id: "topping", belongsTo: "extras" },
+        ]);
+        expect(gapsIn(model)).toEqual([MAX, ONCE]);
+    });
+
+    test("have to go before the Component keeps no data, and then an ID of its aggregate is a Gap", () => {
+        const less = inOrder(both, [
+            NO_TOPPING,
+            id("own", "add", "cart"),
+            ...["t", "c", "far"].map((field): Change => ({ op: "remove_field", id: field })),
+        ]).model;
+        expect(() => inOrder(less, [NO_DATA])).toThrow(/the Invariant "At most 20 pizzas\."/);
+        const { model } = inOrder(less, [{ op: "remove_rule", id: "max" }, NO_DATA]);
+        expect(gapsIn(model)).toEqual(["add own: original removed"]);
+    });
+
+    test("stand in the same box and in the Blueprint together with the IDs", () => {
+        const now = resolveReferences(both, room(menu, both));
+        const puml = generateInsidePuml(now, now.elements.find((e) => e.id === "cart")!, []);
+        expect(puml).toContain("far ID: ID of Pizza <U+2197> Menu Care\n  --\n  § At most 20 pizzas.\n");
+        expect(blueprintOf(ORDER, now).models[0]!.ddd.modules[0]!.domain.aggregate).toMatchObject({
+            fields: [{ refersTo: "m2/topping" }, { refersTo: "m2/cart/aggregate" }, { refersTo: "m1/pizza" }],
+            rules: [{ rule: "At most 20 pizzas.", marks: [{ mark: "gap", reason: "rejection not named" }] }],
+        });
+    });
+
+    test("are outlined when they change, but not because the other Model changed", () => {
+        const cook = inOrder(both, [{ op: "add_element", id: "n", kind: "actor", label: "Cook" }]).model;
+        expect(outlined(both, cook, without(menu, NO_PIZZA))).toEqual([]);
+        const ruled = inOrder(both, [{ op: "remove_rule", id: "max" }]).model;
+        expect(outlined(both, ruled, without(menu, NO_PIZZA))).toEqual(["aggregate"]);
+    });
+});
