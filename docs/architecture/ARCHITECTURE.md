@@ -100,7 +100,7 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>gaps, blueprint</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>gaps, blueprint, file-name</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
@@ -143,6 +143,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
 - `summary.ts`: the check on Claude's one-line summary.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
+- `file-name.ts`: a Title as the first part of a file name, for the `.puml` and the Blueprint.
 - `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design. Everything that shows or marks a Gap takes it from here.

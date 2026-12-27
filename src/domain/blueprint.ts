@@ -3,8 +3,8 @@
 // here is added and explained there too. Every list follows the order of the Model's Elements, so the
 // same Model gives a byte-identical file.
 
+import { fileSlug } from "./file-name";
 import { type GapReason, gapsOf } from "./gaps";
-import { fileSlug } from "./generator";
 import type { Element, ElementKind, Model, Role } from "./model";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */

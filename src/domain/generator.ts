@@ -2,6 +2,7 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
 import { componentGroups } from "./responsibility";
 
@@ -367,16 +368,4 @@ function oneLine(text: string): string {
 /** File name for the download, from the Title and, for a view other than the Time-based View, the view (SPEC §6.7). */
 export function pumlFileName(title: string | null, view?: string): string {
     return `${fileSlug(title)}${view ? `-${view}` : ""}.puml`;
-}
-
-/** The Title as the first part of a file name: lower case, only letters, digits and hyphens. */
-export function fileSlug(title: string | null): string {
-    const slug = (title ?? "")
-        .normalize("NFKD")
-        .replace(/[̀-ͯ]/g, "")
-        .replace(/ß/g, "ss")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-    return slug || "event-storming";
 }
