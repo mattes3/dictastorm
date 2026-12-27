@@ -197,6 +197,26 @@ describe("an ID that refers to something in the same Model", () => {
         expect(() => applyChanges(BASE, [none, id("x", "add", "cart")])).toThrow(/keeps no data/);
     });
 
+    test("follows the aggregate whose details move to another Component", () => {
+        const { model } = inOrder(BASE, [
+            id("c", "add", "cart"),
+            id("m", "add", "menu", MENU),
+            { op: "add_field", id: "size", of: "cart", name: "size", type: "text" },
+        ]);
+        const { model: moved } = inOrder(model, [
+            { op: "add_element", id: "basket", kind: "component", label: "Basket" },
+            { op: "move_ddd_element", id: "cart", belongsTo: "basket" },
+            { op: "remove_link", from: "add", to: "cart" },
+            { op: "add_link", from: "add", to: "basket" },
+            { op: "remove_element", id: "cart" },
+        ]);
+        expect(moved.ddd?.fields?.map((f) => f.refersTo)).toEqual([
+            { element: "basket/aggregate" },
+            { model: MENU, element: "menu/aggregate" },
+        ]);
+        expect(gapsAt(moved).filter((g) => g.reason === "original removed")).toEqual([]);
+    });
+
     test("stays with a copy of the field", () => {
         const copied = applyChanges(BASE, [
             PIZZA,

@@ -368,9 +368,17 @@ export function moveDddElement(
             ...((from.onlyOne || to?.onlyOne) && { onlyOne: true as const }),
         },
     );
-    const { origins } = moved;
+    const { origins, fields: details } = moved;
     return Ok({
         ...withOperationsMoved(withRulesMoved(moved, id, belongsTo), id, belongsTo),
+        // The IDs of the one aggregate are those of the other from then on.
+        ...(details && {
+            fields: details.map((f) =>
+                f.refersTo && f.refersTo.model === undefined && withoutAggregate(f.refersTo.element) === id
+                    ? { ...f, refersTo: { element: aggregateId(belongsTo) } }
+                    : f,
+            ),
+        }),
         // What came from the one aggregate comes from the other from then on.
         ...(origins && { origins: origins.map((o) => (o.from === id ? { ...o, from: belongsTo } : o)) }),
     });
