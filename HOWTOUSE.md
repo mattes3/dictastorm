@@ -206,6 +206,16 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
 
+### Exporting several Models
+
+One export is one application. If you want two applications, export twice.
+
+- The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
+- Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
+- What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed or its fields are undecided.
+- The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones.
+- Tick **Strict** if the coding agent should have nothing to ask. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
+
 ## Working alone
 
 Go from rough to fine, just like on a paper wall.
@@ -216,7 +226,7 @@ Go from rough to fine, just like on a paper wall.
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
-7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. Dictastorm computes these, and renaming a Component or a Command renames them too. What you dictated about them, and services and operations of your own, are in it as well. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, a service whose sort is undecided, a field whose origin is unknown, a Read Model of which nobody has said how it is found, a Domain Event of which nobody has said where it comes from, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
+7. **Hand it to a coding agent.** Press **Export…**, tick the Models that belong to the application, then press **Download** or **Copy**. You get one Blueprint: a JSON file from which a coding agent builds one application. More about the choice is in [Exporting several Models](#exporting-several-models). The Blueprint contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. Dictastorm computes these, and renaming a Component or a Command renames them too. What you dictated about them, and services and operations of your own, are in it as well. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, a service whose sort is undecided, a field whose origin is unknown, a Read Model of which nobody has said how it is found, a Domain Event of which nobody has said where it comes from, or an Element whose Original was removed from its Model. The Blueprint has each Model as it is after the last finished Statement.
 
 Tips:
 
