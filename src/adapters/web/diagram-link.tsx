@@ -2,13 +2,20 @@
 // Pure, like page.tsx.
 
 import type { Child } from "hono/jsx";
+import { KINDS_WITH_INSIDE } from "../../domain/inside";
+import type { Element, ElementKind } from "../../domain/model";
 import { type Diagram, insideDiagram, type View } from "../../domain/views";
 
 /** The open View and, when a Modeler stepped inside an Element, its ID. The View's tab stays open meanwhile. */
 export interface Open {
     view: View;
     inside?: string | null;
+    /** The kind of that Element, so that the page can still name it once the Model doesn't have it any more. */
+    kind?: ElementKind;
 }
+
+/** The inside of the Element, stepped into from this View. */
+export const stepInside = (view: View, { id, kind }: Element): Open => ({ view, inside: id, kind });
 
 /**
  * What is open: from the request's own URL, else, for an HTMX request (a Statement, polling, Undo),
@@ -20,8 +27,10 @@ export function openOf(requestUrl: string, currentUrl: string | null): Open {
         const query = url ? URL.parse(url, "http://localhost")?.searchParams : null;
         const view = query?.get("view");
         const inside = query?.get("inside") || null;
-        if (view === "time" || view === "responsibility") return { view, inside };
-        if (inside) return { view: "time", inside };
+        const kind = KINDS_WITH_INSIDE.find((k) => k === query?.get("kind"));
+        const opened = inside ? { inside, ...(kind && { kind }) } : { inside };
+        if (view === "time" || view === "responsibility") return { view, ...opened };
+        if (inside) return { view: "time", ...opened };
     }
     return { view: "time", inside: null };
 }
@@ -29,8 +38,8 @@ export function openOf(requestUrl: string, currentUrl: string | null): Open {
 export const diagramOf = ({ view, inside }: Open): Diagram => (inside ? insideDiagram(inside) : view);
 
 /** The query that `openOf` reads. */
-export const openQuery = ({ view, inside }: Open): string =>
-    `view=${view}${inside ? `&inside=${encodeURIComponent(inside)}` : ""}`;
+export const openQuery = ({ view, inside, kind }: Open): string =>
+    `view=${view}${inside ? `&inside=${encodeURIComponent(inside)}${kind ? `&kind=${kind}` : ""}` : ""}`;
 
 /** A link that opens a diagram in the main area, under the diagram's own URL. */
 export const DiagramLink = ({

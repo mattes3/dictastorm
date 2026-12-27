@@ -8,7 +8,7 @@ import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
-import { emptyState, type State } from "../../domain/state";
+import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
 import { drawingSource, insideDiagram } from "../../domain/views";
 import { webApp } from "./app";
 import { openOf, openQuery } from "./diagram-link";
@@ -45,11 +45,18 @@ const CHANGES: Change[] = [
 ];
 const pizza: State = { ...emptyState(), model: applyChanges(emptyModel(), CHANGES) };
 
+/** The State after one more Statement with these changes. */
+function completed(state: State, changes: Change[]): State {
+    const id = `s${state.statements.length + 1}`;
+    const submitted = submit(state, { id, text: "x", modeler: "Ann" });
+    return complete(startProcessing(submitted, id), id, applyChanges(state.model, changes), "summary");
+}
+
 const DRAWN: Drawing = { version: 7, hash: "h7", svg: "<svg>the diagram</svg>", error: null };
 
 describe("the open diagram", () => {
     test("is read from a query and written as the same query", () => {
-        const open = { view: "responsibility" as const, inside: CART };
+        const open = { view: "responsibility" as const, inside: CART, kind: "component" as const };
         expect(openOf(`http://localhost${BASE}?${openQuery(open)}`, null)).toEqual(open);
     });
 
@@ -64,14 +71,14 @@ describe("the open diagram", () => {
 });
 
 describe("the Model page inside an Element", () => {
-    const QUERY = "view=responsibility&amp;inside=k%20%C3%BC";
+    const QUERY = "view=responsibility&amp;inside=k%20%C3%BC&amp;kind=component";
     const main = (inside: string | null, drawing: Option<Drawing> = Some(DRAWN)) =>
         String(
             <Main
                 {...AT}
                 state={pizza}
                 version={7}
-                open={{ view: "responsibility", inside }}
+                open={{ view: "responsibility", inside, kind: inside === null ? undefined : "component" }}
                 drawing={drawing}
                 withToolbar
             />,
@@ -91,8 +98,8 @@ describe("the Model page inside an Element", () => {
         const links = [...html.matchAll(/<a href="([^"]*)"[^>]*class="inside"[^>]*>([^<]*)</g)];
         expect(links.map(([, url, label]) => [label, url])).toEqual([
             ["Cart", `${BASE}?${QUERY}`],
-            ["Bank", `${BASE}?view=responsibility&amp;inside=bank`],
-            ["Say Thanks", `${BASE}?view=responsibility&amp;inside=thanks`],
+            ["Bank", `${BASE}?view=responsibility&amp;inside=bank&amp;kind=system`],
+            ["Say Thanks", `${BASE}?view=responsibility&amp;inside=thanks&amp;kind=policy`],
         ]);
         expect(html.match(/aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Cart");
     });
@@ -104,7 +111,7 @@ describe("the Model page inside an Element", () => {
     test("a View has a link inside each such Element, named by its aliases", () => {
         const { hash } = drawingSource(pizza.model, "responsibility");
         const html = main(null, Some({ ...DRAWN, hash }));
-        expect(html).toMatch(/<a href="[^"]*&amp;inside=k%20%C3%BC"[^>]*data-opened-by="e1"/);
+        expect(html).toMatch(/<a href="[^"]*&amp;inside=k%20%C3%BC&amp;kind=component"[^>]*data-opened-by="e1"/);
     });
 
     test("Download and Copy .puml give the open diagram, under the Component's name", () => {
@@ -120,9 +127,48 @@ describe("the Model page inside an Element", () => {
         expect(html).toContain(`<p class="error">PlantUML server: HTTP 400</p>${DRAWN.svg}`);
     });
 
-    test("says so inside a System that no Command goes to, and inside an Element that is gone", () => {
+    test("says so inside a System that no Command goes to", () => {
         expect(main("bank", None)).toContain("No Command goes to this System yet.");
-        expect(main("gone", None)).toContain("This Element is no longer in the Model.");
+    });
+
+    test("says that the Component is gone, with a link back to the View, Download and Copy .puml switched off", () => {
+        const html = main("gone", Some(DRAWN));
+        const picture = html.slice(html.indexOf('id="picture"'), html.indexOf('id="side-panel"'));
+        expect(picture).toContain("This Component is no longer in the Model.");
+        expect(picture).toMatch(/<a href="[^"]*\?view=responsibility"[^>]*>← Responsibility-based View</);
+        expect(picture).not.toContain(DRAWN.svg!);
+        expect(html).not.toContain(`href="${BASE}/download`);
+        expect(html).toMatch(/<button[^>]*disabled[^>]*data-shortcut="download"/);
+        expect(html).toMatch(/<button[^>]*data-copy-puml[^>]*disabled/);
+        expect(html).not.toMatch(/<li[^>]*>(Download|Copy .puml)</);
+    });
+
+    test.each([
+        ["component", "Component"],
+        ["policy", "Policy"],
+        ["system", "System"],
+        ["", "Element"],
+        ["actor", "Element"],
+    ])("names the kind “%s” of the Element that is gone from the link", (kind, name) => {
+        const open = openOf(`http://localhost${BASE}?view=time&inside=gone&kind=${kind}`, null);
+        const html = String(<Main {...AT} state={pizza} version={7} open={open} drawing={None} />);
+        expect(html).toContain(`This ${name} is no longer in the Model.`);
+    });
+
+    test("marks the changed Components in the bar", () => {
+        const html = String(
+            <Fragment
+                {...AT}
+                state={completed(pizza, [{ op: "rename_element", id: "add", label: "Add One Pizza" }])}
+                version={7}
+                open={{ view: "time", inside: "bank" }}
+                sentKey={null}
+                drawing={None}
+                answers="polling"
+            />,
+        );
+        expect(html).toContain('data-insides="[&quot;k ü&quot;]"');
+        expect(bar(html)).toContain('data-inside="k ü"');
     });
 
     test("polling brings the bar, and a diagram key that fits into a header", () => {
@@ -153,7 +199,9 @@ describe("the field panel's link to what handles or produces the Element", () =>
         ["added", "Produced by"],
     ])("of %s says “%s” and keeps the tab", (id, words) => {
         expect(panel(id)).toMatch(
-            new RegExp(`${words} <a href="[^"]*\\?view=responsibility&amp;inside=k%20%C3%BC"[^>]*>Cart</a>`),
+            new RegExp(
+                `${words} <a href="[^"]*\\?view=responsibility&amp;inside=k%20%C3%BC&amp;kind=component"[^>]*>Cart</a>`,
+            ),
         );
     });
 
@@ -188,9 +236,13 @@ describe("the inside of a Component, served", () => {
         await rooms.create("Pizza Shop");
         await rooms.newModel({ room: ROOM, wall: 1 });
         db.writeBehindTheBack(REF, (s) => ({ ...s, model: pizza.model }));
-        await models.drawModel(REF, { lastAttempt: false });
-        mayRender = false;
-        return { models, app: webApp({ models, rooms, blueprints: blueprintService({ transactions }) }) };
+        const draw = async () => {
+            mayRender = true;
+            await models.drawModel(REF, { lastAttempt: false });
+            mayRender = false;
+        };
+        await draw();
+        return { db, draw, models, app: webApp({ models, rooms, blueprints: blueprintService({ transactions }) }) };
     }
 
     test("has a URL of its own and comes from the stored drawing, without calling PlantUML", async () => {
@@ -202,6 +254,29 @@ describe("the inside of a Component, served", () => {
             expect(html).toContain(`data-hash="${hash}"`);
             expect(html).toContain("<svg>");
         }
+    });
+
+    test("says that the Component is gone, and shows its diagram again by itself after Undo", async () => {
+        const { app, db, models, draw } = await drawn();
+        const page = `http://localhost${BASE}?${INSIDE}&kind=component`;
+        let key = "";
+        /** What a page inside the Component gets from the request; the page remembers what it shows. */
+        const answer = async (path: string, method = "GET") => {
+            const headers = { "HX-Request": "true", "HX-Current-URL": page, "Diagram-Key": key };
+            const html = await (await app.request(`${BASE}${path}`, { method, headers })).text();
+            key = html.match(/data-diagram-key="([^"]*)"/)?.[1] ?? key;
+            return html;
+        };
+        db.writeBehindTheBack(REF, (s) => completed(s, [{ op: "remove_element", id: CART }]));
+        await draw();
+        expect(await answer("/statements")).toContain("This Component is no longer in the Model.");
+        expect(await (await app.request(page)).text()).toContain("This Component is no longer in the Model.");
+
+        expect(await answer("/undo", "POST")).not.toContain("no longer in the Model");
+        await draw();
+        const { hash } = (await models.drawing(REF, insideDiagram(CART))).unwrap().unwrap();
+        expect(await answer("/statements")).toContain(`data-hash="${hash}"`);
+        expect(await answer("/statements")).not.toContain('id="picture"');
     });
 
     test("downloads its .puml; for an Element that isn't there, there is none, but the page opens", async () => {

@@ -720,10 +720,12 @@ describe("the outline of the Elements the last Statement changed", () => {
             />,
         );
     const outlined = (html: string) =>
-        tagWithId(html, "picture")
-            .match(/data-outline="([^"]*)"/)?.[1]
+        tagWithId(html, "outline")
+            .match(/data-aliases="([^"]+)"/)?.[1]
             ?.split(" ")
             .sort() ?? null;
+    /** Whether the page script outlines this Statement's changes no more. */
+    const isOver = (html: string) => tagWithId(html, "outline").includes("data-over");
 
     test("marks every drawn copy of each changed Element in the Time-based View", () => {
         // Book e1, Cancel e2, the Ticket e3 and the Customer e4, each of the last two drawn once per Command.
@@ -743,7 +745,7 @@ describe("the outline of the Elements the last Statement changed", () => {
 
     test("names the Statement whose changes it marks, so that the page script outlines them only once", () => {
         const last = changed.statements.at(-1)!;
-        expect(tagWithId(response(changed, "time", "polling"), "picture")).toContain(`data-outline-for="${last.id}"`);
+        expect(tagWithId(response(changed, "time", "polling"), "outline")).toContain(`data-statement="${last.id}"`);
         expect(mainHtml(changed, "time", SVG, false)).toContain(`<li class="done" data-statement-id="${last.id}">`);
     });
 
@@ -752,7 +754,9 @@ describe("the outline of the Elements the last Statement changed", () => {
     });
 
     test("is left out after Undo", () => {
-        expect(outlined(response(changed, "time", "undo"))).toBeNull();
+        const html = response(changed, "time", "undo");
+        expect(outlined(html)).toBeNull();
+        expect(isOver(html)).toBe(true);
     });
 
     test("is left out right after the modeler submitted the next Statement, even if the last one finished meanwhile", () => {
@@ -766,6 +770,8 @@ describe("the outline of the Elements the last Statement changed", () => {
             "e4_e2",
         ]);
         expect(outlined(response(submitted, "time", "statement"))).toBeNull();
+        expect(isOver(response(submitted, "time", "statement"))).toBe(true);
+        expect(isOver(response(submitted, "time", "polling"))).toBe(false);
     });
 
     test("is left out after a Statement that changed nothing", () => {
@@ -773,9 +779,30 @@ describe("the outline of the Elements the last Statement changed", () => {
         expect(outlined(response(unchanged, "time", "polling"))).toBeNull();
     });
 
-    test("is left out when the page loads or switches Views", () => {
-        expect(pageHtml(changed, "time", SVG)).not.toContain("data-outline");
-        expect(mainHtml(changed, "responsibility", SVG, true)).not.toContain("data-outline");
+    test("is over when the page loads", () => {
+        expect(outlined(pageHtml(changed, "time", SVG))).toBeNull();
+        expect(isOver(pageHtml(changed, "time", SVG))).toBe(true);
+    });
+
+    test("comes with another diagram too, until a newer Statement is submitted", () => {
+        expect(outlined(mainHtml(changed, "responsibility", SVG, true))).toEqual(["e1", "e2", "e3"]);
+        const submitted = submit(changed, "the booking gets paid");
+        expect(outlined(mainHtml(submitted, "responsibility", SVG, true))).toBeNull();
+        expect(isOver(mainHtml(submitted, "responsibility", SVG, true))).toBe(true);
+    });
+
+    test("comes without a new diagram, when a change leaves the drawing as it is", () => {
+        const field = { id: "seat", name: "seat", type: "text" } as const;
+        const before = processed(changed, "with a seat", [{ op: "add_field", of: "book", ...field }], "Added a field");
+        const renamed = processed(before, "I mean chair", [{ op: "change_field", ...field, name: "chair" }], "Renamed");
+        const { hash } = drawingSource(before.model, "time");
+        expect(drawingSource(renamed.model, "time").hash).toBe(hash);
+
+        const drawing = Some({ ...DRAWN, hash });
+        const html = fragmentHtml(renamed, "time", diagramKey(before, "time", drawing), drawing);
+        expect(html).not.toContain('id="picture"');
+        expect(outlined(html)).toEqual(["e1"]);
+        expect(tagWithId(html, "outline")).toContain(`data-hash="${hash}"`);
     });
 });
 

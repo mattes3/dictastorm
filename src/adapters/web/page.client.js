@@ -190,39 +190,45 @@ document.addEventListener("htmx:after:swap", () => {
     scrollTops = [];
 });
 
-// The Elements the last Statement changed are outlined. The diagram area names their aliases when a
-// processed Statement brought a new diagram. PlantUML marks each Element's group with
-// `data-qualified-name`, inside a box qualified with the box's alias (`box_triggers.e1`), so
-// only the last part counts. The outline is CSS only; the SVG's shapes stay as they are.
-// Each Statement's changes are outlined once at most, and never those of a Statement that was
-// done when the page loaded: after an Undo, polling brings back the diagram of the Statement
-// before, whose changes are old news.
+// What the last processed Statement changed is outlined in the diagram, and marked in the bar inside an
+// Element. #outline names it, for the drawing with its hash only, and comes with every answer, so an
+// outline needs no new diagram. PlantUML marks each box's group with `data-qualified-name`, inside a
+// package or box qualified with its alias (`box_triggers.e1`), so only the last part counts. The outline
+// is CSS only; the SVG's shapes stay as they are.
+// A Statement's outline is over once a newer Statement is processed, the Modeler here submits one, or
+// the server says so, e.g. after an Undo. It never comes back, whatever polling brings. Statements that
+// were done when the page loaded are over from the start.
 const aliasOf = (group) => group.getAttribute("data-qualified-name").split(".").pop();
-const outlinedOnce = new Set(
-    [...document.querySelectorAll("#statements li.done[data-statement-id]")].map((li) => li.dataset.statementId),
-);
-function outlineChanged() {
+const doneStatements = () =>
+    [...document.querySelectorAll("#statements li.done[data-statement-id]")].map((li) => li.dataset.statementId);
+const outlineOver = new Set(doneStatements());
+
+function showOutline() {
+    const outline = document.getElementById("outline");
     const picture = document.getElementById("picture");
-    const aliases = picture?.dataset.outline;
     // While htmx settles the swap, it puts back the groups' own attributes, which would drop the outline.
-    if (!aliases || picture.classList.contains("htmx-settling")) return;
-    const statement = picture.dataset.outlineFor;
-    delete picture.dataset.outline;
-    if (outlinedOnce.has(statement)) return;
-    outlinedOnce.add(statement);
-    const wanted = new Set(aliases.split(" "));
+    if (!outline || !picture || picture.classList.contains("htmx-settling")) return;
+    const { statement, over, hash, aliases, insides } = outline.dataset;
+    if (statement && over !== undefined) outlineOver.add(statement);
+    for (const id of doneStatements().slice(0, -1)) outlineOver.add(id);
+    const shows = statement !== undefined && !outlineOver.has(statement);
+    const wanted = new Set(shows && hash === picture.dataset.hash ? aliases.split(" ") : []);
     for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
-        if (wanted.has(aliasOf(group))) group.classList.add("outlined");
+        mark(group, "outlined", wanted.has(aliasOf(group)));
+    }
+    const changed = new Set(shows ? JSON.parse(insides) : []);
+    for (const link of document.querySelectorAll("#inside-bar [data-inside]")) {
+        mark(link, "outlined", changed.has(link.dataset.inside));
     }
 }
-// Watches the page rather than an htmx event, so that it also catches the diagram swapped in out
-// of band, and the end of settling, when htmx takes away its class.
-new MutationObserver(outlineChanged).observe(document.body, {
+// Watches the page rather than an htmx event, so that it also catches what is swapped in out of band,
+// and the end of settling, when htmx takes away its class.
+new MutationObserver(showOutline).observe(document.body, {
     childList: true,
     subtree: true,
     attributeFilter: ["class"],
 });
-outlineChanged();
+showOutline();
 
 // A click on any copy of an Element opens it: a Component, Policy or System has a link in #openers,
 // which steps inside it, and any other Element opens the field panel. #openers says which alias opens
@@ -281,7 +287,7 @@ function showOpenElement() {
     }
 }
 
-/** Changes the class only if needed, because the observer below watches for changed classes. */
+/** Changes the class only if needed, because the observers watch for changed classes. */
 function mark(group, name, on) {
     if (group.classList.contains(name) !== on) group.classList.toggle(name, on);
 }
@@ -322,7 +328,8 @@ document.addEventListener(
     "submit",
     (event) => {
         if (!event.target.querySelector?.("#statement")) return;
-        for (const group of document.querySelectorAll("#picture .outlined")) group.classList.remove("outlined");
+        for (const id of doneStatements()) outlineOver.add(id);
+        showOutline();
     },
     true,
 );
