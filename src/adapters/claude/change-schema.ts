@@ -9,6 +9,8 @@ import { type Change, ELEMENT_KINDS } from "../../domain/model";
 
 export const str = { type: "string" };
 export const bool = { type: "boolean" };
+/** The number of a Model in the Room. */
+export const modelNumber = { type: "integer" };
 export const oneOf = (...values: string[]) => ({ type: "string", enum: values });
 
 /** What Claude writes for no role, for no type, and for no ID and no text. */
@@ -57,6 +59,9 @@ export const CHANGE_VARIANTS = [
     variant("remove_field", { id: str }),
     variant("copy_fields", { from: str, to: str }),
     variant("set_carries_no_data", { id: str, carriesNoData: bool }),
+    // The original is an Element of the Room's Model with this number.
+    variant("set_reference", { id: str, model: modelNumber, original: str }),
+    variant("end_reference", { id: str }),
 ];
 
 /** The schema of an answer whose changes are of these kinds. */

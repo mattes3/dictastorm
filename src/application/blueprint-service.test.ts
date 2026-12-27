@@ -51,6 +51,33 @@ describe("exporting a Model as a Blueprint", () => {
         }
     });
 
+    test("has the current name of an original in another Model", async () => {
+        const { db, blueprints } = await setUp();
+        const other = { room: ROOM, model: 2 };
+        await roomService({
+            transactions: db.transactions,
+            newRoomId: () => ROOM,
+            changeProposer: fakeChangeProposer([]).proposer,
+        }).newModel({ room: ROOM, wall: 1 });
+        db.writeBehindTheBack(other, (state) => ({
+            ...state,
+            model: applyChanges(
+                state.model,
+                [
+                    { op: "add_element", id: "c", kind: "command", label: "Place Order" },
+                    { op: "set_reference", id: "c", model: 1, original: "c1" },
+                ],
+                { room: { number: 2, models: [{ number: 1, model: db.model(REF)!.state.model }] } },
+            ),
+        }));
+        db.writeBehindTheBack(REF, (state) => ({
+            ...state,
+            model: applyChanges(state.model, [{ op: "rename_element", id: "c1", label: "Submit Order" }]),
+        }));
+        const [model] = JSON.parse((await blueprints.exportModel(other)).unwrap().text).models;
+        expect(model.eventStorming.commands[0]).toMatchObject({ name: "Submit Order", refersTo: "m1/c1" });
+    });
+
     test("writes nothing", async () => {
         const { db, blueprints } = await setUp();
         const before = structuredClone(db.model(REF));

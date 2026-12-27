@@ -632,3 +632,236 @@ describe("drawing a Model", () => {
         });
     });
 });
+
+describe("a Model that refers to another one of its Room", () => {
+    const ORDER: ModelRef = REF;
+    const KITCHEN: ModelRef = { room: ROOM, model: 2 };
+    const ANOTHER_ROOM = "ZbCdEfGhIjKlMnOpQr-_09";
+    const refer: Change[] = [
+        event("start", "Order Placed"),
+        { op: "set_reference", id: "start", model: 1, original: "placed" },
+    ];
+    const named = { op: "set_title", title: "Order" } as const;
+
+    /** Model 1 is the order Model; Model 2, the kitchen's, is empty. Claude's answers are for later Statements. */
+    async function withTwoModels(proposer: ChangeProposer, renderer?: DiagramRenderer) {
+        const setup = await setUp({ proposer, renderer });
+        await setup.rooms.newModel({ room: ROOM, wall: 1 });
+        setup.db.writeBehindTheBack(ORDER, (s) =>
+            complete(
+                submit(s, { id: "o1", text: "an order is placed", modeler: "Ann" }),
+                "o1",
+                applyChanges(s.model, [
+                    named,
+                    event("placed", "Order Placed"),
+                    { op: "add_field", id: "f", of: "placed", name: "order ID", type: "text" },
+                ]),
+                "Added Order Placed",
+            ),
+        );
+        const say = async (ref: ModelRef, text: string) => {
+            await setup.models.dictate(ref, text, "Ann");
+            await setup.models.processModel(ref);
+            return setup.db.model(ref)!.state;
+        };
+        return { ...setup, say };
+    }
+    const changed = (db: ReturnType<typeof fakeDatabase>) =>
+        db.fired.filter((e) => e.name.endsWith("Changed")).map((e) => [e.name, e.ref.model]);
+
+    test("gives Claude the Room's other Models, and shows a change to the original without being written to", async () => {
+        const { proposer, calls } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal("Renamed it", { op: "rename_element", id: "placed", label: "Order Submitted" }),
+            proposal("Added Baked", event("baked", "Pizza Baked")),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        expect(calls[0]!.input.otherModels).toEqual([
+            { number: 1, title: "Order", elements: [{ id: "placed", kind: "domain_event", name: "Order Placed" }] },
+        ]);
+        await models.drawModel(KITCHEN, { lastAttempt: true });
+        const drawn = async () => (await models.drawing(KITCHEN, "time")).unwrap().unwrap();
+        const before = structuredClone(db.model(KITCHEN)!);
+        const drawing = await drawn();
+        db.fired.length = 0;
+
+        await say(ORDER, "rename it");
+
+        expect(db.model(KITCHEN)).toEqual(before);
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+        const [start] = (await models.read(KITCHEN)).unwrap().state.model.elements;
+        expect(start).toMatchObject({ label: "Order Submitted", original: { title: "Order" } });
+        expect(start!.fields).toHaveLength(1);
+        await models.drawModel(KITCHEN, { lastAttempt: true });
+        expect((await drawn()).version).toBe(drawing.version);
+        expect((await drawn()).hash).not.toBe(drawing.hash);
+
+        // Claude knows the Element by the name that Modelers see, and what is stored stays as it was.
+        await say(KITCHEN, "a pizza gets baked");
+        expect(calls[2]!.input.model.elements[0]).toEqual({
+            ...before.state.model.elements[0]!,
+            label: "Order Submitted",
+        });
+        expect(db.model(KITCHEN)!.state.model.elements[0]).toEqual(before.state.model.elements[0]!);
+    });
+
+    test("is named when the original is removed, and works again after Undo there", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal("Removed Order Placed", { op: "remove_element", id: "placed" }),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        const start = async () => (await models.read(KITCHEN)).unwrap().state.model.elements[0]!;
+
+        const order = await say(ORDER, "remove it");
+        expect(order.statements.at(-1)!.summary).toBe(
+            "Removed Order Placed. Still referring to “Order Placed”: “Model 2”.",
+        );
+        expect((await start()).original?.removed).toBe(true);
+
+        db.fired.length = 0;
+        await models.undo(ORDER);
+        expect((await start()).original?.removed).toBeUndefined();
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+    });
+
+    test("can refer to a Model that is taken off its Wall", async () => {
+        const { proposer } = fakeChangeProposer([proposal("The kitchen starts with Order Placed", ...refer)]);
+        const { rooms, models, say } = await withTwoModels(proposer);
+        await rooms.takeOff(ORDER);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        const [start] = (await models.read(KITCHEN)).unwrap().state.model.elements;
+        expect(start!.original).toEqual({ model: 1, element: "placed", title: "Order" });
+    });
+
+    test("says where to dictate a change to the original, and changes nothing", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal("Renamed it", { op: "rename_element", id: "start", label: "Order Placed" }),
+        ]);
+        const { db, say } = await withTwoModels(proposer);
+        const before = (await say(KITCHEN, "it starts with Order Placed from the order Model")).model;
+        db.fired.length = 0;
+        const after = await say(KITCHEN, "rename Order Placed to Order Received");
+        expect(after.model).toEqual(before);
+        expect(after.statements.at(-1)!.summary).toBe(
+            "“Order Placed” stays as it is here: dictate changes to its name or fields in “Order”.",
+        );
+        expect(changed(db)).toEqual([]);
+    });
+
+    test("never refers to a Model of another Room, whatever Claude returns", async () => {
+        // Model 3 exists in another Room only, with an Element of that ID.
+        const targets = [3, `${ANOTHER_ROOM}/3`, `../${ANOTHER_ROOM}/models/3`, { room: ANOTHER_ROOM, model: 3 }];
+        for (const target of targets) {
+            const bad = proposal("Refers to it", event("start", "Order Placed"), {
+                op: "set_reference",
+                id: "start",
+                model: target as number,
+                original: "placed",
+            });
+            const { proposer, calls } = fakeChangeProposer([bad, bad]);
+            const { db, say } = await withTwoModels(proposer);
+            const stranger = roomService({
+                transactions: db.transactions,
+                newRoomId: () => ANOTHER_ROOM,
+                changeProposer: proposer,
+            });
+            await stranger.create("Secret Room");
+            for (let i = 0; i < 3; i++) await stranger.newModel({ room: ANOTHER_ROOM, wall: 1 });
+            db.writeBehindTheBack({ room: ANOTHER_ROOM, model: 3 }, (s) => ({
+                ...s,
+                model: applyChanges(s.model, [event("placed", "Secret Event")]),
+            }));
+
+            const kitchen = await say(KITCHEN, "it starts with Order Placed from the secret Model");
+
+            expect(kitchen.statements[0]).toMatchObject({ status: "failed" });
+            expect(kitchen.model.elements).toEqual([]);
+            expect(JSON.stringify(calls)).not.toContain("Secret Event");
+        }
+    });
+
+    test("refers to the Models of its own Room, where another Room has one with the same number", async () => {
+        const { proposer } = fakeChangeProposer([proposal("The kitchen starts with Order Placed", ...refer)]);
+        const { db, models, say } = await withTwoModels(proposer);
+        const stranger = roomService({
+            transactions: db.transactions,
+            newRoomId: () => ANOTHER_ROOM,
+            changeProposer: proposer,
+        });
+        await stranger.create("Secret Room");
+        await stranger.newModel({ room: ANOTHER_ROOM, wall: 1 });
+        db.writeBehindTheBack({ room: ANOTHER_ROOM, model: 1 }, (s) => ({
+            ...s,
+            model: applyChanges(s.model, [event("placed", "Secret Event")]),
+        }));
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        expect((await models.read(KITCHEN)).unwrap().state.model.elements[0]!.label).toBe("Order Placed");
+    });
+
+    describe("when the other Model changes while Claude is thinking", () => {
+        /** Claude's first answer comes after `meanwhile`. */
+        async function whileThinking(
+            answers: Result<Proposal, ProposeError>[],
+            meanwhile: (db: ReturnType<typeof fakeDatabase>) => void,
+        ) {
+            const { proposer, calls } = fakeChangeProposer(answers);
+            const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
+            const setup = await withTwoModels({
+                ...proposer,
+                propose(key, input) {
+                    if (calls.length === 0) meanwhile(db0.db!);
+                    return proposer.propose(key, input);
+                },
+            });
+            db0.db = setup.db;
+            return { ...setup, calls, kitchen: await setup.say(KITCHEN, "Order Placed from the order Model") };
+        }
+        const change = (db: ReturnType<typeof fakeDatabase>, ref: ModelRef, ...changes: Change[]) =>
+            db.writeBehindTheBack(ref, (s) => ({ ...s, model: applyChanges(s.model, changes) }));
+
+        test("asks again if the original is gone", async () => {
+            const { calls, kitchen } = await whileThinking(
+                [proposal("Refers to it", ...refer), proposal("Asks for it", event("start", "Order Placed"))],
+                (db) => change(db, ORDER, { op: "remove_element", id: "placed" }),
+            );
+            expect(calls).toHaveLength(2);
+            expect(kitchen.statements[0]).toMatchObject({ status: "done", summary: "Asks for it" });
+        });
+
+        test("asks again if the original began to refer to an Element of this Model", async () => {
+            const { calls } = await whileThinking(
+                [proposal("Refers to it", ...refer), proposal("Leaves it out", event("start", "Order Placed"))],
+                (db) =>
+                    db.writeBehindTheBack(ORDER, (s) => ({
+                        ...s,
+                        model: {
+                            ...s.model,
+                            elements: s.model.elements.map((e) => ({
+                                ...e,
+                                reference: { model: 2, element: "start" },
+                            })),
+                        },
+                    })),
+            );
+            expect(calls).toHaveLength(2);
+        });
+
+        test("takes the name the original has by then", async () => {
+            const { calls, kitchen } = await whileThinking([proposal("Refers to it", ...refer)], (db) =>
+                change(db, ORDER, { op: "rename_element", id: "placed", label: "Order Submitted" }),
+            );
+            expect(calls).toHaveLength(1);
+            expect(kitchen.model.elements[0]!.label).toBe("Order Submitted");
+        });
+    });
+});

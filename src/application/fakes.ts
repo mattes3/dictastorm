@@ -112,6 +112,13 @@ export function fakeDatabase() {
                     .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "failed"))
                     .sort((a, b) => a.model - b.model),
             ).toAsyncResult(),
+        inRoom: (room) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room)
+                    .sort((a, b) => a.model - b.model)
+                    .map((m) => ({ number: m.model, model: m.state.model })),
+            ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));
             return found(m && { wall: m.wall, position: m.position, takenOffAt: m.takenOffAt });
@@ -154,6 +161,8 @@ export function fakeDatabase() {
             d.rooms.set(room.id, room);
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
         },
+        // One transaction at a time runs here, so there is nothing to wait for.
+        async takeTurn() {},
         async takeModelNumber(id) {
             const room = d.rooms.get(id)!;
             d.rooms.set(id, { ...room, nextModel: room.nextModel + 1 });
@@ -265,6 +274,7 @@ export function fakeDatabase() {
                 fireStatementRetried: record("fireStatementRetried"),
                 fireStatementRemoved: record("fireStatementRemoved"),
                 fireModelChanged: record("fireModelChanged"),
+                fireOriginalChanged: record("fireOriginalChanged"),
             };
             // Only an `Ok` commits: the draft replaces the data and the events are published.
             return work({

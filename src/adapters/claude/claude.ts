@@ -102,12 +102,24 @@ A Command, a Domain Event and a Read Model can carry data, described by fields. 
 - "Pizza Added carries the same fields as its Command" is copy_fields. Copy only when the modeler asks for it; never infer that a Domain Event carries what its Command carries. A field that the target already has under the same name stays as it is and isn't copied: say so in the summary. If the target should get only some of the fields, copy them and remove the others.
 - "Place Order carries no data" is set_carries_no_data with carriesNoData: true. It works the same for a Domain Event and a Read Model. It differs from an Element whose fields nobody has described: never infer it. It removes the Element's fields, so name them in the summary if there were any. With carriesNoData: false, the data is unknown again.
 
+# Elements of other Models
+
+A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, and the Elements that can be referred to there.
+- Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it.
+- Add the Element with the original's name, if this Model doesn't have it yet, then use set_reference. For an Element that is already here, use set_reference alone. Everything else the Statement says about it stays as usual: a role, and its Links to a Policy, an Actor or a Read Model.
+- If no Model in the list fits the name, if several fit, or if the Element is missing there, add the Element without a reference, and a Hot Spot attached to it that asks for what is missing. When a later Statement answers, use set_reference and remove the Hot Spot. An Element of the same kind counts as missing there if only another kind has that name.
+- How an Element with a reference is produced or handled is modeled in the original's Model only. So never add these Links for it: Command → System or Component, System or Component → Domain Event, Domain Event → that Read Model. The backend rejects them. It doesn't send such a Command to the System under Design. If the Statement says who handles or produces it, leave that out and say in the summary that it belongs into the other Model.
+- The name and the fields of an Element with a reference can be changed in the original's Model only. When a Statement asks to change them here, return one rename_element with the ID of the Element and the name it has now. The backend then changes nothing and adds to the summary where to dictate the change, so don't explain it yourself.
+- set_reference takes away the Element's own fields and the Links that say how it is produced or handled. The backend names them in the summary.
+- "Order Placed now belongs to this Model" is end_reference. The Element keeps the name and gets copies of the fields. To change the name or the fields after that, dictate it as for any other Element.
+- remove_element removes only the Element here. The original stays.
+
 # Triggers and Outcomes
 
 Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
 - A Trigger is either a Domain Event from outside the process (including a point in time being reached, such as "End of Month Reached"), or an Actor together with the Command they issue: then mark both the Actor and the Command as trigger, and link Actor → Command.
 - Whenever the modeler says how the process starts ("the process starts when…", "it begins with…", "first, …"), mark the Trigger in the same change list. Information the Actor reads before deciding doesn't change that: "The process starts when the hungry user reads the menu and decides to put a pizza into the cart" marks Actor "Hungry User" and Command "Put Pizza into Cart" as trigger, while Read Model "Menu" → Actor keeps role "none".
-- An Outcome is a Domain Event, a Read Model, or a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design (including every Command whose System is not named) is a process step, never an Outcome, even if it is the last thing that happens.
+- An Outcome is a Domain Event, a Read Model, or a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command with a reference to another Model leaves the process too, so it can be an Outcome. A Command handled by the System under Design (including every Command whose System is not named) is a process step, never an Outcome, even if it is the last thing that happens.
 - A Domain Event with which the process ends is an Outcome for other Systems, and a Read Model the process ends with is an Outcome for the user. Both belong in the Outcomes: when a Statement adds a Read Model after an Outcome Domain Event (e.g. "Invoice Paid" turns into "Paid Invoice"), mark the Read Model as Outcome too and keep the Domain Event's role. A Domain Event that leads only to Outcome Read Models is always an Outcome itself; the backend rejects it otherwise. A Domain Event that leads on into the process (to a Policy, or to a Read Model an Actor decides on) is a process step.
 - When a Statement adds a Domain Event resulting from an Outcome Command (e.g. the payment provider reports back), set that Command's role to "none" in the same change list; if the process ends there, mark that Domain Event, and any Read Model it leads to, as Outcome instead.
 - No other kinds can have a role. Use role "none" for everything else.
@@ -135,9 +147,11 @@ Return JSON with:
   - remove_field {id}: id is the field's ID. Removing a group removes the fields inside it. remove_element removes an Element's fields with it.
   - copy_fields {from, to}: copies all fields of the Element from, groups with what is inside them, to the Element to, after its own fields. Each copy gets the ID "<to>.<ID of the original>", e.g. "pizza-added.add-pizza-quantity", with "-2" and so on added if that ID is taken. Later changes in the same list can refer to it.
   - set_carries_no_data {id, carriesNoData}: id is the Element's ID.
+  - set_reference {id, model, original}: id is the Element here, model is the number of the other Model in the list, original is the ID of an Element of the same kind there.
+  - end_reference {id}: id is the Element here.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. "fieldsLanguage" is the backend's own note.
+In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. "reference" says that the original of the Element is in another Model; its fields are not shown here. "fieldsLanguage" is the backend's own note.
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
@@ -276,6 +290,9 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
             text: `Earlier Statements, oldest first:\n${input.earlierStatements.map((s, i) => `${i + 1}. ${s}`).join("\n")}`,
             cache_control: { type: "ephemeral" },
         });
+    }
+    if (input.otherModels.length > 0) {
+        content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
     }
     content.push({ type: "text", text: `Current Model:\n${JSON.stringify(input.model, null, 2)}` });
     content.push({ type: "text", text: `New Statement:\n${input.statement}` });

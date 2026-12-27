@@ -3,6 +3,7 @@
 
 import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
+import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { State } from "./state";
 import type { Diagram, View } from "./views";
@@ -58,6 +59,8 @@ export interface ModelRepository {
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** The Models taken off the Wall, newest first. */
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
+    /** Every Model of the Room, on a Wall or taken off, in the order of their numbers: what a Model can refer to. */
+    inRoom(room: string): AsyncResult<RoomModel[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
@@ -85,6 +88,11 @@ export interface RoomRepository {
     walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
     rename(room: string, name: string): Promise<void>;
+    /**
+     * Waits until no other transaction that took a turn in the Room is open. Models of a Room refer to each
+     * other, so changes to them are decided one after the other, each knowing the one before.
+     */
+    takeTurn(room: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */

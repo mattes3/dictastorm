@@ -143,6 +143,13 @@ describe("the EventBus", () => {
 });
 
 describe("at startup", () => {
+    test("leaves one draw Model job for a Model that refers to one that changed", async () => {
+        const ref = await aRoom();
+        await transactions.run(({ eventBus }) => Ok.EMPTY.toAsyncResult().map(() => eventBus.fireOriginalChanged(ref)));
+        expect((await drawJobsFor(ref)).map((j) => j.data)).toEqual([ref]);
+        expect(await jobsFor(ref)).toEqual([]);
+    });
+
     test("each Model without a drawing gets one draw Model job", async () => {
         const undrawn = await aRoom();
         const drawn = await aRoom();

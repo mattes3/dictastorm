@@ -10,11 +10,9 @@
 //   computed operation; the Policy, for its operation; the Read Model, for its Projection or lookup.
 // - `on`: the Domain Event, for the operation of a Policy or for a Projection.
 
-import { answerSchema, bool, CHANGE_VARIANTS, oneOf, str, variant } from "./change-schema";
+import { answerSchema, bool, CHANGE_VARIANTS, modelNumber, oneOf, str, variant } from "./change-schema";
 
 const strings = { type: "array", items: str };
-/** The number of another Model in the Room; 0 is this Model. */
-const modelNumber = { type: "integer" };
 
 /** What a field is (#84, #85), and what it holds or identifies (#91, #98). */
 const field = {
@@ -39,6 +37,7 @@ const field = {
     identifies: str,
     /** The Entity or Value Object the field holds, or the aggregate or Entity its ID refers to. */
     refersTo: str,
+    /** The Model that is in; 0 is this Model. */
     refersToModel: modelNumber,
     list: bool,
     optional: bool,
@@ -117,12 +116,6 @@ const ORIGINS = [
     variant("set_origin", { domainEvent: str, when: str, origin: oneOf("point_in_time", "outside", "undecided") }),
 ];
 
-/** References to Elements of the Room's other Models (#97). */
-const REFERENCES = [
-    variant("set_reference", { id: str, model: modelNumber, original: str }),
-    variant("end_reference", { id: str }),
-];
-
 /** The changes that the draft still extends: they take the place of today's. */
 const EXTENDED = new Set(FIELDS.map((v) => v.properties.op.const));
 
@@ -133,5 +126,4 @@ export const DRAFT_ANSWER_SCHEMA = answerSchema([
     ...RULES,
     ...OPERATIONS,
     ...ORIGINS,
-    ...REFERENCES,
 ]);
