@@ -32,7 +32,7 @@ Each Model has two Views. The **Time-based View** shows the process along the ti
 
 Click a **Component, Policy or System** in either View to step inside it. You see one diagram of it, with its Commands on the left and its Domain Events on the right, each with its fields:
 
-- Inside a Component are the parts of its module: a service, an aggregate and a repository. Dictastorm computes them, so their border is dashed.
+- Inside a Component are the parts of its module: a service, an aggregate and a repository. Dictastorm computes them, so their border is dashed. What you dictate inside, such as a Value Object, has a solid border.
 - Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
 - Inside a System are only its Commands and Domain Events.
 
@@ -90,7 +90,7 @@ An Outcome is a Domain Event (the result for other Systems), a Read Model (the r
 - **Naming another System** sends the Command there instead of to the System under Design: "the payment provider charges the card".
 - **"we're designing the …"** names the System under Design, e.g. "we're designing the Pizza Shop". Until you do, a Hot Spot asks for its name.
 - **"Hot Spot: …"** records an open question.
-- **"aggregate"** means Component: "the Order aggregate handles Add Pizza to Cart".
+- **"aggregate"** means what is inside a Component and holds its data. "The Order aggregate handles Add Pizza to Cart" therefore adds the Component _Order_, if it isn't there yet. To get a Component, just say "component".
 - **"replace the System under Design by a component"** turns a process-level Model into a design-level one in one step.
 - **"… carries …"** says which data a Command, a Domain Event or a Read Model carries: "Add Pizza to Shopping Cart carries a pizza ID, a quantity and, optionally, special wishes". The sticky then counts these fields, e.g. "3 fields".
 
@@ -107,6 +107,22 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
 - To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
+
+### What is inside a Component
+
+Dictastorm adds the module, the service, the aggregate and the repository by itself. You say what the aggregate consists of:
+
+> A Shopping Cart consists of Line Items. A Line Item is a Value Object with a quantity and a pizza ID.
+
+- An **Entity** has an ID and may change, e.g. a Pizza on the Menu. A **Value Object** has no ID and is described only by its fields. The aggregate and an Entity may contain both, a Value Object only other Value Objects.
+- Their fields work like those of a Command: "Line Item also has a price".
+- Name the Component once. After that, "Line Item" is enough. If the AI can't tell which Component you mean, a Hot Spot asks, and your next Statement answers it.
+- Commands, Domain Events and Read Models can use the Value Objects of every Component: "the lines of the Cart View are a list of the Value Object Line Item". The sticky then counts the fields inside, and the field panel shows them. Other Components need Value Objects of their own, and refer to an Entity or another aggregate only by its ID.
+- If the lines already have fields of their own, those stay and a Hot Spot asks which description applies. Say "the lines are a list of the Value Object Line Item" or "keep the pizza name, quantity and price".
+- If you remove a Value Object, the fields that held it are undecided again, and the summary names them.
+- "The price calculator keeps no data" takes away the aggregate and the repository. If you already described the aggregate, a Hot Spot asks which is right.
+- A Policy can have Value Objects too, but it keeps no data. If a rule needs a memory, make it a Component.
+- "Move Line Item to Order" moves a Value Object to another Component. If you remove a Component, everything inside goes with it.
 
 ### An Element of another Model
 
@@ -129,7 +145,7 @@ Go from rough to fine, just like on a paper wall.
 2. **Add who does what.** "The customer places the order." This brings in Actors and Commands. Name other Systems where they act: "the payment provider charges the card".
 3. **Add reactions and information.** Policies: "whenever the order is placed, the kitchen starts baking". Read Models: "the driver sees the delivery address".
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
-5. **Go to design level, if you want.** Bring in Components, i.e. Aggregates: "the Order component handles Place Order". Then switch to the Responsibility-based View.
+5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
 7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
 
