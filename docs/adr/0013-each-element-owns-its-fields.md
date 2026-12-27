@@ -4,7 +4,7 @@ Commands, Domain Events and Read Models carry data, described by fields. Each El
 
 ## Consequences
 
-- On the DDD Layer, a Read Model becomes a Value Object. Modelers can dictate there that one of its fields holds other Value Objects, such as a list of "Line Item".
+- On the DDD Layer, a Read Model becomes a Value Object. Modelers can dictate there that one of its fields holds other Value Objects, such as a list of "Line Item". Fields of Commands and Domain Events can hold Value Objects there in the same way (added in #64).
 - A field is described in one place only: by its own fields on the Event Storming Layer, or by a Value Object on the DDD Layer. If a Statement would describe it in both, the existing description stays and a Hot Spot asks which one applies. A further Statement says which one, and then the other description and the Hot Spot are removed.
 - Fields can be copied from one Element to another by dictation. The copies are independent from then on.
 
