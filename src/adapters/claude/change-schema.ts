@@ -10,7 +10,11 @@ export const str = { type: "string" };
 export const bool = { type: "boolean" };
 export const oneOf = (...values: string[]) => ({ type: "string", enum: values });
 
-const role = oneOf("trigger", "outcome", "none");
+/** What Claude writes for no role, and for no ID and no text. */
+const NO_ROLE = "none";
+const NO_TEXT = "";
+
+const role = oneOf("trigger", "outcome", NO_ROLE);
 
 /** One kind of change: its `op` and its fields, all required. */
 export const variant = (op: string, properties: Record<string, object>) => ({
@@ -56,24 +60,50 @@ export const answerSchema = (variants: object[]) => ({
 
 export const ANSWER_SCHEMA = answerSchema(CHANGE_VARIANTS);
 
-/** What Claude writes in these fields where a `Change` has `null`. */
-const NOTHING = new Map([
-    ["role", "none"],
-    ["attachedTo", ""],
-    ["command", ""],
-    ["title", ""],
-]);
+/**
+ * Per kind of change, the fields where a `Change` may have `null`, and what Claude writes there
+ * instead. In any other kind of change, the same field and value mean what they say.
+ */
+const NOTHING: Record<string, Record<string, string>> = {
+    add_element: { role: NO_ROLE, attachedTo: NO_TEXT },
+    add_link: { command: NO_TEXT },
+    remove_link: { command: NO_TEXT },
+    set_role: { role: NO_ROLE },
+    set_title: { title: NO_TEXT },
+} satisfies Partial<Record<Change["op"], Record<string, string>>>;
 
-/** A change as Claude wrote it, turned into a `Change`. */
-export function fromAnswer(change: object): Change {
-    const fields = Object.entries(change).map(([field, value]) => {
-        // Claude 5.5 and earlier don't guarantee the capitalization of a value from a fixed list.
-        const said = field === "role" ? String(value).toLowerCase() : value;
-        return [field, NOTHING.get(field) === said ? null : said];
-    });
-    return Object.fromEntries(fields) as Change;
+/** The change with each field's value turned into another; `nothing` is what Claude writes there for `null`. */
+function mapFields(change: object, turn: (field: string, value: unknown, nothing?: string) => unknown): object {
+    const nothing = NOTHING[(change as { op?: string }).op ?? ""] ?? {};
+    return Object.fromEntries(
+        Object.entries(change).map(([field, value]) => [field, turn(field, value, nothing[field])]),
+    );
 }
 
+/** A change as Claude wrote it, turned into a `Change`. */
+export const fromAnswer = (change: object): Change =>
+    mapFields(change, (field, value, nothing) => {
+        // Claude 5.5 and earlier don't guarantee the capitalization of a value from a fixed list.
+        const said = field === "role" ? String(value).toLowerCase() : value;
+        return said === nothing ? null : said;
+    }) as Change;
+
 /** Changes as JSON, written the way Claude writes them. */
-export const asAnswered = (changes: unknown) =>
-    JSON.stringify(changes, (field, value) => (value === null ? (NOTHING.get(field) ?? null) : value));
+export const asAnswered = (changes: object[]): string =>
+    JSON.stringify(
+        changes.map((change) =>
+            mapFields(change, (_field, value, nothing) => (value === null ? (nothing ?? null) : value)),
+        ),
+    );
+
+/**
+ * Why the Model rejected the changes, with Claude's explicit values where the Model's own words say
+ * `null`: in the change they quote, and in what they advise ("Set its role to null", "use command null").
+ */
+export function errorAsAnswered(error: string, changes: object[]): string {
+    const quoted = changes.reduce<string>(
+        (text, change) => text.replaceAll(JSON.stringify(change), () => asAnswered([change]).slice(1, -1)),
+        error,
+    );
+    return quoted.replaceAll("role to null", `role to "${NO_ROLE}"`).replaceAll("command null", `command "${NO_TEXT}"`);
+}

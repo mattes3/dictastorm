@@ -3,8 +3,8 @@
 // here is added and explained there too. Every list follows the order of the Model's Elements, so the
 // same Model gives a byte-identical file.
 
+import { fileSlug } from "./file-name";
 import { type GapReason, gapsOf } from "./gaps";
-import { fileSlug } from "./generator";
 import type { Element, ElementKind, Model, Role } from "./model";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
@@ -17,8 +17,8 @@ const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VER
 const ABOUT = [
     "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result.",
     "Each fact stands in one place. Other places refer to it by ID.",
-    "A relation is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
-    "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent.",
+    "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
+    "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",

@@ -2,22 +2,17 @@
 
 import { describe, expect, test } from "bun:test";
 import { DRAFT_ANSWER_SCHEMA } from "./draft-change-schema";
-import { answerEvents, streamed } from "./fake-stream";
+import { answerEvents, recordingFetch, streamed } from "./fake-stream";
 import { report, sendDraftSchema } from "./send-draft-schema";
 
 const KEY = "sk-ant-api03-a-key";
 
 /** What the script prints when Claude answers like this, and the requests it made. */
 async function run(answer: () => Response) {
-    // biome-ignore lint/suspicious/noExplicitAny: the test reads the request as Claude would get it.
-    const bodies: any[] = [];
-    const fetch = async (_url: unknown, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body)));
-        return answer();
-    };
+    const { bodies, fetch } = recordingFetch(answer);
     const times = [1_000, 13_345];
     const result = await sendDraftSchema(KEY, {
-        fetch: fetch as unknown as typeof globalThis.fetch,
+        fetch,
         now: () => times.shift()!,
     });
     return { bodies, printed: report(result), result };

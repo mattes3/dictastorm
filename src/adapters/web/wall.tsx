@@ -16,6 +16,7 @@ import {
     type WallOrder,
 } from "../../domain/room";
 import { VIEWS, type View } from "../../domain/views";
+import { DIALOG_STYLE } from "./dialog";
 import { diagramHint } from "./page";
 import { Plausible, type Tracked } from "./plausible";
 import {
@@ -54,7 +55,7 @@ const Shell = ({
                 {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
                 {htmx && <script src={scriptUrl("wall.js")} defer></script>}
                 {htmx && <script src={scriptUrl("room.js")} defer></script>}
-                <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
+                <style>{raw(STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE)}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>{children}</body>

@@ -273,8 +273,9 @@ function run(name) {
     if (control && !control.disabled) control.click();
 }
 
-/** Whether the Room dialog (room.client.js) or the Export dialog is open: its keys and its focus are its own. */
-const inDialog = () => ["room-dialog", "export-dialog"].some((id) => document.getElementById(id)?.open === true);
+/** The Room dialog (room.client.js) and the Export dialog: while one is open, its keys and its focus are its own. */
+const DIALOGS = "#room-dialog, #export-dialog";
+const inDialog = () => document.querySelector(`:is(${DIALOGS})[open]`) !== null;
 
 document.addEventListener("keydown", (event) => {
     if (inDialog()) return;
@@ -320,12 +321,10 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("click", (event) => {
     if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
     else if (event.target.closest?.("[data-open-export]")) document.getElementById("export-dialog")?.showModal();
-    else if (event.target.closest?.("#room-dialog, [data-open-room], #export-dialog")) return;
+    else if (event.target.closest?.(`${DIALOGS}, [data-open-room]`)) return;
     else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
-for (const id of ["room-dialog", "export-dialog"]) {
-    document.getElementById(id)?.addEventListener("close", () => field()?.focus());
-}
+for (const dialog of document.querySelectorAll(DIALOGS)) dialog.addEventListener("close", () => field()?.focus());
 
 // The menu lists what can be done right now. Its entries come with the button
 // bar, so they follow the State, and each names the control it runs: choosing an entry clicks that

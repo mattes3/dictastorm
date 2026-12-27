@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ANSWER_SCHEMA } from "./change-schema";
+import Ajv2020 from "ajv/dist/2020";
+import { ANSWER_SCHEMA, asAnswered, fromAnswer } from "./change-schema";
 import { DRAFT_ANSWER_SCHEMA } from "./draft-change-schema";
 
 /**
@@ -60,10 +61,29 @@ describe.each([
     });
 });
 
+test("in the draft, a change says where a single input comes from", () => {
+    // "Place Order takes the lines from the Shopping Cart" (#95)
+    const answer = {
+        language: "en",
+        changes: [
+            { op: "set_field_origin", of: "place-order", on: "", field: "lines", from: "cart", fromField: "lines" },
+        ],
+        summary: "Place Order takes the lines from the Shopping Cart",
+    };
+    const validate = new Ajv2020().compile(DRAFT_ANSWER_SCHEMA);
+    expect(validate(answer)).toBe(true);
+});
+
 test("in the draft, no change ends with a plain sentence, after which Claude may stop the list", () => {
     const last = DRAFT_ANSWER_SCHEMA.properties.changes.items.anyOf.map((v) =>
         (v as { required: string[] }).required.at(-1),
     );
     expect(last).not.toContain("text");
     expect(last).not.toContain("when");
+});
+
+test("an explicit value for nothing counts only in the kinds of changes where it means nothing", () => {
+    const later = { op: "rename_field", title: "", command: "", role: "none" };
+    expect(fromAnswer(later) as object).toEqual(later);
+    expect(asAnswered([{ op: "rename_field", title: null }])).toBe('[{"op":"rename_field","title":null}]');
 });

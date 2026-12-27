@@ -2,9 +2,9 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ChangeProposer, ProposeInput } from "../../application/ports";
-import { emptyModel } from "../../domain/model";
+import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import { claudeChangeProposer } from "./claude";
-import { answerEvents, brokenOff, sse, streamed } from "./fake-stream";
+import { answerEvents, brokenOff, recordingFetch, sse, streamed } from "./fake-stream";
 
 const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
 
@@ -204,6 +204,30 @@ describe("sorting a failed call to Claude", () => {
         expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
     });
 
+    /** Claude beginning an answer and then reporting an error, which has no HTTP status in a stream. */
+    const failingMidAnswer = (type: string, message: string, code?: string) => {
+        const error = { type, message, ...(code ? { details: { error_code: code } } : {}) };
+        return answeringClaude(() => streamed([...answerEvents("{").slice(0, 3), { type: "error", error }])).proposer;
+    };
+
+    test("a spend limit reached in the middle of the answer: out of credit", async () => {
+        const spent = (code: string) => failureOf(failingMidAnswer("rate_limit_error", "limit reached", code));
+        expect(await spent("enforced_spend_limit_reached")).toEqual({ kind: "outOfCredit", tierSpendCap: true });
+        expect(await spent("contract_spend_limit_reached")).toEqual({ kind: "outOfCredit", tierSpendCap: false });
+    });
+
+    test("an empty credit balance in the middle of the answer: out of credit", async () => {
+        const error = await failureOf(failingMidAnswer("invalid_request_error", "Your credit balance is too low"));
+        expect(error).toEqual({ kind: "outOfCredit", tierSpendCap: false });
+    });
+
+    test.each(["authentication_error", "permission_error"])(
+        "%s in the middle of the answer: the API Key is refused",
+        async (type) => {
+            expect(await failureOf(failingMidAnswer(type, "not allowed"))).toEqual({ kind: "apiKeyRefused" });
+        },
+    );
+
     test("an answer that ends before it is complete: Claude is busy", async () => {
         const { proposer } = answeringClaude(() => streamed(answerEvents("{").slice(0, 3)));
         expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
@@ -241,13 +265,8 @@ describe("sorting a failed call to Claude", () => {
 
 /** Claude answering every request with the response `answer` makes; it keeps the requests' bodies. */
 function answeringClaude(answer: () => Response) {
-    // biome-ignore lint/suspicious/noExplicitAny: the tests read the request as Claude would get it.
-    const bodies: any[] = [];
-    const fetch = async (_url: unknown, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body)));
-        return answer();
-    };
-    return { bodies, proposer: claudeChangeProposer({ fetch: fetch as unknown as typeof globalThis.fetch }) };
+    const { bodies, fetch } = recordingFetch(answer);
+    return { bodies, proposer: claudeChangeProposer({ fetch }) };
 }
 
 /** Claude answering with these changes. */
@@ -320,7 +339,7 @@ describe("proposing changes", () => {
 
     test("shows Claude its rejected changes as Claude wrote them", async () => {
         const { bodies, proposer } = proposing([]);
-        const changes = [
+        const changes: Change[] = [
             { op: "set_role", id: "a", role: null },
             { op: "add_link", from: "a", to: "b", command: null },
         ];
@@ -329,6 +348,67 @@ describe("proposing changes", () => {
         expect(bodies[0].messages[0].content.at(-1).text).toContain(
             '[{"op":"set_role","id":"a","role":"none"},{"op":"add_link","from":"a","to":"b","command":""}]',
         );
+    });
+
+    describe("tells Claude why its changes were rejected in the words of its own format", () => {
+        const system: Change = { op: "add_element", id: "s", kind: "system", label: "Bank", role: null };
+        const outcome: Change = { op: "add_element", id: "c", kind: "command", label: "Pay", role: "outcome" };
+        const paid: Change = { op: "add_element", id: "e", kind: "domain_event", label: "Paid", role: null };
+        const component: Change = { op: "add_element", id: "k", kind: "component", label: "Cart", role: null };
+        const actor: Change = { op: "add_element", id: "a", kind: "actor", label: "Customer", role: null };
+
+        /** What Claude is told after the Model rejected these changes. */
+        const toldAbout = async (changes: Change[]) => {
+            let error = "";
+            try {
+                applyChanges(emptyModel(), changes);
+            } catch (e) {
+                error = (e as Error).message;
+            }
+            expect(error).toContain("null");
+            const { bodies, proposer } = proposing([]);
+            (await proposer.propose(KEY, { ...INPUT, rejected: { changes, error } })).unwrap();
+            return bodies[0].messages[0].content.at(-1).text as string;
+        };
+
+        test.each<[string, Change[], string]>([
+            [
+                "an Outcome Command to a Component",
+                [component, outcome, { op: "add_link", from: "c", to: "k" }],
+                'Set its role to "none"',
+            ],
+            ["an Outcome Command to the System under Design", [outcome], 'Set its role to "none", or'],
+            [
+                "an Outcome Command with a Domain Event",
+                [
+                    system,
+                    outcome,
+                    paid,
+                    { op: "add_link", from: "c", to: "s" },
+                    { op: "add_link", from: "s", to: "e", command: "c" },
+                ],
+                'Set the Command\'s role to "none"',
+            ],
+            [
+                "a Link that names a Command it can't",
+                [
+                    actor,
+                    { ...outcome, role: null },
+                    { op: "add_link", from: "a", to: "c", command: "c" },
+                    { op: "set_title", title: null },
+                ],
+                'use command "" for this one',
+            ],
+            [
+                "a change that says nothing in a field",
+                [{ op: "add_link", from: "x", to: "y", command: null }],
+                'change 1 ({"op":"add_link","from":"x","to":"y","command":""}): there is no Element',
+            ],
+        ])("%s", async (_what, changes, words) => {
+            const told = await toldAbout(changes);
+            expect(told).toContain(words);
+            expect(told).not.toContain("null");
+        });
     });
 
     test("puts an answer together that a fallback model went on with", async () => {

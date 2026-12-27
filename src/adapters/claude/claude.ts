@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ANSWER_SCHEMA, asAnswered, fromAnswer } from "./change-schema";
+import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer } from "./change-schema";
 
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 
@@ -166,7 +166,7 @@ function failed(error: ProposeError, words: string): Result<never, ProposeError>
 /** The Statement's own failure; its reason is also what the log says. */
 const statementFailed = (reason: string) => failed({ kind: "statement", reason }, reason);
 
-/** The `error_code`s of a 429 that says the organization may not spend more, not that Claude is busy. */
+/** The `error_code`s that say the organization may not spend more, not that Claude is busy. */
 const SPEND_LIMIT_CODES = new Set([
     "enforced_spend_limit_reached",
     "contract_spend_limit_reached",
@@ -191,9 +191,10 @@ const BUSY_TYPES: ReadonlySet<string | null> = new Set([
 ]);
 
 /**
- * Sorts a failed call by what the Modeler or the Room can do about it: by status, then `error.type`
+ * Sorts a failed call by what the Modeler or the Room can do about it: by status, `error.type`
  * and `error_code`, and only as a last resort by the message text (#31). Claude's own words go
- * to the server log only. A thrown error that is not Claude's throws on (ADR 0010).
+ * to the server log only. In the middle of a stream there is no status, so each kind is also known
+ * by its type or code. A thrown error that is not Claude's throws on (ADR 0010).
  */
 function failure(e: unknown): Result<never, ProposeError> {
     if (e instanceof Anthropic.APIConnectionError) {
@@ -211,14 +212,15 @@ function failure(e: unknown): Result<never, ProposeError> {
     const outOfCredit = (tierSpendCap: boolean) => failed({ kind: "outOfCredit", tierSpendCap }, words);
     switch (true) {
         case e.status === 401:
-        case e.status === 403 && e.type === "permission_error":
+        case e.type === "authentication_error":
+        case e.type === "permission_error":
             return failed({ kind: "apiKeyRefused" }, words);
         case e.status === 402:
         case e.type === "billing_error":
             return outOfCredit(false);
-        case e.status === 429 && e.errorCode !== null && SPEND_LIMIT_CODES.has(e.errorCode):
+        case e.errorCode !== null && SPEND_LIMIT_CODES.has(e.errorCode):
             return outOfCredit(e.errorCode === "enforced_spend_limit_reached");
-        case e.status === 400 && CANNOT_PAY.test(words):
+        case (e.status === 400 || e.type === "invalid_request_error") && CANNOT_PAY.test(words):
             return outOfCredit(false);
         case e.status === 408:
         case e.status === 429:
@@ -256,7 +258,7 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
             type: "text",
             text:
                 `Your previous change list for this Statement was rejected:\n${asAnswered(input.rejected.changes)}\n\n` +
-                `Error: ${input.rejected.error}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
+                `Error: ${errorAsAnswered(input.rejected.error, input.rejected.changes)}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
         });
     }
 
@@ -287,6 +289,26 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
 
 /** The Proposal in Claude's answer, or why there is none. */
 function answerOf(response: Anthropic.Beta.BetaMessage): Result<Proposal, ProposeError> {
+    return textsOf(response)
+        .andThen((texts) =>
+            // In a stream, a fallback model may go on with the text the first model began. Then all texts are one answer.
+            parseJson(texts.at(-1)!)
+                .orElse(() => parseJson(texts.join("")))
+                .orElse(() => statementFailed("Claude returned invalid JSON")),
+        )
+        .andThen(proposalIn)
+        .map((proposal) => {
+            const { model, usage } = response;
+            console.log(
+                `Claude ${model}: in ${usage.input_tokens}, cache read ${usage.cache_read_input_tokens ?? 0}, ` +
+                    `cache write ${usage.cache_creation_input_tokens ?? 0}, out ${usage.output_tokens}`,
+            );
+            return proposal;
+        });
+}
+
+/** The texts of a complete answer, at least one, or why Claude didn't complete it. */
+function textsOf(response: Anthropic.Beta.BetaMessage): Result<string[], ProposeError> {
     // Models later than Claude 5.5 also stop with `schema_enforcement_failed`, which the SDK's type doesn't list yet.
     const stopReason: string | null = response.stop_reason;
     switch (stopReason) {
@@ -300,20 +322,16 @@ function answerOf(response: Anthropic.Beta.BetaMessage): Result<Proposal, Propos
         case "schema_enforcement_failed":
             return statementFailed("Claude's answer did not keep to the format for changes");
     }
-
     const texts = response.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-    if (texts.length === 0) return statementFailed("Claude returned no answer");
-    // In a stream, a fallback model may go on with the text the first model began. Then all texts are one answer.
-    const parsed = parseJson(texts.at(-1)!).orElse(() => parseJson(texts.join("")));
-    if (parsed.isErr()) return statementFailed("Claude returned invalid JSON");
-    const answer = parsed.value as { summary?: unknown; language?: string; changes?: unknown } | null;
+    return texts.length > 0 ? Ok(texts) : statementFailed("Claude returned no answer");
+}
+
+/** The parsed answer as a Proposal, if it has the right shape. */
+function proposalIn(parsed: unknown): Result<Proposal, ProposeError> {
+    const answer = parsed as { summary?: unknown; language?: string; changes?: unknown } | null;
     if (!answer || typeof answer.summary !== "string" || !Array.isArray(answer.changes)) {
         return statementFailed("Claude's answer has the wrong shape");
     }
-    console.log(
-        `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
-            `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
-    );
     return Ok({
         summary: answer.summary,
         language: answer.language || "en",

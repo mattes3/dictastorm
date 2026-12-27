@@ -20,6 +20,7 @@ import {
     type Statement,
 } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import { DIALOG_STYLE } from "./dialog";
 import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
@@ -103,7 +104,7 @@ export const Page = ({
                 <script src={scriptUrl("htmx.min.js")}></script>
                 <script src={scriptUrl("page.js")} defer></script>
                 <script src={scriptUrl("room.js")} defer></script>
-                <style>{raw(STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
+                <style>{raw(STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>
@@ -294,9 +295,14 @@ export function pumlFile(state: State, view: View, inline: boolean): { text: str
     const fileName = viewFileName(state.model.title, view);
     return {
         text: viewPuml(state, view),
-        headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
+        headers: contentDisposition(fileName, inline),
     };
 }
+
+/** The header that makes a browser save a text under this name, or, for a Copy button, gives it inline. */
+export const contentDisposition = (fileName: string, inline: boolean) => ({
+    "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"`,
+});
 
 /**
  * What the diagram area shows, as a short key: the hint, the View's drawing by its version, or
