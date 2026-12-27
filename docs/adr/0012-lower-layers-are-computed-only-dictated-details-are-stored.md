@@ -1,6 +1,6 @@
 # The lower Layers are computed; the Model stores only dictated details
 
-A Model has three Layers: the Event Storming Layer, the DDD Layer and the Platform Layer. Much of a lower Layer is already implied by the one above it: a Component implies a module, and a Command implies an operation. Dictastorm computes this implied part each time from the Event Storming Layer, with a pure function, and never stores it. The Model stores only what Modelers dictate on the DDD Layer and the upper Layer can't know, such as the Value Object "Line Item". Each of these DDD Elements names the Component or Policy it belongs to by ID. The Platform Layer is computed entirely. We chose this so that the Layers can't contradict each other. Decided in #62.
+A Model has three Layers: the Event Storming Layer, the DDD Layer and the Platform Layer. Much of a lower Layer is already implied by the one above it: a Component implies a module, and a Command implies an operation. Dictastorm computes this implied part each time from the Event Storming Layer, with a pure function, and never stores it. The Model stores only what Modelers dictate on the DDD Layer and the upper Layer can't know, such as the Value Object "Line Item". Each of these DDD Elements names the Component, Policy or Read Model it belongs to by ID (Read Model added in #63). The Platform Layer is computed entirely. We chose this so that the Layers can't contradict each other. Decided in #62.
 
 ## Consequences
 
