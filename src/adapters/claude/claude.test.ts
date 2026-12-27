@@ -1,9 +1,10 @@
 // The Claude adapter against a stand-in for Claude's HTTP API: no test calls the real API.
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { ChangeProposer } from "../../application/ports";
+import type { ChangeProposer, ProposeInput } from "../../application/ports";
 import { emptyModel } from "../../domain/model";
 import { claudeChangeProposer } from "./claude";
+import { answerEvents, brokenOff, sse, streamed } from "./fake-stream";
 
 const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
 
@@ -195,5 +196,197 @@ describe("sorting a failed call to Claude", () => {
         } finally {
             log.mockRestore();
         }
+    });
+
+    test("an overload in the middle of the answer: Claude is busy", async () => {
+        const overloaded = { type: "error", error: { type: "overloaded_error", message: "Overloaded" } };
+        const { proposer } = answeringClaude(() => streamed([...answerEvents("{").slice(0, 3), overloaded]));
+        expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
+    });
+
+    test("an answer that ends before it is complete: Claude is busy", async () => {
+        const { proposer } = answeringClaude(() => streamed(answerEvents("{").slice(0, 3)));
+        expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
+    });
+
+    test("a connection that breaks in the middle of the answer: Claude is busy", async () => {
+        const { proposer } = answeringClaude(() => brokenOff(answerEvents("{").slice(0, 3)));
+        expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
+    });
+
+    test("an answer that begins but takes longer than the overall limit: Claude is busy", async () => {
+        const log = spyOn(console, "error").mockImplementation(() => {});
+        // A real server and the real `fetch`, so that giving up works as it does with Claude.
+        const server = Bun.serve({
+            port: 0,
+            fetch: () =>
+                new Response(
+                    new ReadableStream({
+                        start: (stream) => stream.enqueue(new TextEncoder().encode(sse(answerEvents("{").slice(0, 3)))),
+                    }),
+                    { headers: { "content-type": "text/event-stream" } },
+                ),
+        });
+        try {
+            const toServer = (_url: unknown, init?: RequestInit) => fetch(server.url, init);
+            const proposer = claudeChangeProposer({ fetch: toServer as typeof globalThis.fetch, overallLimit: 100 });
+            expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
+            expect(log.mock.calls).toEqual([["Asking Claude failed (claudeBusy): Claude took longer than 0.1 s"]]);
+        } finally {
+            await server.stop(true);
+            log.mockRestore();
+        }
+    });
+});
+
+/** Claude answering every request with the response `answer` makes; it keeps the requests' bodies. */
+function answeringClaude(answer: () => Response) {
+    // biome-ignore lint/suspicious/noExplicitAny: the tests read the request as Claude would get it.
+    const bodies: any[] = [];
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return answer();
+    };
+    return { bodies, proposer: claudeChangeProposer({ fetch: fetch as unknown as typeof globalThis.fetch }) };
+}
+
+/** Claude answering with these changes. */
+const proposing = (changes: object[]) =>
+    answeringClaude(() => streamed(answerEvents(JSON.stringify({ language: "en", changes, summary: "Done" }))));
+
+describe("proposing changes", () => {
+    test("streams the answer, with room for a long one", async () => {
+        const { bodies, proposer } = proposing([]);
+        const proposal = (await proposer.propose(KEY, INPUT)).unwrap();
+        expect(proposal).toEqual({ language: "en", changes: [], summary: "Done" });
+        expect(bodies).toHaveLength(1);
+        expect(bodies[0]).toMatchObject({ stream: true, max_tokens: 64_000 });
+    });
+
+    test("turns the explicit values for nothing into what a Change expects", async () => {
+        const { proposer } = proposing([
+            {
+                op: "add_element",
+                id: "a",
+                kind: "command",
+                label: "A",
+                role: "none",
+                attachedTo: "",
+                systemUnderDesign: false,
+            },
+            { op: "add_link", from: "a", to: "b", command: "" },
+            { op: "remove_link", from: "a", to: "b", command: "" },
+            { op: "set_role", id: "a", role: "none" },
+            { op: "set_title", title: "" },
+        ]);
+        expect((await proposer.propose(KEY, INPUT)).unwrap().changes).toEqual([
+            {
+                op: "add_element",
+                id: "a",
+                kind: "command",
+                label: "A",
+                role: null,
+                attachedTo: null,
+                systemUnderDesign: false,
+            },
+            { op: "add_link", from: "a", to: "b", command: null },
+            { op: "remove_link", from: "a", to: "b", command: null },
+            { op: "set_role", id: "a", role: null },
+            { op: "set_title", title: null },
+        ]);
+    });
+
+    test("keeps every other value, an empty label included", async () => {
+        const changes = [
+            { op: "rename_element", id: "a", label: "" },
+            { op: "set_role", id: "a", role: "trigger" },
+            { op: "add_link", from: "a", to: "b", command: "none" },
+            { op: "set_title", title: "Booking" },
+        ];
+        const { proposer } = proposing(changes);
+        expect((await proposer.propose(KEY, INPUT)).unwrap().changes as object[]).toEqual(changes);
+    });
+
+    test("takes a role whose capitalization differs from the schema", async () => {
+        const { proposer } = proposing([
+            { op: "set_role", id: "a", role: "None" },
+            { op: "set_role", id: "a", role: "Trigger" },
+        ]);
+        expect((await proposer.propose(KEY, INPUT)).unwrap().changes).toEqual([
+            { op: "set_role", id: "a", role: null },
+            { op: "set_role", id: "a", role: "trigger" },
+        ]);
+    });
+
+    test("shows Claude its rejected changes as Claude wrote them", async () => {
+        const { bodies, proposer } = proposing([]);
+        const changes = [
+            { op: "set_role", id: "a", role: null },
+            { op: "add_link", from: "a", to: "b", command: null },
+        ];
+        const input: ProposeInput = { ...INPUT, rejected: { changes, error: "no Element a" } };
+        (await proposer.propose(KEY, input)).unwrap();
+        expect(bodies[0].messages[0].content.at(-1).text).toContain(
+            '[{"op":"set_role","id":"a","role":"none"},{"op":"add_link","from":"a","to":"b","command":""}]',
+        );
+    });
+
+    test("puts an answer together that a fallback model went on with", async () => {
+        const [start, open, , close, ...end] = answerEvents("");
+        const text = (index: number, words: string) => [
+            { ...open!, index },
+            { type: "content_block_delta", index, delta: { type: "text_delta", text: words } },
+            { ...close!, index },
+        ];
+        const { proposer } = answeringClaude(() =>
+            streamed([
+                start!,
+                ...text(0, '{"language":"en","chan'),
+                {
+                    type: "content_block_start",
+                    index: 1,
+                    content_block: { type: "fallback", from: { model: "a" }, to: { model: "b" } },
+                },
+                { type: "content_block_stop", index: 1 },
+                ...text(2, 'ges":[],"summary":"Done"}'),
+                ...end,
+            ]),
+        );
+        expect((await proposer.propose(KEY, INPUT)).unwrap().summary).toBe("Done");
+    });
+});
+
+describe("an answer without usable changes fails the Statement", () => {
+    const reasonFor = async (stopReason: string, text = '{"language":"en"') => {
+        const { proposer } = answeringClaude(() => streamed(answerEvents(text, stopReason)));
+        return failureOf(proposer);
+    };
+
+    test("a refusal", async () => {
+        expect(await reasonFor("refusal")).toEqual({ kind: "statement", reason: "Claude declined this Statement" });
+    });
+
+    test("an answer that is cut off", async () => {
+        const cutOff = { kind: "statement" as const, reason: "Claude's answer was cut off" };
+        expect(await reasonFor("max_tokens")).toEqual(cutOff);
+        expect(await reasonFor("model_context_window_exceeded")).toEqual(cutOff);
+    });
+
+    test("an answer that doesn't keep to the change schema", async () => {
+        expect(await reasonFor("schema_enforcement_failed")).toEqual({
+            kind: "statement",
+            reason: "Claude's answer did not keep to the format for changes",
+        });
+    });
+
+    test("an answer that is not JSON", async () => {
+        expect(await reasonFor("end_turn")).toEqual({ kind: "statement", reason: "Claude returned invalid JSON" });
+    });
+
+    test("an answer of the wrong shape", async () => {
+        expect(await reasonFor("end_turn", "{}")).toEqual({
+            kind: "statement",
+            reason: "Claude's answer has the wrong shape",
+        });
     });
 });

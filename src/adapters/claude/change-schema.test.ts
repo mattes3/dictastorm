@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import { ANSWER_SCHEMA } from "./change-schema";
+import { DRAFT_ANSWER_SCHEMA } from "./draft-change-schema";
+
+/**
+ * Counts what Claude's models limit in a schema: fields with a union type (`anyOf`, or a list of
+ * types) and optional fields. `refs` counts every `$ref`, without which no schema is recursive.
+ * The docs don't say whether the `anyOf` of a list's items counts, so it does here.
+ */
+function count(schema: unknown): { unions: number; optional: number; refs: number } {
+    const total = { unions: 0, optional: 0, refs: 0 };
+    const visit = (node: unknown) => {
+        if (Array.isArray(node)) return node.forEach(visit);
+        if (typeof node !== "object" || node === null) return;
+        const { anyOf, type, properties, required, $ref } = node as Record<string, unknown>;
+        if (Array.isArray(anyOf) || Array.isArray(type)) total.unions++;
+        if ($ref !== undefined) total.refs++;
+        if (properties) {
+            const isRequired = new Set(required as string[] | undefined);
+            total.optional += Object.keys(properties).filter((name) => !isRequired.has(name)).length;
+            // Visited by value: a field may itself be called "type" or "required".
+            Object.values(properties).forEach(visit);
+        }
+        for (const [key, value] of Object.entries(node)) {
+            if (key !== "properties" && key !== "required") visit(value);
+        }
+    };
+    visit(schema);
+    return total;
+}
+
+test("the count sees unions, optional fields and references, at any depth", () => {
+    const schema = {
+        type: "object",
+        properties: {
+            type: { type: ["string", "null"] },
+            items: { type: "array", items: { anyOf: [{ $ref: "#" }, { type: "null" }] } },
+            inner: { type: "object", properties: { a: { type: "string" }, b: { type: "string" } }, required: ["a"] },
+        },
+        required: ["type", "inner"],
+    };
+    expect(count(schema)).toEqual({ unions: 2, optional: 2, refs: 1 });
+});
+
+describe.each([
+    ["today's change schema", ANSWER_SCHEMA],
+    ["the draft of the complete change schema", DRAFT_ANSWER_SCHEMA],
+])("%s", (_name, schema) => {
+    test("keeps to its budget: at most 12 unions, nothing optional, no recursion", () => {
+        const { unions, optional, refs } = count(schema);
+        expect(unions).toBeLessThanOrEqual(12);
+        expect(optional).toBe(0);
+        expect(refs).toBe(0);
+    });
+
+    test("has each kind of change once", () => {
+        const ops = schema.properties.changes.items.anyOf.map((v) => JSON.stringify(v)).map((v) => JSON.parse(v));
+        const names = ops.map((v) => v.properties.op.const);
+        expect(new Set(names).size).toBe(names.length);
+    });
+});
+
+test("in the draft, no change ends with a plain sentence, after which Claude may stop the list", () => {
+    const last = DRAFT_ANSWER_SCHEMA.properties.changes.items.anyOf.map((v) =>
+        (v as { required: string[] }).required.at(-1),
+    );
+    expect(last).not.toContain("text");
+    expect(last).not.toContain("when");
+});

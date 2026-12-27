@@ -5,58 +5,15 @@
 // status codes never leave this file (ADR 0010). Every failed call is logged here, once.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { AsyncResult, Err, Ok, type Result } from "ts-results-es";
+import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ELEMENT_KINDS } from "../../domain/model";
+import { ANSWER_SCHEMA, asAnswered, fromAnswer } from "./change-schema";
 
-const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 
-const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
-const str = { type: "string" };
-const role = nullable({ type: "string", enum: ["trigger", "outcome"] });
-
-const variant = (op: string, properties: Record<string, object>) => ({
-    type: "object",
-    properties: { op: { type: "string", const: op }, ...properties },
-    required: ["op", ...Object.keys(properties)],
-    additionalProperties: false,
-});
-
-const RESPONSE_SCHEMA = {
-    type: "object",
-    properties: {
-        language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
-        changes: {
-            type: "array",
-            items: {
-                anyOf: [
-                    variant("add_element", {
-                        id: str,
-                        kind: { type: "string", enum: [...ELEMENT_KINDS] },
-                        label: str,
-                        role,
-                        attachedTo: nullable(str),
-                        systemUnderDesign: { type: "boolean" },
-                    }),
-                    variant("rename_element", { id: str, label: str }),
-                    variant("remove_element", { id: str }),
-                    variant("add_link", { from: str, to: str, command: nullable(str) }),
-                    variant("remove_link", { from: str, to: str, command: nullable(str) }),
-                    variant("set_role", { id: str, role }),
-                    variant("set_title", { title: nullable(str) }),
-                ],
-            },
-        },
-        // After the changes, so the summary describes the change list Claude actually wrote.
-        summary: {
-            type: "string",
-            description: "One line, in the dictation language, describing exactly the changes above",
-        },
-    },
-    required: ["language", "changes", "summary"],
-    additionalProperties: false,
-};
+/** Thinking and the change list share this. Such a long answer has to be streamed: the SDK refuses it otherwise. */
+const MAX_TOKENS = 64_000;
 
 export const INSTRUCTIONS = `You help a domain modeler build an event storming Model by dictation: process-level first, and design-level once the modeler starts talking about Components.
 The modeler dictates one Statement at a time. For each Statement you return the changes to the current Model that the Statement implies, plus a one-line summary. You never return the whole Model and never write PlantUML: the backend applies your changes and draws the diagram.
@@ -83,7 +40,7 @@ Only these Links are allowed:
 - Domain Event → Read Model
 - Read Model → Actor (optionally naming the Command the Actor issues based on that information)
 
-A Hot Spot is never linked. It is either attached to one Element (field attachedTo) or free-floating (attachedTo null) when it concerns the whole Model.
+A Hot Spot is never linked. It is either attached to one Element (field attachedTo) or free-floating (attachedTo "") when it concerns the whole Model.
 
 # What you infer from a Statement
 
@@ -122,17 +79,17 @@ An Actor is one Element, however many Commands they issue: reuse their ID for ev
 
 A Read Model → Actor Link should say which decision the information is for: put the ID of the Command the Actor issues based on it in the field command. That Actor must issue that Command (a Link Actor → Command, possibly added later in the same change list).
 - When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
-- Use command null only when the Statement doesn't say what the Actor does with the information yet. When a later Statement says it, add the Links naming the Commands; the backend then drops the Link naming none.
+- Use command "" only when the Statement doesn't say what the Actor does with the information yet. When a later Statement says it, add the Links naming the Commands; the backend then drops the Link naming none.
 
 # Triggers and Outcomes
 
 Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
 - A Trigger is either a Domain Event from outside the process (including a point in time being reached, such as "End of Month Reached"), or an Actor together with the Command they issue: then mark both the Actor and the Command as trigger, and link Actor → Command.
-- Whenever the modeler says how the process starts ("the process starts when…", "it begins with…", "first, …"), mark the Trigger in the same change list. Information the Actor reads before deciding doesn't change that: "The process starts when the hungry user reads the menu and decides to put a pizza into the cart" marks Actor "Hungry User" and Command "Put Pizza into Cart" as trigger, while Read Model "Menu" → Actor keeps role null.
+- Whenever the modeler says how the process starts ("the process starts when…", "it begins with…", "first, …"), mark the Trigger in the same change list. Information the Actor reads before deciding doesn't change that: "The process starts when the hungry user reads the menu and decides to put a pizza into the cart" marks Actor "Hungry User" and Command "Put Pizza into Cart" as trigger, while Read Model "Menu" → Actor keeps role "none".
 - An Outcome is a Domain Event, a Read Model, or a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design (including every Command whose System is not named) is a process step, never an Outcome, even if it is the last thing that happens.
 - A Domain Event with which the process ends is an Outcome for other Systems, and a Read Model the process ends with is an Outcome for the user. Both belong in the Outcomes: when a Statement adds a Read Model after an Outcome Domain Event (e.g. "Invoice Paid" turns into "Paid Invoice"), mark the Read Model as Outcome too and keep the Domain Event's role. A Domain Event that leads only to Outcome Read Models is always an Outcome itself; the backend rejects it otherwise. A Domain Event that leads on into the process (to a Policy, or to a Read Model an Actor decides on) is a process step.
-- When a Statement adds a Domain Event resulting from an Outcome Command (e.g. the payment provider reports back), set that Command's role to null in the same change list; if the process ends there, mark that Domain Event, and any Read Model it leads to, as Outcome instead.
-- No other kinds can have a role. Use role null for everything else.
+- When a Statement adds a Domain Event resulting from an Outcome Command (e.g. the payment provider reports back), set that Command's role to "none" in the same change list; if the process ends there, mark that Domain Event, and any Read Model it leads to, as Outcome instead.
+- No other kinds can have a role. Use role "none" for everything else.
 
 # The Title
 
@@ -140,16 +97,18 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 # The change format
 
+Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, an empty string "" for attachedTo, command and title. Never write null. In the current Model, null means the same.
+
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
 - changes: the list of operations, applied in order:
-  - add_element {id, kind, label, role, attachedTo, systemUnderDesign}: you choose the ID of a new Element: short, unique, lowercase with dashes (e.g. "book-ticket"); it must not exist yet in the Model. Later changes in the same list can refer to it. attachedTo is only for Hot Spots, otherwise null.
+  - add_element {id, kind, label, role, attachedTo, systemUnderDesign}: you choose the ID of a new Element: short, unique, lowercase with dashes (e.g. "book-ticket"); it must not exist yet in the Model. Later changes in the same list can refer to it. role is "trigger", "outcome" or "none". attachedTo is only for Hot Spots, otherwise "".
   - rename_element {id, label}
   - remove_element {id}: also removes its Links and any Hot Spots attached to it.
-  - add_link {from, to, command}: command is the ID of a Command for System → Domain Event and Component → Domain Event Links (required) and Read Model → Actor Links (optional), otherwise null.
-  - remove_link {from, to, command}: command is null, except to remove only the Read Model → Actor Link naming that Command.
-  - set_role {id, role}: role is "trigger", "outcome" or null.
-  - set_title {title}
+  - add_link {from, to, command}: command is the ID of a Command for System → Domain Event and Component → Domain Event Links (required) and Read Model → Actor Links (optional), otherwise "".
+  - remove_link {from, to, command}: command is "", except to remove only the Read Model → Actor Link naming that Command.
+  - set_role {id, role}: role is "trigger", "outcome" or "none".
+  - set_title {title}: "" removes the Title.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
 In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
@@ -159,17 +118,24 @@ The backend validates every change against these rules. If it rejects your chang
 export interface ClaudeOptions {
     /** Stands in for Claude's HTTP API in tests. */
     fetch?: typeof globalThis.fetch;
-    /** How long to wait for Claude, in milliseconds; 2 minutes unless a test says otherwise. */
+    /** How long to wait for Claude's answer to begin, in milliseconds; 2 minutes unless a test says otherwise. */
     timeout?: number;
+    /** How long a whole proposal may take, the SDK's retries included, in milliseconds; 10 minutes unless a test says otherwise. */
+    overallLimit?: number;
     /** How often the SDK retries; its own 2, unless a test says otherwise. */
     maxRetries?: number;
 }
 
-export function claudeChangeProposer({ fetch, timeout = 120_000, maxRetries }: ClaudeOptions = {}): ChangeProposer {
+export function claudeChangeProposer({
+    fetch,
+    timeout = 120_000,
+    overallLimit = 600_000,
+    maxRetries,
+}: ClaudeOptions = {}): ChangeProposer {
     /** A client for one call, with the Room's API Key given explicitly, never one from the host's environment. */
     const clientFor = (apiKey: string) => new Anthropic({ apiKey, timeout, maxRetries, fetch });
     return {
-        propose: (apiKey, input) => propose(clientFor(apiKey), input),
+        propose: (apiKey, input) => propose(clientFor(apiKey), input, overallLimit),
         checkApiKey: (apiKey) => checkApiKey(clientFor(apiKey)),
     };
 }
@@ -216,6 +182,14 @@ const SPEND_LIMIT_CODES = new Set([
  */
 const CANNOT_PAY = /credit balance|usage limit|spend limit/i;
 
+/** The `error.type`s that pass by themselves. In the middle of a stream, an error has no HTTP status, only its type. */
+const BUSY_TYPES: ReadonlySet<string | null> = new Set([
+    "overloaded_error",
+    "api_error",
+    "rate_limit_error",
+    "timeout_error",
+]);
+
 /**
  * Sorts a failed call by what the Modeler or the Room can do about it: by status, then `error.type`
  * and `error_code`, and only as a last resort by the message text (#31). Claude's own words go
@@ -226,8 +200,14 @@ function failure(e: unknown): Result<never, ProposeError> {
         const what = e instanceof Anthropic.APIConnectionTimeoutError ? "timed out" : "cannot be reached";
         return failed({ kind: "claudeBusy" }, `Claude ${what}: ${e.message}`);
     }
-    if (!(e instanceof Anthropic.APIError)) throw e;
-    const words = `Claude ${e.status} ${e.type ?? "error"}: ${e.error ? errorMessage(e.error) : e.message}`;
+    if (!(e instanceof Anthropic.APIError)) {
+        // The SDK's plain error: the stream broke off, or ended before the answer was complete.
+        if (e instanceof Anthropic.AnthropicError) {
+            return failed({ kind: "claudeBusy" }, `Claude's answer broke off: ${e.message}`);
+        }
+        throw e;
+    }
+    const words = `Claude ${e.status ?? "stream"} ${e.type ?? "error"}: ${e.error ? errorMessage(e.error) : e.message}`;
     const outOfCredit = (tierSpendCap: boolean) => failed({ kind: "outOfCredit", tierSpendCap }, words);
     switch (true) {
         case e.status === 401:
@@ -243,9 +223,13 @@ function failure(e: unknown): Result<never, ProposeError> {
         case e.status === 408:
         case e.status === 429:
         case (e.status ?? 0) >= 500:
+        case e.status === undefined && BUSY_TYPES.has(e.type):
             return failed({ kind: "claudeBusy" }, words);
         default:
-            return failed({ kind: "statement", reason: `Claude could not take this Statement (${e.status}).` }, words);
+            return failed(
+                { kind: "statement", reason: `Claude could not take this Statement (${e.status ?? e.type}).` },
+                words,
+            );
     }
 }
 
@@ -256,7 +240,7 @@ function errorMessage(body: object): string {
 }
 
 /** One call to Claude; `failure` and `answerOf` sort what goes wrong into a `ProposeError`. */
-function propose(client: Anthropic, input: ProposeInput): AsyncResult<Proposal, ProposeError> {
+function propose(client: Anthropic, input: ProposeInput, overallLimit: number): AsyncResult<Proposal, ProposeError> {
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
     if (input.earlierStatements.length > 0) {
         content.push({
@@ -271,48 +255,70 @@ function propose(client: Anthropic, input: ProposeInput): AsyncResult<Proposal, 
         content.push({
             type: "text",
             text:
-                `Your previous change list for this Statement was rejected:\n${JSON.stringify(input.rejected.changes)}\n\n` +
+                `Your previous change list for this Statement was rejected:\n${asAnswered(input.rejected.changes)}\n\n` +
                 `Error: ${input.rejected.error}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
         });
     }
 
+    // The SDK's `timeout` only covers the wait for the stream to begin.
+    const signal = AbortSignal.timeout(overallLimit);
     return new AsyncResult(
         client.beta.messages
-            .create({
-                model: MODEL,
-                max_tokens: 16000,
-                betas: ["server-side-fallback-2026-07-01"],
-                fallbacks: "default",
-                output_config: { effort: "low", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
-                system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
-                messages: [{ role: "user", content }],
-            })
-            .then(answerOf, failure),
+            .stream(
+                {
+                    model: MODEL,
+                    max_tokens: MAX_TOKENS,
+                    betas: ["server-side-fallback-2026-07-01"],
+                    fallbacks: "default",
+                    output_config: { effort: "low", format: { type: "json_schema", schema: ANSWER_SCHEMA } },
+                    system: [{ type: "text", text: INSTRUCTIONS, cache_control: { type: "ephemeral" } }],
+                    messages: [{ role: "user", content }],
+                },
+                { signal },
+            )
+            .finalMessage()
+            .then(answerOf, (e) =>
+                signal.aborted
+                    ? failed({ kind: "claudeBusy" }, `Claude took longer than ${overallLimit / 1000} s`)
+                    : failure(e),
+            ),
     );
 }
 
 /** The Proposal in Claude's answer, or why there is none. */
 function answerOf(response: Anthropic.Beta.BetaMessage): Result<Proposal, ProposeError> {
-    if (response.stop_reason === "refusal") {
-        const category = response.stop_details?.category;
-        return statementFailed(`Claude declined this Statement${category ? ` (${category})` : ""}`);
+    // Models later than Claude 5.5 also stop with `schema_enforcement_failed`, which the SDK's type doesn't list yet.
+    const stopReason: string | null = response.stop_reason;
+    switch (stopReason) {
+        case "refusal": {
+            const category = response.stop_details?.category;
+            return statementFailed(`Claude declined this Statement${category ? ` (${category})` : ""}`);
+        }
+        case "max_tokens":
+        case "model_context_window_exceeded":
+            return statementFailed("Claude's answer was cut off");
+        case "schema_enforcement_failed":
+            return statementFailed("Claude's answer did not keep to the format for changes");
     }
-    if (response.stop_reason === "max_tokens") return statementFailed("Claude's answer was cut off");
 
-    const text = response.content.findLast((b) => b.type === "text");
-    if (text?.type !== "text") return statementFailed("Claude returned no answer");
-    let parsed: Proposal;
-    try {
-        parsed = JSON.parse(text.text);
-    } catch {
-        return statementFailed("Claude returned invalid JSON");
-    }
-    if (!parsed || typeof parsed.summary !== "string" || !Array.isArray(parsed.changes)) {
+    const texts = response.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+    if (texts.length === 0) return statementFailed("Claude returned no answer");
+    // In a stream, a fallback model may go on with the text the first model began. Then all texts are one answer.
+    const parsed = parseJson(texts.at(-1)!).orElse(() => parseJson(texts.join("")));
+    if (parsed.isErr()) return statementFailed("Claude returned invalid JSON");
+    const answer = parsed.value as { summary?: unknown; language?: string; changes?: unknown } | null;
+    if (!answer || typeof answer.summary !== "string" || !Array.isArray(answer.changes)) {
         return statementFailed("Claude's answer has the wrong shape");
     }
     console.log(
         `Claude ${response.model}: in ${response.usage.input_tokens}, cache read ${response.usage.cache_read_input_tokens ?? 0}, ` +
             `cache write ${response.usage.cache_creation_input_tokens ?? 0}, out ${response.usage.output_tokens}`,
     );
-    return Ok({ summary: parsed.summary, language: parsed.language || "en", changes: parsed.changes });
+    return Ok({
+        summary: answer.summary,
+        language: answer.language || "en",
+        changes: answer.changes.map(fromAnswer),
+    });
 }
+
+const parseJson = (text: string): Result<unknown, unknown> => Result.wrap(() => JSON.parse(text));
