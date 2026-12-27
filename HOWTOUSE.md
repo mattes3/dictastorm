@@ -98,6 +98,7 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - A field can be a list, and it can be a group with fields of its own: "the Shopping Cart shows its lines, each with pizza name, quantity and price". The sticky counts the fields inside a group, not the group itself: "3 fields".
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
+- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. You can go on dictating meanwhile. ✕ or Esc brings the Statements back.
 
 ## Working alone
 
