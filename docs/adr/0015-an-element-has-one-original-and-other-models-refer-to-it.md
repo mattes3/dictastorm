@@ -1,0 +1,19 @@
+# An Element has one original, and other Models refer to it
+
+A Domain Event, Command or Read Model can matter to several Models of a Room: "Order Placed" happens in the order Model and starts the kitchen Model. It has one original, in the Model where it is produced or handled, and only the original has fields. An Element in another Model refers to it by Model number and Element ID, and shows the original's name and fields. A field of type ID can refer in the same way to an aggregate or Entity in another Model. We chose this so that a coding agent gets exactly one description of what passes between two Models. Decided in #66.
+
+## Consequences
+
+- ADR 0013 still holds. The Element and its original are the same Element, seen in two Models, so no fields are shared between different Elements.
+- A change to the original shows at once in every Model that refers to it. Those Models are not written to: their Statements, version and Undo stay as they are. Only their drawings have to be renewed.
+- Removing an original is never blocked. The Elements that refer to it stay, marked as a gap that is computed, not stored. If Undo brings the original back, the references work again.
+- A Statement changes only the Model it was dictated in. Fields of the original can't be changed from another Model.
+- References stay inside one Room. A reference to another Room would have to store its link, and whoever has the link may enter (ADR 0004).
+- How the Element is produced or handled is modeled at the original only. The Model that refers to it has no such Link.
+
+## Considered Options
+
+- **Each Model describes the Element with fields of its own.** Rejected: the descriptions can drift apart, and a coding agent would have to guess how one maps to the other.
+- **Copy the fields when the reference is made.** Rejected for the same reason: the copies are independent from then on.
+- **Draw the other Model as a System.** Rejected: two places would say who handles a Command, and they could contradict each other.
+- **A Hot Spot in the other Model when an original is removed.** Rejected: a Statement in one Model would write into another, where someone may be working.
