@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
+import { choose } from "./chosen-models";
 import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/1.json";
 
@@ -69,6 +71,10 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.schemaVersion).toBe(1);
         expect(blueprint.about).toContain("Ask, don't invent.");
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
+        expect(blueprint.about).toContain("The code goes on there and is marked.");
+        expect(blueprint.about).toContain("Follow the developer's mapping rules.");
+        // ADR 0016: an Actor always sees the result of their own Command.
+        expect(blueprint.about).toContain("It runs in the same transaction that stores the aggregate.");
     });
 
     test("has every Element by kind, with its Links written at both ends and the Model's number in every ID", () => {
@@ -442,6 +448,9 @@ describe("the Blueprint's schema", () => {
         expect(problems(alone(7, ORDERING))).toEqual([]);
         expect(problems(alone(3, PROCESS_LEVEL))).toEqual([]);
         expect(problems(alone(1, emptyModel()))).toEqual([]);
+        for (const numbers of [[MENU, ORDER], [ORDER], [ORDER, DELIVERY], [MENU, ORDER, DELIVERY]]) {
+            expect(problems(blueprintOf(choose(numbers, pizzaRoomWithDelivery())))).toEqual([]);
+        }
         expect(problems(referring(ORDERING))).toEqual([]);
         const toAggregate: Change = {
             op: "add_field",
@@ -483,6 +492,6 @@ describe("the Blueprint's schema", () => {
 
     test("lets readers ignore properties they don't know", () => {
         const open = new Ajv2020().compile(SCHEMA);
-        expect(open({ ...alone(7, ORDERING), platforms: [] })).toBe(true);
+        expect(open({ ...alone(7, ORDERING), deployments: [] })).toBe(true);
     });
 });

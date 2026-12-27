@@ -185,3 +185,25 @@ _Avoid_: Logic, pseudocode, instruction
 **Rejection**:
 The named reason why an operation refuses, e.g. "Cart Full". Nothing is stored or published then. If someone should react to the refusal, it is a Domain Event instead.
 _Avoid_: Error, exception, Failure (that is why a Statement failed)
+
+### Platform Layer
+
+**Archetype**:
+The sort of application a Blueprint is for: web application or CLI. It names no programming language, framework or database.
+_Avoid_: Platform, target, template
+
+**Crossing**:
+A place where something enters or leaves a module, such as an Actor issuing a Command. The Archetype decides what it becomes.
+_Avoid_: Endpoint, interface, boundary
+
+**Gateway**:
+The Platform Element through which the application sends Commands to another System, with one operation per Command.
+_Avoid_: Client, connector, proxy
+
+**Inbound Event Adapter**:
+The Platform Element that receives a Domain Event from outside the application.
+_Avoid_: Webhook, listener
+
+**Outbound Event Adapter**:
+The Platform Element that hands a Domain Event to the outside.
+_Avoid_: Publisher, webhook
