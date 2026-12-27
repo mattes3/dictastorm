@@ -37,6 +37,8 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `Undecided again without “${note.element}”: ${note.fields
                     .map(({ name, of }) => `“${name}” of “${of}”`)
                     .join(", ")}.`;
+            case "tiesLost":
+                return `“${note.element}” moved, so it no longer belongs to ${quoted(note.to)}.`;
             case "originLost":
                 return `It is open again where these come from: ${note.fields
                     .map(({ name, of }) => `“${name}” of “${of}”`)
@@ -65,6 +67,8 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `Ohne „${note.element}“ wieder offen: ${german(
                     note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
                 )}.`;
+            case "tiesLost":
+                return `„${note.element}“ ist umgezogen und gehört nicht mehr zu ${german(note.to.map(germanQuoted))}.`;
             case "originLost":
                 return `Wieder offen ist, woher das kommt: ${german(
                     note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),

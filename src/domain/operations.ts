@@ -175,6 +175,31 @@ export function withoutTiesOfMoved(before: Model, model: Model): DddLayer {
     };
 }
 
+/**
+ * What the Commands and Domain Events that moved lost by it: the names of the dictated Application Services and
+ * operations they no longer belong to. `left` is the layer that `withoutTiesOfMoved` gave for the Model. What a
+ * Domain Event lost together with its Command is said of the Command.
+ */
+export function tiesLost(model: Model, left: DddLayer): { element: string; to: string[] }[] {
+    const lost = new Map<string, Set<string>>();
+    const lose = (id: string, name: string) => lost.set(id, (lost.get(id) ?? new Set()).add(name));
+    for (const { command, service } of model.ddd?.assignments ?? []) {
+        if (left.assignments?.some((a) => a.command === command)) continue;
+        lose(command, dddElement(model, service)?.name ?? service);
+    }
+    const before = dictatedOperations(model).map((o, i) => ({ ...o, left: left.operations![i]! }));
+    for (const { name, commands = [], left } of before) {
+        for (const id of commands) if (!left.commands?.includes(id)) lose(id, name);
+    }
+    for (const { name, handsOver = [], left } of before) {
+        for (const id of handsOver) {
+            const command = elementIn(model, id)?.resultsFrom;
+            if (!left.handsOver?.includes(id)) lose(command && lost.has(command) ? command : id, name);
+        }
+    }
+    return [...lost].map(([id, to]) => ({ element: elementIn(model, id)?.label ?? id, to: [...to] }));
+}
+
 /** The operation, naming only these of its Commands and Domain Events. */
 function naming(
     { commands, handsOver, ...operation }: DictatedOperation,

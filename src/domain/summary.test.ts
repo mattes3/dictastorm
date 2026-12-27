@@ -61,6 +61,16 @@ describe("what the backend adds to the summary", () => {
         );
     });
 
+    test("says what a Command lost when it moved", () => {
+        const note = { kind: "tiesLost" as const, element: "Place Order", to: ["Checkout", "Reserve"] };
+        expect(withNotes("Moved it", [note], false, "en")).toBe(
+            "Moved it. “Place Order” moved, so it no longer belongs to “Checkout”, “Reserve”.",
+        );
+        expect(withNotes("Verschoben", [note], false, "de")).toBe(
+            "Verschoben. „Place Order“ ist umgezogen und gehört nicht mehr zu „Checkout“, „Reserve“.",
+        );
+    });
+
     test("says of which fields nobody knows the origin any more", () => {
         const note = { kind: "originLost", fields: [{ name: "cost", of: "Order" }] } as const;
         expect(withNotes("Menu comes from Menu Care", [{ ...note, fields: [...note.fields] }], false, "en")).toBe(

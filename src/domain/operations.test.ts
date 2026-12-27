@@ -3,7 +3,7 @@ import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
-import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
 import SCHEMA from "./schemas/blueprint/1.json";
@@ -199,6 +199,27 @@ describe("the operations of an aggregate", () => {
             { id: "deposit", of: "archive", commands: ["transfer"] },
         ]);
     });
+});
+
+test("the summary names what a Command and its Domain Events lose when it moves", () => {
+    const move = [unlink("transfer", "account"), link("transfer", "archive")];
+    expect(applyWithNotes(PAYMENTS, move).notes.filter((n) => n.kind === "tiesLost")).toEqual([
+        { kind: "tiesLost", element: "Transfer Money", to: ["Payments", "Withdraw", "Deposit"] },
+    ]);
+    // A Domain Event stands alone if its Command stays.
+    const event = [
+        { op: "remove_link", from: "account", to: "withdrawn" } as Change,
+        link("post", "withdrawn", "send"),
+    ];
+    expect(applyWithNotes(PAYMENTS, event).notes.filter((n) => n.kind === "tiesLost")).toEqual([
+        { kind: "tiesLost", element: "Money Withdrawn", to: ["Withdraw"] },
+    ]);
+    // Nothing is lost if the operations move too, or if the Statement itself took them away.
+    const others: Change[] = [
+        { op: "move_ddd_element", id: "account", belongsTo: "archive" },
+        { op: "remove_ddd_element", id: "payments" },
+    ];
+    expect(applyWithNotes(PAYMENTS, [...others, ...move]).notes.filter((n) => n.kind === "tiesLost")).toEqual([]);
 });
 
 describe("the Application Services of a Component", () => {

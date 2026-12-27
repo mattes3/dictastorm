@@ -73,6 +73,7 @@ import {
     changeOperation,
     type InvalidOperation,
     type OperationDescription,
+    tiesLost,
     withoutTiesOfMoved,
 } from "./operations";
 import {
@@ -261,6 +262,8 @@ export type Note =
     | { kind: "stillReferredTo"; element: string; fields?: FieldPlace[]; models: string[] }
     /** A Value Object or Entity was removed, so the fields that held it are undecided again. */
     | { kind: "undecidedAgain"; element: string; fields: FieldPlace[] }
+    /** A Command or Domain Event moved away from these dictated Application Services and operations. */
+    | { kind: "tiesLost"; element: string; to: string[] }
     /** An Element shows other fields since it was given a reference or lost it, and these fields came from there. */
     | { kind: "originLost"; fields: FieldPlace[] }
     /** The operation of the Command makes a new aggregate each time, and did not before. */
@@ -393,7 +396,9 @@ export function applyWithNotes(
     if (language) m.dictationLanguage = language;
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
-    m.ddd = withoutTiesOfMoved(model, m);
+    const ties = withoutTiesOfMoved(model, m);
+    const lostTies = tiesLost(m, ties);
+    m.ddd = ties;
     const origins = settleOrigins(
         model,
         m,
@@ -410,6 +415,7 @@ export function applyWithNotes(
         model: m,
         notes: [
             ...applying.notes,
+            ...lostTies.map((note): Note => ({ kind: "tiesLost", ...note })),
             ...(withoutOrigin.length > 0 ? [{ kind: "originLost" as const, fields: withoutOrigin }] : []),
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
