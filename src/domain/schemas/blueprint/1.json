@@ -20,7 +20,7 @@
         },
         "models": {
             "type": "array",
-            "description": "The Models the Blueprint was made from.",
+            "description": "The Models the Blueprint was made from, in the order of their numbers. Together they describe one application. An ID that starts with another Model leads out of the Blueprint, and 'outsideThisExport' says so.",
             "items": {
                 "type": "object",
                 "description": "One event storming Model.",
@@ -117,7 +117,7 @@
                                 "items": {
                                     "$ref": "#/$defs/module"
                                 },
-                                "description": "The modules: one per Component and one per Policy, in the order of the Model. A System has none. Empty while the Model has no Components."
+                                "description": "The modules: one per Component and one per Policy, in the order of the Model. A System has none. Empty for every Model while none in this Blueprint has a Component."
                             },
                             "valueObjects": {
                                 "type": "array",
@@ -228,9 +228,17 @@
                     "$ref": "#/$defs/id",
                     "description": "The aggregate or Entity whose ID this field holds. It may be in another Model, and then only its ID crosses over. Only for an 'ID'. With the mark 'original removed', it no longer exists. Missing: nobody has said what it refers to, which is no gap."
                 },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "What 'refersTo' names is in a Model that isn't in this Blueprint. This is no gap. Missing, with 'refersTo': it is in this Blueprint."
+                },
+                "refersToName": {
+                    "type": "string",
+                    "description": "The name of the aggregate or Entity that 'refersTo' names. Only with 'outsideThisExport', and missing with the mark 'original removed'."
+                },
                 "holds": {
                     "$ref": "#/$defs/id",
-                    "description": "The Entity or Value Object that this field holds; its fields are described there. A field of a Command, Domain Event or Read Model holds only Value Objects. Missing: it holds none, or the Element has its original in another Model; then the fields of the Value Object stand in 'fields', as in a group."
+                    "description": "The Entity or Value Object that this field holds; its fields are described there. A field of a Command, Domain Event or Read Model holds only Value Objects. Missing: it holds none, or the Element has its original outside this Blueprint; then the fields of the Value Object stand in 'fields', as in a group."
                 },
                 "list": {
                     "const": true,
@@ -316,6 +324,21 @@
                 }
             }
         },
+        "referrer": {
+            "type": "object",
+            "description": "A Model that isn't in this Blueprint and refers to something in it.",
+            "required": ["model", "outsideThisExport"],
+            "properties": {
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the Model, or 'Model' and its number while it has none."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The Model isn't in this Blueprint. Treat it like another System."
+                }
+            }
+        },
         "command": {
             "type": "object",
             "description": "A decision or intention to do something, always addressed to one System or Component.",
@@ -339,7 +362,23 @@
                 },
                 "refersTo": {
                     "$ref": "#/$defs/id",
-                    "description": "The ID of the original of this Command, which is in another Model. The name and the fields here are those of the original. How it is handled is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                    "description": "The ID of the original of this Command, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is handled is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The original is in a Model that isn't in this Blueprint, so 'refersTo' leads out of it. This is no gap. Missing, with 'refersTo': the original is in this Blueprint."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the original's Model, or 'Model' and its number while it has none. Only with 'outsideThisExport'."
+                },
+                "referredToBy": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/referrer"
+                    },
+                    "description": "The Models outside this Blueprint that refer to this Command. Missing: there are none."
                 },
                 "role": {
                     "enum": ["trigger", "outcome"],
@@ -361,7 +400,7 @@
                     "items": {
                         "$ref": "#/$defs/field"
                     },
-                    "description": "The data this Command carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown."
+                    "description": "The data this Command carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
                 },
                 "marks": {
                     "type": "array",
@@ -387,7 +426,23 @@
                 },
                 "refersTo": {
                     "$ref": "#/$defs/id",
-                    "description": "The ID of the original of this Domain Event, which is in another Model. The name and the fields here are those of the original. How it is produced is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                    "description": "The ID of the original of this Domain Event, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is produced is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The original is in a Model that isn't in this Blueprint, so 'refersTo' leads out of it. This is no gap. Missing, with 'refersTo': the original is in this Blueprint."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the original's Model, or 'Model' and its number while it has none. Only with 'outsideThisExport'."
+                },
+                "referredToBy": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/referrer"
+                    },
+                    "description": "The Models outside this Blueprint that refer to this Domain Event. Missing: there are none."
                 },
                 "role": {
                     "enum": ["trigger", "outcome"],
@@ -431,7 +486,7 @@
                     "items": {
                         "$ref": "#/$defs/field"
                     },
-                    "description": "The data this Domain Event carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown."
+                    "description": "The data this Domain Event carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
                 },
                 "marks": {
                     "type": "array",
@@ -486,7 +541,15 @@
                 },
                 "refersTo": {
                     "$ref": "#/$defs/id",
-                    "description": "The ID of the original of this Read Model, which is in another Model. The name and the fields here are those of the original. How it is updated is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                    "description": "The ID of the original of this Read Model, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is updated is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The original is in a Model that isn't in this Blueprint, so 'refersTo' leads out of it. This is no gap. Missing, with 'refersTo': the original is in this Blueprint."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the original's Model, or 'Model' and its number while it has none. Only with 'outsideThisExport'."
                 },
                 "role": {
                     "enum": ["outcome"],
@@ -522,7 +585,7 @@
                     "items": {
                         "$ref": "#/$defs/field"
                     },
-                    "description": "The data this Read Model carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown."
+                    "description": "The data this Read Model carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
                 },
                 "marks": {
                     "type": "array",
@@ -766,7 +829,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The other Read Models it uses. One whose original is in another Model has the ID of that original. Empty: it needs only the Domain Event and the Read Model's own fields."
+                    "description": "The other Read Models it uses. One whose original is in another Model of this Blueprint has the ID of that original. Empty: it needs only the Domain Event and the Read Model's own fields."
                 },
                 "origins": {
                     "type": "array",
@@ -872,7 +935,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Read Models it uses, also those of other modules. One whose original is in another Model has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: at a Command, unknown, because the Command has the gap 'no fields described'; at a Policy, nobody has said that it uses any."
+                    "description": "The Read Models it uses, also those of other modules. One whose original is in another Model of this Blueprint has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: at a Command, unknown, because the Command has the gap 'no fields described'; at a Policy, nobody has said that it uses any."
                 },
                 "result": {
                     "$ref": "#/$defs/field",

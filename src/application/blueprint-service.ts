@@ -1,10 +1,19 @@
 // The application service for exporting: it reads what a Blueprint needs, and never writes (ADR 0017).
 
-import type { AsyncResult } from "ts-results-es";
+import { type AsyncResult, Err, Ok } from "ts-results-es";
 import { blueprintFileName, blueprintOf, blueprintText } from "../domain/blueprint";
-import { resolveReferences } from "../domain/references";
-import { type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
+import { type Choice, canChoose, choices, choose } from "../domain/chosen-models";
+import { modelName } from "../domain/references";
+import { type ModelInRoom, type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
+import { type UndecidedPlace, undecidedIn, undecidedPlaces } from "../domain/undecided";
 import type { Transactions } from "./ports";
+
+/** What a Modeler chose in the Export dialog. It is never stored. */
+export interface ExportChoice {
+    /** The numbers of the ticked Models, in any order. */
+    models: number[];
+    strict: boolean;
+}
 
 /** A Blueprint as a Modeler gets it: its file name and its text. */
 export interface BlueprintFile {
@@ -12,24 +21,80 @@ export interface BlueprintFile {
     text: string;
 }
 
+/** What is undecided in one of the ticked Models. */
+export interface UndecidedModel {
+    number: number;
+    name: string;
+    places: UndecidedPlace[];
+}
+
+/** What the Export dialog shows. */
+export interface ExportOptions {
+    models: Choice[];
+    strict: boolean;
+    /** The ticked Models with a Gap or a Hot Spot, in the order of their numbers. */
+    undecided: UndecidedModel[];
+}
+
+/** There is no strict Blueprint, because of these Gaps and Hot Spots. */
+export type NotDecided = { kind: "notDecided"; undecided: UndecidedModel[] };
+
 export type BlueprintService = ReturnType<typeof blueprintService>;
 
 export function blueprintService({ transactions }: { transactions: Pick<Transactions, "read"> }) {
+    /** The Room's Models as they are after the last finished Statement, if this one is among them. */
+    const roomOf = (open: ModelRef): AsyncResult<ModelInRoom[], NotFound> =>
+        transactions
+            .read(({ models }) => models.inRoom(open.room))
+            .andThen((room) => (room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND)));
+
+    const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] =>
+        choose(numbers, room)
+            .chosen.map(({ number, model }) => ({
+                number,
+                name: modelName(number, model.title),
+                places: undecidedPlaces(
+                    model,
+                    undecidedIn(model, (n) => numbers.includes(n)),
+                ),
+            }))
+            .filter(({ places }) => places.length > 0);
+
     return {
-        /** The Blueprint of the Model as it is after the last finished Statement. */
-        exportModel(ref: ModelRef): AsyncResult<BlueprintFile, NotFound> {
-            return transactions
-                .read(({ models }) =>
-                    models
-                        .find(ref)
-                        .andThen((found) => found.toResult(NOT_FOUND))
-                        .andThen(({ state }) =>
-                            models.inRoom(ref.room).map((inRoom) => resolveReferences(state.model, inRoom)),
-                        ),
+        /**
+         * What the Export dialog shows that was opened in this Model. A ticked Model that it doesn't list any more, for
+         * example because it was taken off meanwhile, isn't ticked any more either.
+         */
+        options(open: ModelRef, { models, strict }: ExportChoice): AsyncResult<ExportOptions, NotFound> {
+            return roomOf(open).map((room) => {
+                const ticked = models.filter((n) => canChoose([n], open.model, room));
+                return {
+                    models: choices(open.model, ticked, room),
+                    strict,
+                    undecided: undecidedAmong(ticked, room),
+                };
+            });
+        },
+
+        /**
+         * One Blueprint of the chosen Models, called after the open one. A number that the dialog doesn't list is not
+         * found, so a Model of another Room never gets into the file.
+         */
+        exportModels(
+            open: ModelRef,
+            { models, strict }: ExportChoice,
+        ): AsyncResult<BlueprintFile, NotFound | NotDecided> {
+            return roomOf(open)
+                .andThen((room) =>
+                    models.length > 0 && canChoose(models, open.model, room) ? Ok(room) : Err(NOT_FOUND),
                 )
-                .map((model) => ({
-                    name: blueprintFileName(model.title),
-                    text: blueprintText(blueprintOf(ref.model, model)),
+                .andThen((room) => {
+                    const undecided = strict ? undecidedAmong(models, room) : [];
+                    return undecided.length > 0 ? Err({ kind: "notDecided" as const, undecided }) : Ok(room);
+                })
+                .map((room) => ({
+                    name: blueprintFileName(room.find((m) => m.number === open.model)!.model.title),
+                    text: blueprintText(blueprintOf(choose(models, room))),
                 }));
         },
     };

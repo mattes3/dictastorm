@@ -778,8 +778,8 @@ describe("the Models of a Room", () => {
         await models.create(second, 1, emptyState());
         await models.saveHanging(first, { wall: 1, position: 1, takenOffAt: new Date() });
         expect((await models.inRoom(first.room)).unwrap()).toEqual([
-            { number: 1, model: emptyModel() },
-            { number: 2, model: emptyModel() },
+            { number: 1, model: emptyModel(), takenOff: true },
+            { number: 2, model: emptyModel(), takenOff: false },
         ]);
     });
 

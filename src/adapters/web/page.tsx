@@ -128,7 +128,7 @@ export const Page = ({
                     <Toolbar base={base} newModel={newModel} state={state} open={open} />
                     <KeyPopover />
                     <Palette />
-                    <ExportDialog base={base} />
+                    <ExportDialog />
                 </header>
                 <Main
                     base={base}
@@ -636,7 +636,7 @@ const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: Sta
                 <Keys mod="ctrl" keyName="S" />
             </button>
         )}
-        <OpensExport />
+        <OpensExport base={base} />
         <button
             type="button"
             data-copy-puml={`${base}/download?${openQuery(open)}&inline`}

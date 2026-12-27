@@ -9,6 +9,7 @@ On the DDD Layer, a Component becomes a module with an Application Service, exac
 - The aggregate hands its Domain Events to the Application Service, which publishes them. It doesn't know the event bus (added in #65).
 - Modelers can dictate further services, and assign Commands to an Application Service of their own. All of them work on the same aggregate.
 - A Policy becomes a module without an aggregate. A rule that needs a memory is modeled as a Component, so that it can be seen on the Event Storming Layer.
+- A Model without Components has no modules, not even for its Policies, because it isn't design-level yet. If it is exported together with a Model that has a Component, its Policies become modules, because one export is one application ([ADR 0016](0016-one-export-is-one-application.md)) and #65 gives such a Policy adapters (added in #99).
 - Allowing several aggregates per Component later would only add to this, and saved Models would stay valid. Components that were split because of this rule would stay split until a Modeler merges them.
 
 ## Considered Options

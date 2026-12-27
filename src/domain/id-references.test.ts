@@ -51,7 +51,9 @@ const fieldOf = (model: Model, element: string): Field =>
 /** The Gaps of the Command. */
 const gapsAt = (model: Model) => gapsOf(model).filter((g) => g.element === "add");
 const blueprintField = (number: number, model: Model, name: string) =>
-    blueprintOf(number, model).models[0]!.eventStorming.commands.find((c) => c.name === name)!.fields![0]!;
+    blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!.eventStorming.commands.find(
+        (c) => c.name === name,
+    )!.fields![0]!;
 const without = (model: Model, ...changes: Change[]) => applyChanges(model, changes);
 const NO_PIZZA: Change = { op: "remove_ddd_element", id: "pizza" };
 
@@ -67,6 +69,8 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
             type: "ID",
             identifies: "Pizza",
             refersTo: "m1/pizza",
+            outsideThisExport: true,
+            refersToName: "Pizza",
         });
     });
 
@@ -77,7 +81,10 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
         const now = resolveReferences(model, room(renamed, model));
         expect(blueprintField(ORDER, now, "Add Pizza").refersTo).toBe("m1/menu/aggregate");
         expect(renamed.elements[0]!.label).toBe("Speisekarte");
-        expect(blueprintOf(MENU, renamed).models[0]!.ddd.modules[0]!.domain.aggregate!.id).toBe("m1/menu/aggregate");
+        expect(
+            blueprintOf({ chosen: [{ number: MENU, model: renamed }], outside: [] }).models[0]!.ddd.modules[0]!.domain
+                .aggregate!.id,
+        ).toBe("m1/menu/aggregate");
         expect(gapsAt(now)).toEqual([]);
     });
 
@@ -219,7 +226,10 @@ describe("an original whose field is an ID with a reference", () => {
     const now = room(menu, ordering, kitchen);
 
     test("leads to the same places from the Model that refers to it", () => {
-        const fields = blueprintOf(KITCHEN, resolveReferences(kitchen, now)).models[0]!.eventStorming.commands[0]!;
+        const fields = blueprintOf({
+            chosen: [{ number: KITCHEN, model: resolveReferences(kitchen, now) }],
+            outside: [],
+        }).models[0]!.eventStorming.commands[0]!;
         expect(fields.fields!.map((f) => f.refersTo)).toEqual(["m1/pizza", "m2/cart/aggregate"]);
     });
 
@@ -370,7 +380,10 @@ describe("Business Rules on what an ID refers to", () => {
         const now = resolveReferences(both, room(menu, both));
         const puml = generateInsidePuml(now, now.elements.find((e) => e.id === "cart")!, []);
         expect(puml).toContain("far ID: ID of Pizza <U+2197> Menu Care\n  --\n  § At most 20 pizzas.\n");
-        expect(blueprintOf(ORDER, now).models[0]!.ddd.modules[0]!.domain.aggregate).toMatchObject({
+        expect(
+            blueprintOf({ chosen: [{ number: ORDER, model: now }], outside: [] }).models[0]!.ddd.modules[0]!.domain
+                .aggregate,
+        ).toMatchObject({
             fields: [{ refersTo: "m2/topping" }, { refersTo: "m2/cart/aggregate" }, { refersTo: "m1/pizza" }],
             rules: [{ rule: "At most 20 pizzas.", marks: [{ mark: "gap", reason: "rejection not named" }] }],
         });

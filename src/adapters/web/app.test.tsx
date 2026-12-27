@@ -99,11 +99,13 @@ describe("every URL the server puts in a page", () => {
         const { app, post } = await withRoom();
         await post(`${MODEL_URL}/statements`, { text: "Pizza ordered" }, AS("Ann"));
         const pages = await Promise.all(
-            ["/app", WALL_URL, MODEL_URL, `${MODEL_URL}/main`, `/app/rooms/${ROOM}/dialog`].map(async (url) => {
-                const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
-                expect(res.status).toBe(200);
-                return res.text();
-            }),
+            ["/app", WALL_URL, MODEL_URL, `${MODEL_URL}/main`, `${MODEL_URL}/export`, `/app/rooms/${ROOM}/dialog`].map(
+                async (url) => {
+                    const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
+                    expect(res.status).toBe(200);
+                    return res.text();
+                },
+            ),
         );
         const urls = pages.flatMap((html) =>
             [
@@ -865,6 +867,42 @@ describe("exporting a Model as a Blueprint", () => {
     test("of an unknown Model is a 404", async () => {
         const { app } = await withRoom();
         expect((await app.request(`/app/rooms/${ROOM}/models/9/blueprint`)).status).toBe(404);
+    });
+
+    test("of several Models is one file, whatever the order in the query, and only of this Room", async () => {
+        const { app, post } = await withRoom();
+        await post(`${WALL_URL}/models`, {}, {});
+        const text = async (query: string) => (await app.request(`${MODEL_URL}/blueprint?${query}`)).text();
+        expect(JSON.parse(await text("model=2&model=1")).models.map((m: { id: string }) => m.id)).toEqual(["m1", "m2"]);
+        expect(await text("model=2&model=1")).toBe(await text("model=1&model=2"));
+        for (const other of ["3", "x", "-1", "", "ZbCdEfGhIjKlMnOpQr-_09%2F1", "..%2F1"]) {
+            expect((await app.request(`${MODEL_URL}/blueprint?model=1&model=${other}`)).status).toBe(404);
+        }
+    });
+
+    test("that is strict is refused with the reasons", async () => {
+        const { app, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        const res = await app.request(`${MODEL_URL}/blueprint?model=1&strict=on`);
+        expect(res.status).toBe(409);
+        expect(await res.text()).toContain("Model 1: Domain Event “Pizza Ordered”: origin undecided");
+    });
+
+    test("starts in the dialog with the open Model ticked and strict off, and shows what is ticked then", async () => {
+        const { app, post } = await withRoom();
+        await post(`${WALL_URL}/models`, {}, {});
+        const dialog = async (query = "") => (await app.request(`${MODEL_URL}/export${query}`)).text();
+        const opened = await dialog();
+        expect(opened).toMatch(/name="model" value="1" checked/);
+        expect(opened).not.toMatch(/name="model" value="2" checked/);
+        expect(opened).not.toMatch(/name="strict" checked/);
+        expect(opened).toContain(`href="${MODEL_URL}/blueprint?model=1"`);
+        expect(await dialog("?chosen=yes&model=2&model=1&strict=on")).toContain(
+            `href="${MODEL_URL}/blueprint?model=1&amp;model=2&amp;strict=on"`,
+        );
+        expect(await dialog("?chosen=yes")).toContain("Tick at least one Model.");
+        expect((await app.request(`/app/rooms/${ROOM}/models/9/export`)).status).toBe(404);
     });
 
     test("its schema is served without a Room, at the path every Blueprint names", async () => {

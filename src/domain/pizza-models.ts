@@ -1,13 +1,15 @@
-// The pizza example for tests: the Models "Menu" and "Order a Pizza" of one Room, as change lists that `applyChanges`
-// builds. They say what the second Blueprint of the prototype says (#70): the branch `prototype/pizza-blueprint`,
-// file `docs/prototypes/pizza-blueprint/web-v2/pizza.blueprint.json`. The Models have the numbers they have there, and
-// the Event Storming Elements the IDs.
+// The pizza example for tests: the Models "Menu", "Order a Pizza" and "Delivery" of one Room, as change lists that `applyChanges`
+// builds. The first two say what the second Blueprint of the prototype says (#70): the branch `prototype/pizza-blueprint`,
+// file `docs/prototypes/pizza-blueprint/web-v2/pizza.blueprint.json`. They have the numbers they have there, and the
+// Event Storming Elements the IDs. Delivery was only a name there; here it refers to the second one, in ways that the
+// first two don't have. It has no Component, and nothing in it is undecided.
 
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type RoomModel, resolveReferences } from "./references";
 
 export const MENU = 4;
 export const ORDER = 7;
+export const DELIVERY = 9;
 
 type AddField = Extract<Change, { op: "add_field" }>;
 type FieldPart = Omit<AddField, "op" | "id" | "of">;
@@ -213,12 +215,62 @@ export const ORDER_CHANGES: Change[] = [
     { op: "set_field_origin", of: "c2", field: "k2-lines", from: "r2" },
 ];
 
-/** The Room with both Models as they are stored. `menu` and `order` are the changes of a later Statement in each. */
+/**
+ * Delivery reacts to Order Placed, sends its Command to another System, and when an order got lost, places it again.
+ * It has a point in time and a Domain Event from outside.
+ */
+export const DELIVERY_CHANGES: Change[] = [
+    { op: "set_title", title: "Delivery" },
+    element("domain_event", "e1", "Order Placed"),
+    element("domain_event", "e2", "Order Lost"),
+    element("domain_event", "e3", "End of Day Reached"),
+    element("policy", "p1", "Book a Courier for Every Order"),
+    element("policy", "p2", "Order Again What Got Lost"),
+    element("policy", "p3", "Pay the Couriers Every Evening"),
+    element("command", "c1", "Book Courier"),
+    element("command", "c2", "Place Order"),
+    element("command", "c3", "Pay Couriers"),
+    element("system", "s1", "Courier Service"),
+    { op: "set_reference", id: "e1", model: ORDER, original: "e2" },
+    { op: "set_reference", id: "c2", model: ORDER, original: "c2" },
+    link("e1", "p1"),
+    link("p1", "c1"),
+    link("c1", "s1"),
+    link("e2", "p2"),
+    link("p2", "c2"),
+    link("e3", "p3"),
+    link("p3", "c3"),
+    link("c3", "s1"),
+    ...fields(
+        "c1",
+        { name: "order ID", type: "id", identifies: "Order", refersTo: "k2", refersToModel: ORDER },
+        DELIVERY_ADDRESS,
+    ),
+    ...fields("e2", { ...CART_ID, refersToModel: ORDER, refersTo: "k1" }, DELIVERY_ADDRESS),
+    { op: "set_carries_no_data", id: "e3", carriesNoData: true },
+    { op: "set_carries_no_data", id: "c3", carriesNoData: true },
+    { op: "set_event_origin", domainEvent: "e2", origin: "outside" },
+    { op: "set_event_origin", domainEvent: "e3", origin: "point_in_time", when: "Every day at 10 p.m." },
+    step("book", "Book one courier for the whole order.", "p1", "e1"),
+];
+
+/** The Room with the first two Models as they are stored. `menu` and `order` are the changes of a later Statement in each. */
 export function pizzaRoom({ menu = [], order = [] }: { menu?: Change[]; order?: Change[] } = {}): RoomModel[] {
     const menuModel = { number: MENU, model: applyChanges(applyChanges(emptyModel(), MENU_CHANGES), menu) };
     const room = { number: ORDER, models: [menuModel] };
     const ordering = applyChanges(applyChanges(emptyModel(), ORDER_CHANGES, { room }), order, { room });
     return [menuModel, { number: ORDER, model: ordering }];
+}
+
+/** The Room with all three Models. `delivery` are the changes of a later Statement there. */
+export function pizzaRoomWithDelivery({
+    delivery = [],
+    ...others
+}: Parameters<typeof pizzaRoom>[0] & { delivery?: Change[] } = {}): RoomModel[] {
+    const models = pizzaRoom(others);
+    const room = { number: DELIVERY, models };
+    const model = applyChanges(applyChanges(emptyModel(), DELIVERY_CHANGES, { room }), delivery, { room });
+    return [...models, { number: DELIVERY, model }];
 }
 
 /** The Model of the Room with this number, with its references resolved. */

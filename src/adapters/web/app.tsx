@@ -15,6 +15,7 @@ import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, hasDiagram, type View } from "../../domain/views";
 import { diagramOf, type Open, openOf } from "./diagram-link";
+import { ExportDialogBody, notDecidedText } from "./export-dialog";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
 import {
     type Answered,
@@ -98,6 +99,14 @@ const textOf = (value: FormDataEntryValue | null): string => (typeof value === "
 function number(param: string | undefined): number | null {
     return param && /^[1-9][0-9]{0,8}$/.test(param) ? Number(param) : null;
 }
+
+/** The numbers of the Models chosen for an export, or `otherwise` if the query names none. A broken one is 0, which no Model has. */
+function chosenModels(c: Context, otherwise: number[]): number[] {
+    const named = c.req.queries("model");
+    return named ? named.map((n) => number(n) ?? 0) : otherwise;
+}
+
+const isStrict = (c: Context): boolean => c.req.query("strict") !== undefined;
 
 /** Answers into the status line, in place of the Statements the request asked for. */
 const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
@@ -368,10 +377,22 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })
-        // The Model as a Blueprint, for the Export dialog. `?inline` serves the same text for Copy.
+        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the open Model.
+        .get("/export", async (c) => {
+            const models = chosenModels(c, c.req.query("chosen") === undefined ? [c.var.ref.model] : []);
+            const options = await blueprints.options(c.var.ref, { models, strict: isStrict(c) });
+            if (options.isErr()) return notFoundFor(c, options.error);
+            return c.html(<ExportDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
+        })
+        // The chosen Models as one Blueprint; without a choice, the open one. `?inline` serves the same text for Copy.
         .get("/blueprint", async (c) => {
-            const file = await blueprints.exportModel(c.var.ref);
-            if (file.isErr()) return notFoundFor(c, file.error);
+            const models = chosenModels(c, [c.var.ref.model]);
+            const file = await blueprints.exportModels(c.var.ref, { models, strict: isStrict(c) });
+            if (file.isErr()) {
+                return file.error.kind === "notDecided"
+                    ? c.text(notDecidedText(file.error.undecided), 409)
+                    : notFoundFor(c, file.error);
+            }
             const { name, text } = file.value;
             return c.body(text, 200, {
                 "Content-Type": "application/json; charset=utf-8",

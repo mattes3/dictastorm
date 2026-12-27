@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
-import { blueprintOf } from "./blueprint";
+import { type Blueprint, blueprintOf } from "./blueprint";
+import { choose } from "./chosen-models";
 import { GAP_REASONS, gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
@@ -33,8 +34,9 @@ const step = (of: string, on: string | undefined, text: string): Change => ({
 const read = (of: string, readModel: string, on?: string): Change => ({ op: "add_read", of, on, readModel });
 
 /** The Read Models of the Blueprint, those in a module and then those in none. */
-function readModels(model: Model, number = 1) {
-    const { modules, readModels = [] } = blueprintOf(number, model).models[0]!.ddd;
+const readModels = (model: Model, number = 1) =>
+    readModelsIn(blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!);
+function readModelsIn({ ddd: { modules, readModels = [] } }: Blueprint["models"][number]) {
     return [...modules.flatMap((m) => m.application.readModels), ...readModels];
 }
 const gaps = (model: Model) => gapsOf(model).map((g) => [g.element, g.field, g.reason].filter(Boolean).join(": "));
@@ -74,7 +76,7 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
             },
         ]);
         // The Menu here has its original in the other Model, so it isn't among them.
-        expect(readModels(resolvedIn(room, ORDER), ORDER)).toEqual([
+        expect(readModelsIn(blueprintOf(choose([MENU, ORDER], room)).models[1]!)).toEqual([
             {
                 from: "m7/r2",
                 lookup: { inputs: [id("shopping cart ID", "Shopping Cart", "m7/k1/aggregate")] },
@@ -247,7 +249,8 @@ describe("where a Domain Event comes from", () => {
         when,
     });
     const sent = (...changes: Change[]) =>
-        blueprintOf(1, tracking(...changes)).models[0]!.eventStorming.domainEvents[0]!;
+        blueprintOf({ chosen: [{ number: 1, model: tracking(...changes) }], outside: [] }).models[0]!.eventStorming
+            .domainEvents[0]!;
 
     test("is from outside, or a point in time with a sentence that says when", () => {
         expect(sent().origin).toEqual({ kind: "outside" });
@@ -288,7 +291,7 @@ test("Policies and Commands read what Modelers say", () => {
         read("p", "prices", "sent"),
         read("tell", "tracking"),
     );
-    const { modules } = blueprintOf(1, model).models[0]!.ddd;
+    const { modules } = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models[0]!.ddd;
     const reads = modules.map((m) => m.application.applicationServices[0]!.operations[0]!).map((o) => ({ ...o }));
     expect(reads.map((o) => "reads" in o && o.reads)).toEqual([["m1/prices"], ["m1/tracking"]]);
 });
@@ -348,7 +351,7 @@ describe("the details of a Read Model or Domain Event", () => {
     test("fit the schema of the Blueprint", () => {
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
         for (const model of [DETAILS, tracking({ op: "set_only_one", id: "tracking", onlyOne: false })]) {
-            validate(JSON.parse(JSON.stringify(blueprintOf(1, model))));
+            validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 1, model }], outside: [] }))));
             expect(validate.errors).toBeNull();
         }
     });

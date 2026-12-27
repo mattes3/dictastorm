@@ -117,7 +117,7 @@ export function fakeDatabase() {
                 [...d.models.values()]
                     .filter((m) => m.room === room)
                     .sort((a, b) => a.model - b.model)
-                    .map((m) => ({ number: m.model, model: m.state.model })),
+                    .map((m) => ({ number: m.model, model: m.state.model, takenOff: m.takenOffAt !== null })),
             ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));

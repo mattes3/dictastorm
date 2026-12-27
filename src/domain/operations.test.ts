@@ -126,7 +126,9 @@ const refusal = (model: Model, ...changes: Change[]) => {
     throw new Error("the changes were not refused");
 };
 const blueprintModule = (model: Model, from: string) =>
-    blueprintOf(7, model).models[0]!.ddd.modules.find((m) => m.from === `m7/${from}`)!;
+    blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd.modules.find(
+        (m) => m.from === `m7/${from}`,
+    )!;
 
 describe("the operations of an aggregate", () => {
     test("take the place of the computed one only for the Commands that use them", () => {
@@ -655,7 +657,7 @@ describe("the Blueprint", () => {
             node?.type === "object" ? { ...node, additionalProperties: false } : node,
         );
         const validate = new Ajv2020({ allErrors: true }).compile(schema);
-        validate(JSON.parse(JSON.stringify(blueprintOf(7, FULL))));
+        validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 7, model: FULL }], outside: [] }))));
         expect(validate.errors).toBeNull();
     });
 });

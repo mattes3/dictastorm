@@ -14,6 +14,11 @@ export interface ModelRef {
     model: number;
 }
 
+/** A Model of a Room, and whether it is taken off its Wall. */
+export interface ModelInRoom extends RoomModel {
+    takenOff: boolean;
+}
+
 /** Where a Wall is: its Room and its number in that Room. */
 export interface WallRef {
     room: string;
@@ -59,8 +64,8 @@ export interface ModelRepository {
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** The Models taken off the Wall, newest first. */
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
-    /** Every Model of the Room, on a Wall or taken off, in the order of their numbers: what a Model can refer to. */
-    inRoom(room: string): AsyncResult<RoomModel[], never>;
+    /** Every Model of the Room, on a Wall or taken off, in the order of their numbers: what a Model can refer to, or be exported with. */
+    inRoom(room: string): AsyncResult<ModelInRoom[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */

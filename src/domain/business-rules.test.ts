@@ -53,7 +53,9 @@ const refusal = (model: Model, ...changes: Change[]) => {
     throw new Error("the changes were not refused");
 };
 const moduleIn = (model: Model, from: string) =>
-    blueprintOf(7, model).models[0]!.ddd.modules.find((m) => m.from === `m7/${from}`)!;
+    blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd.modules.find(
+        (m) => m.from === `m7/${from}`,
+    )!;
 
 describe("the steps of an operation", () => {
     test("go to the end, or before another step", () => {
@@ -355,7 +357,7 @@ describe("the Blueprint", () => {
             node?.type === "object" ? { ...node, additionalProperties: false } : node,
         );
         const validate = new Ajv2020({ allErrors: true }).compile(schema);
-        validate(JSON.parse(JSON.stringify(blueprintOf(7, DESCRIBED))));
+        validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 7, model: DESCRIBED }], outside: [] }))));
         expect(validate.errors).toBeNull();
     });
 });
