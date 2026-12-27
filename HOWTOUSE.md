@@ -220,13 +220,15 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 
 ### Exporting several Models
 
-One export is one application. If you want two applications, export twice.
+A Blueprint is for a coding agent that builds the application. It says what happens, which modules and objects do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
+
+To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
 - What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed or its fields are undecided.
 - The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't ticked counts as another System.
-- Tick the **archetype**, the sort of application: web application, CLI or both. The web application is ticked when the dialog opens. At least one must be. A CLI reads Commands from stdin and answers on stdout. A point in time, or a Domain Event from outside, is a call of its own there. With both, the same application can be called in both ways, and only this part is in the Blueprint twice.
+- Tick the **archetype**, the sort of application: web application, CLI or both. The web application is ticked when the dialog opens. At least one must be. A CLI reads Commands from stdin, and also what a Read Model is found by, and answers on stdout. A point in time, or a Domain Event from outside, is a call of its own there. With both, the same application can be called in both ways, and only this part is in the Blueprint twice.
 - Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't ticked refers to it. An Actor or a System with the same name in two ticked Models counts as one.
 - Where a developer has to choose the technology, such as the database, the Blueprint says "mapping rule needed". This isn't a Gap and doesn't stop a strict Blueprint.
 - The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones.
