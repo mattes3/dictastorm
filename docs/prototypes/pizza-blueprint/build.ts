@@ -12,7 +12,7 @@ const id = (name: string, identifies: string, refersTo?: string) => ({
     ...(refersTo && { refersTo }),
 });
 
-const about = [
+export const about = [
     "This Blueprint describes one application. It has three Layers. The Event Storming Layer says what happens, the DDD Layer says which modules and objects do it, and the Platform Layer says how calls enter and leave the modules.",
     "Each fact stands in one place. Other places refer to it by ID. 'from' names the Element on an upper Layer that something was computed from. 'original' means: this is the same Element as the one with that ID in another Model, which has the name and the fields.",
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder. 'mapping rule needed': the technology is open on purpose. Follow the developer's mapping rules.",
@@ -23,7 +23,7 @@ const about = [
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
 ].join("\n");
 
-const menuModel = {
+export const menuModel = {
     id: "m4",
     title: "Menu",
     eventStorming: {
@@ -159,7 +159,7 @@ const menuModel = {
     },
 };
 
-const orderModel = {
+export const orderModel = {
     id: "m7",
     title: "Order a Pizza",
     eventStorming: {
@@ -490,7 +490,7 @@ const orderModel = {
 };
 
 // The one list of crossings, with one column per archetype (#65).
-const platform = (archetype: "web application" | "CLI") => {
+export const platform = (archetype: "web application" | "CLI") => {
     const web = archetype === "web application";
     const command = web ? "HTTP adapter" : "stdin adapter";
     const answer = web ? "HTTP answer" : "stdout";

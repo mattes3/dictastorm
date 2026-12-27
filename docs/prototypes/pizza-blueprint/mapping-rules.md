@@ -25,7 +25,7 @@ How to turn the Blueprint into code. The Blueprint says what to build. These rul
 ## What is unknown
 
 - "steps not described" becomes a function with the full signature whose body throws `new NotDescribed("<operation>")`. If the rest of the Blueprint leaves only one sensible body, write that instead and put `// NOT DESCRIBED:` above it.
-- For a gap or a Hot Spot, don't choose an answer. Put the question into `QUESTIONS.md` with its ID, and mark the place in the code with `// GAP:` and that ID.
+- For a gap or a Hot Spot, don't choose an answer. Put the question into `QUESTIONS.md` with the ID of the Element it stands at, and mark the place in the code with `// GAP:` and that ID.
 
 ## Done
 
