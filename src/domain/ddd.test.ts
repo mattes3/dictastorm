@@ -419,7 +419,10 @@ describe("an original in another Model whose field holds a Value Object", () => 
     test("shows the fields inside it, and a Blueprint without that Model has them as a group", () => {
         const resolved = resolveReferences(referring, room);
         expect(countFields(shownFields(resolved, element(resolved, "r"))!)).toEqual({ all: 2, undecided: 0 });
-        expect(blueprintOf(2, resolved).models[0]!.eventStorming.readModels[0]!.fields).toEqual([
+        expect(
+            blueprintOf({ chosen: [{ number: 2, model: resolved }], outside: [] }).models[0]!.eventStorming
+                .readModels[0]!.fields,
+        ).toEqual([
             {
                 name: "lines",
                 list: true,
@@ -552,7 +555,7 @@ describe("the Blueprint", () => {
     ]);
 
     test("has Entities, Value Objects and the aggregate's fields, and refers to what a field holds by ID", () => {
-        const [m] = blueprintOf(7, model).models;
+        const [m] = blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models;
         const cart = m!.ddd.modules.find((x) => x.from === "m7/cart")!;
         expect(cart.domain.aggregate).toMatchObject({
             id: "m7/cart/aggregate",
@@ -587,7 +590,7 @@ describe("the Blueprint", () => {
             node?.type === "object" ? { ...node, additionalProperties: false } : node,
         );
         const validate = new Ajv2020({ allErrors: true }).compile(schema);
-        validate(JSON.parse(JSON.stringify(blueprintOf(7, model))));
+        validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 7, model }], outside: [] }))));
         expect(validate.errors).toBeNull();
     });
 });

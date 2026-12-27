@@ -54,6 +54,10 @@ _Avoid_: Rendering, image, cached SVG
 One or more Models of a Room, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
 _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 
+**Strict**:
+Said of a Blueprint that is only made when it has no Gap and no Hot Spot. A Blueprint that is not strict marks them.
+_Avoid_: Complete, valid, final
+
 **Gap**:
 A place in a Model where the structure is still undecided, such as a field without a type. It is computed, never dictated. A Hot Spot, in contrast, is a question that Modelers put there.
 _Avoid_: Error, hole, todo, missing part

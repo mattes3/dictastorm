@@ -1,20 +1,22 @@
-// The Blueprint (ADR 0017): a Model as one JSON file from which a coding agent builds an
+// The Blueprint (ADR 0017): one or more Models as one JSON file from which a coding agent builds one
 // application. It is a format of its own, described by `schemas/blueprint/1.json`. A property added
-// here is added and explained there too. Every list follows the order of the Model's Elements, so the
-// same Model gives a byte-identical file.
+// here is added and explained there too. The Models are in the order of their numbers, and every
+// other list follows the order of the Model's Elements, so the same Models give a byte-identical file.
 
 import type { BusinessRule, Dictated } from "./business-rules";
+import type { ChosenModels } from "./chosen-models";
 import { aggregateId, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
-import { type Field, TYPE_NAMES } from "./fields";
+import { type Field, type IdReference, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
-import { type GapReason, gapsInFields, gapsOf, lookupId } from "./gaps";
-import type { Element, ElementKind, Model, Role } from "./model";
+import { type GapReason, lookupId } from "./gaps";
+import type { Element, ElementKind, Role } from "./model";
 import {
     type AggregateOperation,
     type DictatedElement,
     dictatedElementsOf,
     type Factory,
+    isDesignLevel,
     type Module,
     modulesOf,
     type OwnAggregateOperation,
@@ -23,6 +25,8 @@ import {
 } from "./modules";
 import type { Creation, KnownOrigin } from "./origins";
 import { projectionsOf, readModelsWithoutModule } from "./read-models";
+import { modelName, modelsReferringTo, type RoomModel } from "./references";
+import { undecidedIn } from "./undecided";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
 const SCHEMA_VERSION = 1;
@@ -38,7 +42,7 @@ const ABOUT = [
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
-    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name and fields here are those of the original. How it is produced or handled is described there only. At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over.",
+    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. If that Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, and the fields of the original stand here. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it. At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
@@ -64,6 +68,16 @@ interface Named {
     role?: NonNullable<Role>;
     /** The ID of the original in another Model, for an Element that refers to one. */
     refersTo?: string;
+    /** The original's Model isn't in the Blueprint. */
+    outsideThisExport?: true;
+    /** The name of the original's Model, if that isn't in the Blueprint. */
+    model?: string;
+}
+
+/** Another Model of the Room that refers to something in the Blueprint and isn't in it. */
+interface Referrer {
+    model: string;
+    outsideThisExport: true;
 }
 
 export interface BlueprintField {
@@ -75,6 +89,10 @@ export interface BlueprintField {
     identifies?: string;
     /** The ID of the aggregate or Entity that an ID refers to; it may be in another Model. */
     refersTo?: string;
+    /** What it refers to is in a Model that isn't in the Blueprint. */
+    outsideThisExport?: true;
+    /** The name of that aggregate or Entity, if its Model isn't in the Blueprint. */
+    refersToName?: string;
     list?: true;
     optional?: true;
     /** The ID of the Entity or Value Object it holds. */
@@ -91,13 +109,22 @@ interface Handler extends Named {
 
 export interface EventStormingSection {
     actors: (Named & { issues: string[]; sees: string[] })[];
-    commands: (Named & { issuedBy: string[]; handledBy?: string; fields?: BlueprintField[]; marks?: Mark[] })[];
+    commands: (Named & {
+        issuedBy: string[];
+        handledBy?: string;
+        /** Left out while there are none. */
+        referredToBy?: Referrer[];
+        fields?: BlueprintField[];
+        marks?: Mark[];
+    })[];
     domainEvents: (Named & {
         resultsFrom?: string;
         /** Only for one that no Command produces; left out, with a mark, while nobody has said it. */
         origin?: { kind: (typeof EVENT_ORIGIN)[EventOrigin["origin"]]; when?: string };
         updates: string[];
         triggers: string[];
+        /** Left out while there are none. */
+        referredToBy?: Referrer[];
         fields?: BlueprintField[];
         marks?: Mark[];
     })[];
@@ -293,14 +320,38 @@ export interface Blueprint {
     models: { id: string; title: string | null; eventStorming: EventStormingSection; ddd: DddSection }[];
 }
 
-/** The Blueprint of the Model with this number in its Room. */
-export function blueprintOf(number: number, model: Model): Blueprint {
-    const id = `m${number}`;
+/** What a Model in the Blueprint has to know about the other Models. */
+interface Application {
+    /** Whether the Model with this number is in the Blueprint. */
+    has: (model: number) => boolean;
+    /** One of its Models has a Component. */
+    designLevel: boolean;
+    /** The Models outside that refer to this Element. */
+    referrersOf: (model: number, element: Element) => Referrer[];
+}
+
+/** The Blueprint of the chosen Models, as `choose` gives them. `outside` are the Room's other Models. */
+export function blueprintOf({ chosen, outside }: ChosenModels): Blueprint {
+    const application: Application = {
+        has: (model) => chosen.some((m) => m.number === model),
+        designLevel: chosen.some((m) => isDesignLevel(m.model)),
+        referrersOf: (model, { id }) => {
+            const referring = modelsReferringTo({ model, element: id }, [...chosen, ...outside]);
+            return outside
+                .filter((m) => referring.includes(m.number))
+                .map((m) => ({ model: modelName(m.number, m.model.title), outsideThisExport: true }));
+        },
+    };
     return {
         $schema: SCHEMA_ADDRESS,
         schemaVersion: SCHEMA_VERSION,
         about: ABOUT,
-        models: [{ id, title: model.title, eventStorming: eventStorming(id, model), ddd: ddd(id, model) }],
+        models: chosen.map((m) => ({
+            id: `m${m.number}`,
+            title: m.model.title,
+            eventStorming: eventStorming(m, application),
+            ddd: ddd(m, application),
+        })),
     };
 }
 
@@ -317,10 +368,9 @@ const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
 type Owner = Pick<Element, "id" | "fields" | "original"> & { rules?: BusinessRule[] };
 
 /** How the fields and the marks of the Model are written, on every Layer. */
-function dataIn(modelId: string, model: Model) {
-    // The original's own Gaps are marked too, because its Model isn't in the Blueprint.
-    const originals = model.elements.filter((e) => e.original && !e.original.removed);
-    const gaps = [...gapsOf(model), ...originals.flatMap((e) => gapsInFields(e.id, e.fields))];
+function dataIn({ number, model }: RoomModel, application: Application) {
+    const modelId = `m${number}`;
+    const { gaps } = undecidedIn(model, application.has);
 
     /** The marks of an owner, or of one of its fields or rules. */
     const marks = (owner: Owner, { field, rule }: { field?: Field; rule?: BusinessRule } = {}): { marks?: Mark[] } => {
@@ -330,6 +380,15 @@ function dataIn(modelId: string, model: Model) {
         return found.length > 0 ? { marks: found } : {};
     };
 
+    /** The aggregate or Entity that an ID refers to. */
+    const identified = ({ model: its = number, element, target }: IdReference) => ({
+        refersTo: idIn(`m${its}`)(element),
+        ...(!application.has(its) && {
+            outsideThisExport: true as const,
+            ...(target && { refersToName: target.name }),
+        }),
+    });
+
     /** A field, with the fields inside it if it is a group. What an original's field holds is in no module here, so it is written as a group. */
     const fieldIn =
         (owner: Owner) =>
@@ -338,9 +397,7 @@ function dataIn(modelId: string, model: Model) {
             ...(f.type && f.type !== "group" && { type: TYPE_NAMES[f.type] }),
             ...(f.allowedValues && { values: f.allowedValues }),
             ...(f.identifies && { identifies: f.identifies }),
-            ...(f.refersTo && {
-                refersTo: idIn(f.refersTo.model ? `m${f.refersTo.model}` : modelId)(f.refersTo.element),
-            }),
+            ...(f.refersTo && identified(f.refersTo)),
             ...(f.held && !owner.original && { holds: idIn(modelId)(f.held.id) }),
             ...(f.list && { list: true as const }),
             ...(f.optional && { optional: true as const }),
@@ -358,9 +415,14 @@ function dataIn(modelId: string, model: Model) {
         };
     };
 
-    /** The data of an owner: an empty list for none, and no list, with a mark, while nobody has described it. */
+    /**
+     * The data of an owner: an empty list for none, and no list, with a mark, while nobody has described it. If its
+     * original is in the Blueprint, the data stands only there.
+     */
     const data = (owner: Owner): { fields?: BlueprintField[]; rules?: BlueprintRule[]; marks?: Mark[] } => {
-        const fields = owner.original ? owner.fields : owner.fields && withHeld(model, owner.fields);
+        const { original } = owner;
+        const isThere = original && !original.removed && application.has(original.model);
+        const fields = original ? !isThere && owner.fields : owner.fields && withHeld(model, owner.fields);
         return {
             ...(fields && { fields: fields.map(fieldIn(owner)) }),
             ...(owner.rules && { rules: owner.rules.map((r) => ({ ...ruleIn(r), ...marks(owner, { rule: r }) })) }),
@@ -379,10 +441,10 @@ const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRul
 const eventOrigin = (said: EventOrigin | undefined) =>
     said && { origin: { kind: EVENT_ORIGIN[said.origin], ...(said.when && { when: said.when }) } };
 
-function eventStorming(modelId: string, model: Model): EventStormingSection {
+function eventStorming({ number, model }: RoomModel, application: Application): EventStormingSection {
     const { elements, links } = model;
-    const idOf = idIn(modelId);
-    const { data } = dataIn(modelId, model);
+    const idOf = idIn(`m${number}`);
+    const { data } = dataIn({ number, model }, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
     const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
@@ -395,8 +457,19 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
         id: idOf(e.id),
         name: e.label,
         ...(e.role && { role: e.role }),
-        ...(e.original && { refersTo: idIn(`m${e.original.model}`)(e.original.element) }),
+        ...(e.original && {
+            refersTo: idIn(`m${e.original.model}`)(e.original.element),
+            ...(!application.has(e.original.model) && {
+                outsideThisExport: true as const,
+                model: modelName(e.original.model, e.original.title),
+            }),
+        }),
     });
+    // Only an original says who refers to it, because every reference leads there.
+    const referredTo = (e: Element) => {
+        const referredToBy = e.reference ? [] : application.referrersOf(number, e);
+        return referredToBy.length > 0 && { referredToBy };
+    };
 
     const handled = (handler: Element) => {
         const commands = new Set(ofKind("command").flatMap((c) => (c.handledBy === handler.id ? [c.id] : [])));
@@ -428,6 +501,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             issuedBy: from(e, "actor", "policy"),
             // applyChanges sends every Command to one System or Component, unless its original is in another Model.
             ...(e.handledBy && { handledBy: idOf(e.handledBy) }),
+            ...referredTo(e),
             ...data(e),
         })),
         domainEvents: ofKind("domain_event").map((e) => ({
@@ -436,6 +510,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             ...eventOrigin(eventOriginOf(model, e.id)),
             updates: to(e, "read_model"),
             triggers: to(e, "policy"),
+            ...referredTo(e),
             ...data(e),
         })),
         policies: ofKind("policy").map((e) => ({
@@ -463,9 +538,9 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
     };
 }
 
-function ddd(modelId: string, model: Model): DddSection {
-    const idOf = idIn(modelId);
-    const { data, called, fieldIn } = dataIn(modelId, model);
+function ddd({ number, model }: RoomModel, application: Application): DddSection {
+    const idOf = idIn(`m${number}`);
+    const { data, called, fieldIn } = dataIn({ number, model }, application);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({
@@ -502,9 +577,13 @@ function ddd(modelId: string, model: Model): DddSection {
         return { id, name, creates: idOf(creates), ...described };
     };
 
-    /** A source: an original in another Model by its own ID, so that every module that reads it names the same one. */
+    /**
+     * A source. If its original is in another Model of the Blueprint, it has the ID there, so that every module that
+     * reads it names the same one. An original outside stands only at the Element that refers to it.
+     */
     const sourceId = ({ id, kind, original }: Element) => {
-        if (original && !original.removed) return idIn(`m${original.model}`)(original.element);
+        if (original && !original.removed && application.has(original.model))
+            return idIn(`m${original.model}`)(original.element);
         return idOf(kind === "component" ? aggregateId(id) : id);
     };
     const originUnknown: { marks: Mark[] } = { marks: [{ mark: "gap", reason: "origin unknown" }] };
@@ -617,7 +696,7 @@ function ddd(modelId: string, model: Model): DddSection {
 
     const withoutModule = readModelsWithoutModule(model);
     return {
-        modules: modulesOf(model).map((m) => ({
+        modules: modulesOf(model, application.designLevel).map((m) => ({
             ...computed(m),
             application: {
                 applicationServices: m.application.services.map(({ id, from, name, operations, ownOperations }) => ({

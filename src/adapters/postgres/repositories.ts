@@ -5,11 +5,11 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import { KINDS_WITH_INSIDE } from "../../domain/inside";
 import type { Model } from "../../domain/model";
-import type { RoomModel } from "../../domain/references";
 import type {
     ApiKeyRepository,
     Drawing,
     DrawingRepository,
+    ModelInRoom,
     ModelRef,
     ModelRepository,
     ModelTakenOff,
@@ -165,9 +165,12 @@ export function modelRepository(sql: SQL): ModelRepository {
         },
 
         inRoom(room) {
-            const rows: Promise<RoomModel[]> = sql`
-                SELECT number, model FROM models WHERE room = ${room} ORDER BY number`;
-            return new AsyncResult(rows.then((found) => Ok(found.map(({ number, model }) => ({ number, model })))));
+            const rows: Promise<ModelInRoom[]> = sql`
+                SELECT number, model, taken_off_at IS NOT NULL AS "takenOff" FROM models
+                WHERE room = ${room} ORDER BY number`;
+            return new AsyncResult(
+                rows.then((found) => Ok(found.map(({ number, model, takenOff }) => ({ number, model, takenOff })))),
+            );
         },
 
         findHanging(ref) {

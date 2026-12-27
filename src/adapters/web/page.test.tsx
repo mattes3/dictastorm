@@ -484,9 +484,13 @@ describe("the button bar", () => {
     test("opens the Export dialog with Export…, next to Download", () => {
         const html = pageHtml(oneEvent, "time", SVG);
         expect(html).toMatch(/Download\s*<kbd>[\s\S]*?<\/a>\s*<button [^>]*data-open-export[^>]*>\s*Export…/);
-        const dialog = html.match(/<dialog id="export-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? "";
-        expect(dialog).toMatch(new RegExp(`<a href="${BASE}/blueprint" download[^>]*>\\s*Download`));
-        expect(button(dialog, "Copy")).toContain(`data-copy-blueprint="${BASE}/blueprint?inline"`);
+        // Its body comes fresh each time, with the open Model ticked.
+        expect(html).toMatch(
+            new RegExp(`<button [^>]*data-open-export="[^"]*" hx-get="${BASE}/export" hx-target="#export-dialog-body"`),
+        );
+        expect(html).toMatch(
+            /<dialog id="export-dialog"[\s\S]*?<div id="export-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
+        );
     });
 
     test("fits the diagram to the diagram area, returns it to 100%, and shows the zoom level", () => {

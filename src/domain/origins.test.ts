@@ -33,7 +33,7 @@ const origin = (command: string, of: string, from: string | null, fromField?: st
 
 /** What the Blueprint says about the operations in one module. */
 function operations(model: Model, component: string, number = 1) {
-    const { modules } = blueprintOf(number, model).models[0]!.ddd;
+    const { modules } = blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!.ddd;
     const { application, domain } = modules.find((m) => m.from === `m${number}/${component}`)!;
     return {
         ofService: application.applicationServices.flatMap((s) => s.operations) as object[] as Record<
@@ -132,9 +132,9 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
 
     test("keeps to the schema", () => {
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
-        validate(blueprintOf(MENU, menu));
+        validate(blueprintOf({ chosen: [{ number: MENU, model: menu }], outside: [] }));
         expect(validate.errors).toBeNull();
-        validate(blueprintOf(ORDER, order));
+        validate(blueprintOf({ chosen: [{ number: ORDER, model: order }], outside: [] }));
         expect(validate.errors).toBeNull();
     });
 
@@ -178,8 +178,9 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
         })[1]!;
         const model = resolveReferences(stored.model, [menuModel!, stored]);
         const placed = operations(model, "k2", ORDER);
-        expect(placed.ofService[0]!.reads).toEqual(["m4/r1", "m7/r2"]);
-        expect(placed.aggregate!.operations[0]!.inputs).toContainEqual({ field: "price", from: "m4/r1" });
+        // Without the other Model in the Blueprint, the ID is that of the Element here.
+        expect(placed.ofService[0]!.reads).toEqual(["m7/r1", "m7/r2"]);
+        expect(placed.aggregate!.operations[0]!.inputs).toContainEqual({ field: "price", from: "m7/r1" });
         const changed = (change: Change) => {
             const other = { number: MENU, model: applyChanges(menuModel!.model, [change]) };
             return unknownOrigins(resolveReferences(stored.model, [other, stored]));
@@ -306,7 +307,8 @@ describe("where a field comes from", () => {
             id("e", "account ID", "Account"),
         );
         expect(unknownOrigins(model)).toEqual(["e e-reason"]);
-        const event = blueprintOf(1, model).models[0]!.eventStorming.domainEvents[0]!;
+        const event = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models[0]!.eventStorming
+            .domainEvents[0]!;
         expect(event.fields![2]).toEqual({
             name: "reason",
             type: "text",
@@ -427,7 +429,7 @@ describe("where a field comes from", () => {
             ],
         });
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
-        validate(blueprintOf(1, model));
+        validate(blueprintOf({ chosen: [{ number: 1, model }], outside: [] }));
         expect(validate.errors).toBeNull();
     });
 

@@ -153,12 +153,16 @@ export interface Module extends Computed {
 /** A dictated Entity or Value Object with its operations, and its Invariants, which are left out while there are none. */
 export type DictatedElement = DddElement & { rules?: BusinessRule[]; ownOperations: OwnOperation[] };
 
+/** Whether the Model has a Component. Until then, it says nothing about how the application is built. */
+export const isDesignLevel = (model: Model): boolean => model.elements.some((e) => e.kind === "component");
+
 /**
- * The modules of the Model: one per Component and one per Policy, in the order of its Elements. A
- * Model without Components has none, not even for its Policies: it isn't design-level yet.
+ * The modules of the Model: one per Component and one per Policy, in the order of its Elements. There are none, not
+ * even for its Policies, while the application isn't design-level. If the application consists of several Models, a
+ * Component in one of them is enough, so the caller says it.
  */
-export function modulesOf(model: Model): Module[] {
-    if (!model.elements.some((e) => e.kind === "component")) return [];
+export function modulesOf(model: Model, designLevel = isDesignLevel(model)): Module[] {
+    if (!designLevel) return [];
     return model.elements.flatMap((e) => moduleOf(model, e) ?? []);
 }
 

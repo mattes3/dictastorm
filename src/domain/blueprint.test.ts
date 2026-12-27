@@ -6,6 +6,8 @@ import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/1.json";
 
+/** The Blueprint of one Model that knows no other. */
+const alone = (number: number, model: Model) => blueprintOf({ chosen: [{ number, model }], outside: [] });
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
 /** Every kind of Element and of Link, with a Trigger, Outcomes, a Hot Spot on a Command and one on its own. */
@@ -62,7 +64,7 @@ const PROCESS_LEVEL = build(
 
 describe("the Blueprint of a Model", () => {
     test("names its schema and version, and explains itself", () => {
-        const blueprint = blueprintOf(7, ORDERING);
+        const blueprint = alone(7, ORDERING);
         expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/1.json");
         expect(blueprint.schemaVersion).toBe(1);
         expect(blueprint.about).toContain("Ask, don't invent.");
@@ -70,7 +72,7 @@ describe("the Blueprint of a Model", () => {
     });
 
     test("has every Element by kind, with its Links written at both ends and the Model's number in every ID", () => {
-        expect(blueprintOf(7, ORDERING).models).toEqual([
+        expect(alone(7, ORDERING).models).toEqual([
             {
                 id: "m7",
                 title: "Order",
@@ -287,7 +289,7 @@ describe("the Blueprint of a Model", () => {
     });
 
     test("of a process-level Model marks its Commands as Gaps, and names the System under Design", () => {
-        const [model] = blueprintOf(3, PROCESS_LEVEL).models;
+        const [model] = alone(3, PROCESS_LEVEL).models;
         expect(model!.title).toBeNull();
         expect(model!.eventStorming.commands).toEqual([
             {
@@ -310,7 +312,7 @@ describe("the Blueprint of a Model", () => {
 
 describe("the fields in a Blueprint", () => {
     const commandOf = (...changes: Change[]) =>
-        blueprintOf(
+        alone(
             1,
             build(
                 { op: "add_element", id: "k", kind: "component", label: "Cart" },
@@ -345,18 +347,26 @@ function referring(originals: Model) {
     ];
     const changes = [...add("c", "command", "c1"), ...add("e", "domain_event", "e2"), ...add("r", "read_model", "r1")];
     const model = applyChanges(emptyModel(), changes, { room: { number: 8, models } });
-    return blueprintOf(8, resolveReferences(model, [{ number: 7, model: originals }]));
+    return alone(8, resolveReferences(model, [{ number: 7, model: originals }]));
 }
 
 describe("an Element with its original in another Model, in a Blueprint", () => {
     test("names the original, and has its name and fields, marked where they are undecided", () => {
         const { commands, domainEvents, readModels } = referring(ORDERING).models[0]!.eventStorming;
-        const its = blueprintOf(7, ORDERING).models[0]!.eventStorming;
+        const its = alone(7, ORDERING).models[0]!.eventStorming;
+        const outside = { outsideThisExport: true as const, model: "Order" };
         expect(commands).toEqual([
-            { id: "m8/c", name: "Place Order", refersTo: "m7/c1", issuedBy: [], fields: its.commands[0]!.fields! },
+            {
+                id: "m8/c",
+                name: "Place Order",
+                refersTo: "m7/c1",
+                ...outside,
+                issuedBy: [],
+                fields: its.commands[0]!.fields!,
+            },
         ]);
         expect(domainEvents).toEqual([
-            { id: "m8/e", name: "Pizza Baked", refersTo: "m7/e2", updates: [], triggers: [], fields: [] },
+            { id: "m8/e", name: "Pizza Baked", refersTo: "m7/e2", ...outside, updates: [], triggers: [], fields: [] },
         ]);
         const fields = its.readModels[0]!.fields!.map(({ marks, ...f }) => (f.name === "pizzas" ? f : { ...f, marks }));
         expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", builtFrom: [], fields });
@@ -370,6 +380,8 @@ describe("an Element with its original in another Model, in a Blueprint", () => 
                 id: "m8/c",
                 name: "Place Order",
                 refersTo: "m7/c1",
+                outsideThisExport: true,
+                model: "Model 7",
                 issuedBy: [],
                 marks: [{ mark: "gap", reason: "original removed" }],
             },
@@ -380,11 +392,11 @@ describe("an Element with its original in another Model, in a Blueprint", () => 
 describe("the Blueprint as a file", () => {
     test("is byte-identical for the same Model, in whatever order its Links were dictated", () => {
         const reordered = { ...structuredClone(ORDERING), links: ORDERING.links.toReversed() };
-        expect(blueprintText(blueprintOf(7, reordered))).toBe(blueprintText(blueprintOf(7, ORDERING)));
+        expect(blueprintText(alone(7, reordered))).toBe(blueprintText(alone(7, ORDERING)));
     });
 
     test("is JSON, starting with the address of its schema and ending with a line break", () => {
-        const text = blueprintText(blueprintOf(7, ORDERING));
+        const text = blueprintText(alone(7, ORDERING));
         expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/1.json",\n');
         expect(text).toEndWith("}\n");
         expect(JSON.parse(text).models[0].id).toBe("m7");
@@ -427,9 +439,9 @@ describe("the Blueprint's schema", () => {
     const problems = (blueprint: Blueprint) => (validate(JSON.parse(blueprintText(blueprint))) ? [] : validate.errors);
 
     test("takes every Blueprint, and describes every property in it", () => {
-        expect(problems(blueprintOf(7, ORDERING))).toEqual([]);
-        expect(problems(blueprintOf(3, PROCESS_LEVEL))).toEqual([]);
-        expect(problems(blueprintOf(1, emptyModel()))).toEqual([]);
+        expect(problems(alone(7, ORDERING))).toEqual([]);
+        expect(problems(alone(3, PROCESS_LEVEL))).toEqual([]);
+        expect(problems(alone(1, emptyModel()))).toEqual([]);
         expect(problems(referring(ORDERING))).toEqual([]);
         const toAggregate: Change = {
             op: "add_field",
@@ -440,14 +452,14 @@ describe("the Blueprint's schema", () => {
             identifies: "Owner",
             refersTo: ORDERING.elements.find((e) => e.kind === "component")!.id,
         };
-        expect(problems(blueprintOf(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
+        expect(problems(alone(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
         expect(problems(referring(emptyModel()))).toEqual([]);
     });
 
     test("refuses a Command without its handler, and a reason it doesn't list", () => {
-        const { handledBy: _, ...unhandled } = blueprintOf(3, PROCESS_LEVEL).models[0]!.eventStorming.commands[0]!;
+        const { handledBy: _, ...unhandled } = alone(3, PROCESS_LEVEL).models[0]!.eventStorming.commands[0]!;
         const withCommand = (command: object) => {
-            const blueprint = JSON.parse(blueprintText(blueprintOf(3, PROCESS_LEVEL)));
+            const blueprint = JSON.parse(blueprintText(alone(3, PROCESS_LEVEL)));
             blueprint.models[0].eventStorming.commands = [command];
             return blueprint;
         };
@@ -459,7 +471,7 @@ describe("the Blueprint's schema", () => {
     });
 
     test("is found at the address a Blueprint names", () => {
-        expect(SCHEMA.$id).toBe(blueprintOf(1, emptyModel()).$schema);
+        expect(SCHEMA.$id).toBe(alone(1, emptyModel()).$schema);
     });
 
     test("explains every property", () => {
@@ -471,6 +483,6 @@ describe("the Blueprint's schema", () => {
 
     test("lets readers ignore properties they don't know", () => {
         const open = new Ajv2020().compile(SCHEMA);
-        expect(open({ ...blueprintOf(7, ORDERING), platforms: [] })).toBe(true);
+        expect(open({ ...alone(7, ORDERING), platforms: [] })).toBe(true);
     });
 });

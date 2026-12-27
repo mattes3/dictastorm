@@ -1,0 +1,103 @@
+// What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
+// `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
+
+import { dictatedOn } from "./business-rules";
+import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, lookupOf } from "./ddd";
+import { DDD_KIND_NAMES } from "./ddd-kinds";
+import type { Field } from "./fields";
+import { type Gap, type GapReason, gapsInFields, gapsOf, lookupId } from "./gaps";
+import type { Element, ElementKind, Model } from "./model";
+import { dictatedOperations } from "./operations";
+import { modelName } from "./references";
+
+export interface Undecided {
+    gaps: Gap[];
+    hotSpots: Element[];
+}
+
+/**
+ * The Gaps and Hot Spots of a Model whose references are resolved. What is undecided in the fields of an original counts
+ * too, because the Model shows them, unless the original's Model `isChosen` for the same export: then it counts there.
+ */
+export function undecidedIn(model: Model, isChosen: (model: number) => boolean = () => false): Undecided {
+    const originals = model.elements.filter((e) => e.original && !e.original.removed && !isChosen(e.original.model));
+    return {
+        gaps: [...gapsOf(model), ...originals.flatMap((e) => gapsInFields(e.id, e.fields))],
+        hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
+    };
+}
+
+/** One Gap or Hot Spot, in words. */
+export type UndecidedPlace =
+    | { kind: "gap"; where: string; reason: GapReason }
+    /** `where` is what it is attached to; null for one on its own. */
+    | { kind: "hotSpot"; where: string | null; text: string };
+
+const KIND_NAMES: Record<ElementKind, string> = {
+    actor: "Actor",
+    command: "Command",
+    component: "Component",
+    domain_event: "Domain Event",
+    hot_spot: "Hot Spot",
+    policy: "Policy",
+    read_model: "Read Model",
+    system: "System",
+};
+
+/** Each of them with the Element it is at: the Gaps, then the Hot Spots. */
+export const undecidedPlaces = (model: Model, { gaps, hotSpots }: Undecided): UndecidedPlace[] => [
+    ...gaps.map((gap) => ({ kind: "gap" as const, where: placeOfGap(model, gap), reason: gap.reason })),
+    ...hotSpots.map((h) => {
+        const at = model.elements.find((e) => e.id === h.attachedTo);
+        return { kind: "hotSpot" as const, where: at ? inWords(at) : null, text: h.label };
+    }),
+];
+
+const quoted = (name: string) => `“${name}”`;
+const inWords = (e: Element) => `${KIND_NAMES[e.kind]} ${quoted(e.label)}`;
+
+/** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
+function placeOfGap(model: Model, gap: Gap): string {
+    const { name, fields = [], rulesOf } = ownerOf(model, gap.element);
+    const path = gap.field === undefined ? undefined : pathTo(fields, gap.field);
+    const rule = rulesOf && dictatedOn(model, { of: rulesOf }).rules?.find((r) => r.id === gap.rule);
+    return [name, path && `field ${quoted(path)}`, rule && `rule ${quoted(rule.text)}`].filter(Boolean).join(", ");
+}
+
+/** What a Gap names by this ID, with its fields. `rulesOf` is the ID its Business Rules are dictated on. */
+function ownerOf(model: Model, id: string): { name: string; fields?: Field[]; rulesOf?: string } {
+    for (const e of model.elements) {
+        if (e.id === id) {
+            const from = e.original && ` from ${quoted(modelName(e.original.model, e.original.title))}`;
+            return { name: `${inWords(e)}${from ?? ""}`, fields: e.fields };
+        }
+        if (e.kind === "component" && aggregateId(e.id) === id) {
+            const { fields } = aggregateDetails(model, e.id) ?? {};
+            return { name: `Aggregate ${quoted(e.label)}`, fields, rulesOf: e.id };
+        }
+        if (e.kind === "read_model" && lookupId(e.id) === id) {
+            return { name: `Lookup of ${inWords(e)}`, fields: lookupOf(model, e.id)?.inputs };
+        }
+        // What a Command creates: the fields are those of the aggregate.
+        if (e.kind === "command" && `${e.id}/operation` === id) {
+            const fields = e.handledBy ? aggregateDetails(model, e.handledBy)?.fields : undefined;
+            return { name: `Operation of ${inWords(e)}`, fields };
+        }
+    }
+    const fields = dddFieldOwners(model, id).flatMap((owner) => owner.fields ?? []);
+    const dictated = dddElements(model).find((d) => d.id === id);
+    if (dictated) return { name: `${DDD_KIND_NAMES[dictated.kind]} ${quoted(dictated.name)}`, fields, rulesOf: id };
+    const operation = dictatedOperations(model).find((o) => o.id === id);
+    if (!operation) return { name: id, fields };
+    return { name: `${operation.finder ? "Finder" : "Operation"} ${quoted(operation.name)}`, fields };
+}
+
+/** The names of the groups around the field with this ID, and its own. */
+function pathTo(fields: Field[], id: string): string | undefined {
+    for (const field of fields) {
+        if (field.id === id) return field.name;
+        const inside = pathTo(field.fields ?? [], id);
+        if (inside !== undefined) return `${field.name} › ${inside}`;
+    }
+    return undefined;
+}

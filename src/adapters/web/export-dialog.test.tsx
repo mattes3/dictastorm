@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test";
+import type { ExportOptions } from "../../application/blueprint-service";
+import { ExportDialogBody } from "./export-dialog";
+
+const BASE = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/7";
+const model = { ticked: false, refersTo: [], referredToBy: [] };
+const OPTIONS: ExportOptions = {
+    models: [
+        { ...model, number: 7, name: "Order", ticked: true },
+        { ...model, number: 9, name: "Delivery", refersTo: ["Order"] },
+        { ...model, number: 4, name: "Menu <b>", ticked: true, referredToBy: ["Order"] },
+    ],
+    strict: false,
+    undecided: [
+        {
+            number: 7,
+            name: "Order",
+            places: [
+                { kind: "gap", where: "Command “Place Order”, field “extras”", reason: "type undecided" },
+                { kind: "gap", where: "Command “Place Order”", reason: "not assigned to a Component" },
+                { kind: "hotSpot", where: "Command “Place Order”", text: "Who pays?" },
+            ],
+        },
+    ],
+};
+const body = (options: Partial<ExportOptions> = {}) =>
+    (<ExportDialogBody base={BASE} options={{ ...OPTIONS, ...options }} />).toString();
+const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+describe("the Export dialog", () => {
+    test("lists the Models, ticks the chosen ones, and says how the others are related to them", () => {
+        const html = body();
+        expect(text(html)).toContain("Order Delivery refers to Order Menu &lt;b&gt; referred to by Order");
+        expect(html.match(/name="model" value="\d+" checked/g)).toHaveLength(2);
+        // A change fetches the dialog's body for the new choice.
+        expect(html).toContain(`hx-get="${BASE}/export" hx-trigger="change"`);
+    });
+
+    test("counts and lists the Gaps and Hot Spots", () => {
+        const shown = text(body());
+        expect(shown).toContain("2 Gaps · 1 Hot Spot");
+        expect(shown).toContain("Command “Place Order”, field “extras”: type undecided");
+        expect(shown).toContain("Hot Spot at Command “Place Order”: Who pays?");
+        expect(text(body({ undecided: [] }))).toContain("No Gaps and no Hot Spots");
+    });
+
+    test("offers Download and Copy for what is ticked", () => {
+        const html = body();
+        expect(html).toContain(`<a href="${BASE}/blueprint?model=4&amp;model=7" download`);
+        expect(html).toContain(`data-copy-blueprint="${BASE}/blueprint?model=4&amp;model=7&amp;inline"`);
+        expect(body({ strict: true, undecided: [] })).toContain("model=4&amp;model=7&amp;strict=on");
+    });
+
+    test("offers neither while something stops a strict Blueprint, or nothing is ticked", () => {
+        const stopped = body({ strict: true });
+        expect(text(stopped)).toContain("These Gaps and Hot Spots stopped it: 2 Gaps · 1 Hot Spot");
+        const empty = body({ models: OPTIONS.models.map((m) => ({ ...m, ticked: false })), undecided: [] });
+        expect(text(empty)).toContain("Tick at least one Model.");
+        for (const html of [stopped, empty]) {
+            expect(html).not.toContain("/blueprint");
+            expect(html.match(/<button type="button" disabled/g)).toHaveLength(2);
+        }
+    });
+});
