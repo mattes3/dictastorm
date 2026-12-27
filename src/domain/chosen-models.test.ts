@@ -28,7 +28,7 @@ function danglingIds(blueprint: Blueprint): string[] {
             for (const [k, v] of Object.entries(value)) visit(v, k, value as Record<string, unknown>);
         }
     };
-    visit(blueprint.models);
+    visit([blueprint.models, blueprint.platforms]);
     return [...leadTo].filter((id) => !own.has(id));
 }
 

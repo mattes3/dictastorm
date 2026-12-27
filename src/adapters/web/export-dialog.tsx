@@ -121,7 +121,9 @@ const ModelToTick = ({ number, name, ticked, refersTo, referredToBy }: Choice) =
     );
 };
 
-const counted = (count: number, what: string) => (count === 0 ? [] : [`${count} ${what}${count === 1 ? "" : "s"}`]);
+/** "2 Gaps", as a list to join with others; empty for none. */
+export const counted = (count: number, what: string) =>
+    count === 0 ? [] : [`${count} ${what}${count === 1 ? "" : "s"}`];
 
 /** How many Gaps and Hot Spots the ticked Models have, and which. */
 const Undecided = ({ models }: { models: UndecidedModel[] }) => {

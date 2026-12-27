@@ -19,7 +19,7 @@ A shared place where a group of Modelers keep several Models on its Walls and ch
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
-A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default" until a Modeler renames it. Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
+A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, how many Components, Gaps and Hot Spots, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default" until a Modeler renames it. Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
 _Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
 
 **Taken off**:
@@ -185,3 +185,25 @@ _Avoid_: Logic, pseudocode, instruction
 **Rejection**:
 The named reason why an operation refuses, e.g. "Cart Full". Nothing is stored or published then. If someone should react to the refusal, it is a Domain Event instead.
 _Avoid_: Error, exception, Failure (that is why a Statement failed)
+
+### Platform Layer
+
+**Archetype**:
+The sort of application a Blueprint is for: web application or CLI. It names no programming language, framework or database.
+_Avoid_: Platform, target, template
+
+**Crossing**:
+A place where something enters or leaves a module, such as an Actor issuing a Command. The Archetype decides what it becomes.
+_Avoid_: Endpoint, interface, boundary
+
+**Gateway**:
+The Platform Element through which the application sends Commands to another System, with one operation per Command.
+_Avoid_: Client, connector, proxy
+
+**Inbound Event Adapter**:
+The Platform Element that receives a Domain Event from outside the application.
+_Avoid_: Webhook, listener
+
+**Outbound Event Adapter**:
+The Platform Element that hands a Domain Event to the outside.
+_Avoid_: Publisher, webhook

@@ -1,0 +1,436 @@
+// The Platform Layer: how calls enter and leave the modules of one application (ADR 0016). `crossingsOf` lists the
+// places where something enters or leaves a module, the same for every archetype. An archetype is a table that says
+// which Platform Element each crossing becomes (#65), so a new one only adds a table. Everything is computed, and it
+// appears only in the Blueprint.
+//
+// Nothing is computed for what is undecided or whose original was removed: that is a Gap, and it stands at the Element.
+
+import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
+import { eventOriginOf } from "./event-origins";
+import type { Element, ElementKind, Model } from "./model";
+import { modulesOf } from "./modules";
+import { projectionsOf } from "./read-models";
+import { modelName, type RoomModel, resolveReferences } from "./references";
+
+/**
+ * A place where something enters or leaves a module. Apart from `crossing` and `topic`, the properties are written into
+ * the Blueprint as they are. All IDs are those of the Blueprint. An Element that refers to an original in the export
+ * has the ID of the original.
+ */
+export type Crossing =
+    /** Once for each Actor. Actors with the same name in several Models are one. */
+    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string; answersWith: string[] }
+    /** Policies in Models outside the export issue it. */
+    | { crossing: "outside Model issues Command"; issuedBy: Referrer[]; parses: string; calls: string }
+    | { crossing: "Actor sees Read Model"; actor: string; shows: string }
+    | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string }
+    | { crossing: "Domain Event updates Read Model"; runs: string }
+    | { crossing: "Component publishes Domain Event"; domainEvent: string }
+    | ({
+          crossing: "Domain Event comes from outside";
+          domainEvent: string;
+          /** The System that produces it, if there is one in the Model. */
+          sentBy?: string;
+      } & Reactions)
+    | ({ crossing: "point in time is reached"; domainEvent: string } & Reactions)
+    /** `goesTo`: the Models outside that refer to it; left out for one that is only an Outcome. */
+    | { crossing: "Domain Event goes outside"; domainEvent: string; goesTo?: Referrer[]; topic: string }
+    | ({ crossing: "Policy sends Command outside"; operations: string[]; topic: string } & (
+          | { system: string }
+          | Referrer
+      ))
+    | { crossing: "aggregate is stored"; implements: string; topic: string };
+
+/** What a Domain Event starts that doesn't come from the event bus. */
+interface Reactions {
+    /** The operations of the Policies it triggers. */
+    calls: string[];
+    /** The Projections it runs; left out while there are none. */
+    runs?: string[];
+}
+
+export type Archetype = "web application";
+
+/** The kinds of errors. The keys are written into the Blueprint. */
+type Errors = Record<"invalid data" | "not found" | "rejection" | "technical error", string>;
+
+/** What a crossing becomes. `topic`: what the mapping rules have to say about it on this archetype. */
+interface Becomes {
+    kind: string;
+    as?: string;
+    topic?: string;
+}
+
+/** One table per archetype. */
+const ARCHETYPES: Record<Archetype, { elements: Record<Crossing["crossing"], Becomes>; errors: Errors }> = {
+    "web application": {
+        elements: {
+            "Actor issues Command": { kind: "HTTP adapter" },
+            "outside Model issues Command": { kind: "HTTP adapter" },
+            "Actor sees Read Model": { kind: "HTTP answer" },
+            "Domain Event triggers Policy": { kind: "event subscription adapter" },
+            "Domain Event updates Read Model": { kind: "Projection" },
+            "Component publishes Domain Event": { kind: "event bus" },
+            "Domain Event comes from outside": { kind: "Inbound Event Adapter", as: "HTTP endpoint" },
+            "point in time is reached": { kind: "Scheduler", topic: "scheduling" },
+            "Domain Event goes outside": { kind: "Outbound Event Adapter" },
+            "Policy sends Command outside": { kind: "Gateway" },
+            "aggregate is stored": { kind: "repository adapter" },
+        },
+        errors: {
+            "invalid data": "400",
+            "not found": "404",
+            rejection: "409 with its name",
+            "technical error": "500 without details",
+        },
+    },
+};
+
+/** The technology is open on purpose. It is no Gap, so it never stops a strict Blueprint. */
+interface MappingRuleNeeded {
+    mark: "mapping rule needed";
+    topic: string;
+}
+
+type Written<C> = C extends Crossing ? Omit<C, "crossing" | "topic"> : never;
+
+/** A Platform Element that receives or sends something, or stores aggregates. */
+export type Adapter = { kind: string; as?: string } & Written<Crossing> & { marks?: MappingRuleNeeded[] };
+
+/** The Platform Layer of one archetype, as the Blueprint holds it. */
+export interface Platform {
+    archetype: Archetype;
+    adapters: Adapter[];
+    /** The Domain Events that Components publish. */
+    eventBus: { publishes: string[] };
+    /** The IDs of all Projections that run; the DDD Layer describes them. */
+    projections: string[];
+    errors: Errors;
+}
+
+export function platformOf(crossings: Crossing[], archetype: Archetype): Platform {
+    const { elements, errors } = ARCHETYPES[archetype];
+    return {
+        archetype,
+        adapters: crossings.flatMap((c) => {
+            // These two aren't adapters: they have lists of their own.
+            if (c.crossing === "Component publishes Domain Event" || c.crossing === "Domain Event updates Read Model") {
+                return [];
+            }
+            const { topic: ofArchetype, ...element } = elements[c.crossing];
+            const { crossing: _, topic = ofArchetype, ...written } = { topic: undefined, ...c };
+            return [
+                {
+                    ...element,
+                    ...written,
+                    ...(topic && { marks: [{ mark: "mapping rule needed" as const, topic }] }),
+                },
+            ];
+        }),
+        eventBus: {
+            publishes: crossings.flatMap((c) =>
+                c.crossing === "Component publishes Domain Event" ? [c.domainEvent] : [],
+            ),
+        },
+        projections: crossings.flatMap((c) => (c.crossing === "Domain Event updates Read Model" ? [c.runs] : [])),
+        errors,
+    };
+}
+
+/** An Element in one of the chosen Models. */
+interface Place {
+    in: RoomModel;
+    element: Element;
+}
+
+/** An Element described in the export, or in a Model outside it, with every place in the chosen Models that shows it. */
+interface Shown extends Place {
+    id: string;
+    /** The Model outside the export that has the original. */
+    outside?: { number: number; title: string | null };
+    places: Place[];
+}
+
+/** Where a Domain Event comes from. Left out while that is undecided. */
+type Source = { from: "inside"; published: boolean } | { from: "outside"; sentBy?: string } | { from: "point in time" };
+
+/**
+ * Every crossing of the application that the chosen Models form, sorted by the sort of crossing, then in the order of
+ * the Models and their Elements. There are none while no Model has a Component, because then there are no modules.
+ */
+export function crossingsOf(models: ChosenModels): Crossing[] {
+    const { chosen, outside } = models;
+    const { has, designLevel, referrersOf } = applicationOf(models);
+    if (!designLevel) return [];
+
+    const idOf = ({ in: { number }, element }: Place) => idIn(`m${number}`)(element.id);
+    const allOf = (kind: ElementKind): Place[] =>
+        chosen.flatMap((m) => m.model.elements.filter((e) => e.kind === kind).map((element) => ({ in: m, element })));
+
+    /** Each Element of a kind once, however many chosen Models show it. One whose original was removed is left out. */
+    const shown = (kind: ElementKind): Shown[] => {
+        const byOriginal = new Map<string, Shown>();
+        for (const place of allOf(kind)) {
+            const { original } = place.element;
+            if (original?.removed) continue;
+            const key = original ? idIn(`m${original.model}`)(original.element) : idOf(place);
+            const known = byOriginal.get(key);
+            if (known) {
+                known.places.push(place);
+                continue;
+            }
+            const described = original && has(original.model) ? originalIn(chosen, original) : place;
+            byOriginal.set(key, {
+                ...described,
+                id: idOf(described),
+                ...(original && !has(original.model) && { outside: { number: original.model, title: original.title } }),
+                places: [place],
+            });
+        }
+        const order = allOf(kind).map(idOf);
+        return [...byOriginal.values()].toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    };
+    const commands = shown("command");
+    const domainEvents = shown("domain_event");
+    const readModels = shown("read_model");
+
+    /** What is linked to the Element in any Model that shows it. */
+    const linkedFrom = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "from"));
+    const linkedTo = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "to"));
+
+    /** The Component or System that handles the Command. */
+    const handlerOf = ({ in: m, element }: Place): Element | undefined =>
+        m.model.elements.find((e) => e.id === element.handledBy);
+    const isHandledHere = (c: Shown) => !c.outside && handlerOf(c)?.kind === "component";
+
+    const sourceOf = (event: Shown): Source | undefined => {
+        if (event.outside) return { from: "outside" };
+        const { in: m, element } = event;
+        const command = m.model.elements.find((e) => e.id === element.resultsFrom);
+        if (command) {
+            const handler = handlerOf({ in: m, element: command });
+            if (!handler) return undefined;
+            if (handler.kind === "component") return { from: "inside", published: true };
+            // One of our Components will publish it, but nobody has said yet which one.
+            if (handler.systemUnderDesign) return { from: "inside", published: false };
+            return { from: "outside", sentBy: idOf({ in: m, element: handler }) };
+        }
+        const said = eventOriginOf(m.model, element.id);
+        return said && { from: said.origin === "outside" ? "outside" : "point in time" };
+    };
+
+    const modules = chosen.map((m) => ({ number: m.number, modules: modulesOf(m.model, designLevel) }));
+    /** The operation of the Component or Policy `of` for this Command or Domain Event. */
+    const operationOf = ({ in: { number }, element: input }: Place, of: Element): string => {
+        const its = modules.find((m) => m.number === number)!.modules.find((m) => m.from.id === of.id)!;
+        const operations = its.application.services.flatMap((s) => s.operations);
+        return idIn(`m${number}`)(operations.find((o) => o.input.id === input.id)!.id);
+    };
+
+    /** The Policies' operations that the Domain Event calls. */
+    const callsOf = (event: Shown) =>
+        event.places.flatMap((p) => linked(p, "policy", "to").map(({ element }) => operationOf(p, element)));
+    const projections = allOf("read_model").flatMap(({ in: m, element }) =>
+        projectionsOf(m.model, element).map(({ id, event }) => ({
+            id: idIn(`m${m.number}`)(id),
+            event: idOf({ in: m, element: event }),
+        })),
+    );
+    const runsOf = (event: Shown) => {
+        const places = event.places.map(idOf);
+        return projections.filter((p) => places.includes(p.event)).map((p) => p.id);
+    };
+
+    /** The Read Models that are built from a Domain Event of this Command and lead to this Actor. */
+    const answersFor = (command: Shown, actor: Element) => {
+        const results = domainEvents.filter(
+            (e) => !e.outside && e.in.number === command.in.number && e.element.resultsFrom === command.element.id,
+        );
+        const built = results.flatMap((e) => linkedTo(e, "read_model").map(idOf));
+        return readModels
+            .filter((r) => built.includes(r.id) && linkedTo(r, "actor").some((a) => isSame(a.element, actor)))
+            .map((r) => r.id);
+    };
+
+    // What is outside refers to our Commands from there, so its references are resolved here.
+    const outsideResolved = outside.map((m) => ({
+        number: m.number,
+        model: resolveReferences(m.model, [...chosen, ...outside]),
+    }));
+    /** The Models outside with a Policy that issues this Command. */
+    const issuersOutside = ({ in: { number }, element: { id } }: Shown) =>
+        outsideResolved
+            .filter((m) =>
+                m.model.elements.some(
+                    ({ kind, original, ...e }) =>
+                        kind === "command" &&
+                        original?.model === number &&
+                        original.element === id &&
+                        linked({ in: m, element: { kind, ...e } }, "policy", "from").length > 0,
+                ),
+            )
+            .map(referrer);
+
+    const events = domainEvents.flatMap((event) => {
+        const source = sourceOf(event);
+        if (!source) return [];
+        const goesTo = event.outside ? [] : referrersOf(event.in.number, event.element);
+        const isOutcome = event.places.some((p) => p.element.role === "outcome");
+        return [
+            {
+                id: event.id,
+                source,
+                calls: callsOf(event),
+                runs: runsOf(event),
+                goesTo,
+                // What another System produced is outside already, unless another Model expects it from this one.
+                goesOutside: goesTo.length > 0 || (isOutcome && source.from !== "outside"),
+            },
+        ];
+    });
+    const reactions = ({ calls, runs }: (typeof events)[number]): Reactions => ({
+        calls,
+        ...(runs.length > 0 && { runs }),
+    });
+
+    return [
+        ...commands.filter(isHandledHere).flatMap((c) =>
+            distinct(linkedFrom(c, "actor")).map(
+                (actor): Crossing => ({
+                    crossing: "Actor issues Command",
+                    actor: idOf(actor),
+                    parses: c.id,
+                    calls: operationOf(c, handlerOf(c)!),
+                    answersWith: answersFor(c, actor.element),
+                }),
+            ),
+        ),
+        ...commands.filter(isHandledHere).flatMap((c): Crossing[] => {
+            const issuedBy = issuersOutside(c);
+            if (issuedBy.length === 0) return [];
+            const calls = operationOf(c, handlerOf(c)!);
+            return [{ crossing: "outside Model issues Command", issuedBy, parses: c.id, calls }];
+        }),
+        ...readModels
+            .filter((r) => !r.outside)
+            .flatMap((r) =>
+                distinct(linkedTo(r, "actor")).map(
+                    (actor): Crossing => ({ crossing: "Actor sees Read Model", actor: idOf(actor), shows: r.id }),
+                ),
+            ),
+        ...events
+            .filter((e) => e.source.from === "inside")
+            .flatMap(({ id, calls }) =>
+                calls.map(
+                    (operation): Crossing => ({
+                        crossing: "Domain Event triggers Policy",
+                        domainEvent: id,
+                        calls: operation,
+                    }),
+                ),
+            ),
+        ...projections
+            .filter((p) => events.some((e) => e.runs.includes(p.id)))
+            .map((p): Crossing => ({ crossing: "Domain Event updates Read Model", runs: p.id })),
+        ...events
+            .filter(({ source }) => source.from === "inside" && source.published)
+            .map((e): Crossing => ({ crossing: "Component publishes Domain Event", domainEvent: e.id })),
+        ...events.flatMap((e): Crossing[] => {
+            const isUsed = e.calls.length > 0 || e.runs.length > 0 || e.goesOutside;
+            if (!isUsed || e.source.from === "inside") return [];
+            if (e.source.from === "point in time") {
+                return [{ crossing: "point in time is reached", domainEvent: e.id, ...reactions(e) }];
+            }
+            const { sentBy } = e.source;
+            return [
+                {
+                    crossing: "Domain Event comes from outside",
+                    domainEvent: e.id,
+                    ...(sentBy && { sentBy }),
+                    ...reactions(e),
+                },
+            ];
+        }),
+        ...events
+            .filter((e) => e.goesOutside)
+            .map(
+                ({ id, goesTo }): Crossing => ({
+                    crossing: "Domain Event goes outside",
+                    domainEvent: id,
+                    ...(goesTo.length > 0 && { goesTo }),
+                    topic: "messaging",
+                }),
+            ),
+        ...gatewaysOf(
+            commands.filter((c) => linkedFrom(c, "policy").length > 0),
+            (c) => {
+                const system = handlerOf(c);
+                return system?.kind === "system" && !system.systemUnderDesign
+                    ? { id: idOf({ in: c.in, element: system }), name: system.label }
+                    : undefined;
+            },
+        ),
+        ...modules.flatMap(({ number, modules }) =>
+            modules.flatMap(({ domain: { repository } }): Crossing[] =>
+                repository
+                    ? [
+                          {
+                              crossing: "aggregate is stored",
+                              implements: idIn(`m${number}`)(repository.id),
+                              topic: "database",
+                          },
+                      ]
+                    : [],
+            ),
+        ),
+    ];
+}
+
+/** One Gateway per System, and one per Model outside the export, for these Commands. Our Components are called directly. */
+function gatewaysOf(
+    commands: Shown[],
+    systemOf: (command: Shown) => { id: string; name: string } | undefined,
+): Crossing[] {
+    const gateways = new Map<string, Extract<Crossing, { crossing: "Policy sends Command outside" }>>();
+    for (const command of commands) {
+        const { outside } = command;
+        const system = outside ? undefined : systemOf(command);
+        if (!outside && !system) continue;
+        const key = outside ? `model ${outside.number}` : `system ${system!.name.toLowerCase()}`;
+        const known = gateways.get(key);
+        if (known) {
+            known.operations.push(command.id);
+            continue;
+        }
+        const topic = outside ? modelName(outside.number, outside.title) : system!.name;
+        gateways.set(key, {
+            crossing: "Policy sends Command outside",
+            ...(outside ? { model: topic, outsideThisExport: true as const } : { system: system!.id }),
+            operations: [command.id],
+            topic,
+        });
+    }
+    return [...gateways.values()];
+}
+
+/** The place of an original that a chosen Model has. */
+function originalIn(chosen: RoomModel[], { model, element }: { model: number; element: string }): Place {
+    const its = chosen.find((m) => m.number === model)!;
+    return { in: its, element: its.model.elements.find((e) => e.id === element)! };
+}
+
+/** The Elements of a kind that a Link leads to from the place, or from which one leads to it, in the order of the Model. */
+function linked({ in: m, element }: Place, kind: ElementKind, direction: "from" | "to"): Place[] {
+    const { elements, links }: Model = m.model;
+    const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
+    return elements
+        .filter((e) => e.kind === kind)
+        .filter((e) => (direction === "to" ? isLinked(element.id, e.id) : isLinked(e.id, element.id)))
+        .map((found) => ({ in: m, element: found }));
+}
+
+/** No reference leads from one Actor or System to another, so in one application the same name means the same one. */
+const isSame = (a: Element, b: Element) => a.label.toLowerCase() === b.label.toLowerCase();
+
+const distinct = (places: Place[]): Place[] =>
+    places.filter((p, i) => places.findIndex((other) => isSame(other.element, p.element)) === i);

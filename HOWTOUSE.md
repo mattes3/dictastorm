@@ -8,7 +8,7 @@ Think of a building with exhibition rooms.
 
 - A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
 - A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day or per subdomain.
-- A **Model** is one event storming model of one process. It hangs on exactly one Wall. On the Wall you see its Title, how many Statements it has, and both Views in small. Click it to work on it.
+- A **Model** is one event storming model of one process. It hangs on exactly one Wall. On the Wall you see its Title, how many Statements it has, and both Views in small. A line such as "5 Components · 3 Gaps · 1 Hot Spot" says how far it has come and what is still undecided; what it has none of is left out. The Export dialog lists the same Gaps and Hot Spots. Click the Model to work on it.
 - A **Statement** is one sentence you dictate into a Model, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
 
 ```
@@ -233,6 +233,9 @@ One export is one application. If you want two applications, export twice.
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
 - What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed or its fields are undecided.
+- The Blueprint also says how calls enter and leave the application, for a web application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't ticked counts as another System.
+- Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't ticked refers to it. An Actor or a System with the same name in two ticked Models counts as one.
+- Where a developer has to choose the technology, such as the database, the Blueprint says "mapping rule needed". This isn't a Gap and doesn't stop a strict Blueprint.
 - The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones.
 - Tick **Strict** if the coding agent should have nothing to ask. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
 

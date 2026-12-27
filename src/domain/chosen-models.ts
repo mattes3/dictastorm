@@ -1,5 +1,7 @@
 // Which Models of a Room belong to an export (ADR 0016), and which a Modeler can choose. The choice is never stored.
 
+import type { Element } from "./model";
+import { isDesignLevel } from "./modules";
 import { modelName, modelsReferringTo, type RoomModel, resolveReferences } from "./references";
 import type { ModelInRoom } from "./repositories";
 
@@ -21,6 +23,41 @@ export function choose(numbers: readonly number[], room: RoomModel[]): ChosenMod
         outside: byNumber.filter((m) => !numbers.includes(m.number)),
     };
 }
+
+/** Another Model of the Room that refers to something in the export and isn't in it. */
+export interface Referrer {
+    model: string;
+    outsideThisExport: true;
+}
+
+export const referrer = ({ number, model }: RoomModel): Referrer => ({
+    model: modelName(number, model.title),
+    outsideThisExport: true,
+});
+
+/** What a chosen Model has to know about the other Models. */
+export interface Application {
+    /** Whether the Model with this number is in the export. */
+    has: (model: number) => boolean;
+    /** One of its Models has a Component. */
+    designLevel: boolean;
+    /** The Models outside that refer to this Element. */
+    referrersOf: (model: number, element: Element) => Referrer[];
+}
+
+export function applicationOf({ chosen, outside }: ChosenModels): Application {
+    return {
+        has: (model) => chosen.some((m) => m.number === model),
+        designLevel: chosen.some((m) => isDesignLevel(m.model)),
+        referrersOf: (model, { id }) => {
+            const referring = modelsReferringTo({ model, element: id }, [...chosen, ...outside]);
+            return outside.filter((m) => referring.includes(m.number)).map(referrer);
+        },
+    };
+}
+
+/** An ID in the Blueprint: IDs are unique only within one Model. */
+export const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
 
 /** A Model as the Export dialog lists it. */
 export interface Choice {

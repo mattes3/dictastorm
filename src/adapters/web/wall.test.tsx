@@ -132,7 +132,7 @@ describe("a Wall", () => {
         const html = wallHtml([onWall()]);
         expect(html).toContain(`hx-get="/app/rooms/${ROOM.id}/walls/1/models"`);
         expect(html).toContain(
-            `hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
+            `hx-trigger="load, every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
         );
         expect(html).toContain('<script src="/app/htmx.min.js"></script>');
     });
@@ -284,6 +284,37 @@ describe("a Model on the Wall", () => {
     test("hangs in the order given", () => {
         const html = modelsHtml([onWall({ number: 2 }), onWall({ number: 1 })]);
         expect(html.indexOf("/models/2")).toBeLessThan(html.indexOf("/models/1"));
+    });
+});
+
+describe("the line with a Model's Components, Gaps and Hot Spots", () => {
+    const lineOf = (components: number, gaps: number, hotSpots: number) =>
+        modelsHtml([onWall({ counts: { components, gaps, hotSpots } })]).match(/<p class="counts">(.*?)<\/p>/)?.[1];
+
+    test("counts each, and leaves out zeros", () => {
+        expect(lineOf(5, 3, 1)).toBe("5 Components · 3 Gaps · 1 Hot Spot");
+        expect(lineOf(1, 1, 2)).toBe("1 Component · 1 Gap · 2 Hot Spots");
+        expect(lineOf(0, 0, 1)).toBe("1 Hot Spot");
+    });
+
+    test("is not there for a Model with none of them", () => {
+        expect(lineOf(0, 0, 0)).toBeUndefined();
+    });
+
+    test("is fetched as soon as the page is loaded, and only then", () => {
+        const triggerOf = (html: string) => html.match(/hx-trigger="([^"]*every[^"]*)"/)?.[1];
+        expect(triggerOf(modelsHtml([onWall()]))).toStartWith("load, every 5s");
+        expect(triggerOf(modelsHtml([onWall({ counts: { components: 0, gaps: 0, hotSpots: 0 } })]))).toStartWith(
+            "every 5s",
+        );
+        expect(triggerOf(modelsHtml([]))).toStartWith("every 5s");
+    });
+
+    test("is part of the fingerprint, but a Model without a line has the same one before and after the first poll", () => {
+        const withCounts = (gaps: number) => fp([onWall({ counts: { components: 0, gaps, hotSpots: 0 } })]);
+        expect(withCounts(1)).not.toBe(withCounts(2));
+        expect(withCounts(1)).not.toBe(fp([onWall()]));
+        expect(withCounts(0)).toBe(fp([onWall()]));
     });
 });
 
