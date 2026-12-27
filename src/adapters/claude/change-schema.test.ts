@@ -66,17 +66,48 @@ describe.each([
     });
 });
 
-test("in the draft, a change says where a single input comes from", () => {
-    // "Place Order takes the lines from the Shopping Cart" (#95)
-    const answer = {
-        language: "en",
-        changes: [
-            { op: "set_field_origin", of: "place-order", on: "", field: "lines", from: "cart", fromField: "lines" },
-        ],
-        summary: "Place Order takes the lines from the Shopping Cart",
+test("what an operation creates and where a field comes from can be said in the change schema", () => {
+    const field = { allowedValues: [], identifies: "", refersTo: "", refersToModel: 0, holds: "", optional: false };
+    const element = { role: "none", attachedTo: "", systemUnderDesign: false };
+    const lines = (of: string) => ({
+        op: "add_field",
+        id: `${of}-lines`,
+        of,
+        part: "fields",
+        parent: "",
+        name: "lines",
+        type: "undecided",
+        list: true,
+        ...field,
+    });
+    const changes = [
+        { op: "add_element", id: "order", kind: "component", label: "Order", ...element },
+        { op: "add_element", id: "place", kind: "command", label: "Place Order", ...element },
+        { op: "add_element", id: "cart", kind: "read_model", label: "Shopping Cart", ...element },
+        { op: "add_link", from: "place", to: "order", command: "" },
+        lines("order"),
+        lines("cart"),
+        { op: "set_only_one", id: "order", onlyOne: true },
+        { op: "set_creation", command: "place", creation: "creates_if_missing" },
+        { op: "set_field_origin", command: "place", field: "order-lines", from: "cart", fromField: "" },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Place Order takes the lines from the Shopping Cart" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), changes.map(fromAnswer));
+    const said = {
+        creations: [{ command: "place", creation: "creates_if_missing" }],
+        origins: [{ command: "place", field: "order-lines", from: "cart", fromField: "cart-lines" }],
     };
-    const validate = new Ajv2020().compile(DRAFT_ANSWER_SCHEMA);
-    expect(validate(answer)).toBe(true);
+    expect(model.ddd).toMatchObject(said);
+    expect(modelAsAnswered(model)).toMatchObject({ ddd: said });
+    const back = applyChanges(model, [
+        fromAnswer({ op: "set_only_one", id: "order", onlyOne: false }),
+        fromAnswer({ op: "set_creation", command: "place", creation: "computed" }),
+        fromAnswer({ op: "set_field_origin", command: "place", field: "order-lines", from: "", fromField: "" }),
+    ]);
+    expect(Object.keys(back.ddd!)).toEqual(["aggregates"]);
+    expect(back.ddd!.aggregates![0]).not.toHaveProperty("onlyOne");
 });
 
 test.each([

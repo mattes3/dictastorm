@@ -19,6 +19,7 @@ import {
     type OwnOperation,
     type ServiceOperation,
 } from "./modules";
+import { dictatedCreation, type KnownOrigin, type Origins } from "./origins";
 import { modelName, placeOf } from "./references";
 
 /** The kinds that a Modeler can step inside. */
@@ -207,7 +208,8 @@ function moduleLines(
         return fields && fieldLines(fields, gapsInFields(owner.id, fields));
     };
     const { aggregate } = domain;
-    const isDictated = aggregate?.fields || aggregate?.rules || (aggregate?.ownOperations.length ?? 0) > 0;
+    const isDictated =
+        aggregate?.fields || aggregate?.rules || aggregate?.onlyOne || (aggregate?.ownOperations.length ?? 0) > 0;
     /** What the operation takes and returns, as it is shown: what has a box of its own here is only named. */
     const ownLines = (o: OwnOperation | OwnAggregateOperation) => {
         const inputs = fieldsOf({ fields: o.inputs });
@@ -245,7 +247,7 @@ function moduleLines(
                 service,
                 "Application Service",
                 `${SERVICE_COLORS[from.kind]}${service.from ? ";line.dashed" : ""}`,
-                service.operations.map((o) => operationLines(o, calledIn(o, calledNames))),
+                service.operations.map((o) => operationLines(o, calledIn(o, calledNames), aggregate?.name)),
             ),
         ),
         ...undecidedServices.flatMap((service) =>
@@ -257,7 +259,9 @@ function moduleLines(
                   aggregate.name,
                   "Aggregate",
                   isDictated ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
-                  isDictated ? elementSections(aggregate, true) : [[red("nothing dictated yet")]],
+                  isDictated
+                      ? [aggregate.onlyOne ? [gray("there is only one")] : [], ...elementSections(aggregate, true)]
+                      : [[red("nothing dictated yet")]],
               )
             : []),
         ...domain.entities.flatMap(dictatedBox("Entity")),
@@ -350,15 +354,28 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
                 ? named("service", { ...service, from })
                 : dictatedBox("application_service", service, operationsIn(service.ownOperations));
             for (const operation of service.operations) {
-                const { id, input, name, dictated } = operation;
+                const { id, input, name, dictated, origins } = operation;
                 const called = calledIn(operation, calledNames);
+                // What is computed changes only with the fields, which are outlined themselves.
+                const creation = dictatedCreation(model, input.id);
+                const from = origins?.dictated.map(originInWords) ?? [];
                 box.says[input.id] = name;
                 // Without details there is no entry, so a new Command alone isn't a change to the inside only.
-                if (Object.keys(dictated).length + called.length > 0) box.says[id] = JSON.stringify([dictated, called]);
+                if (Object.keys(dictated).length + called.length + from.length > 0 || creation) {
+                    box.says[id] = JSON.stringify([dictated, called, creation, from]);
+                }
             }
             return box;
         }),
-        ...(domain.aggregate ? [describedBox(named("aggregate", domain.aggregate), domain.aggregate)] : []),
+        ...(domain.aggregate
+            ? [
+                  describedBox(
+                      named("aggregate", domain.aggregate),
+                      domain.aggregate,
+                      domain.aggregate.onlyOne && "only one",
+                  ),
+              ]
+            : []),
         ...[...domain.entities, ...domain.valueObjects].map((d) =>
             describedBox({ id: d.id, alias: dictatedAlias(d.id), says: {} }, d, `${d.kind} ${d.name}`),
         ),
@@ -384,11 +401,32 @@ const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, s
 
 const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
 
-const operationLines = ({ name, dictated }: ServiceOperation, called: string[]): string[] => [
+const operationLines = (
+    { name, dictated, origins }: ServiceOperation,
+    called: string[],
+    aggregate: string | undefined,
+): string[] => [
     ...nameLines(name),
+    ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
+    ...(origins?.dictated ?? []).flatMap((o) => lines(originInWords(o)).map(gray)),
+    ...(origins?.unknown ?? []).flatMap((f) => lines(`${f.name}: origin unknown`).map(red)),
     ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
     ...dictatedLines(dictated),
 ];
+
+/** What the operation creates and returns; nothing if it changes an aggregate that is there. */
+function creationLines({ creation, result }: Origins, aggregate: string): string[] {
+    if (creation === undefined || creation === "changes") return [];
+    const what = `creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`;
+    return lines(result ? `${what}, returns ${result.name}` : what).map(gray);
+}
+
+/** "takes lines from Shopping Cart", or "works out total" for what the aggregate gives without naming a field. */
+function originInWords({ field, from, fromField }: KnownOrigin): string {
+    if (from.kind === "component" && !fromField) return `works out ${field.name}`;
+    const there = fromField && fromField.name.toLowerCase() !== field.name.toLowerCase() ? `${fromField.name} of ` : "";
+    return `takes ${field.name} from ${there}${from.label}`;
+}
 
 /** A dictated operation: its name, its inputs, what it returns and hands over, and then what is dictated on it. */
 function ownOperationLines(

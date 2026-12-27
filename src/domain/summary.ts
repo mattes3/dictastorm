@@ -1,6 +1,6 @@
 // The one-line summary of a change list: the check on Claude's words (SPEC §6.3), and what the backend
-// adds, because only it knows that for sure: about references to other Models (ADR 0015) and about fields that
-// are undecided again.
+// adds, because only it knows that for sure: about references to other Models (ADR 0015), about fields that
+// are undecided again, and about what an operation creates.
 
 import type { Note } from "./model";
 
@@ -34,6 +34,8 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `Undecided again without “${note.element}”: ${note.fields
                     .map(({ name, of }) => `“${name}” of “${of}”`)
                     .join(", ")}.`;
+            case "createsEachTime":
+                return `“${note.command}” creates a new “${note.aggregate}” each time.`;
         }
     },
     de: (note) => {
@@ -53,6 +55,8 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `Ohne „${note.element}“ wieder offen: ${german(
                     note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
                 )}.`;
+            case "createsEachTime":
+                return `„${note.command}“ legt jedes Mal neu an: „${note.aggregate}“.`;
         }
     },
 };

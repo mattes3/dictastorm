@@ -154,9 +154,10 @@
                         "type undecided",
                         "sort of service undecided",
                         "rejection not named",
+                        "origin unknown",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 }
             },
             "if": {
@@ -740,6 +741,56 @@
                     "$ref": "#/$defs/id",
                     "description": "The Command it handles, or the Domain Event it reacts to."
                 },
+                "onAggregate": {
+                    "enum": ["creates", "changes", "creates if missing"],
+                    "description": "What it does with the aggregate. 'creates': it makes a new one each time. 'changes': it finds an existing one by its ID in the Command, and if there is none, that is 'not found'. 'creates if missing': it finds one, or makes it if there is none. Missing: unknown, because the Command has the gap 'no fields described', or it belongs to a Policy or to a Component that keeps no data."
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Read Models it takes data from, also those of other modules. One whose original is in another Model has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: unknown, because the Command has the gap 'no fields described', or it belongs to a Policy."
+                },
+                "result": {
+                    "$ref": "#/$defs/field",
+                    "description": "What it returns: the ID of the aggregate, if it may have created one whose ID the caller doesn't know yet. Missing: it returns nothing."
+                },
+                "origins": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Where fields of the aggregate or of the Domain Events come from, as far as neither the same name and type nor the 'inputs' of the operation it calls tell it. Missing: there is nothing more to say.",
+                    "items": {
+                        "type": "object",
+                        "description": "The origin of one field.",
+                        "required": ["field", "of"],
+                        "properties": {
+                            "field": {
+                                "type": "string",
+                                "description": "The name of the field."
+                            },
+                            "of": {
+                                "$ref": "#/$defs/id",
+                                "description": "What has the field: the aggregate, or a Domain Event that the operation publishes."
+                            },
+                            "from": {
+                                "$ref": "#/$defs/id",
+                                "description": "Where it comes from: the Command, a Read Model, or the aggregate. Missing, with the mark 'origin unknown': unknown."
+                            },
+                            "fromField": {
+                                "type": "string",
+                                "description": "The name of the field there. Missing: it comes from the source as a whole. If that is the aggregate, the operation works the value out, and its steps say how."
+                            },
+                            "marks": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/mark"
+                                },
+                                "description": "What is unknown about this origin. Missing: nothing."
+                            }
+                        }
+                    }
+                },
                 "calls": {
                     "type": "array",
                     "items": {
@@ -810,6 +861,10 @@
                 "name": {
                     "type": "string",
                     "description": "The name of this aggregate: that of its Component."
+                },
+                "onlyOne": {
+                    "const": true,
+                    "description": "There is exactly one such aggregate, so it needs no ID outside. Missing: there may be many."
                 },
                 "fields": {
                     "type": "array",
@@ -965,11 +1020,11 @@
                 },
                 "inputs": {
                     "type": "array",
-                    "description": "What it is called with. Empty: the Command deliberately carries no data. Missing: unknown, because the Command has the gap 'no fields described'.",
+                    "description": "What it is called with. The ID with which the Application Service finds the aggregate, or something it reads, is left out. Empty: it needs nothing. Missing: unknown, because the Command has the gap 'no fields described'.",
                     "items": {
                         "type": "object",
                         "description": "One input. It is described where 'from' leads.",
-                        "required": ["field", "from"],
+                        "required": ["field"],
                         "properties": {
                             "field": {
                                 "type": "string",
@@ -977,7 +1032,18 @@
                             },
                             "from": {
                                 "$ref": "#/$defs/id",
-                                "description": "The Command that has the field."
+                                "description": "The Command or the Read Model that has the field. Missing, with the mark 'origin unknown': unknown."
+                            },
+                            "fromField": {
+                                "type": "string",
+                                "description": "The name of the field there. Missing: it has the same name, or it comes from the source as a whole."
+                            },
+                            "marks": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/mark"
+                                },
+                                "description": "What is unknown about this input. Missing: nothing."
                             }
                         }
                     }

@@ -8,6 +8,7 @@ import { DDD_ELEMENT, FIELD_PARTS, withHeld, withoutAggregate } from "../../doma
 import { DDD_KINDS } from "../../domain/ddd-kinds";
 import { FIELD_TYPES, type Field } from "../../domain/fields";
 import { type Change, ELEMENT_KINDS, type Model } from "../../domain/model";
+import { CREATIONS } from "../../domain/origins";
 
 export const str = { type: "string" };
 export const bool = { type: "boolean" };
@@ -19,6 +20,8 @@ export const oneOf = (...values: string[]) => ({ type: "string", enum: values })
 const NO_ROLE = "none";
 const UNDECIDED = "undecided";
 const NO_TEXT = "";
+/** What Claude writes for a creation that nobody dictated. */
+const COMPUTED = "computed";
 
 const strings = { type: "array", items: str };
 
@@ -87,6 +90,11 @@ export const CHANGE_VARIANTS = [
     variant("move_ddd_element", { id: str, belongsTo: str }),
     variant("remove_ddd_element", { id: str }),
     variant("set_keeps_data", { id: str, keepsData: bool }),
+    variant("set_only_one", { id: str, onlyOne: bool }),
+    variant("set_creation", { command: str, creation: oneOf(...CREATIONS, COMPUTED) }),
+    // Where the operation of a Command takes a field from: "Place Order takes the lines from the Shopping Cart."
+    // `field`: the ID of a field of the aggregate or of a Domain Event. `fromField`: the ID or name of the field there.
+    variant("set_field_origin", { command: str, field: str, from: str, fromField: str }),
     // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.
     variant("add_operation", { id: str, of: str, finder: bool, ...operation }),
     variant("change_operation", { id: str, ...operation }),
@@ -138,6 +146,8 @@ const NOTHING: Record<string, Record<string, string>> = {
     change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT, refersTo: NO_TEXT },
     add_ddd_element: { creates: NO_TEXT },
     change_ddd_element: { creates: NO_TEXT },
+    set_creation: { creation: COMPUTED },
+    set_field_origin: { from: NO_TEXT, fromField: NO_TEXT },
     assign_command: { service: NO_TEXT },
     add_rule: { on: NO_TEXT, rejection: NO_TEXT },
     change_rule: { rejection: NO_TEXT },

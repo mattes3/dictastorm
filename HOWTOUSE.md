@@ -157,6 +157,20 @@ Dictastorm gives a Component one service with an operation for each Command, and
 - A Policy can have services and factories too.
 - Inside the Component, what you dictated has a solid border, and what Dictastorm computes has a dashed one.
 
+### What an operation creates and where its data comes from
+
+Dictastorm works both out from the fields, and shows them inside the Component:
+
+- A Command that carries the ID of its own aggregate changes that one. Without this ID it creates a new one each time and returns its ID. The summary says so. If you didn't mean that, add the ID: "Add Pizza also carries the shopping cart ID".
+- Say the exceptions: "the first pizza creates the Shopping Cart", "there is only one Menu".
+- Each field of a new aggregate comes from the Command, and each field of a Domain Event from the Command or the aggregate. Name and type have to be the same. Otherwise the field says "origin unknown" in red, and the Blueprint marks a Gap. This applies only to Domain Events that one of your Components produces.
+
+> Place Order takes the lines from the Shopping Cart.
+
+- That closes such a Gap. The source is a Read Model of this Model, the Command or its own aggregate. What another Component knows always comes from a Read Model. If you remove the source, the Gap is back.
+- "The balance starts at 0" or "the total is computed from the lines" closes it too: the aggregate works the value out.
+- If a Command uses two aggregates of the same kind, such as the two Accounts of a transfer, say which one is meant: "the account ID of Money Withdrawn is the from account ID".
+
 ### An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.

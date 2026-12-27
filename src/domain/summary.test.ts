@@ -43,6 +43,16 @@ describe("what the backend adds to the summary", () => {
         );
     });
 
+    test("says when an operation creates something new each time", () => {
+        const note = { kind: "createsEachTime", command: "Add Pizza", aggregate: "Shopping Cart" } as const;
+        expect(withNotes("Added fields", [note], false, "en")).toBe(
+            "Added fields. “Add Pizza” creates a new “Shopping Cart” each time.",
+        );
+        expect(withNotes("Felder ergänzt", [note], false, "de")).toBe(
+            "Felder ergänzt. „Add Pizza“ legt jedes Mal neu an: „Shopping Cart“.",
+        );
+    });
+
     test("stands alone when no change did anything, in the dictation language", () => {
         const note = { kind: "changedAtOriginal", element: "Order Placed", model: "Order" } as const;
         expect(withNotes("Renamed Order Placed", [note], true, "fr")).toBe(

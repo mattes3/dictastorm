@@ -30,6 +30,7 @@ import {
     withOperationsMoved,
     withoutOperations,
 } from "./operations";
+import type { OriginLists } from "./origins";
 
 /** What a change says as the type of a field that holds an Entity or a Value Object. */
 export const DDD_ELEMENT = "ddd_element";
@@ -56,6 +57,8 @@ export interface AggregateDetails {
     fields?: Field[];
     /** The Component keeps no data, so its module has neither an aggregate nor a repository. */
     keepsNoData?: true;
+    /** There is exactly one such aggregate, e.g. the Menu, so nobody has to name its ID. */
+    onlyOne?: true;
 }
 
 /**
@@ -72,7 +75,7 @@ export interface FieldDetails {
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
-export interface DddLayer extends RuleLists, OperationLists {
+export interface DddLayer extends RuleLists, OperationLists, OriginLists {
     elements?: DddElement[];
     aggregates?: AggregateDetails[];
     fields?: FieldDetails[];
@@ -92,6 +95,20 @@ export const dddElementsOf = (model: Model, owner: string): DddElement[] =>
 
 export const aggregateDetails = (model: Model, component: string): AggregateDetails | undefined =>
     model.ddd?.aggregates?.find((a) => a.component === component);
+
+/**
+ * The Component whose module has the Read Model: the first in the Model with a Domain Event that
+ * updates it, so that a Read Model of several Components is in one module only.
+ */
+export function componentShowing(model: Model, readModel: Element): Element | undefined {
+    const producers = new Set(
+        model.elements
+            .filter((e) => e.kind === "domain_event")
+            .filter((e) => model.links.some((l) => l.from === e.id && l.to === readModel.id))
+            .map((event) => model.elements.find((c) => c.id === event.resultsFrom)?.handledBy),
+    );
+    return model.elements.find((e) => e.kind === "component" && producers.has(e.id));
+}
 
 /** The ID of the computed aggregate of a Component. It stays when the Component is renamed. */
 export const aggregateId = (component: string): string => `${component}/aggregate`;
@@ -311,9 +328,15 @@ export function moveDddElement(
             component: belongsTo,
             ...(fields.length > 0 && { fields }),
             ...((from.keepsNoData || to?.keepsNoData) && { keepsNoData: true as const }),
+            ...((from.onlyOne || to?.onlyOne) && { onlyOne: true as const }),
         },
     );
-    return Ok(withOperationsMoved(withRulesMoved(moved, id, belongsTo), id, belongsTo));
+    const { origins } = moved;
+    return Ok({
+        ...withOperationsMoved(withRulesMoved(moved, id, belongsTo), id, belongsTo),
+        // What came from the one aggregate comes from the other from then on.
+        ...(origins && { origins: origins.map((o) => (o.from === id ? { ...o, from: belongsTo } : o)) }),
+    });
 }
 
 /** The layer without this DDD Element. The fields that held it are undecided from then on. */
@@ -339,6 +362,15 @@ export function setKeepsData(model: Model, component: string, keepsData: boolean
     }
     const { keepsNoData: _, ...details } = aggregateDetails(model, component) ?? { component };
     return Ok(withAggregate(model, { ...details, ...(!keepsData && { keepsNoData: true as const }) }));
+}
+
+/** Says whether there is exactly one aggregate of this Component. */
+export function setOnlyOne(model: Model, component: string, onlyOne: boolean): Result<DddLayer, InvalidDddElement> {
+    if (kindOf(model, component) !== "component") {
+        return invalid(`only a Component has an aggregate of which there can be only one, and "${component}" is none`);
+    }
+    const { onlyOne: _, ...details } = aggregateDetails(model, component) ?? { component };
+    return Ok(withAggregate(model, { ...details, ...(onlyOne && { onlyOne: true as const }) }));
 }
 
 const find = (model: Model, id: string): Result<DddElement, InvalidDddElement> => {
@@ -515,11 +547,12 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { aggregates, fields } = model.ddd ?? {};
+    const { aggregates, fields, origins } = model.ddd ?? {};
     const left: DddLayer = {
         ...model.ddd,
-        aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData),
+        aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne),
         fields: fields?.filter((f) => ids.has(f.field)),
+        origins: origins?.filter((o) => ids.has(o.field)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;
@@ -617,10 +650,14 @@ function placeProblem(model: Model, d: DddElement, index: number): string | unde
     return undefined;
 }
 
-function keepsNoDataProblem(model: Model, { component, fields, keepsNoData }: AggregateDetails): string | undefined {
+function keepsNoDataProblem(
+    model: Model,
+    { component, fields, keepsNoData, onlyOne }: AggregateDetails,
+): string | undefined {
     if (!keepsNoData) return undefined;
     const details = [
         ...(fields ?? []).map((f) => `the field "${f.name}"`),
+        ...(onlyOne ? ["the note that there is only one (set_only_one)"] : []),
         ...dddElementsOf(model, component)
             .filter((d) => d.kind === "entity")
             .map((d) => `the ${inWords(d)}`),

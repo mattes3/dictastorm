@@ -6,6 +6,7 @@ import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, shownFields
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { carriesData, type Element, type Model } from "./model";
 import { type DictatedOperation, dictatedOperations } from "./operations";
+import { originsOf } from "./origins";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export type GapReason =
@@ -14,12 +15,13 @@ export type GapReason =
     | "type undecided"
     | "sort of service undecided"
     | "rejection not named"
+    | "origin unknown"
     | "original removed";
 
 export interface Gap {
     /**
-     * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation or a
-     * computed aggregate.
+     * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
+     * computed aggregate, or the computed operation of a Command, for a field of the aggregate it creates.
      */
     element: string;
     /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
@@ -43,7 +45,11 @@ export function gapsOf(model: Model): Gap[] {
     return [
         ...model.elements
             .filter((e) => carriesData(e.kind))
-            .flatMap((e) => [...ownGaps(model, e), ...(e.reference ? [] : inFields(e.id, e.fields))]),
+            .flatMap((e) => [
+                ...ownGaps(model, e),
+                ...(e.reference ? [] : inFields(e.id, e.fields)),
+                ...gapsInOrigins(model, e),
+            ]),
         ...aggregates.flatMap((e) => [
             ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
             ...inRules(aggregateId(e.id), e.id),
@@ -108,6 +114,23 @@ function reasonOf(field: Field): GapReason {
     return lacksFields(field) ? "no fields described" : "type undecided";
 }
 
+/**
+ * The fields that come from nowhere. For a Domain Event that one of our Components produces, its own fields; for a
+ * Command that creates an aggregate, the fields of that aggregate, as Gaps of the operation.
+ */
+export function gapsInOrigins(model: Model, e: Element): Gap[] {
+    const reason = "origin unknown" as const;
+    if (e.kind === "command") {
+        const unknown = originsOf(model, e)?.unknown ?? [];
+        return unknown.map((f) => ({ element: `${e.id}/operation`, field: f.id, reason }));
+    }
+    const command = e.kind === "domain_event" && model.elements.find((c) => c.id === e.resultsFrom);
+    const unknown = (command && originsOf(model, command)?.unknownInEvents) || [];
+    return unknown
+        .filter(({ event }) => event.id === e.id)
+        .map(({ field }) => ({ element: e.id, field: field.id, reason }));
+}
+
 /** What is undecided about the Invariants of an aggregate or an Entity. */
 export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>
     rulesWithoutRejection(rules).map((r) => ({ element, rule: r.id, reason: "rejection not named" }));
@@ -115,9 +138,14 @@ export const gapsInRules = (element: string, rules: BusinessRule[] | undefined):
 /**
  * The Gaps to mark where an Element is shown with these fields: its own, and those of what it shows of a Value
  * Object or of its original in another Model. That the original was removed is not among them, because whoever
- * shows the Element says so together with where the original was.
+ * shows the Element says so together with where the original was. What is unknown about the aggregate that a
+ * Command creates is shown at the operation instead.
  */
 export function gapsShown(model: Model, e: Element, fields = shownFields(model, e)): Gap[] {
     if (e.original?.removed) return [];
-    return [...(e.reference ? [] : ownGaps(model, e)), ...gapsInFields(e.id, fields)];
+    return [
+        ...(e.reference ? [] : ownGaps(model, e)),
+        ...gapsInFields(e.id, fields),
+        ...(e.kind === "domain_event" ? gapsInOrigins(model, e) : []),
+    ];
 }
