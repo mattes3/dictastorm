@@ -44,6 +44,11 @@ const ORDERING = build(
         optional: true,
     },
     { op: "add_field", id: "f3", of: "c1", name: "extras" },
+    { op: "set_carries_no_data", id: "e2", carriesNoData: true },
+    { op: "add_field", id: "f4", of: "r1", name: "pizzas", type: "group", list: true },
+    { op: "add_field", id: "f5", of: "r1", parent: "f4", name: "name", type: "text" },
+    { op: "add_field", id: "f6", of: "r1", parent: "f4", name: "toppings", list: true, optional: true },
+    { op: "add_field", id: "f7", of: "r1", name: "opening hours", type: "group" },
 );
 
 /** A process-level Model: its Commands go to the System under Design. */
@@ -106,6 +111,7 @@ describe("the Blueprint of a Model", () => {
                             resultsFrom: "m7/c1",
                             updates: ["m7/r2"],
                             triggers: ["m7/p1"],
+                            marks: [{ mark: "gap", reason: "no fields described" }],
                         },
                         {
                             id: "m7/e2",
@@ -114,6 +120,7 @@ describe("the Blueprint of a Model", () => {
                             resultsFrom: "m7/c2",
                             updates: ["m7/r2"],
                             triggers: [],
+                            fields: [],
                         },
                     ],
                     policies: [
@@ -130,6 +137,22 @@ describe("the Blueprint of a Model", () => {
                             name: "Menu",
                             builtFrom: [],
                             seenBy: [{ actor: "m7/a1", toIssue: "m7/c1" }],
+                            fields: [
+                                {
+                                    name: "pizzas",
+                                    list: true,
+                                    fields: [
+                                        { name: "name", type: "text" },
+                                        {
+                                            name: "toppings",
+                                            list: true,
+                                            optional: true,
+                                            marks: [{ mark: "gap", reason: "type undecided" }],
+                                        },
+                                    ],
+                                },
+                                { name: "opening hours", marks: [{ mark: "gap", reason: "no fields described" }] },
+                            ],
                         },
                         {
                             id: "m7/r2",
@@ -137,6 +160,7 @@ describe("the Blueprint of a Model", () => {
                             role: "outcome",
                             builtFrom: ["m7/e1", "m7/e2"],
                             seenBy: [{ actor: "m7/a1" }],
+                            marks: [{ mark: "gap", reason: "no fields described" }],
                         },
                     ],
                     components: [{ id: "m7/k1", name: "Order", handles: ["m7/c1"], produces: ["m7/e1"] }],
@@ -190,7 +214,7 @@ describe("the fields in a Blueprint", () => {
     });
 
     test("name every type as the schema lists it", () => {
-        const plain = FIELD_TYPES.filter((type) => type !== "choice" && type !== "id");
+        const plain = FIELD_TYPES.filter((type) => type !== "choice" && type !== "id" && type !== "group");
         const command = commandOf(
             ...plain.map((type): Change => ({ op: "add_field", id: type, of: "c", name: type, type })),
         );

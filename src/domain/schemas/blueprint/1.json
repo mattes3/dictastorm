@@ -128,18 +128,18 @@
                 },
                 "reason": {
                     "enum": ["not assigned to a Component", "no fields described", "type undecided"],
-                    "description": "Why this is a gap. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command carries, or that it carries none. 'type undecided': the field has a name, but nobody has said yet what it holds."
+                    "description": "Why this is a gap. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds."
                 }
             }
         },
         "field": {
             "type": "object",
-            "description": "One piece of data. It belongs to the Element it stands in and is shared with no other.",
+            "description": "One piece of data, or a group with fields of its own. It belongs to the Element it stands in and is shared with no other.",
             "required": ["name"],
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "The name of this field, in the language of the dictation. Unique within its Element, ignoring case."
+                    "description": "The name of this field, in the language of the dictation. Unique among the fields of the same list, ignoring case."
                 },
                 "type": {
                     "enum": [
@@ -154,7 +154,7 @@
                         "choice",
                         "ID"
                     ],
-                    "description": "What this field holds. 'amount of money': with its currency. 'choice': one of 'values'. 'ID': the ID of what 'identifies' names. Missing, with the mark 'type undecided': unknown."
+                    "description": "What this field holds. 'amount of money': with its currency. 'choice': one of 'values'. 'ID': the ID of what 'identifies' names. Missing, with 'fields' or the mark 'no fields described': it is a group. Missing, with the mark 'type undecided': unknown."
                 },
                 "values": {
                     "type": "array",
@@ -168,9 +168,21 @@
                     "type": "string",
                     "description": "What the ID identifies, in words, e.g. 'Pizza'. Only for an 'ID'."
                 },
+                "list": {
+                    "const": true,
+                    "description": "The field holds a list: any number of what 'type' or 'fields' describe. Missing: it holds one."
+                },
                 "optional": {
                     "const": true,
                     "description": "The field may be left out. Missing: it is required."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "The fields inside this group, in the order of the dictation. Only for a group. Missing, with the mark 'no fields described': unknown."
                 },
                 "marks": {
                     "type": "array",
@@ -292,6 +304,20 @@
                         "$ref": "#/$defs/id"
                     },
                     "description": "The Policies that react to this Domain Event."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The data this Domain Event carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Domain Event. Missing: nothing."
                 }
             }
         },
@@ -365,6 +391,20 @@
                             }
                         }
                     }
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The data this Read Model carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Read Model. Missing: nothing."
                 }
             }
         },
