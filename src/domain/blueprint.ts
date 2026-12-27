@@ -7,6 +7,7 @@ import type { Field, FieldType } from "./fields";
 import { fileSlug } from "./file-name";
 import { type GapReason, gapsOf } from "./gaps";
 import type { Element, ElementKind, Model, Role } from "./model";
+import { type AggregateOperation, type Module, modulesOf, type ServiceOperation } from "./modules";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
 const SCHEMA_VERSION = 1;
@@ -16,20 +17,20 @@ const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VER
 
 /** For a coding agent that can't open the schema's address. */
 const ABOUT = [
-    "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result.",
-    "Each fact stands in one place. Other places refer to it by ID.",
+    "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result. 'ddd' says which modules and objects do it.",
+    "Each fact stands in one place. Other places refer to it by ID. 'from' names what something was computed from.",
     "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
-    "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error.",
+    "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
+    "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
+    "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
+    "An aggregate never gets a Command, only its fields. Which data an aggregate holds isn't in the Blueprint yet. Ask, don't invent.",
 ].join("\n");
 
-export interface Mark {
-    mark: "gap";
-    reason: GapReason;
-}
+export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not described" };
 
 interface Named {
     id: string;
@@ -93,11 +94,48 @@ export interface EventStormingSection {
     hotSpots: { id: string; text: string; attachedTo?: string }[];
 }
 
+/** What every computed thing has: `from` is the ID of the Element it was computed from. */
+interface Computed {
+    id: string;
+    from: string;
+    name: string;
+}
+
+interface BlueprintModule extends Computed {
+    application: {
+        applicationServices: (Computed & {
+            operations: (Computed & {
+                input: string;
+                calls?: string[];
+                publishes?: string[];
+                issues?: string[];
+                marks?: Mark[];
+            })[];
+        })[];
+        readModels: { from: string }[];
+    };
+    domain: {
+        aggregate?: Computed & {
+            operations: (Computed & {
+                /** Left out while the Command has the Gap "no fields described". */
+                inputs?: { field: string; from: string }[];
+                handsOver: string[];
+                marks?: Mark[];
+            })[];
+        };
+        repository?: Computed & { operations: readonly string[] };
+    };
+}
+
+export interface DddSection {
+    modules: BlueprintModule[];
+}
+
 export interface Blueprint {
     $schema: string;
     schemaVersion: number;
     about: string;
-    models: { id: string; title: string | null; eventStorming: EventStormingSection }[];
+    models: { id: string; title: string | null; eventStorming: EventStormingSection; ddd: DddSection }[];
 }
 
 /** The Blueprint of the Model with this number in its Room. */
@@ -107,7 +145,7 @@ export function blueprintOf(number: number, model: Model): Blueprint {
         $schema: SCHEMA_ADDRESS,
         schemaVersion: SCHEMA_VERSION,
         about: ABOUT,
-        models: [{ id, title: model.title, eventStorming: eventStorming(id, model) }],
+        models: [{ id, title: model.title, eventStorming: eventStorming(id, model), ddd: ddd(id, model) }],
     };
 }
 
@@ -117,12 +155,14 @@ export const blueprintText = (blueprint: Blueprint): string => `${JSON.stringify
 /** The file name of the Blueprint of a Model with this Title. */
 export const blueprintFileName = (title: string | null): string => `${fileSlug(title)}.blueprint.json`;
 
+/** An ID in the Blueprint: IDs are unique only within one Model. */
+const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
+
 function eventStorming(modelId: string, model: Model): EventStormingSection {
     const { elements, links } = model;
     const gaps = gapsOf(model);
 
-    /** An Element's ID in the Blueprint: Element IDs are unique only within one Model. */
-    const idOf = (id: string) => `${modelId}/${id}`;
+    const idOf = idIn(modelId);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
     const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
@@ -226,6 +266,54 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             id: idOf(e.id),
             text: e.label,
             ...(e.attachedTo && { attachedTo: idOf(e.attachedTo) }),
+        })),
+    };
+}
+
+function ddd(modelId: string, model: Model): DddSection {
+    const idOf = idIn(modelId);
+    const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
+
+    const computed = (c: { id: string; from: Element; name: string }): Computed => ({
+        id: idOf(c.id),
+        from: idOf(c.from.id),
+        name: c.name,
+    });
+    /** On every operation, because no steps can be dictated yet. */
+    const stepsNotDescribed: { marks: Mark[] } = { marks: [{ mark: "steps not described" }] };
+
+    const serviceOperation = (o: ServiceOperation) => ({
+        ...computed(o),
+        input: idOf(o.input.id),
+        ...(o.calls && { calls: o.calls.map(idOf) }),
+        ...(o.publishes && { publishes: idsOf(o.publishes) }),
+        ...(o.issues && { issues: idsOf(o.issues) }),
+        ...stepsNotDescribed,
+    });
+    const aggregateOperation = (o: AggregateOperation) => ({
+        ...computed(o),
+        ...(o.inputs && { inputs: o.inputs.map(({ field, from }) => ({ field: field.name, from: idOf(from.id) })) }),
+        handsOver: idsOf(o.handsOver),
+        ...stepsNotDescribed,
+    });
+    const domain = ({ aggregate, repository }: Module["domain"]) => ({
+        ...(aggregate && {
+            aggregate: { ...computed(aggregate), operations: aggregate.operations.map(aggregateOperation) },
+        }),
+        ...(repository && { repository: { ...computed(repository), operations: repository.operations } }),
+    });
+
+    return {
+        modules: modulesOf(model).map((m) => ({
+            ...computed(m),
+            application: {
+                applicationServices: m.application.services.map((service) => ({
+                    ...computed(service),
+                    operations: service.operations.map(serviceOperation),
+                })),
+                readModels: idsOf(m.application.readModels).map((from) => ({ from })),
+            },
+            domain: domain(m.domain),
         })),
     };
 }

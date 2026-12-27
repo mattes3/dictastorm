@@ -2,7 +2,7 @@
 
 Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source.
 
-Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Models, Statements. **Event storming notation** is what a Modeler draws: Elements, Links and their kinds. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Element kinds, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
+Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Models, Statements. **The notation** is what a Model consists of: Elements and Links, on three Layers. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Elements, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
 
 ## Dictastorm
 
@@ -51,18 +51,24 @@ One View of a Model as PlantUML last drew it, kept with the Model version it was
 _Avoid_: Rendering, image, cached SVG
 
 **Blueprint**:
-One or more Models of a Room as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
+One or more Models of a Room, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
 _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 
 **Gap**:
 A place in a Model where the structure is still undecided, such as a field without a type. It is computed, never dictated. A Hot Spot, in contrast, is a question that Modelers put there.
 _Avoid_: Error, hole, todo, missing part
 
-## Event storming notation
+## The notation
+
+**Layer**:
+One of the three levels of detail in a Model: the Event Storming Layer, the DDD Layer and the Platform Layer. What an upper Layer implies on a lower one is computed.
+_Avoid_: Level, tier, Domain Layer (that is a layer of software architecture)
 
 **Element**:
-One sticky note in the Model, of exactly one kind: Domain Event, Command, Actor, Policy, Read Model, System, Component or Hot Spot.
+One thing on a Layer. On the Event Storming Layer it is one sticky note, of exactly one kind: Domain Event, Command, Actor, Policy, Read Model, System, Component or Hot Spot. Where the Layer isn't clear, say Event Storming Element, DDD Element or Platform Element.
 _Avoid_: Sticky, node, shape
+
+### Event Storming Layer
 
 **Link**:
 A directed connection between two Elements that follows the event storming grammar (Actor → Command → System or Component → Domain Event → Policy → Command; Domain Event → Read Model → Actor).
@@ -88,7 +94,7 @@ _Avoid_: Design view, component view, aggregate view
 One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". It has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
-### Element kinds
+#### Element kinds
 
 **Domain Event**:
 Something that happened in the domain that a domain expert cares about, phrased in the past tense (orange). Points in time are Domain Events too, not a separate kind.
@@ -125,3 +131,9 @@ _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 **Hot Spot**:
 An open question, conflict or problem attached to the Model (red/magenta).
 _Avoid_: Issue, problem, todo
+
+### DDD Layer
+
+**Application Service**:
+The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events.
+_Avoid_: Controller, handler, use case

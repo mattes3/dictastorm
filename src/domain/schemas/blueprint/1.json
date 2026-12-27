@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://dictastorm.de/app/schemas/blueprint/1.json",
     "title": "Dictastorm Blueprint",
-    "description": "An event storming Model as one JSON file from which a coding agent builds one application. An empty list means 'deliberately nothing'. Ignore properties that this schema doesn't describe.",
+    "description": "An event storming Model, with the modules computed from it, as one JSON file from which a coding agent builds one application. An empty list means 'deliberately nothing'. Ignore properties that this schema doesn't describe.",
     "type": "object",
     "required": ["$schema", "schemaVersion", "about", "models"],
     "properties": {
@@ -24,7 +24,7 @@
             "items": {
                 "type": "object",
                 "description": "One event storming Model.",
-                "required": ["id", "title", "eventStorming"],
+                "required": ["id", "title", "eventStorming", "ddd"],
                 "properties": {
                     "id": {
                         "type": "string",
@@ -106,6 +106,20 @@
                                 "description": "The Hot Spots."
                             }
                         }
+                    },
+                    "ddd": {
+                        "type": "object",
+                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming'.",
+                        "required": ["modules"],
+                        "properties": {
+                            "modules": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/module"
+                                },
+                                "description": "The modules: one per Component and one per Policy, in the order of the Model. A System has none. Empty while the Model has no Components."
+                            }
+                        }
                     }
                 }
             }
@@ -115,20 +129,36 @@
         "id": {
             "type": "string",
             "pattern": "^m[1-9][0-9]*/.+$",
-            "description": "An ID, unique in the Blueprint: the ID of the Model, a slash, and the ID of the Element in that Model."
+            "description": "An ID, unique in the Blueprint: the ID of the Model, a slash, and the ID of the Element in that Model. The ID of something computed is made from the IDs of Elements, so it stays when they are renamed."
         },
         "mark": {
             "type": "object",
             "description": "Says that something is unknown at the place where the mark stands.",
-            "required": ["mark", "reason"],
+            "required": ["mark"],
             "properties": {
                 "mark": {
-                    "enum": ["gap"],
-                    "description": "'gap': the structure is undecided here. Ask, don't invent."
+                    "enum": ["gap", "steps not described"],
+                    "description": "'gap': the structure is undecided here. Ask, don't invent. 'steps not described': the structure is there, but nobody has said yet how it works. Write the signature and a marked placeholder."
                 },
                 "reason": {
                     "enum": ["not assigned to a Component", "no fields described", "type undecided"],
-                    "description": "Why this is a gap. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds."
+                }
+            },
+            "if": {
+                "properties": {
+                    "mark": {
+                        "const": "gap",
+                        "description": "Only a 'gap' has a reason."
+                    }
+                }
+            },
+            "then": {
+                "required": ["reason"]
+            },
+            "else": {
+                "not": {
+                    "required": ["reason"]
                 }
             }
         },
@@ -486,6 +516,250 @@
                 "attachedTo": {
                     "$ref": "#/$defs/id",
                     "description": "The Element the question is about. Missing: it is about the Model as a whole."
+                }
+            }
+        },
+        "module": {
+            "type": "object",
+            "description": "What a Component or a Policy becomes in the application.",
+            "required": ["id", "from", "name", "application", "domain"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this module."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component or Policy this module was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this module: that of its Component or Policy."
+                },
+                "application": {
+                    "type": "object",
+                    "description": "The application part: how the module is called, and what it shows.",
+                    "required": ["applicationServices", "readModels"],
+                    "properties": {
+                        "applicationServices": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/applicationService"
+                            },
+                            "description": "The Application Services of this module."
+                        },
+                        "readModels": {
+                            "type": "array",
+                            "description": "The Read Models that belong to this module, because a Domain Event of its Component updates them. One that Domain Events of several Components update belongs only to the first of those Components in the Model. One that no Component's Domain Event updates is in no module.",
+                            "items": {
+                                "type": "object",
+                                "description": "A Read Model of this module.",
+                                "required": ["from"],
+                                "properties": {
+                                    "from": {
+                                        "$ref": "#/$defs/id",
+                                        "description": "The Read Model, which has the name, the fields and the Domain Events."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "domain": {
+                    "type": "object",
+                    "description": "The domain part: the objects that hold the data and make the decisions. Empty for a Policy, which keeps no data.",
+                    "required": [],
+                    "properties": {
+                        "aggregate": {
+                            "$ref": "#/$defs/aggregate",
+                            "description": "The one aggregate of this module. Missing: the module keeps no data."
+                        },
+                        "repository": {
+                            "$ref": "#/$defs/repository",
+                            "description": "Where the aggregates are kept. Missing: the module keeps no data."
+                        }
+                    }
+                }
+            }
+        },
+        "applicationService": {
+            "type": "object",
+            "description": "An Application Service, through which the module is called. It finds the aggregates, calls them, stores them and publishes their Domain Events.",
+            "required": ["id", "from", "name", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Application Service."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component or Policy it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Application Service: that of its Component or Policy, and 'Service'."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/serviceOperation"
+                    },
+                    "description": "Its operations: one per Command that the Component handles, or one per Domain Event that the Policy reacts to."
+                }
+            }
+        },
+        "serviceOperation": {
+            "type": "object",
+            "description": "An operation of an Application Service.",
+            "required": ["id", "from", "name", "input"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this operation."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command or the Policy it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this operation: that of the Command, or 'On' and the name of the Domain Event."
+                },
+                "input": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command it handles, or the Domain Event it reacts to."
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The operations of the aggregate that it calls. Missing: it belongs to a Policy."
+                },
+                "publishes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events it publishes, handed to it by the aggregate. Missing: it belongs to a Policy."
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands that the Policy issues. Missing: it belongs to a Component."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: 'steps not described' while nobody has said how it works."
+                }
+            }
+        },
+        "aggregate": {
+            "type": "object",
+            "description": "The aggregate of a Component: it holds the data and accepts or rejects what it is asked to do. The Blueprint doesn't say yet which data that is. Ask, don't invent.",
+            "required": ["id", "from", "name", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this aggregate."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this aggregate: that of its Component."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/aggregateOperation"
+                    },
+                    "description": "Its operations: one per Command that the Component handles."
+                }
+            }
+        },
+        "aggregateOperation": {
+            "type": "object",
+            "description": "An operation of an aggregate. It never gets the Command itself, only its fields.",
+            "required": ["id", "from", "name", "handsOver"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this operation."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this operation: that of the Command."
+                },
+                "inputs": {
+                    "type": "array",
+                    "description": "What it is called with. Empty: the Command deliberately carries no data. Missing: unknown, because the Command has the gap 'no fields described'.",
+                    "items": {
+                        "type": "object",
+                        "description": "One input. It is described where 'from' leads.",
+                        "required": ["field", "from"],
+                        "properties": {
+                            "field": {
+                                "type": "string",
+                                "description": "The name of the field."
+                            },
+                            "from": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Command that has the field."
+                            }
+                        }
+                    }
+                },
+                "handsOver": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that it hands to the Application Service, which publishes them."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: 'steps not described' while nobody has said how it works."
+                }
+            }
+        },
+        "repository": {
+            "type": "object",
+            "description": "Where the aggregates of a module are kept. It behaves like a set.",
+            "required": ["id", "from", "name", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this repository."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this repository: that of its Component, and 'Repository'."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "enum": ["Find by ID", "Add", "Remove"]
+                    },
+                    "description": "Its operations. 'Add' replaces an aggregate with the same ID. 'Remove' is no error if the aggregate is already gone."
                 }
             }
         }

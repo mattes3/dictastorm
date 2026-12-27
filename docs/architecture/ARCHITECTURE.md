@@ -102,7 +102,7 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>fields, gaps, blueprint, file-name</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>fields, gaps, modules, blueprint, file-name</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
@@ -150,7 +150,8 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw. `Diagram` is what a drawing is of, today one of the two Views. `drawingSource` gives a diagram's `.puml` without the Statements, and the hash by which its drawing is recognised.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
 - `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design, a Command, Domain Event or Read Model without described fields, a group without fields, or a field without a type. Everything that shows or marks a Gap takes it from here.
-- `blueprint.ts`: a Model and its number → its Blueprint, with the Links written at both ends, and its file name. The same Model gives a byte-identical file ([ADR 0017](../adr/0017-the-blueprint-is-a-format-of-its-own.md)).
+- `modules.ts`: the DDD Layer: a Model → its modules, one per Component and one per Policy, each with an application part and a domain part ([ADR 0014](../adr/0014-a-component-becomes-a-module-with-one-aggregate.md)). It is computed each time and never stored ([ADR 0012](../adr/0012-lower-layers-are-computed-only-dictated-details-are-stored.md)). IDs are made from Element IDs, so a new name never changes them. Everything that shows or exports the DDD Layer takes it from here.
+- `blueprint.ts`: a Model and its number → its Blueprint, with the Links written at both ends and the modules from `modules.ts`, and its file name. The same Model gives a byte-identical file ([ADR 0017](../adr/0017-the-blueprint-is-a-format-of-its-own.md)).
 - `schemas/blueprint/1.json`: the Blueprint's public JSON Schema, one file per version. It explains every property. A property added to `blueprint.ts` is added here too; `blueprint.test.ts` fails otherwise.
 - Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and diagram, with the hash of what the SVG was drawn from and the Model version it is right for; `save` never replaces a newer version, and a failure keeps the last good SVG and its hash; `onWall` gives the Views' drawings on a Wall without their SVGs).
 
@@ -208,7 +209,7 @@ Errors follow the railway style (`.claude/skills/ts-results-es/SKILL.md`). Ports
 
 ## Words
 
-Dictastorm's own design and the event storming notation it edits are two models ([ADR 0008](../adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)). Architecture words follow DDD and ports and adapters: domain, application service and its operations, port, adapter, repository, event, page. Name an Element kind in full where a sentence could mean either.
+Dictastorm's own design and the notation it edits are two models ([ADR 0008](../adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)). Architecture words follow DDD and ports and adapters: domain, application service and its operations, port, adapter, repository, event, page. Name an Element kind in full where a sentence could mean either.
 
 ## Tests
 
