@@ -1001,7 +1001,7 @@
                             },
                             "from": {
                                 "$ref": "#/$defs/id",
-                                "description": "Where it comes from: the Command, a Read Model, or the aggregate. Missing, with the mark 'origin unknown': unknown."
+                                "description": "Where it comes from: the Command, a Read Model, the aggregate, or this operation itself, which then works the value out, because its Component keeps no data. Missing, with the mark 'origin unknown': unknown."
                             },
                             "fromField": {
                                 "type": "string",

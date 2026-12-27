@@ -5,7 +5,7 @@
 
 import type { BusinessRule, Dictated } from "./business-rules";
 import { type Application, applicationOf, type ChosenModels, idIn, type Referrer } from "./chosen-models";
-import { aggregateId, shownLookup, withHeld } from "./ddd";
+import { aggregateDetails, aggregateId, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import { type Field, type IdReference, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
@@ -56,7 +56,7 @@ const ABOUT = [
     "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.",
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, a Rejection or 'not found' is only logged.",
     "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, or 'creates if missing'. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. If an operation changes an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is exactly one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it.",
-    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its module as an object: another module gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. The gap 'origin unknown' means that nobody has said where a field comes from.",
+    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its module as an object: another module gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. If 'from' there is the operation itself, that operation works the value out: its Component keeps no data, so it has no aggregate. The gap 'origin unknown' means that nobody has said where a field comes from.",
     "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type. If it doesn't have them, that is a gap: ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or one of its Projections reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.",
     "Projections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. It runs in the same transaction that stores the aggregate. For a Domain Event that no Component publishes, the adapter that names the Projection in 'runs' runs it, in a transaction of its own and before it calls anything. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.",
     "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached. One with 'refersTo' says it at its original.",
@@ -173,7 +173,7 @@ interface BlueprintOrigin {
     field: string;
     /** The aggregate or the Domain Event that has the field. */
     of: string;
-    /** A Read Model, the Command, or the aggregate. Left out, with a mark, while nobody has said it. */
+    /** A Read Model, the Command, the aggregate, or the operation itself if there is no aggregate. Left out, with a mark, while nobody has said it. */
     from?: string;
     /** The name of the field there. Left out for the source as a whole; the aggregate then works the value out. */
     fromField?: string;
@@ -586,7 +586,7 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
      * What the operation creates and where its data comes from. What the inputs of the computed operation of the
      * aggregate say, isn't repeated here.
      */
-    const origins = ({ input, origins: known, calls }: ServiceOperation, isComputed: (id: string) => boolean) => {
+    const origins = ({ id, input, origins: known, calls }: ServiceOperation, isComputed: (id: string) => boolean) => {
         if (!known) return {};
         const { creation, reads, result, dictated, inputs, unknown } = known;
         const hasInputs = inputs !== undefined && !!calls?.some(isComputed);
@@ -597,7 +597,8 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
                 .map(({ field, event, from, fromField }) => ({
                     field: field.name,
                     of: event ? idOf(event.id) : aggregate,
-                    from: sourceId(from),
+                    // A Component that keeps no data has no aggregate, so the operation itself works the value out.
+                    from: aggregateDetails(model, from.id)?.keepsNoData ? idOf(id) : sourceId(from),
                     ...(fromField && { fromField: fromField.name }),
                 })),
             ...(hasInputs ? [] : unknown.map(({ name }) => ({ field: name, of: aggregate, ...originUnknown }))),

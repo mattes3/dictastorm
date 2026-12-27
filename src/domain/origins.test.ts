@@ -407,6 +407,21 @@ describe("where a field comes from", () => {
         ]);
     });
 
+    test("is the operation itself in a Component that keeps no data, which has no aggregate", () => {
+        const none: Change = { op: "set_keeps_data", id: "account", keepsData: false };
+        const said = origin("c", "e-fee", "account");
+        const fee = account(field("c", "amount"), amount("e", "fee"));
+        for (const changes of [
+            [none, said],
+            [said, none],
+        ]) {
+            const model = changes.reduce((m, change) => applyChanges(m, [change]), fee);
+            expect(unknownOrigins(model)).toEqual([]);
+            const operation = ofService(model, "account");
+            expect(operation["origins"]).toEqual([{ field: "fee", of: "m1/e", from: operation["id"] }]);
+        }
+    });
+
     test("stands at the Application Service when the Command uses dictated operations", () => {
         const model = account(
             { op: "add_element", id: "rates", kind: "read_model", label: "Rates" },
