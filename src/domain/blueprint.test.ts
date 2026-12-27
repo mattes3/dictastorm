@@ -170,6 +170,89 @@ describe("the Blueprint of a Model", () => {
                         { id: "m7/h2", text: "Who pays?" },
                     ],
                 },
+                ddd: {
+                    modules: [
+                        {
+                            id: "m7/p1/module",
+                            from: "m7/p1",
+                            name: "Bake Every Ordered Pizza",
+                            application: {
+                                applicationServices: [
+                                    {
+                                        id: "m7/p1/service",
+                                        from: "m7/p1",
+                                        name: "Bake Every Ordered Pizza Service",
+                                        operations: [
+                                            {
+                                                id: "m7/p1/on-e1",
+                                                from: "m7/p1",
+                                                name: "On Order Placed",
+                                                input: "m7/e1",
+                                                issues: ["m7/c2"],
+                                                marks: [{ mark: "steps not described" }],
+                                            },
+                                        ],
+                                    },
+                                ],
+                                readModels: [],
+                            },
+                            domain: {},
+                        },
+                        {
+                            id: "m7/k1/module",
+                            from: "m7/k1",
+                            name: "Order",
+                            application: {
+                                applicationServices: [
+                                    {
+                                        id: "m7/k1/service",
+                                        from: "m7/k1",
+                                        name: "Order Service",
+                                        operations: [
+                                            {
+                                                id: "m7/c1/operation",
+                                                from: "m7/c1",
+                                                name: "Place Order",
+                                                input: "m7/c1",
+                                                calls: ["m7/k1/aggregate/c1"],
+                                                publishes: ["m7/e1"],
+                                                marks: [{ mark: "steps not described" }],
+                                            },
+                                        ],
+                                    },
+                                ],
+                                readModels: [{ from: "m7/r2" }],
+                            },
+                            domain: {
+                                aggregate: {
+                                    id: "m7/k1/aggregate",
+                                    from: "m7/k1",
+                                    name: "Order",
+                                    operations: [
+                                        {
+                                            id: "m7/k1/aggregate/c1",
+                                            from: "m7/c1",
+                                            name: "Place Order",
+                                            inputs: [
+                                                { field: "order ID", from: "m7/c1" },
+                                                { field: "size", from: "m7/c1" },
+                                                { field: "extras", from: "m7/c1" },
+                                            ],
+                                            handsOver: ["m7/e1"],
+                                            marks: [{ mark: "steps not described" }],
+                                        },
+                                    ],
+                                },
+                                repository: {
+                                    id: "m7/k1/repository",
+                                    from: "m7/k1",
+                                    name: "Order Repository",
+                                    operations: ["Find by ID", "Add", "Remove"],
+                                },
+                            },
+                        },
+                    ],
+                },
             },
         ]);
     });
@@ -192,6 +275,7 @@ describe("the Blueprint of a Model", () => {
         expect(model!.eventStorming.systems).toEqual([
             { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
         ]);
+        expect(model!.ddd).toEqual({ modules: [] });
     });
 });
 
@@ -289,6 +373,7 @@ describe("the Blueprint's schema", () => {
         expect(
             validate(withCommand({ ...unhandled, handledBy: "m3/shop", marks: [{ mark: "gap", reason: "no idea" }] })),
         ).toBe(false);
+        expect(validate(withCommand({ ...unhandled, handledBy: "m3/shop", marks: [{ mark: "gap" }] }))).toBe(false);
     });
 
     test("is found at the address a Blueprint names", () => {
