@@ -100,6 +100,19 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
 - To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. You can go on dictating meanwhile. ✕ or Esc brings the Statements back.
 
+### An Element of another Model
+
+What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
+
+> The process starts with Order Placed from the order Model.
+
+- Name the other Model by its Title. It must be in the same Room, on any Wall, and may also be taken off. Equal names are never connected by themselves. If the AI can't tell which Model or Element you mean, a Hot Spot asks.
+- This works for Commands, Domain Events and Read Models. The Element shows the name and the number of fields of its Original, and below them where that is: "↗ Order". Click it to see the fields, with a link to the other Model.
+- Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
+- If your Element already had fields or Links to what produces or handles it, they go away once it refers to another Model. The summary names them, and Undo brings them back.
+- If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that.
+- "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
+
 ## Working alone
 
 Go from rough to fine, just like on a paper wall.
@@ -110,7 +123,7 @@ Go from rough to fine, just like on a paper wall.
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components, i.e. Aggregates: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open View.
-7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, or a field without a type. The Blueprint has the Model as it is after the last finished Statement.
+7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
 
 Tips:
 

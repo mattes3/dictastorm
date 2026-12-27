@@ -3,8 +3,10 @@
 // says which of its aliases open which Element (`Openers`), so it knows nothing of the two Views.
 
 import type { Field, FieldType } from "../../domain/fields";
-import { type Gap, gapsOf } from "../../domain/gaps";
+import { type Gap, gapsInFields, gapsOf } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
+import { modelName, type Original } from "../../domain/references";
+import { otherModelUrl } from "./urls";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
 export const OPEN_ELEMENT = "Open-Element";
@@ -61,11 +63,11 @@ export const FieldPanel = ({
         hx-swap-oob={oob ? "true" : undefined}
         hidden={element === null}
     >
-        {element !== null && <Content model={model} element={element} />}
+        {element !== null && <Content base={base} model={model} element={element} />}
     </section>
 );
 
-const Content = ({ model, element }: { model: Model; element: string }) => {
+const Content = ({ base, model, element }: { base: string; model: Model; element: string }) => {
     const shown = model.elements.find((e) => e.id === element && carriesData(e.kind));
     return (
         <>
@@ -77,13 +79,31 @@ const Content = ({ model, element }: { model: Model; element: string }) => {
             </header>
             <div id="field-panel-body">
                 {shown ? (
-                    <Fields of={shown} gaps={gapsOf(model).filter((gap) => gap.element === element)} />
+                    <>
+                        {shown.original && <Origin base={base} original={shown.original} />}
+                        <Fields of={shown} gaps={gapsShown(model, shown)} />
+                    </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
                 )}
             </div>
         </>
     );
+};
+
+/**
+ * The Gaps the panel marks. An original in another Model shows its own here; that it was removed is said by
+ * `Origin`.
+ */
+function gapsShown(model: Model, of: Element): Gap[] {
+    if (!of.original) return gapsOf(model).filter((gap) => gap.element === of.id);
+    return of.original.removed ? [] : gapsInFields(of);
+}
+
+/** Where the original of the Element is, with a link to its Model. */
+const Origin = ({ base, original }: { base: string; original: Original }) => {
+    const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
+    return original.removed ? <p class="gap">No longer in {link}</p> : <p>↗ {link}</p>;
 };
 
 const Name = ({ of }: { of: Element }) => (
