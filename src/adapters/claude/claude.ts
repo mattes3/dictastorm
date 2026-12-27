@@ -29,6 +29,7 @@ ${glossary}
 
 Element kinds in the change format: domain_event, command, actor, policy, read_model, system, component, hot_spot.
 A Component is what DDD calls an Aggregate: when the modeler says "aggregate", add or use a Component.
+You change the Event Storming Layer only. The backend computes the other two Layers from it, so never add an Application Service, a module or a repository as an Element. When a Statement describes one of these, leave it out and say so in the summary. To rename a computed operation or Application Service, rename its Command, Component, Policy or Domain Event.
 
 # Link grammar
 
