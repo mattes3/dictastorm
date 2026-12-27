@@ -1,12 +1,14 @@
 // What the operation of a Command creates, and where the data of its aggregate and its Domain Events comes from
 // (#70). Both are computed from the fields, which are matched by name and type. Modelers dictate only the
 // exceptions: "the first pizza creates the Shopping Cart", "Place Order takes the lines from the Shopping Cart".
+// The fields of a Read Model and what its Projections read work the same way; `read-models.ts` computes those.
 // `applyChanges` in `model.ts` calls this module and stays the only way in.
 //
 // A wrong origin is worse than none. So where the names and types don't decide it, the origin is unknown,
 // and `gaps.ts` makes that a Gap.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { eventsAt, type Place, type PlaceDescription, placeIn, samePlace } from "./business-rules";
 import {
     aggregateDetails,
     aggregateId,
@@ -17,6 +19,7 @@ import {
     type FieldOwner,
     fieldOwners,
     shownFields,
+    shownLookup,
 } from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
@@ -31,21 +34,35 @@ export interface DictatedCreation {
     creation: Creation;
 }
 
-/** Where Modelers said that the operation of a Command takes a field from. */
-export interface FieldOrigin {
-    command: string;
-    /** The ID of an outermost field of the aggregate, or of a Domain Event that results from the Command. */
+/** Where Modelers said that the operation of a Command, or a Projection, takes a field from. */
+export interface FieldOrigin extends Place {
+    /**
+     * The ID of an outermost field: of the aggregate, of a Domain Event that results from the Command, or, for a
+     * Projection, of its Read Model.
+     */
     field: string;
-    /** The ID of a Read Model, of the Command, or of its Component, for the aggregate. */
+    /**
+     * The ID of a Read Model, of the Command, or of its Component, for the aggregate. For a Projection, that of its
+     * Domain Event or of a Read Model, which may be its own.
+     */
     from: string;
-    /** The ID of the field there. Left out for the source as a whole; for the aggregate, it works the value out. */
+    /**
+     * The ID of the field there. Left out for the source as a whole; the aggregate, or the Projection's own Read
+     * Model, then works the value out.
+     */
     fromField?: string;
 }
 
-/** What the `DddLayer` stores of them: at most one creation per Command, and one origin per Command and field. */
+/** A Read Model that Modelers said an operation or a Projection uses, whatever for. */
+export interface DictatedRead extends Place {
+    readModel: string;
+}
+
+/** What the `DddLayer` stores of them: at most one creation per Command, and one origin per place and field. */
 export interface OriginLists {
     creations?: DictatedCreation[];
     origins?: FieldOrigin[];
+    reads?: DictatedRead[];
 }
 
 export type InvalidOrigin = { kind: "invalidOrigin"; reason: string };
@@ -59,7 +76,7 @@ export interface KnownOrigin {
     field: Field;
     /** The Domain Event that has the field; left out for the aggregate. */
     event?: Element;
-    /** The Read Model, the Command, or the Component, for its aggregate. */
+    /** The Read Model, the Command, the Domain Event, or the Component, for its aggregate. */
     from: Element;
     /** Left out for the source as a whole. */
     fromField?: Field;
@@ -81,7 +98,7 @@ export interface Origins {
     creation?: Creation;
     /** The ID of the aggregate, if the operation may make a new one that the caller doesn't know yet. */
     result?: Field;
-    /** The Read Models it takes data from, in the order of the Model. */
+    /** The Read Models it uses, in the order of the Model. */
     reads: Element[];
     dictated: KnownOrigin[];
     /** What the computed operation of the aggregate is called with; left out while the Command's fields aren't described. */
@@ -115,16 +132,16 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     const creation = keepsNoData ? undefined : (dictatedCreation(model, command.id) ?? computedCreation());
 
     const dictated: KnownOrigin[] = [
-        ...aggregate.flatMap((field) => dictatedOrigin(model, command, component, field) ?? []),
+        ...aggregate.flatMap((field) => dictatedOrigin(model, { of: command.id }, field) ?? []),
         ...events.flatMap(({ event, fields: its }) =>
             its.flatMap((field) => {
-                const origin = dictatedOrigin(model, command, component, field);
+                const origin = dictatedOrigin(model, { of: command.id }, field);
                 return origin ? [{ ...origin, event }] : [];
             }),
         ),
     ];
     const isDictated = (f: Field) => dictated.some((o) => o.field.id === f.id);
-    const reads = model.elements.filter((e) => e.kind === "read_model" && dictated.some((o) => o.from.id === e.id));
+    const reads = readsAt(model, { of: command.id }, dictated);
 
     // While nobody has described the Command's fields, that is the Gap, and nothing can be compared with them.
     const isOpen = (f: Field) => carried !== undefined && !isUndescribed(f) && !isDictated(f);
@@ -221,9 +238,12 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
 
     /** The Application Service uses it to find the aggregate or a Read Model, and the aggregate needs no such thing. */
     function isOnlyForFinding(f: Field): boolean {
-        if (f.type !== "id" || f.list || dictated.some((o) => o.fromField?.id === f.id)) return false;
+        if (f.list || dictated.some((o) => o.fromField?.id === f.id)) return false;
         if (isOwnId(f)) return ownIds.length === 1;
         const isForRead = reads.some((r) => {
+            const lookup = shownLookup(model, r);
+            if (lookup) return !!lookup.inputs?.some((input) => isSameId(input, f) || !!matching(input, [f]));
+            // Nobody has said yet how it is found. The ID of the aggregate it is about is likely.
             const shownBy = componentShowing(model, r);
             return shownBy && isIdOf(f, { id: aggregateId(shownBy.id), name: shownBy.label });
         });
@@ -231,27 +251,43 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     }
 }
 
-/** The dictated origin of the field, unless its source is gone. */
-function dictatedOrigin(
-    model: Model,
-    command: Element,
-    component: Element,
-    field: Field,
-): Omit<KnownOrigin, "event"> | undefined {
-    const origin = model.ddd?.origins?.find((o) => o.command === command.id && o.field === field.id);
+/** The origin of the field that is dictated for this place, unless its source is gone. */
+export function dictatedOrigin(model: Model, place: Place, field: Field): Omit<KnownOrigin, "event"> | undefined {
+    const origin = model.ddd?.origins?.find((o) => samePlace(o, place) && o.field === field.id);
     const from = origin && model.elements.find((e) => e.id === origin.from);
     if (!from || from.original?.removed) return undefined;
     if (origin.fromField === undefined) return { field, from };
     const fields =
-        from.id === component.id
-            ? shownFields(model, { fields: aggregateDetails(model, component.id)?.fields })
+        from.kind === "component"
+            ? shownFields(model, { fields: aggregateDetails(model, from.id)?.fields })
             : shownFields(model, from);
     const fromField = allFields(fields ?? []).find((f) => f.id === origin.fromField);
     return fromField && { field, from, fromField };
 }
 
-/** Whether the Command carries the field, or everything that is required inside it, for a new Entity also without its ID. */
-function isCarried(model: Model, field: Field, carried: Field[]): boolean {
+/**
+ * The Read Models that the operation or Projection at this place uses: those Modelers named, and those that these
+ * origins of its fields lead to.
+ */
+export function readsAt(model: Model, place: Place, origins: Pick<KnownOrigin, "from">[] = []): Element[] {
+    const dictated = (model.ddd?.reads ?? []).filter((r) => samePlace(r, place)).map((r) => r.readModel);
+    const isRead = (id: string) => id !== place.of && (dictated.includes(id) || origins.some((o) => o.from.id === id));
+    return model.elements.filter((e) => e.kind === "read_model" && !e.original?.removed && isRead(e.id));
+}
+
+/** Those of the Read Models that no origin names, so that whoever shows both says each only once. */
+export const otherReads = (reads: Element[], origins: Pick<KnownOrigin, "from">[]): Element[] =>
+    reads.filter((r) => !origins.some((o) => o.from.id === r.id));
+
+/** "takes lines from Shopping Cart", or "works out total" for what its own aggregate or Read Model gives as a whole. */
+export function originInWords({ field, from, fromField }: KnownOrigin, projected?: Element): string {
+    if ((from.kind === "component" || from.id === projected?.id) && !fromField) return `works out ${field.name}`;
+    const there = fromField && fromField.name.toLowerCase() !== field.name.toLowerCase() ? `${fromField.name} of ` : "";
+    return `takes ${field.name} from ${there}${from.label}`;
+}
+
+/** Whether these fields have the field, or everything that is required inside it, for a new Entity also without its ID. */
+export function isCarried(model: Model, field: Field, carried: Field[]): boolean {
     if (matching(field, carried)) return true;
     const required = (field.fields ?? []).filter((f) => !f.optional);
     const entity = dddElements(model).find((d) => d.id === field.held?.id && d.kind === "entity");
@@ -282,12 +318,14 @@ function isOfSameType(target: Field, source: Field): boolean {
 const hasNoType = (f: Field) => f.type === null && !f.held;
 const hasInside = (f: Field) => !!f.held || f.type === "group";
 /** What the field is, is itself still a Gap. */
-const isUndescribed = (f: Field) => hasNoType(f) || lacksFields(f);
+export const isUndescribed = (f: Field) => hasNoType(f) || lacksFields(f);
 
 const isSameReferent = (a: Field, b: Field): boolean =>
     a.refersTo && b.refersTo
         ? a.refersTo.element === b.refersTo.element && a.refersTo.model === b.refersTo.model
         : sameWord(a.identifies ?? "", b.identifies ?? "");
+
+const isSameId = (a: Field, b: Field): boolean => a.type === "id" && b.type === "id" && isSameReferent(a, b);
 
 /** Whether the field is the ID of this aggregate or Entity of the same Model: by its reference, or else by name. */
 const isIdOf = (f: Field, { id, name }: { id: string; name: string }): boolean =>
@@ -338,8 +376,7 @@ export function setCreation(
 }
 
 /** An origin as a change describes it. `fromField` may be the ID or the name of the field there. */
-export interface OriginDescription {
-    command: string;
+export interface OriginDescription extends PlaceDescription {
     field: string;
     /** null: it is unknown again. */
     from: string | null;
@@ -349,21 +386,49 @@ export interface OriginDescription {
 /** Says where a field comes from. Whether it can come from there is settled after all changes, by `settleOrigins`. */
 export function setFieldOrigin(
     model: Model,
-    { command, field, from, fromField }: OriginDescription,
+    { field, from, fromField, ...described }: OriginDescription,
 ): Result<DddLayer, InvalidOrigin> {
     if (!fieldOwners(model).some((o) => allFields(o.fields!).some((f) => f.id === field))) {
         return invalid(`there is no field with ID "${field}"`);
     }
-    const others = (model.ddd?.origins ?? []).filter((o) => o.command !== command || o.field !== field);
+    const place = placeIn(described);
+    const others = (model.ddd?.origins ?? []).filter((o) => !samePlace(o, place) || o.field !== field);
     return Ok({
         ...model.ddd,
-        origins: from ? [...others, { command, field, from, ...(fromField && { fromField }) }] : others,
+        origins: from ? [...others, { ...place, field, from, ...(fromField && { fromField }) }] : others,
     });
 }
 
+/** A Read Model that something uses, as a change describes it. */
+export type ReadDescription = PlaceDescription & { readModel: string };
+
+/** Says that an operation or a Projection uses a Read Model. `settleOrigins` checks it after all changes. */
+export function addRead(model: Model, { readModel, ...described }: ReadDescription): Result<DddLayer, InvalidOrigin> {
+    const read = { ...placeIn(described), readModel };
+    const others = (model.ddd?.reads ?? []).filter((r) => !isSameRead(r, read));
+    return Ok({ ...model.ddd, reads: [...others, read] });
+}
+
+export function removeRead(
+    model: Model,
+    { readModel, ...described }: ReadDescription,
+): Result<DddLayer, InvalidOrigin> {
+    const read = { ...placeIn(described), readModel };
+    const reads = model.ddd?.reads ?? [];
+    if (reads.some((r) => isSameRead(r, read))) {
+        return Ok({ ...model.ddd, reads: reads.filter((r) => !isSameRead(r, read)) });
+    }
+    return invalid(
+        `nobody said with add_read that "${read.of}" reads "${readModel}"; if a field comes from there, take that ` +
+            'back with set_field_origin and from ""',
+    );
+}
+
+const isSameRead = (a: DictatedRead, b: DictatedRead) => samePlace(a, b) && a.readModel === b.readModel;
+
 /**
  * The layer after a Statement, and what is wrong with what the Statement itself said. What was dictated before goes
- * without a word when its Command, its field or its source is gone: the Gap is back then. `fieldsOf` gives the fields
+ * without a word when its place, its field or its source is gone: the Gap is back then. `fieldsOf` gives the fields
  * that an Element shows, also those of an original in another Model.
  */
 export function settleOrigins(
@@ -381,14 +446,19 @@ export function settleOrigins(
     });
     const origins = model.ddd?.origins?.flatMap((o): FieldOrigin[] => {
         const isOld = !!before.ddd?.origins?.some(
-            (b) => b.command === o.command && b.field === o.field && b.from === o.from && b.fromField === o.fromField,
+            (b) => samePlace(b, o) && b.field === o.field && b.from === o.from && b.fromField === o.fromField,
         );
         const settled = settledOrigin(model, o, fieldsOf, isOld);
         if (settled.isOk()) return [settled.value];
         if (!isOld) problems.push(settled.error.reason);
         return [];
     });
-    return { layer: { ...model.ddd, creations, origins }, problems };
+    const reads = model.ddd?.reads?.filter((r) => {
+        const problem = readProblem(model, r);
+        if (problem && !before.ddd?.reads?.some((b) => isSameRead(b, r))) problems.push(problem);
+        return !problem;
+    });
+    return { layer: { ...model.ddd, creations, origins, reads }, problems };
 }
 
 /** The Component that handles the Command, or the System under Design in its place. */
@@ -413,16 +483,41 @@ function creationProblem(model: Model, { command }: DictatedCreation): string | 
     );
 }
 
+/** What is wrong with a Read Model that something is said to use. */
+function readProblem(model: Model, { of, on, readModel }: DictatedRead): string | undefined {
+    const why = `"${of}" can't read "${readModel}"`;
+    if (model.elements.find((e) => e.id === readModel)?.kind !== "read_model") {
+        return `${why}, which is no Read Model of this Model. Leave add_read out and add a Hot Spot that asks which one shows the data`;
+    }
+    if (of === readModel) return `${why}: a Projection always has the fields of its own Read Model; leave add_read out`;
+    const place = model.elements.find((e) => e.id === of);
+    if (place?.kind === "policy" || place?.kind === "read_model") {
+        if (on !== undefined && eventsAt(model, of).includes(on)) return undefined;
+        return `${why} on "${on ?? ""}": put the ID of a Domain Event that is linked to "${of}" into "on"`;
+    }
+    if (on === undefined && handlerOf(model, of)) return undefined;
+    return (
+        `${why}: only the operation of a Command that a Component of this Model handles, of a Policy, or a Projection ` +
+        'reads a Read Model. For a dictated operation, name the Command that uses it, and leave "on" empty'
+    );
+}
+
 /** The origin with the ID of the field it names, or why there can't be such an origin. */
 function settledOrigin(
     model: Model,
-    { command, field, from, fromField }: FieldOrigin,
+    origin: FieldOrigin,
     fieldsOf: (e: Element) => Field[] | undefined,
     isOld: boolean,
 ): Result<FieldOrigin, InvalidOrigin> {
-    const handler = handlerOf(model, command);
+    const { of: command, on, field, from, fromField } = origin;
+    const place = model.elements.find((e) => e.id === command);
+    if (place?.kind === "read_model") return settledInProjection(model, place, origin, fieldsOf, isOld);
+    const handler = on === undefined && handlerOf(model, command);
     if (!handler) {
-        return invalid(`"${command}" is no Command that a Component of this Model handles, so it has no origins here`);
+        return invalid(
+            `"${command}" is no Command that a Component of this Model handles and no Read Model, so it has no origins ` +
+                'here; "on" is only for a Read Model',
+        );
     }
     const owner = fieldOwners(model).find((o) => allFields(o.fields!).some((f) => f.id === field));
     const target = owner?.fields?.find((f) => f.id === field);
@@ -444,12 +539,57 @@ function settledOrigin(
                 "is none, leave set_field_origin out and add a Hot Spot that asks",
         );
     }
-    const whole = { command, field, from };
+    const whole = { of: command, field, from };
     // Its fields are those of another Model, where an Undo may bring one back.
     if (isOld && source.reference) return Ok({ ...whole, ...(fromField && { fromField }) });
     // A field of the aggregate that comes from the aggregate is one that it works out itself.
     if (isAggregate && owner.is === "aggregate") return Ok(whole);
     const there = (isAggregate ? aggregateDetails(model, handler.id)?.fields : fieldsOf(source)) ?? [];
+    return withFieldThere(whole, target, source, there, fromField);
+}
+
+/** The same for a field of a Read Model, which the Projection of one Domain Event fills. */
+function settledInProjection(
+    model: Model,
+    readModel: Element,
+    { of, on, field, from, fromField }: FieldOrigin,
+    fieldsOf: (e: Element) => Field[] | undefined,
+    isOld: boolean,
+): Result<FieldOrigin, InvalidOrigin> {
+    if (on === undefined || !eventsAt(model, of).includes(on)) {
+        return invalid(
+            `the Read Model "${of}" has one Projection for each Domain Event that updates it, and "${on ?? ""}" is none ` +
+                'of them; put the ID of one into "on", or link the Domain Event to the Read Model',
+        );
+    }
+    const target = readModel.fields?.find((f) => f.id === field);
+    if (!target) {
+        return invalid(
+            `"${field}" is no outermost field of the Read Model "${of}"; for a field in a group, give the outermost group`,
+        );
+    }
+    const source = model.elements.find((e) => e.id === from);
+    if (!source || (source.id !== on && source.kind !== "read_model")) {
+        return invalid(
+            `"${target.name}" can't come from "${from}": only from the Domain Event "${on}", from another Read Model, or ` +
+                `from "${of}" itself, whose Projection then works it out. If the rule needs anything else, it needs a ` +
+                "memory: leave set_field_origin out and add a Hot Spot that proposes a Component",
+        );
+    }
+    const whole = { of, on, field, from };
+    if (isOld && source.reference) return Ok({ ...whole, ...(fromField && { fromField }) });
+    if (source.id === of) return Ok(whole);
+    return withFieldThere(whole, target, source, fieldsOf(source) ?? [], fromField);
+}
+
+/** The origin with the ID of the field at the source: the one it names, or else one of the same name, if there is any. */
+function withFieldThere(
+    whole: FieldOrigin,
+    target: Field,
+    source: Element,
+    there: Field[],
+    fromField: string | undefined,
+): Result<FieldOrigin, InvalidOrigin> {
     const every = allFields(there);
     if (!fromField) {
         const same = there.find((f) => sameWord(f.name, target.name));

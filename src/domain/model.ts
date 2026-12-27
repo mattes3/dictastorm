@@ -40,6 +40,7 @@ import {
     identifiableIn,
     identifiables,
     isDictated,
+    lookupFieldOwner,
     moveDddElement,
     removeDddElement,
     removeDddElementsOf,
@@ -56,6 +57,13 @@ import {
     withoutAggregate,
     withoutHeld,
 } from "./ddd";
+import {
+    type EventOriginDescription,
+    eventOriginOf,
+    type InvalidEventOrigin,
+    setEventOrigin,
+    settleEventOrigins,
+} from "./event-origins";
 import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
 import {
     addOperation,
@@ -66,10 +74,13 @@ import {
     withoutTiesOfMoved,
 } from "./operations";
 import {
+    addRead,
     type Creation,
     createEachTimeNow,
     type InvalidOrigin,
     type OriginDescription,
+    type ReadDescription,
+    removeRead,
     setCreation,
     setFieldOrigin,
     settleOrigins,
@@ -176,6 +187,7 @@ export type Change =
     /**
      * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
      * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
+     * The inputs of a Read Model are what it is found by.
      */
     | ({ op: "add_field"; id: string; of: string; part?: FieldPart; parent?: string | null } & AnyFieldDescription)
     | ({ op: "change_field"; id: string } & AnyFieldDescription)
@@ -190,12 +202,20 @@ export type Change =
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
-    /** There is exactly one aggregate of this Component. */
+    /** There is exactly one aggregate of this Component, or only one of this Read Model. */
     | { op: "set_only_one"; id: string; onlyOne: boolean }
     /** What the operation of the Command creates; null: what is computed from its fields. */
     | { op: "set_creation"; command: string; creation: Creation | null }
-    /** Where the operation of the Command takes a field of the aggregate or of its Domain Event from. */
+    /**
+     * Where the operation of a Command takes a field of the aggregate or of its Domain Event from, or a Projection a
+     * field of its Read Model.
+     */
     | ({ op: "set_field_origin" } & OriginDescription)
+    /** The operation of a Command or a Policy, or a Projection, uses a Read Model. */
+    | ({ op: "add_read" } & ReadDescription)
+    | ({ op: "remove_read" } & ReadDescription)
+    /** Where a Domain Event comes from that no Command produces; null: nobody knows it any more. */
+    | ({ op: "set_event_origin" } & EventOriginDescription)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
     | ({ op: "add_operation"; id: string; of: string; finder?: boolean } & OperationDescription)
     | ({ op: "change_operation"; id: string } & OperationDescription)
@@ -365,8 +385,10 @@ export function applyWithNotes(
         e.reference ? originalFields(e, applying.others) : shownFields(m, e),
     );
     m.ddd = origins.layer;
+    const eventOrigins = settleEventOrigins(model, m);
+    m.ddd = eventOrigins.layer;
     tidyDddLayer(m);
-    checkDddLayer(m, [...origins.problems, ...settleIdReferences(model, m, applying)]);
+    checkDddLayer(m, [...origins.problems, ...eventOrigins.problems, ...settleIdReferences(model, m, applying)]);
     return {
         model: m,
         notes: [
@@ -445,6 +467,7 @@ function changedAtOriginal(m: Model, change: Change, { others, skippedFields }: 
     switch (change.op) {
         case "rename_element":
         case "set_carries_no_data":
+        case "set_only_one":
             return referring(change.id);
         case "add_field":
             return referring(change.of);
@@ -601,6 +624,15 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_field_origin":
             m.ddd = checked(setFieldOrigin(m, change));
+            return;
+        case "add_read":
+            m.ddd = checked(addRead(m, change));
+            return;
+        case "remove_read":
+            m.ddd = checked(removeRead(m, change));
+            return;
+        case "set_event_origin":
+            m.ddd = checked(setEventOrigin(m, change));
             return;
         case "add_operation":
             checked(checkNewId(m, change.id));
@@ -759,10 +791,10 @@ function setReference(
     if (same) throw new ValidationError(`"${same.id}" already refers to that original; reuse that Element`);
     checkUniqueLabel(m, e.kind, original.element.label, e.id, others);
 
-    const fields = (e.fields ?? []).map((f) => f.name);
+    const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
     const links = dropOriginLinks(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
-    const sentences = sentencesOf(m, e.id);
+    const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
     delete e.fields;
     m.ddd = removeDddElementsOf(m, e.id);
     tidyDddLayer(m);
@@ -976,8 +1008,8 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
         (l) => !(l.from === fromId && l.to === toId && (commandId === null || l.command === commandId)),
     );
     if (m.links.length === before) throw new ValidationError(`there is no Link "${fromId}" → "${toId}"`);
-    // A Policy that no longer reacts to a Domain Event has no operation for it.
-    if (to.kind === "policy" && m.ddd) {
+    // A Policy that no longer reacts to a Domain Event has no operation for it, and a Read Model no Projection.
+    if ((to.kind === "policy" || to.kind === "read_model") && m.ddd) {
         m.ddd = withoutPlaces(m.ddd, ({ of, on }) => of === toId && on === fromId);
         tidyDddLayer(m);
     }
@@ -1190,10 +1222,13 @@ function findDataElement(m: Model, id: string): Element {
 
 /**
  * What has fields and this ID: an Element that carries data, a DDD Element, a dictated operation, or the aggregate of
- * a Component. `part` says which fields of it are meant.
+ * a Component. `part` says which fields of it are meant; the inputs of a Read Model are those of its lookup.
  */
 function findFieldOwnerByItsId(m: Model, id: string, part?: FieldPart): FieldOwner {
-    const owners = isDictated(m, id) ? dddFieldOwners(m, id) : [eventStormingFieldOwner(m, id)];
+    const isReadModel = m.elements.some((e) => e.id === id && e.kind === "read_model");
+    const owners = isDictated(m, id)
+        ? dddFieldOwners(m, id)
+        : [eventStormingFieldOwner(m, id), ...(isReadModel ? [lookupFieldOwner(m, id)] : [])];
     const owner = part ? owners.find((o) => o.part === part) : owners[0];
     if (owner) return owner;
     const allowed = owners.map((o) => `"${o.part}"`).join(" or ");
@@ -1229,7 +1264,10 @@ function findFieldOwner(m: Model, fieldId: string): { owner: FieldOwner; fields:
 
 /** The value, or a ValidationError with the reason why the change is refused. */
 function checked<T>(
-    result: Result<T, InvalidField | InvalidDddElement | InvalidOperation | InvalidRule | InvalidOrigin>,
+    result: Result<
+        T,
+        InvalidField | InvalidDddElement | InvalidOperation | InvalidRule | InvalidOrigin | InvalidEventOrigin
+    >,
 ): T {
     if (result.isErr()) throw new ValidationError(result.error.reason);
     return result.value;

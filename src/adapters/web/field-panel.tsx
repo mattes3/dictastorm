@@ -1,12 +1,15 @@
-// The field panel: the fields of one Command, Domain Event or Read Model, next to the diagram and
-// in place of the Statements. Pure, like page.tsx. The page script opens it from any diagram that
+// The field panel: the fields of one Command, Domain Event or Read Model, how a Read Model is found and updated, and
+// where a Domain Event comes from, next to the diagram and in place of the Statements. Pure, like page.tsx. The page script opens it from any diagram that
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
-import { shownFields } from "../../domain/ddd";
+import { shownFields, shownLookup } from "../../domain/ddd";
+import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
-import { type Gap, gapsShown } from "../../domain/gaps";
+import { type Gap, gapsInLookup, gapsShown } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
+import { originInWords, otherReads } from "../../domain/origins";
+import { type Projection, projectionsOf } from "../../domain/read-models";
 import { modelName, type Original, placeOf } from "../../domain/references";
 import type { View } from "../../domain/views";
 import { DiagramLink, openQuery, stepInside } from "./diagram-link";
@@ -84,6 +87,9 @@ const Content = ({ base, model, view, element }: ContentProps) => {
                             fields={shownFields(model, shown)}
                             gaps={gapsShown(model, shown)}
                         />
+                        {shown.kind === "read_model" && !shown.original?.removed && (
+                            <ReadModel base={base} model={model} view={view} of={shown} />
+                        )}
                     </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
@@ -105,8 +111,13 @@ const Name = ({ of }: { of: Element }) => (
     </>
 );
 
-/** The Component or System that handles the Command or produces the Domain Event, as a link inside it. */
+/**
+ * The Component or System that handles the Command or produces the Domain Event, as a link inside it. For a Domain
+ * Event that none produces, where it comes from.
+ */
 const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of: Element }) => {
+    const said = eventOriginInWords(model, of.id);
+    if (said) return <p>{capitalized(said)}</p>;
     const byId = (id: string | null | undefined) => model.elements.find((e) => e.id === id);
     const command = of.kind === "command" ? of : byId(of.resultsFrom);
     const handler = byId(command?.handledBy);
@@ -179,6 +190,46 @@ const Referred = ({ base, view, to }: Where & { to: IdReference }) => {
     );
 };
 
+/** How the Read Model is found, and its Projections. */
+const ReadModel = ({ model, of, ...where }: Where & { model: Model; of: Element }) => {
+    const lookup = shownLookup(model, of);
+    const gaps = gapsInLookup(of.id, lookup);
+    return (
+        <>
+            <h3>Lookup</h3>
+            {lookup?.onlyOne && <p>There is only one</p>}
+            {lookup?.inputs && <p>Found by</p>}
+            <Fields {...where} fields={lookup?.inputs} gaps={gaps} />
+            {projectionsOf(model, of).map((projection) => (
+                <ProjectionSteps of={of} projection={projection} />
+            ))}
+        </>
+    );
+};
+
+const ProjectionSteps = ({ of, projection }: { of: Element; projection: Projection }) => {
+    const { event, reads, origins, steps } = projection;
+    const others = otherReads(reads, origins).map((r) => r.label);
+    return (
+        <>
+            <h3>On {event.label}</h3>
+            {origins.map((o) => (
+                <p>{capitalized(originInWords(o, of))}</p>
+            ))}
+            {others.length > 0 && <p>Reads {others.join(", ")}</p>}
+            {steps ? (
+                <ol class="steps">
+                    {steps.map(({ text }) => (
+                        <li>{text}</li>
+                    ))}
+                </ol>
+            ) : (
+                <p class="undescribed">Steps not described</p>
+            )}
+        </>
+    );
+};
+
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The Element each alias in a diagram opens: every copy of those that carry data, and no other. */
@@ -224,6 +275,9 @@ export const FIELD_PANEL_STYLE = `
 #field-panel:not([hidden]) { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: .875rem; }
 #field-panel header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 0 8px 10px; }
 #field-panel h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+#field-panel h3 { margin: 16px 0 4px; font-size: .875rem; overflow-wrap: anywhere; }
+#field-panel .steps { margin: 0 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
+#field-panel .undescribed { color: var(--muted); }
 #field-panel small { font-size: .75rem; font-weight: normal; color: var(--muted); }
 #field-panel-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
 #field-panel-body p { margin: 0 0 8px; }

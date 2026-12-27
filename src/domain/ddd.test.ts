@@ -394,6 +394,7 @@ describe("both Layers taken together", () => {
             (g) => g.element !== "order/aggregate" && !["add", "added"].includes(g.element),
         );
         expect(gaps).toEqual([
+            { element: "view/lookup", reason: "lookup undecided" },
             { element: "line", field: "extras", reason: "type undecided" },
             { element: "price", reason: "no fields described" },
         ]);

@@ -61,6 +61,11 @@ class "Pizza Added" as e3 <<Domain Event>> #FFB66C {
 class "Cart View" as e4 <<Read Model>> #B5E3A1 {
 --
 <color:#B00020>no fields described</color>
+--
+<color:#B00020>lookup undecided</color>
+--
+<b>On Pizza Added</b>
+<color:#777777>steps not described</color>
 }
 package "Shopping Cart" as module {
   class "Shopping Cart Service" as service <<Application Service>> #FFF6CC;line.dashed {

@@ -1,7 +1,7 @@
 // The pizza example for tests: the Models "Menu" and "Order a Pizza" of one Room, as change lists that `applyChanges`
 // builds. They say what the second Blueprint of the prototype says (#70): the branch `prototype/pizza-blueprint`,
 // file `docs/prototypes/pizza-blueprint/web-v2/pizza.blueprint.json`. The Models have the numbers they have there, and
-// the Event Storming Elements the IDs. The lookups and Projections of the Read Models are still missing (#96).
+// the Event Storming Elements the IDs.
 
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type RoomModel, resolveReferences } from "./references";
@@ -82,6 +82,8 @@ export const MENU_CHANGES: Change[] = [
         rejection: "Pizza Already on Menu",
     },
     { op: "set_only_one", id: "k1", onlyOne: true },
+    { op: "set_only_one", id: "r1", onlyOne: true },
+    step("add-pizza", "Add the pizza to the pizzas.", "r1", "e1"),
 ];
 
 export const ORDER_CHANGES: Change[] = [
@@ -195,10 +197,20 @@ export const ORDER_CHANGES: Change[] = [
     step("bake-each", "Issue one Bake Pizza for each line of the Order.", "p1", "e2"),
     step("record-each", "Issue Record Baked Pizza for the same Order and pizza.", "p2", "e3"),
 
+    step("raise-line", "Raise the quantity of the line for this pizza, or add a new line.", "r2", "e1"),
+    step("sum", "The total is the sum of price times quantity, with the price from the Menu.", "r2", "e1"),
+    step("placed", "Set the status to placed.", "r3", "e2"),
+    step("baked", "Set the status to baked.", "r3", "e4"),
+    // "The shopping cart is found by its ID, and the order too."
+    ...fields("r2", { ...CART_ID, part: "inputs" }),
+    { op: "add_field", id: "r3-found-by", of: "r3", part: "inputs", ...ORDER_ID },
+    { op: "set_field_origin", of: "r2", on: "e1", field: "r2-total", from: "r1" },
+    { op: "set_field_origin", of: "r3", on: "e2", field: "r3-status", from: "r3" },
+
     // "The first pizza creates the Shopping Cart."
     { op: "set_creation", command: "c1", creation: "creates_if_missing" },
     // "Place Order takes the lines from the Shopping Cart."
-    { op: "set_field_origin", command: "c2", field: "k2-lines", from: "r2" },
+    { op: "set_field_origin", of: "c2", field: "k2-lines", from: "r2" },
 ];
 
 /** The Room with both Models as they are stored. `menu` and `order` are the changes of a later Statement in each. */

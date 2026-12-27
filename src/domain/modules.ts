@@ -15,7 +15,7 @@ import {
     REPOSITORY_OPERATIONS,
     serviceWith,
 } from "./operations";
-import { type Input, type Origins, originsOf } from "./origins";
+import { type Input, type Origins, originsOf, readsAt } from "./origins";
 
 /**
  * Something computed. Its ID is made from the IDs of Event Storming Elements, never from their
@@ -66,6 +66,8 @@ export interface ServiceOperation extends Operation {
     origins?: Origins;
     /** For a Domain Event: the Commands that the Policy issues. */
     issues?: Element[];
+    /** For a Domain Event: the Read Models that the Policy uses. For a Command, `origins` has them. */
+    reads?: Element[];
 }
 
 export interface ApplicationService {
@@ -266,6 +268,7 @@ function moduleOfPolicy(model: Model, policy: Element): Module {
                         dictated: dictatedOn(model, { of: id, on: event.id }),
                         input: event,
                         issues,
+                        reads: readsAt(model, { of: id, on: event.id }),
                     },
                 })),
             ),

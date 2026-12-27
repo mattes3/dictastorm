@@ -160,6 +160,54 @@ describe("the field panel of an Element with its original in another Model", () 
     });
 });
 
+describe("a Read Model or Domain Event in the field panel", () => {
+    const added: Change[] = [
+        { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
+        { op: "add_link", from: "added", to: "view" },
+    ];
+
+    test("shows how the Read Model is found, and each Projection with what it reads and its steps", () => {
+        const model = pizza([
+            ...added,
+            { op: "add_element", id: "menu", kind: "read_model", label: "Menu" },
+            { op: "set_carries_no_data", id: "view", carriesNoData: true },
+            {
+                op: "add_field",
+                id: "cart-ID",
+                of: "view",
+                part: "inputs",
+                name: "cart ID",
+                type: "id",
+                identifies: "Cart",
+            },
+            { op: "add_step", id: "s", of: "view", on: "added", text: "Add <it>." },
+            { op: "add_read", of: "view", on: "added", readModel: "menu" },
+        ]);
+        const html = panel(model, "view");
+        expect(words(html)).toContain(
+            "Carries no data Lookup Found by cart ID ID of Cart On Pizza Added Reads Menu Add &lt;it&gt;.",
+        );
+        expect(gaps(html)).toEqual([]);
+    });
+
+    test("shows red that nobody said how it is found, but not that its steps are missing", () => {
+        const html = panel(pizza(added), "view");
+        expect(gaps(html)).toEqual(["No fields described", "Lookup undecided"]);
+        expect(words(html)).toContain("On Pizza Added Steps not described");
+        const one = panel(pizza([{ op: "set_only_one", id: "view", onlyOne: true }]), "view");
+        expect(words(one)).toContain("There is only one");
+    });
+
+    test("shows where a Domain Event comes from that no Command produces", () => {
+        const from = (...changes: Change[]) => panel(pizza([...added, ...changes]), "added");
+        expect(gaps(from())).toEqual(["Origin undecided", "No fields described"]);
+        const point: Change = { op: "set_event_origin", domainEvent: "added", origin: "point_in_time" };
+        expect(gaps(from(point))).toEqual(["Point in time not described", "No fields described"]);
+        expect(words(from({ ...point, when: "At noon." }))).toContain("Point in time: At noon.");
+        expect(words(from({ ...point, origin: "outside" }))).toContain("Comes from outside");
+    });
+});
+
 describe("an ID in the field panel", () => {
     const MODELS = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models";
     const menu = applyChanges(emptyModel(), [

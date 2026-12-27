@@ -92,9 +92,10 @@ export const CHANGE_VARIANTS = [
     variant("set_keeps_data", { id: str, keepsData: bool }),
     variant("set_only_one", { id: str, onlyOne: bool }),
     variant("set_creation", { command: str, creation: oneOf(...CREATIONS, COMPUTED) }),
-    // Where the operation of a Command takes a field from: "Place Order takes the lines from the Shopping Cart."
-    // `field`: the ID of a field of the aggregate or of a Domain Event. `fromField`: the ID or name of the field there.
-    variant("set_field_origin", { command: str, field: str, from: str, fromField: str }),
+    // Where the operation of a Command takes a field from: "Place Order takes the lines from the Shopping Cart." Or, with
+    // a Read Model in `of` and a Domain Event in `on`, where a Projection does.
+    // `field`: the ID of a field of what has it. `fromField`: the ID or name of the field there.
+    variant("set_field_origin", { of: str, on: str, field: str, from: str, fromField: str }),
     // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.
     variant("add_operation", { id: str, of: str, finder: bool, ...operation }),
     variant("change_operation", { id: str, ...operation }),
@@ -147,7 +148,7 @@ const NOTHING: Record<string, Record<string, string>> = {
     add_ddd_element: { creates: NO_TEXT },
     change_ddd_element: { creates: NO_TEXT },
     set_creation: { creation: COMPUTED },
-    set_field_origin: { from: NO_TEXT, fromField: NO_TEXT },
+    set_field_origin: { on: NO_TEXT, from: NO_TEXT, fromField: NO_TEXT },
     assign_command: { service: NO_TEXT },
     add_rule: { on: NO_TEXT, rejection: NO_TEXT },
     change_rule: { rejection: NO_TEXT },

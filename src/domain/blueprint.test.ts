@@ -151,6 +151,7 @@ describe("the Blueprint of a Model", () => {
                                             marks: [{ mark: "gap", reason: "type undecided" }],
                                         },
                                     ],
+                                    marks: [{ mark: "gap", reason: "origin unknown" }],
                                 },
                                 { name: "opening hours", marks: [{ mark: "gap", reason: "no fields described" }] },
                             ],
@@ -224,7 +225,18 @@ describe("the Blueprint of a Model", () => {
                                         ],
                                     },
                                 ],
-                                readModels: [{ from: "m7/r2" }],
+                                readModels: [
+                                    {
+                                        from: "m7/r2",
+                                        lookup: { marks: [{ mark: "gap", reason: "lookup undecided" }] },
+                                        projections: ["e1", "e2"].map((event) => ({
+                                            id: `m7/r2/on-${event}`,
+                                            domainEvent: `m7/${event}`,
+                                            reads: [],
+                                            marks: [{ mark: "steps not described" as const }],
+                                        })),
+                                    },
+                                ],
                             },
                             domain: {
                                 aggregate: {
@@ -261,6 +273,14 @@ describe("the Blueprint of a Model", () => {
                         },
                     ],
                     valueObjects: [],
+                    // No Domain Event updates it.
+                    readModels: [
+                        {
+                            from: "m7/r1",
+                            lookup: { marks: [{ mark: "gap", reason: "lookup undecided" }] },
+                            projections: [],
+                        },
+                    ],
                 },
             },
         ]);
@@ -338,7 +358,10 @@ describe("an Element with its original in another Model, in a Blueprint", () => 
         expect(domainEvents).toEqual([
             { id: "m8/e", name: "Pizza Baked", refersTo: "m7/e2", updates: [], triggers: [], fields: [] },
         ]);
-        expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", builtFrom: [], fields: its.readModels[0]!.fields! });
+        const fields = its.readModels[0]!.fields!.map(({ marks, ...f }) => (f.name === "pizzas" ? f : { ...f, marks }));
+        expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", builtFrom: [], fields });
+        // How it is updated is described there only.
+        expect(readModels[0]).not.toHaveProperty("marks");
     });
 
     test("is marked as a Gap once the original was removed", () => {

@@ -89,7 +89,7 @@ test("what an operation creates and where a field comes from can be said in the 
         lines("cart"),
         { op: "set_only_one", id: "order", onlyOne: true },
         { op: "set_creation", command: "place", creation: "creates_if_missing" },
-        { op: "set_field_origin", command: "place", field: "order-lines", from: "cart", fromField: "" },
+        { op: "set_field_origin", of: "place", on: "", field: "order-lines", from: "cart", fromField: "" },
     ];
     const validate = new Ajv2020().compile(ANSWER_SCHEMA);
     validate({ language: "en", changes, summary: "Place Order takes the lines from the Shopping Cart" });
@@ -97,14 +97,14 @@ test("what an operation creates and where a field comes from can be said in the 
     const model = applyChanges(emptyModel(), changes.map(fromAnswer));
     const said = {
         creations: [{ command: "place", creation: "creates_if_missing" }],
-        origins: [{ command: "place", field: "order-lines", from: "cart", fromField: "cart-lines" }],
+        origins: [{ of: "place", field: "order-lines", from: "cart", fromField: "cart-lines" }],
     };
     expect(model.ddd).toMatchObject(said);
     expect(modelAsAnswered(model)).toMatchObject({ ddd: said });
     const back = applyChanges(model, [
         fromAnswer({ op: "set_only_one", id: "order", onlyOne: false }),
         fromAnswer({ op: "set_creation", command: "place", creation: "computed" }),
-        fromAnswer({ op: "set_field_origin", command: "place", field: "order-lines", from: "", fromField: "" }),
+        fromAnswer({ op: "set_field_origin", of: "place", on: "", field: "order-lines", from: "", fromField: "" }),
     ]);
     expect(Object.keys(back.ddd!)).toEqual(["aggregates"]);
     expect(back.ddd!.aggregates![0]).not.toHaveProperty("onlyOne");

@@ -125,6 +125,14 @@
                                 "items": {
                                     "$ref": "#/$defs/valueObject"
                                 }
+                            },
+                            "readModels": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "$ref": "#/$defs/shownReadModel"
+                                },
+                                "description": "The Read Models that are in no module, because no Component's Domain Event updates them. One with its original in another Model isn't here: how it is found and updated is described there only. Missing: there are none."
                             }
                         }
                     }
@@ -155,9 +163,12 @@
                         "sort of service undecided",
                         "rejection not named",
                         "origin unknown",
+                        "lookup undecided",
+                        "origin undecided",
+                        "point in time not described",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 }
             },
             "if": {
@@ -384,7 +395,22 @@
                 },
                 "resultsFrom": {
                     "$ref": "#/$defs/id",
-                    "description": "The Command this Domain Event results from. Missing, without 'refersTo': it comes from outside, is a point in time being reached, or nobody has said yet."
+                    "description": "The Command this Domain Event results from. Missing, without 'refersTo': no Command produces it, and 'origin' says where it comes from."
+                },
+                "origin": {
+                    "type": "object",
+                    "description": "Where this Domain Event comes from if no Command produces it. Missing, with the mark 'origin undecided': unknown. Also missing with 'resultsFrom' or 'refersTo'.",
+                    "required": ["kind"],
+                    "properties": {
+                        "kind": {
+                            "enum": ["point in time", "outside"],
+                            "description": "'point in time': the Domain Event happens when a certain time is reached, and the application has to notice that. 'outside': something outside of the application to build reports it."
+                        },
+                        "when": {
+                            "type": "string",
+                            "description": "When the point in time is reached, as a sentence in the language of the dictation. Only for a 'point in time'. Missing there, with the mark 'point in time not described': unknown."
+                        }
+                    }
                 },
                 "updates": {
                     "type": "array",
@@ -619,17 +645,9 @@
                         },
                         "readModels": {
                             "type": "array",
-                            "description": "The Read Models that belong to this module, because a Domain Event of its Component updates them. One that Domain Events of several Components update belongs only to the first of those Components in the Model. One that no Component's Domain Event updates is in no module.",
+                            "description": "The Read Models that belong to this module, because a Domain Event of its Component updates them. One that Domain Events of several Components update belongs only to the first of those Components in the Model. One that no Component's Domain Event updates is in no module, but in 'readModels' of 'ddd'.",
                             "items": {
-                                "type": "object",
-                                "description": "A Read Model of this module.",
-                                "required": ["from"],
-                                "properties": {
-                                    "from": {
-                                        "$ref": "#/$defs/id",
-                                        "description": "The Read Model, which has the name, the fields and the Domain Events."
-                                    }
-                                }
+                                "$ref": "#/$defs/shownReadModel"
                             }
                         }
                     }
@@ -684,6 +702,110 @@
                             "description": "Where the aggregates are kept. Missing: the module keeps no data."
                         }
                     }
+                }
+            }
+        },
+        "shownReadModel": {
+            "type": "object",
+            "description": "How a Read Model is found and updated.",
+            "required": ["from", "lookup", "projections"],
+            "properties": {
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Read Model, which has the name, the fields and the Domain Events."
+                },
+                "lookup": {
+                    "type": "object",
+                    "description": "How the Read Model is found. It has either 'onlyOne', or 'inputs', or the mark 'lookup undecided'.",
+                    "properties": {
+                        "onlyOne": {
+                            "const": true,
+                            "description": "There is only one, so nothing is needed to find it. Missing: there are many, or it is unknown."
+                        },
+                        "inputs": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "$ref": "#/$defs/field"
+                            },
+                            "description": "What it is found by, such as an ID, in the order of the dictation. If there is none for these inputs, that is 'not found'. Missing: there is only one, or it is unknown."
+                        },
+                        "marks": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/mark"
+                            },
+                            "description": "The gap 'lookup undecided' while nobody has said how the Read Model is found. Missing: nothing is unknown."
+                        }
+                    }
+                },
+                "projections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/projection"
+                    },
+                    "description": "The Projections of this Read Model, one for each Domain Event in its 'builtFrom'. Empty: no Domain Event updates it."
+                }
+            }
+        },
+        "projection": {
+            "type": "object",
+            "description": "What updates a Read Model when a Domain Event happens. It uses only the Domain Event, the Read Model's own fields and what it reads. If a step needs anything else, that is a gap: ask, and store nothing extra.",
+            "required": ["id", "domainEvent", "reads"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Projection."
+                },
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event that runs it."
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The other Read Models it uses. One whose original is in another Model has the ID of that original. Empty: it needs only the Domain Event and the Read Model's own fields."
+                },
+                "origins": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Where fields of the Read Model come from, as far as the same name and type doesn't tell it. Missing: there is nothing more to say.",
+                    "items": {
+                        "type": "object",
+                        "description": "The origin of one field.",
+                        "required": ["field", "from"],
+                        "properties": {
+                            "field": {
+                                "type": "string",
+                                "description": "The name of the field of the Read Model."
+                            },
+                            "from": {
+                                "$ref": "#/$defs/id",
+                                "description": "Where it comes from: the Domain Event, a Read Model in 'reads', or the Read Model itself. Then the Projection works the value out, and its steps say how."
+                            },
+                            "fromField": {
+                                "type": "string",
+                                "description": "The name of the field there. Missing: it comes from the source as a whole."
+                            }
+                        }
+                    }
+                },
+                "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "How it updates the Read Model: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Projection: 'steps not described' while nobody has said how it works. Missing: nothing."
                 }
             }
         },
@@ -750,7 +872,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Read Models it takes data from, also those of other modules. One whose original is in another Model has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: unknown, because the Command has the gap 'no fields described', or it belongs to a Policy."
+                    "description": "The Read Models it uses, also those of other modules. One whose original is in another Model has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: at a Command, unknown, because the Command has the gap 'no fields described'; at a Policy, nobody has said that it uses any."
                 },
                 "result": {
                     "$ref": "#/$defs/field",
