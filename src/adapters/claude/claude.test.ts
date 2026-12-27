@@ -204,6 +204,30 @@ describe("sorting a failed call to Claude", () => {
         expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });
     });
 
+    /** Claude beginning an answer and then reporting an error, which has no HTTP status in a stream. */
+    const failingMidAnswer = (type: string, message: string, code?: string) => {
+        const error = { type, message, ...(code ? { details: { error_code: code } } : {}) };
+        return answeringClaude(() => streamed([...answerEvents("{").slice(0, 3), { type: "error", error }])).proposer;
+    };
+
+    test("a spend limit reached in the middle of the answer: out of credit", async () => {
+        const spent = (code: string) => failureOf(failingMidAnswer("rate_limit_error", "limit reached", code));
+        expect(await spent("enforced_spend_limit_reached")).toEqual({ kind: "outOfCredit", tierSpendCap: true });
+        expect(await spent("contract_spend_limit_reached")).toEqual({ kind: "outOfCredit", tierSpendCap: false });
+    });
+
+    test("an empty credit balance in the middle of the answer: out of credit", async () => {
+        const error = await failureOf(failingMidAnswer("invalid_request_error", "Your credit balance is too low"));
+        expect(error).toEqual({ kind: "outOfCredit", tierSpendCap: false });
+    });
+
+    test.each(["authentication_error", "permission_error"])(
+        "%s in the middle of the answer: the API Key is refused",
+        async (type) => {
+            expect(await failureOf(failingMidAnswer(type, "not allowed"))).toEqual({ kind: "apiKeyRefused" });
+        },
+    );
+
     test("an answer that ends before it is complete: Claude is busy", async () => {
         const { proposer } = answeringClaude(() => streamed(answerEvents("{").slice(0, 3)));
         expect(await failureOf(proposer)).toEqual({ kind: "claudeBusy" });

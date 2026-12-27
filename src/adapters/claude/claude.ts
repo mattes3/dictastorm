@@ -166,7 +166,7 @@ function failed(error: ProposeError, words: string): Result<never, ProposeError>
 /** The Statement's own failure; its reason is also what the log says. */
 const statementFailed = (reason: string) => failed({ kind: "statement", reason }, reason);
 
-/** The `error_code`s of a 429 that says the organization may not spend more, not that Claude is busy. */
+/** The `error_code`s that say the organization may not spend more, not that Claude is busy. */
 const SPEND_LIMIT_CODES = new Set([
     "enforced_spend_limit_reached",
     "contract_spend_limit_reached",
@@ -191,9 +191,10 @@ const BUSY_TYPES: ReadonlySet<string | null> = new Set([
 ]);
 
 /**
- * Sorts a failed call by what the Modeler or the Room can do about it: by status, then `error.type`
+ * Sorts a failed call by what the Modeler or the Room can do about it: by status, `error.type`
  * and `error_code`, and only as a last resort by the message text (#31). Claude's own words go
- * to the server log only. A thrown error that is not Claude's throws on (ADR 0010).
+ * to the server log only. In the middle of a stream there is no status, so each kind is also known
+ * by its type or code. A thrown error that is not Claude's throws on (ADR 0010).
  */
 function failure(e: unknown): Result<never, ProposeError> {
     if (e instanceof Anthropic.APIConnectionError) {
@@ -211,14 +212,15 @@ function failure(e: unknown): Result<never, ProposeError> {
     const outOfCredit = (tierSpendCap: boolean) => failed({ kind: "outOfCredit", tierSpendCap }, words);
     switch (true) {
         case e.status === 401:
-        case e.status === 403 && e.type === "permission_error":
+        case e.type === "authentication_error":
+        case e.type === "permission_error":
             return failed({ kind: "apiKeyRefused" }, words);
         case e.status === 402:
         case e.type === "billing_error":
             return outOfCredit(false);
-        case e.status === 429 && e.errorCode !== null && SPEND_LIMIT_CODES.has(e.errorCode):
+        case e.errorCode !== null && SPEND_LIMIT_CODES.has(e.errorCode):
             return outOfCredit(e.errorCode === "enforced_spend_limit_reached");
-        case e.status === 400 && CANNOT_PAY.test(words):
+        case (e.status === 400 || e.type === "invalid_request_error") && CANNOT_PAY.test(words):
             return outOfCredit(false);
         case e.status === 408:
         case e.status === 429:
