@@ -3,6 +3,7 @@
 import { type AsyncResult, Err, Ok } from "ts-results-es";
 import { blueprintFileName, blueprintOf, blueprintText } from "../domain/blueprint";
 import { type Choice, canChoose, choices, choose } from "../domain/chosen-models";
+import type { Archetype } from "../domain/platform";
 import { modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
 import { type UndecidedPlace, undecidedIn, undecidedPlaces } from "../domain/undecided";
@@ -12,6 +13,8 @@ import type { Transactions } from "./ports";
 export interface ExportChoice {
     /** The numbers of the ticked Models, in any order. */
     models: number[];
+    /** The ticked archetypes, in any order. */
+    archetypes: Archetype[];
     strict: boolean;
 }
 
@@ -31,6 +34,8 @@ export interface UndecidedModel {
 /** What the Export dialog shows. */
 export interface ExportOptions {
     models: Choice[];
+    /** The ticked ones. */
+    archetypes: Archetype[];
     strict: boolean;
     /** The ticked Models with a Gap or a Hot Spot, in the order of their numbers. */
     undecided: UndecidedModel[];
@@ -65,11 +70,12 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
          * What the Export dialog shows that was opened in this Model. A ticked Model that it doesn't list any more, for
          * example because it was taken off meanwhile, isn't ticked any more either.
          */
-        options(open: ModelRef, { models, strict }: ExportChoice): AsyncResult<ExportOptions, NotFound> {
+        options(open: ModelRef, { models, archetypes, strict }: ExportChoice): AsyncResult<ExportOptions, NotFound> {
             return roomOf(open).map((room) => {
                 const ticked = models.filter((n) => canChoose([n], open.model, room));
                 return {
                     models: choices(open.model, ticked, room),
+                    archetypes,
                     strict,
                     undecided: undecidedAmong(ticked, room),
                 };
@@ -78,15 +84,18 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
 
         /**
          * One Blueprint of the chosen Models, called after the open one. A number that the dialog doesn't list is not
-         * found, so a Model of another Room never gets into the file.
+         * found, so a Model of another Room never gets into the file. Without a Model or an
+         * archetype there is no Blueprint either.
          */
         exportModels(
             open: ModelRef,
-            { models, strict }: ExportChoice,
+            { models, archetypes, strict }: ExportChoice,
         ): AsyncResult<BlueprintFile, NotFound | NotDecided> {
             return roomOf(open)
                 .andThen((room) =>
-                    models.length > 0 && canChoose(models, open.model, room) ? Ok(room) : Err(NOT_FOUND),
+                    models.length > 0 && archetypes.length > 0 && canChoose(models, open.model, room)
+                        ? Ok(room)
+                        : Err(NOT_FOUND),
                 )
                 .andThen((room) => {
                     const undecided = strict ? undecidedAmong(models, room) : [];
@@ -94,7 +103,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
                 })
                 .map((room) => ({
                     name: blueprintFileName(room.find((m) => m.number === open.model)!.model.title),
-                    text: blueprintText(blueprintOf(choose(models, room))),
+                    text: blueprintText(blueprintOf(choose(models, room), archetypes)),
                 }));
         },
     };

@@ -1,7 +1,7 @@
 // The Blueprint (ADR 0017): one or more Models as one JSON file from which a coding agent builds one
 // application. It is a format of its own, described by `schemas/blueprint/1.json`. A property added
 // here is added and explained there too. The Models are in the order of their numbers, and every
-// other list follows the order of the Model's Elements, so the same Models give a byte-identical file.
+// other list has a fixed order too, so the same Models and archetypes give a byte-identical file.
 
 import type { BusinessRule, Dictated } from "./business-rules";
 import { type Application, applicationOf, type ChosenModels, idIn, type Referrer } from "./chosen-models";
