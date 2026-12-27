@@ -228,7 +228,6 @@ describe("the Blueprint of a Model", () => {
                                                 reads: [],
                                                 calls: ["m7/k1/aggregate/c1"],
                                                 publishes: ["m7/e1"],
-                                                marks: [{ mark: "steps not described" }],
                                             },
                                         ],
                                     },
@@ -312,7 +311,7 @@ describe("the Blueprint of a Model", () => {
         expect(model!.eventStorming.systems).toEqual([
             { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
         ]);
-        expect(model!.ddd).toEqual({ modules: [], valueObjects: [] });
+        expect(model!.ddd).toEqual({ modules: [], valueObjects: [], readModels: [] });
     });
 });
 
@@ -375,8 +374,9 @@ describe("an Element with its original in another Model, in a Blueprint", () => 
             { id: "m8/e", name: "Pizza Baked", refersTo: "m7/e2", ...outside, updates: [], triggers: [], fields: [] },
         ]);
         const fields = its.readModels[0]!.fields!.map(({ marks, ...f }) => (f.name === "pizzas" ? f : { ...f, marks }));
-        expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", builtFrom: [], fields });
+        expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", fields });
         // How it is updated is described there only.
+        expect(readModels[0]).not.toHaveProperty("builtFrom");
         expect(readModels[0]).not.toHaveProperty("marks");
     });
 

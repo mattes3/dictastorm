@@ -21,7 +21,7 @@ export type Crossing =
     /** Once for each Actor. Actors with the same name in several Models are one. */
     | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string; answersWith: string[] }
     /** Policies in Models outside the export issue it. */
-    | { crossing: "outside Model issues Command"; issuedBy: Referrer[]; parses: string; calls: string }
+    | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string }
     | { crossing: "Actor sees Read Model"; actor: string; shows: string }
     | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string }
     | { crossing: "Domain Event updates Read Model"; runs: string }
@@ -348,10 +348,10 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             ),
         ),
         ...commands.filter(isHandledHere).flatMap((c): Crossing[] => {
-            const issuedBy = issuersOutside(c);
-            if (issuedBy.length === 0) return [];
+            const comesFrom = issuersOutside(c);
+            if (comesFrom.length === 0) return [];
             const calls = operationOf(c, handlerOf(c)!);
-            return [{ crossing: "outside Model issues Command", issuedBy, parses: c.id, calls }];
+            return [{ crossing: "outside Model issues Command", comesFrom, parses: c.id, calls }];
         }),
         ...readModels
             .filter((r) => !r.outside)

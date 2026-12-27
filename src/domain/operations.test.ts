@@ -542,7 +542,6 @@ describe("the Blueprint", () => {
                         input: "m7/open",
                         calls: ["m7/account/aggregate/open"],
                         publishes: [],
-                        marks: notDescribed,
                     },
                 ],
             },

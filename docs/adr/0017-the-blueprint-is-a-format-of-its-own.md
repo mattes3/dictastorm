@@ -7,9 +7,10 @@ A Modeler exports one or more Models of a Room as a Blueprint: one JSON file fro
 - The Event Storming Layer and the DDD Layer belong to a Model. The Platform Layer belongs to the whole Blueprint, once per archetype.
 - What is unknown is marked at the place itself. An empty list means "deliberately nothing". A missing list with a mark means "unknown".
 - Hot Spots are in the Blueprint, because a coding agent has to ask about them. Statements are not.
-- The version of the schema is one whole number. It rises only when existing readers would break. Additions keep the number, so readers ignore properties they don't know.
+- The version of the schema is one whole number. It rises only when existing readers would break. Additions keep the number: new properties, archetypes, kinds of adapters and reasons for a gap. So readers ignore properties they don't know, and treat a reason they don't know as a gap.
+- Version 1 is stable since #105. Until then, names still changed while the schema was built. From now on, whatever version 1 names keeps its name and its meaning, and a list that is always there stays there. Anything else needs version 2, and the schema of version 1 stays available.
 - Dictastorm serves the schema of every version. The address in a Blueprint is always the one at dictastorm.de, whichever server made it.
-- The same Models and the same choices give a byte-identical Blueprint. It contains no time of export, so Git shows only real changes.
+- The same Models and the same choices give a byte-identical Blueprint. It contains no time of export, so Git shows only real changes. `docs/examples/` has the Blueprint of the pizza example for each archetype. A test compares them byte for byte.
 - A Modeler downloads or copies a Blueprint. When a Model changes, someone exports again.
 
 ## Considered Options

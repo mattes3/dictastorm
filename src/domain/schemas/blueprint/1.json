@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://dictastorm.de/app/schemas/blueprint/1.json",
     "title": "Dictastorm Blueprint",
-    "description": "An event storming Model, with the modules and the adapters computed from it, as one JSON file from which a coding agent builds one application. An empty list means 'deliberately nothing'. Ignore properties that this schema doesn't describe.",
+    "description": "An event storming Model, with the modules and the adapters computed from it, as one JSON file from which a coding agent builds one application. An empty list means 'deliberately nothing'. Ignore properties that this schema doesn't describe. 'about' in the Blueprint has the rules that hold for all of it, so read it too. Two examples: https://github.com/mattes3/dictastorm/tree/main/docs/examples",
     "type": "object",
     "required": ["$schema", "schemaVersion", "about", "models", "platforms"],
     "properties": {
@@ -12,11 +12,11 @@
         },
         "schemaVersion": {
             "const": 1,
-            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties and new reasons for a gap keep it."
+            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties, archetypes, kinds of adapters and reasons for a gap keep it, so don't refuse what you don't know. Version 1 is stable: what it names keeps its name and its meaning."
         },
         "about": {
             "type": "string",
-            "description": "A fixed text that explains the Blueprint to a reader who can't open this schema."
+            "description": "A fixed text with the rules that hold for the whole Blueprint, such as the order inside an operation and where data comes from. It also explains the Blueprint to a reader who can't open this schema."
         },
         "models": {
             "type": "array",
@@ -110,7 +110,7 @@
                     "ddd": {
                         "type": "object",
                         "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with what Modelers dictated: Entities, Value Objects, services, factories, operations, fields, Business Rules, steps, Rejections, and how Read Models are found and updated.",
-                        "required": ["modules", "valueObjects"],
+                        "required": ["modules", "valueObjects", "readModels"],
                         "properties": {
                             "modules": {
                                 "type": "array",
@@ -128,11 +128,10 @@
                             },
                             "readModels": {
                                 "type": "array",
-                                "minItems": 1,
                                 "items": {
                                     "$ref": "#/$defs/shownReadModel"
                                 },
-                                "description": "The Read Models that are in no module, because no Component's Domain Event updates them. One with its original in another Model isn't here: how it is found and updated is described there only. Missing: there are none."
+                                "description": "The Read Models that are in no module, because no Component's Domain Event updates them. One with its original in another Model isn't here: how it is found and updated is described there only."
                             }
                         }
                     }
@@ -340,7 +339,7 @@
                 },
                 "role": {
                     "enum": ["trigger"],
-                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                    "description": "'trigger': the process starts with this Element. Missing: it doesn't."
                 },
                 "issues": {
                     "type": "array",
@@ -423,7 +422,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Actors and Policies that issue this Command."
+                    "description": "The Actors and Policies of this Model that issue this Command. Those of another Model issue an Element there that refers to this one."
                 },
                 "handledBy": {
                     "$ref": "#/$defs/id",
@@ -506,14 +505,14 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Read Models this Domain Event updates."
+                    "description": "The Read Models of this Model that this Domain Event updates. For those of another Model, see the Element there that refers to this one."
                 },
                 "triggers": {
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Policies that react to this Domain Event."
+                    "description": "The Policies of this Model that react to this Domain Event. For those of another Model, see the Element there that refers to this one."
                 },
                 "fields": {
                     "type": "array",
@@ -563,7 +562,15 @@
         "readModel": {
             "type": "object",
             "description": "The information an Actor needs to make a decision.",
-            "required": ["id", "name", "builtFrom", "seenBy"],
+            "required": ["id", "name", "seenBy"],
+            "anyOf": [
+                {
+                    "required": ["builtFrom"]
+                },
+                {
+                    "required": ["refersTo"]
+                }
+            ],
             "properties": {
                 "id": {
                     "$ref": "#/$defs/id",
@@ -587,18 +594,18 @@
                 },
                 "role": {
                     "enum": ["outcome"],
-                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                    "description": "'outcome': the process ends with this Element. Missing: it doesn't."
                 },
                 "builtFrom": {
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Domain Events that update this Read Model."
+                    "description": "The Domain Events that update this Read Model. Missing, with 'refersTo': the original has them."
                 },
                 "seenBy": {
                     "type": "array",
-                    "description": "The Actors who look at this Read Model, once for each Command they issue based on it.",
+                    "description": "The Actors of this Model who look at this Read Model, once for each Command they issue based on it. Those of another Model look at an Element there that refers to this one.",
                     "items": {
                         "type": "object",
                         "required": ["actor"],
@@ -778,21 +785,21 @@
                             "items": {
                                 "$ref": "#/$defs/valueObject"
                             },
-                            "description": "The Value Objects of this module. Those of a Component may also be held by Commands, Domain Events and Read Models. Other modules can't use them."
+                            "description": "The Value Objects of this module. Those of a Component may also be held by Commands, Domain Events and Read Models. Another module that needs such data gets its fields as a group and makes its own objects of them."
                         },
                         "domainServices": {
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/service"
                             },
-                            "description": "The Domain Services of this module: logic that belongs to no single aggregate, Entity or Value Object. Empty: nobody has dictated any."
+                            "description": "The Domain Services of this module: logic that belongs to no single aggregate, Entity or Value Object. Empty: there are none."
                         },
                         "factories": {
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/factory"
                             },
-                            "description": "The factories of this module. Empty: nobody has dictated any."
+                            "description": "The factories of this module. Empty: there are none."
                         },
                         "repository": {
                             "$ref": "#/$defs/repository",
@@ -817,7 +824,7 @@
                     "properties": {
                         "onlyOne": {
                             "const": true,
-                            "description": "There is only one, so nothing is needed to find it. Missing: there are many, or it is unknown."
+                            "description": "There is only one, so nothing is needed to find it. It exists from the start, with empty lists and without other values. Missing: there are many, or it is unknown."
                         },
                         "inputs": {
                             "type": "array",
@@ -825,7 +832,7 @@
                             "items": {
                                 "$ref": "#/$defs/field"
                             },
-                            "description": "What it is found by, such as an ID, in the order of the dictation. If there is none for these inputs, that is 'not found'. Missing: there is only one, or it is unknown."
+                            "description": "What it is found by, such as an ID, in the order of the dictation. A Projection and an operation take them from their Domain Event or Command, by the same name and type; if that doesn't have them, that is a gap: ask. They are stored with the Read Model, also if they aren't among its fields. If there is none for these inputs, that is 'not found', but a Projection makes it. Missing: there is only one, or it is unknown."
                         },
                         "marks": {
                             "type": "array",
@@ -868,7 +875,7 @@
                 "origins": {
                     "type": "array",
                     "minItems": 1,
-                    "description": "Where fields of the Read Model come from, as far as the same name and type doesn't tell it. Missing: there is nothing more to say.",
+                    "description": "Where fields of the Read Model come from, as far as the same name and type doesn't tell it. A field that neither this, nor the names, nor the steps mention stays as it is. Missing: there is nothing more to say.",
                     "items": {
                         "type": "object",
                         "description": "The origin of one field.",
@@ -962,14 +969,14 @@
                 },
                 "onAggregate": {
                     "enum": ["creates", "changes", "creates if missing"],
-                    "description": "What it does with the aggregate. 'creates': it makes a new one each time. 'changes': it finds an existing one by its ID in the Command, and if there is none, that is 'not found'. 'creates if missing': it finds one, or makes it if there is none. Missing: unknown, because the Command has the gap 'no fields described', or it belongs to a Policy or to a Component that keeps no data."
+                    "description": "What it does with the aggregate. 'creates': it makes a new one each time. 'changes': it finds an existing one by its ID in the Command, and if there is none, that is 'not found'. 'creates if missing': it finds one, or makes one with this ID and empty lists if there is none. Missing: unknown, because the Command has the gap 'no fields described', or it belongs to a Policy or to a Component that keeps no data."
                 },
                 "reads": {
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Read Models it uses, also those of other modules. One whose original is in another Model of this Blueprint has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: at a Command, unknown, because the Command has the gap 'no fields described'; at a Policy, nobody has said that it uses any."
+                    "description": "The Read Models it uses, also those of other modules. One whose original is in another Model of this Blueprint has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, also an entry in it, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: at a Command, unknown, because the Command has the gap 'no fields described'; at a Policy, nobody has said that it uses any."
                 },
                 "result": {
                     "$ref": "#/$defs/field",
@@ -1029,7 +1036,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Commands that the Policy issues. Missing: it belongs to a Component."
+                    "description": "The Commands that the Policy issues. Their fields come from the Domain Event and from what 'reads' lists, by the same name and type; the steps say the rest. Missing: it belongs to a Component."
                 },
                 "rules": {
                     "type": "array",
@@ -1045,7 +1052,7 @@
                         "type": "string"
                     },
                     "minItems": 1,
-                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Also missing if this operation calls the one of the aggregate that was computed from the same Command: then they stand there."
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Missing without it: this operation calls the one of the aggregate that was computed from the same Command. Its steps stand there, and 'about' describes what this one does around it."
                 },
                 "rejections": {
                     "type": "array",
@@ -1060,7 +1067,7 @@
                     "items": {
                         "$ref": "#/$defs/mark"
                     },
-                    "description": "What is unknown about this operation: 'steps not described' while nobody has said how it works."
+                    "description": "What is unknown about this operation: 'steps not described' while nobody has said how it works. Missing: nothing, or it stands at the operation of the aggregate that this one calls."
                 }
             }
         },
@@ -1083,7 +1090,7 @@
                 },
                 "onlyOne": {
                     "const": true,
-                    "description": "There is exactly one such aggregate, so it needs no ID outside. Missing: there may be many."
+                    "description": "There is exactly one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it. Missing: there may be many."
                 },
                 "fields": {
                     "type": "array",
@@ -1239,10 +1246,10 @@
                 },
                 "inputs": {
                     "type": "array",
-                    "description": "What it is called with. The ID with which the Application Service finds the aggregate, or something it reads, is left out. Empty: it needs nothing. Missing: unknown, because the Command has the gap 'no fields described'.",
+                    "description": "What it is called with. The ID with which the Application Service finds the aggregate, or something it reads, is left out. A new ID is left out too, because the operation makes it itself. Empty: it needs nothing. Missing: unknown, because the Command has the gap 'no fields described'.",
                     "items": {
                         "type": "object",
-                        "description": "One input. It is described where 'from' leads.",
+                        "description": "One input. Its type is that of the field where 'from' leads; if that holds a Value Object of another module, it comes as a group with the same fields. An input that no field of the aggregate or of its Domain Events takes is there for the steps.",
                         "required": ["field"],
                         "properties": {
                             "field": {
@@ -1336,7 +1343,7 @@
                     "items": {
                         "$ref": "#/$defs/operation"
                     },
-                    "description": "Its dictated operations: each returns the aggregates that its name and its Business Rules describe, one or a list, as 'result' says. Empty: nobody has dictated any."
+                    "description": "Its dictated operations: each returns the aggregates that its name and its Business Rules describe, one or a list, as 'result' says. Empty: there are none."
                 }
             }
         },
@@ -1479,7 +1486,7 @@
                     "items": {
                         "$ref": "#/$defs/operation"
                     },
-                    "description": "Its operations, in the order of the dictation. Empty: nobody has dictated any."
+                    "description": "Its operations, in the order of the dictation. Empty: there are none."
                 },
                 "marks": {
                     "type": "array",
@@ -1567,11 +1574,11 @@
                         },
                         "not found": {
                             "type": "string",
-                            "description": "The aggregate to change, or something that is read, doesn't exist."
+                            "description": "The aggregate to change, or something that is read, doesn't exist, also an entry in a Read Model, such as a pizza that isn't on the menu."
                         },
                         "rejection": {
                             "type": "string",
-                            "description": "The operation refused with a Rejection. The answer has its name."
+                            "description": "The operation refused with a Rejection. The answer has its name. If a Policy issued the Command, it is only logged, and so is 'not found'."
                         },
                         "technical error": {
                             "type": "string",
@@ -1588,13 +1595,13 @@
             "properties": {
                 "kind": {
                     "enum": ["HTTP adapter", "stdin adapter"],
-                    "description": "What it is on this archetype. A 'stdin adapter' reads the data from stdin and answers on stdout."
+                    "description": "What it is on this archetype. A 'stdin adapter' is a call of its own that reads the data from stdin and answers on stdout."
                 },
                 "actor": {
                     "$ref": "#/$defs/id",
-                    "description": "The Actor who issues the Command. An Actor with the same name in another Model of this Blueprint is the same one. Missing: no Actor uses this adapter, but the Models in 'issuedBy'."
+                    "description": "The Actor who issues the Command. An Actor with the same name in another Model of this Blueprint is the same one. Missing: no Actor uses this adapter, but the Models in 'comesFrom'."
                 },
-                "issuedBy": {
+                "comesFrom": {
                     "type": "array",
                     "minItems": 1,
                     "items": {
@@ -1615,7 +1622,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "Always there beside 'actor': the Read Models in the answer. Each is built from a Domain Event of this Command and leads to this Actor. Empty: the answer only says that the Command is done."
+                    "description": "Always there beside 'actor': the Read Models in the answer, besides the 'result' of the operation. Each is built from a Domain Event of this Command and leads to this Actor. The Command or the 'result' has the inputs of its 'lookup'. Empty: there are none. The answer then has only the 'result', or says that the Command is done. Missing, with 'comesFrom': the same as empty."
                 }
             },
             "oneOf": [
@@ -1623,7 +1630,7 @@
                     "required": ["actor", "answersWith"]
                 },
                 {
-                    "required": ["issuedBy"]
+                    "required": ["comesFrom"]
                 }
             ]
         },
@@ -1634,7 +1641,7 @@
             "properties": {
                 "kind": {
                     "enum": ["HTTP answer", "stdout"],
-                    "description": "What it is on this archetype. 'stdout' writes the Read Model to stdout."
+                    "description": "What it is on this archetype. 'stdout' reads the inputs of its 'lookup' from stdin, or nothing if there is 'onlyOne', and writes the Read Model to stdout."
                 },
                 "actor": {
                     "$ref": "#/$defs/id",
@@ -1642,7 +1649,7 @@
                 },
                 "shows": {
                     "$ref": "#/$defs/id",
-                    "description": "The Read Model. Its 'lookup' says how it is found."
+                    "description": "The Read Model. The request has the inputs of its 'lookup'."
                 }
             }
         },
@@ -1671,7 +1678,7 @@
         },
         "inboundEventAdapter": {
             "type": "object",
-            "description": "Receives a Domain Event from outside the application, parses it, and starts what it leads to. If the Domain Event also has an Outbound Event Adapter, it passes it on to that one.",
+            "description": "Receives a Domain Event from outside the application, parses it, starts what it leads to, and answers only that it has arrived. If the Domain Event also has an Outbound Event Adapter, it passes it on to that one.",
             "required": ["kind", "as", "domainEvent", "calls"],
             "properties": {
                 "kind": {
