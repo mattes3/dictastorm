@@ -192,7 +192,7 @@ describe("the Model page inside an Element", () => {
 
 describe("the field panel's link to what handles or produces the Element", () => {
     const panel = (element: string) =>
-        String(<FieldPanel base={BASE} model={pizza.model} view="responsibility" element={element} />);
+        String(<FieldPanel base={BASE} model={pizza.model} open={{ view: "responsibility" }} element={element} />);
 
     test.each([
         ["add", "Handled by"],

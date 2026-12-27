@@ -782,6 +782,13 @@ describe("fields", () => {
 });
 
 describe("applying changes", () => {
+    test("keeps the dictation language of the last Statement, whatever it changed", () => {
+        const started = applyChanges(emptyModel(), [{ op: "set_title", title: "Pizza" }], { language: "de" });
+        expect(started.dictationLanguage).toBe("de");
+        expect(applyChanges(started, [], { language: "en" }).dictationLanguage).toBe("en");
+        expect(applyChanges(started, []).dictationLanguage).toBe("de");
+    });
+
     test("never mutates the Model it was given, so it can serve as an Undo snapshot", () => {
         const before = bookingModel();
         const snapshot = structuredClone(before);

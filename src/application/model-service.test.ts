@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AsyncResult, Err, None, Ok, type Result } from "ts-results-es";
-import { applyChanges, type Change } from "../domain/model";
+import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { insideDiagram } from "../domain/views";
@@ -229,6 +229,8 @@ describe("processing a Model", () => {
         await models.processModel(REF);
 
         expect(state(db).statements[0]).toMatchObject({ status: "done", summary: "no change" });
+        // The example sentences follow the language of the last Statement, also when it changed nothing else.
+        expect(state(db).model).toEqual({ ...emptyModel(), dictationLanguage: "en" });
         expect(db.fired).toEqual([]);
     });
 

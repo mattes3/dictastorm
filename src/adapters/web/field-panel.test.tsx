@@ -22,12 +22,19 @@ const pizza = (changes: Change[] = []): Model =>
         ...changes,
     ]);
 
+/** The panel opened inside a Component, where every Gap is red. */
 const panel = (model: Model, element: string | null) =>
-    String(<FieldPanel base={BASE} model={model} view="time" element={element} />);
+    String(<FieldPanel base={BASE} model={model} open={{ view: "time", inside: "cart" }} element={element} />);
 
-/** What the panel says, without its markup, in one line. */
+/** The panel opened from a View. */
+const panelInView = (model: Model, element: string) =>
+    String(<FieldPanel base={BASE} model={model} open={{ view: "time" }} element={element} />);
+
+/** What the panel says, without its markup and the folded example sentences, in one line. */
 const words = (html: string) =>
     html
+        .replace(/<ul class="sentences">.*?<\/ul>/g, "")
+        .replace(/<p class="elsewhere">.*?<\/p>/g, "")
         .replace(/<[^>]*>/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -205,6 +212,71 @@ describe("a Read Model or Domain Event in the field panel", () => {
         expect(gaps(from(point))).toEqual(["Point in time not described", "No fields described"]);
         expect(words(from({ ...point, when: "At noon." }))).toContain("Point in time: At noon.");
         expect(words(from({ ...point, origin: "outside" }))).toContain("Comes from outside");
+    });
+});
+
+describe("a Gap in the field panel", () => {
+    /** What is not folded away: the summaries, without what they unfold. */
+    const red = (html: string) => gaps(html.replace(/<details id="design-gaps">.*?<\/details>/, ""));
+
+    test("unfolds its example sentences, with the parts to replace marked", () => {
+        const html = panel(pizza([field("size")]), "add");
+        expect(html).toMatch(
+            /<details id="gap-[0-9a-f]+"><summary><span>size<\/span><span class="gap">undecided<\/span><\/summary><ul class="sentences">/,
+        );
+        expect(html).toContain(
+            '<button type="button" data-sentence="The field “size” of the command Add Pizza is a text." lang="en">' +
+                "The field “size” of the command Add Pizza is <mark>a text</mark>.</button>",
+        );
+    });
+
+    test("escapes the names from the Model in a sentence", () => {
+        const html = panel(pizza(), "view");
+        expect(html).toContain('data-sentence="The read model Cart &lt;View&gt; carries no data."');
+        expect(html).not.toContain("Cart <View>");
+    });
+
+    test("is red in a View if it is one of the Event Storming Layer, and one gray line otherwise", () => {
+        const model = pizza([
+            { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
+            { op: "add_link", from: "added", to: "view" },
+        ]);
+        const html = panelInView(model, "view");
+        expect(red(html)).toEqual(["No fields described"]);
+        expect(words(html)).toContain(
+            "1 more question for the design Lookup of Read Model “Cart &lt;View&gt;”: lookup undecided",
+        );
+        expect(html).not.toContain("<h3>Lookup</h3>");
+        expect(html).toContain("The read model Cart &lt;View&gt; is found by <mark>its ID</mark>.");
+        expect(red(panelInView(model, "added"))).toEqual(["No fields described"]);
+        expect(red(panelInView(model, "pay"))).toEqual(["Not assigned to a Component", "No fields described"]);
+        expect(panel(model, "view")).not.toContain("more question");
+    });
+
+    test("counts the questions for the design", () => {
+        const model = pizza([
+            { op: "add_field", id: "total", of: "view", name: "total", type: "amount_of_money" },
+            { op: "add_field", id: "count", of: "view", name: "count", type: "whole_number" },
+        ]);
+        const html = panelInView(model, "view");
+        expect(red(html)).toEqual([]);
+        expect(words(html)).toContain("total amount of money count whole number 3 more questions for the design");
+    });
+
+    test("leads to the Model of the original, if it can be closed only there", () => {
+        const order = applyChanges(pizza(), [{ op: "set_title", title: "Order" }]);
+        const models = [{ number: 12, model: order }];
+        const kitchen = applyChanges(
+            emptyModel(),
+            [
+                { op: "add_element", id: "a", kind: "command", label: "Add Pizza" },
+                { op: "set_reference", id: "a", model: 12, original: "add" },
+            ],
+            { room: { number: 3, models } },
+        );
+        const html = panel(resolveReferences(kitchen, models), "a");
+        expect(html).toContain('Dictate it in <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
+        expect(html).not.toContain("data-sentence");
     });
 });
 

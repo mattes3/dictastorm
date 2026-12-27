@@ -1,0 +1,235 @@
+// A small Model for each sort of place where a Gap can be, so that every example sentence is said at least once. Only
+// tests use them, and the trial that dictates each sentence to Claude.
+
+import { type Gap, type GapReason, gapsOf } from "./gaps";
+import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { type RoomModel, resolveReferences } from "./references";
+
+export interface GapExample {
+    /** Where the Gap is, in words. */
+    about: string;
+    reason: GapReason;
+    /** The number of the Model in its Room. */
+    number: number;
+    /** The Room's Models as they are stored. */
+    models: RoomModel[];
+}
+
+const NUMBER = 1;
+const OTHER = 2;
+
+type AddField = Extract<Change, { op: "add_field" }>;
+const field = (of: string, name: string, more: Partial<AddField> = {}): Change => ({
+    op: "add_field",
+    id: `${of}-${name}`,
+    of,
+    name,
+    ...more,
+});
+const without = (id: string): Change => ({ op: "set_carries_no_data", id, carriesNoData: true });
+const quantity = (of: string): Change => field(of, "quantity", { type: "whole_number" });
+
+/** A customer places an order, which the Component "Order" handles: everything about it is decided. */
+const ORDER: Change[] = [
+    { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+    { op: "add_element", id: "place", kind: "command", label: "Place Order" },
+    { op: "add_element", id: "order", kind: "component", label: "Order" },
+    { op: "add_element", id: "placed", kind: "domain_event", label: "Order Placed" },
+    { op: "add_link", from: "customer", to: "place" },
+    { op: "add_link", from: "place", to: "order" },
+    { op: "add_link", from: "order", to: "placed", command: "place" },
+    quantity("place"),
+    quantity("placed"),
+    quantity("order"),
+];
+/** A Read Model that Order Placed updates. */
+const STATUS: Change[] = [
+    { op: "add_element", id: "status", kind: "read_model", label: "Order Status" },
+    { op: "add_link", from: "placed", to: "status" },
+    quantity("status"),
+];
+const ONLY_ONE: Change = { op: "set_only_one", id: "status", onlyOne: true };
+/** A Read Model that nothing in this Model updates, for a sentence that takes something from there. */
+const MENU: Change[] = [
+    { op: "add_element", id: "menu", kind: "read_model", label: "Menu" },
+    without("menu"),
+    { op: "set_only_one", id: "menu", onlyOne: true },
+];
+
+const example = (about: string, reason: GapReason, ...changes: Change[]): GapExample => ({
+    about,
+    reason,
+    number: NUMBER,
+    models: [{ number: NUMBER, model: applyChanges(emptyModel(), changes) }],
+});
+
+/** A Model that refers to another one, from which something was removed afterwards. */
+function afterRemoval(about: string, changes: Change[], removal: Change): GapExample {
+    const other = applyChanges(emptyModel(), [
+        { op: "set_title", title: "Menu Care" },
+        { op: "add_element", id: "menu", kind: "component", label: "Menu" },
+        { op: "add_element", id: "changed", kind: "domain_event", label: "Menu Changed" },
+        { op: "add_ddd_element", id: "pizza", kind: "entity", name: "Pizza", belongsTo: "menu" },
+    ]);
+    const room = { number: NUMBER, models: [{ number: OTHER, model: other }] };
+    return {
+        about,
+        reason: "original removed",
+        number: NUMBER,
+        models: [
+            { number: NUMBER, model: applyChanges(emptyModel(), changes, { room }) },
+            { number: OTHER, model: applyChanges(other, [removal]) },
+        ],
+    };
+}
+
+export const GAP_EXAMPLES: GapExample[] = [
+    example(
+        "a Command without a Component",
+        "not assigned to a Component",
+        { op: "add_element", id: "shop", kind: "system", label: "Pizza Shop", systemUnderDesign: true },
+        { op: "add_element", id: "place", kind: "command", label: "Place Order" },
+        { op: "add_link", from: "place", to: "shop" },
+        quantity("place"),
+    ),
+    example(
+        "a Command without fields",
+        "no fields described",
+        ...ORDER.filter((c) => c.op !== "add_field"),
+        without("placed"),
+        quantity("order"),
+    ),
+    example("a group without fields", "no fields described", ...ORDER, field("place", "address", { type: "group" })),
+    example(
+        "an aggregate without fields",
+        "no fields described",
+        ...ORDER.filter((c) => c.op !== "add_field" || c.of !== "order"),
+    ),
+    example("an Entity without fields", "no fields described", ...ORDER, {
+        op: "add_ddd_element",
+        id: "line",
+        kind: "entity",
+        name: "Order Line",
+        belongsTo: "order",
+    }),
+    example("an operation without inputs", "no fields described", ...ORDER, {
+        op: "add_operation",
+        id: "raise",
+        of: "order",
+        name: "Raise Quantity",
+        commands: [],
+    }),
+    example("a factory without inputs", "no fields described", ...ORDER, {
+        op: "add_ddd_element",
+        id: "factory",
+        kind: "factory",
+        name: "Order Factory",
+        belongsTo: "order",
+        creates: "order",
+    }),
+    example("a field without a type", "type undecided", ...ORDER, field("place", "special wishes")),
+    example(
+        "a list in a group without a type",
+        "type undecided",
+        ...ORDER,
+        field("place", "lines", { type: "group", list: true }),
+        field("place", "extras", { parent: "place-lines", list: true }),
+    ),
+    example(
+        "an input of a lookup without a type",
+        "type undecided",
+        ...ORDER,
+        ...STATUS,
+        field("status", "customer", { part: "inputs" }),
+    ),
+    example(
+        "a result without a type",
+        "type undecided",
+        ...ORDER,
+        { op: "add_operation", id: "total", of: "order", name: "Calculate Total", commands: [] },
+        without("total"),
+        field("total", "sum", { part: "result" }),
+    ),
+    example("a service of an unknown sort", "sort of service undecided", ...ORDER, {
+        op: "add_ddd_element",
+        id: "pricing",
+        kind: "undecided_service",
+        name: "Order Pricing",
+        belongsTo: "order",
+    }),
+    example("an Invariant without a Rejection", "rejection not named", ...ORDER, {
+        op: "add_rule",
+        id: "most",
+        of: "order",
+        text: "An Order holds at most 20 pizzas in total, all lines taken together.",
+    }),
+    example(
+        "a field of a new aggregate",
+        "origin unknown",
+        ...ORDER,
+        ...MENU,
+        field("order", "price", { type: "amount_of_money" }),
+    ),
+    example(
+        "a field of a Domain Event",
+        "origin unknown",
+        ...ORDER,
+        ...MENU,
+        field("placed", "price", { type: "amount_of_money" }),
+    ),
+    example(
+        "a field of a Read Model",
+        "origin unknown",
+        ...ORDER,
+        ...STATUS,
+        ONLY_ONE,
+        ...MENU,
+        field("status", "price", { type: "amount_of_money" }),
+    ),
+    example(
+        "a field of a Read Model that no Domain Event updates",
+        "origin unknown",
+        ...ORDER,
+        ...STATUS.filter((c) => c.op !== "add_link"),
+        ONLY_ONE,
+        ...MENU,
+    ),
+    example("a Read Model without a lookup", "lookup undecided", ...ORDER, ...STATUS),
+    example(
+        "a Domain Event that no Command produces",
+        "origin undecided",
+        { op: "add_element", id: "month", kind: "domain_event", label: "Month Closed" },
+        without("month"),
+    ),
+    example(
+        "a point in time",
+        "point in time not described",
+        { op: "add_element", id: "month", kind: "domain_event", label: "End of Month Reached" },
+        without("month"),
+        { op: "set_event_origin", domainEvent: "month", origin: "point_in_time" },
+    ),
+    afterRemoval(
+        "an Element whose original was removed",
+        [
+            { op: "add_element", id: "changed", kind: "domain_event", label: "Menu Changed" },
+            { op: "set_reference", id: "changed", model: OTHER, original: "changed" },
+        ],
+        { op: "remove_element", id: "changed" },
+    ),
+    afterRemoval(
+        "an ID that refers to an Entity that was removed",
+        [
+            ...ORDER,
+            field("place", "pizza ID", { type: "id", identifies: "Pizza", refersTo: "pizza", refersToModel: OTHER }),
+        ],
+        { op: "remove_ddd_element", id: "pizza" },
+    ),
+];
+
+/** The Model with its references resolved, as pages show it, and the Gap that the example is about. */
+export function gapIn({ models, number, reason }: GapExample): { model: Model; gap: Gap } {
+    const model = resolveReferences(models.find((m) => m.number === number)!.model, models);
+    const gaps = gapsOf(model).filter((g) => g.reason === reason);
+    if (gaps.length !== 1) throw new Error(`${gaps.length} Gaps with the reason "${reason}" in this Model`);
+    return { model, gap: gaps[0]! };
+}

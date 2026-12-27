@@ -39,6 +39,7 @@ import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog"
 import { FIELD_PANEL_STYLE, FieldPanel, Openers } from "./field-panel";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
+import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
 import { scriptUrl } from "./urls";
 
 /** Where the page is: the Model's URL, and where New posts (the Model's own Wall). */
@@ -116,7 +117,16 @@ export const Page = ({
                 <script src={scriptUrl("htmx.min.js")}></script>
                 <script src={scriptUrl("page.js")} defer></script>
                 <script src={scriptUrl("room.js")} defer></script>
-                <style>{raw(STYLE + FIELD_PANEL_STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
+                <style>
+                    {raw(
+                        STYLE +
+                            FIELD_PANEL_STYLE +
+                            SENTENCES_STYLE +
+                            DIALOG_STYLE +
+                            ROOM_DIALOG_STYLE +
+                            EXPORT_DIALOG_STYLE,
+                    )}
+                </style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>
@@ -124,9 +134,11 @@ export const Page = ({
                     <WhereLine wall={wall} room={room} />
                     <RoomDialog room={room} walls={walls} />
                     <Dictation base={base} modeler={modeler} />
+                    <ReplacedText />
                     <StatusLine base={base} room={room.id} state={state} />
                     <Toolbar base={base} newModel={newModel} state={state} open={open} />
                     <KeyPopover />
+                    <SentencesBox gapsUrl={`${base}/gaps`} />
                     <Palette />
                     <ExportDialog />
                 </header>
@@ -181,7 +193,7 @@ export const Main = ({
                 <div id="diagram">
                     <Picture base={base} state={state} open={open} drawing={drawing} />
                 </div>
-                <SidePanel base={base} state={state} view={open.view} openElement={openElement} />
+                <SidePanel base={base} state={state} open={open} openElement={openElement} />
             </div>
             <DiagramOpeners base={base} state={state} open={open} drawing={drawing} />
             <Outline state={state} version={version} open={open} drawing={drawing} over={outlineOver} />
@@ -304,9 +316,7 @@ export const Fragment = ({
         <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
         <Tabs base={base} state={state} view={open.view} oob />
         {open.inside && <InsideBar base={base} model={state.model} open={open} oob />}
-        {openElement !== null && (
-            <FieldPanel base={base} model={state.model} view={open.view} element={openElement} oob />
-        )}
+        {openElement !== null && <FieldPanel base={base} model={state.model} open={open} element={openElement} oob />}
         <DiagramOpeners base={base} state={state} open={open} drawing={drawing} oob />
         <Outline state={state} version={version} open={open} drawing={drawing} over={ENDS_OUTLINE.has(answers)} oob />
         {diagramKey(state, diagramOf(open), drawing) !== sentKey && (
@@ -486,12 +496,12 @@ const Statements = ({ base, state }: { base: string; state: State }) => (
 const SidePanel = ({
     base,
     state,
-    view,
+    open,
     openElement,
 }: {
     base: string;
     state: State;
-    view: View;
+    open: Open;
     openElement: string | null;
 }) => (
     <aside id="side-panel" aria-label="Statements">
@@ -499,7 +509,7 @@ const SidePanel = ({
             Statements
         </button>
         <Statements base={base} state={state} />
-        <FieldPanel base={base} model={state.model} view={view} element={openElement} />
+        <FieldPanel base={base} model={state.model} open={open} element={openElement} />
     </aside>
 );
 
