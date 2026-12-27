@@ -23,7 +23,7 @@ import {
     type ServiceOperation,
 } from "./modules";
 import type { Creation, KnownOrigin } from "./origins";
-import { crossingsOf, type Platform, platformOf } from "./platform";
+import { ARCHETYPES, type Archetype, crossingsOf, type Platform, platformOf } from "./platform";
 import { projectionsOf, readModelsWithoutModule } from "./read-models";
 import { modelName, type RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
@@ -53,9 +53,10 @@ const ABOUT = [
     "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. If something that the operation or one of its Projections reads doesn't exist, that is 'not found', and nothing is stored. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. 'origins' lists what these names don't tell. The gap 'origin unknown' means that nobody has said where a field comes from.",
     "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. There is one Projection for each Read Model that a Domain Event updates. It runs in the same transaction that stores the aggregate. For a Domain Event that no Component publishes, the adapter that names the Projection in 'runs' runs it, in a transaction of its own and before it calls anything. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.",
     "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached.",
-    "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. Its 'adapters' refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operation in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. Sign-in and permissions are left to the mapping rules. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
+    "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operation in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. Sign-in and permissions are left to the mapping rules. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
     "The answer to a Command contains the Read Models in 'answersWith'. If there are none, it only says that the Command is done. What a Policy triggers later is never in the answer. An adapter with 'shows' gives one Read Model on request, found by its 'lookup'.",
-    "The whole application has one event bus. 'eventBus' lists what is published on it, and an 'event subscription adapter' takes a Domain Event from there and calls the operation of a Policy. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
+    "On the archetype 'CLI', a 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' writes its Read Model there. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.",
+    "The whole application has one event bus. 'eventBus' lists what is published on it, and an 'event subscription adapter' takes a Domain Event from there and calls the operation of a Policy. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
     "A 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
     "An aggregate never gets a Command, only its fields.",
@@ -321,8 +322,11 @@ export interface Blueprint {
     platforms: Platform[];
 }
 
-/** The Blueprint of the chosen Models, as `choose` gives them. `outside` are the Room's other Models. */
-export function blueprintOf(models: ChosenModels): Blueprint {
+/**
+ * The Blueprint of the chosen Models, as `choose` gives them. `outside` are the Room's other Models. The archetypes
+ * decide only `platforms`, and their order doesn't show in it.
+ */
+export function blueprintOf(models: ChosenModels, archetypes: Archetype[] = ["web application"]): Blueprint {
     const application = applicationOf(models);
     const crossings = crossingsOf(models);
     return {
@@ -335,7 +339,7 @@ export function blueprintOf(models: ChosenModels): Blueprint {
             eventStorming: eventStorming(m, application),
             ddd: ddd(m, application),
         })),
-        platforms: [platformOf(crossings, "web application")],
+        platforms: ARCHETYPES.filter((a) => archetypes.includes(a)).map((a) => platformOf(crossings, a)),
     };
 }
 

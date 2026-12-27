@@ -449,7 +449,9 @@ describe("the Blueprint's schema", () => {
         expect(problems(alone(3, PROCESS_LEVEL))).toEqual([]);
         expect(problems(alone(1, emptyModel()))).toEqual([]);
         for (const numbers of [[MENU, ORDER], [ORDER], [ORDER, DELIVERY], [MENU, ORDER, DELIVERY]]) {
-            expect(problems(blueprintOf(choose(numbers, pizzaRoomWithDelivery())))).toEqual([]);
+            const chosen = choose(numbers, pizzaRoomWithDelivery());
+            expect(problems(blueprintOf(chosen))).toEqual([]);
+            expect(problems(blueprintOf(chosen, ["web application", "CLI"]))).toEqual([]);
         }
         expect(problems(referring(ORDERING))).toEqual([]);
         const toAggregate: Change = {

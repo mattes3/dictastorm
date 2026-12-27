@@ -49,7 +49,10 @@ interface Reactions {
     runs?: string[];
 }
 
-export type Archetype = "web application";
+/** The sorts of application, in the order in which the Blueprint and the Export dialog have them. */
+export const ARCHETYPES = ["web application", "CLI"] as const;
+
+export type Archetype = (typeof ARCHETYPES)[number];
 
 /** The kinds of errors. The keys are written into the Blueprint. */
 type Errors = Record<"invalid data" | "not found" | "rejection" | "technical error", string>;
@@ -59,10 +62,23 @@ interface Becomes {
     kind: string;
     as?: string;
     topic?: string;
+    /** The program waits for what the Domain Event starts, because nothing runs after it. */
+    finishedBeforeProgramEnds?: true;
+}
+
+/** What the archetype says about the one event bus. */
+interface BusDetails {
+    inTheSameProcess?: true;
+}
+
+interface Table {
+    elements: Record<Crossing["crossing"], Becomes>;
+    eventBus: BusDetails;
+    errors: Errors;
 }
 
 /** One table per archetype. */
-const ARCHETYPES: Record<Archetype, { elements: Record<Crossing["crossing"], Becomes>; errors: Errors }> = {
+const TABLES: Record<Archetype, Table> = {
     "web application": {
         elements: {
             "Actor issues Command": { kind: "HTTP adapter" },
@@ -77,11 +93,36 @@ const ARCHETYPES: Record<Archetype, { elements: Record<Crossing["crossing"], Bec
             "Policy sends Command outside": { kind: "Gateway" },
             "aggregate is stored": { kind: "repository adapter" },
         },
+        eventBus: {},
         errors: {
             "invalid data": "400",
             "not found": "404",
             rejection: "409 with its name",
             "technical error": "500 without details",
+        },
+    },
+    // Only answers to an Actor go to stdout, never a Domain Event.
+    CLI: {
+        elements: {
+            "Actor issues Command": { kind: "stdin adapter" },
+            "outside Model issues Command": { kind: "stdin adapter" },
+            "Actor sees Read Model": { kind: "stdout" },
+            "Domain Event triggers Policy": { kind: "event subscription adapter", finishedBeforeProgramEnds: true },
+            "Domain Event updates Read Model": { kind: "Projection" },
+            "Component publishes Domain Event": { kind: "event bus" },
+            "Domain Event comes from outside": { kind: "Inbound Event Adapter", as: "a call that reads stdin" },
+            // Something outside the program starts it, e.g. cron, so there is no scheduling to choose.
+            "point in time is reached": { kind: "call of its own" },
+            "Domain Event goes outside": { kind: "Outbound Event Adapter" },
+            "Policy sends Command outside": { kind: "Gateway" },
+            "aggregate is stored": { kind: "repository adapter" },
+        },
+        eventBus: { inTheSameProcess: true },
+        errors: {
+            "invalid data": "stderr, exit code 2",
+            "not found": "stderr, exit code 1",
+            rejection: "stderr, exit code 1, with its name",
+            "technical error": "stderr, exit code 3",
         },
     },
 };
@@ -95,21 +136,21 @@ interface MappingRuleNeeded {
 type Written<C> = C extends Crossing ? Omit<C, "crossing" | "topic"> : never;
 
 /** A Platform Element that receives or sends something, or stores aggregates. */
-export type Adapter = { kind: string; as?: string } & Written<Crossing> & { marks?: MappingRuleNeeded[] };
+export type Adapter = Omit<Becomes, "topic"> & Written<Crossing> & { marks?: MappingRuleNeeded[] };
 
 /** The Platform Layer of one archetype, as the Blueprint holds it. */
 export interface Platform {
     archetype: Archetype;
     adapters: Adapter[];
     /** The Domain Events that Components publish. */
-    eventBus: { publishes: string[] };
+    eventBus: { publishes: string[] } & BusDetails;
     /** The IDs of all Projections that run; the DDD Layer describes them. */
     projections: string[];
     errors: Errors;
 }
 
 export function platformOf(crossings: Crossing[], archetype: Archetype): Platform {
-    const { elements, errors } = ARCHETYPES[archetype];
+    const { elements, eventBus, errors } = TABLES[archetype];
     return {
         archetype,
         adapters: crossings.flatMap((c) => {
@@ -131,6 +172,7 @@ export function platformOf(crossings: Crossing[], archetype: Archetype): Platfor
             publishes: crossings.flatMap((c) =>
                 c.crossing === "Component publishes Domain Event" ? [c.domainEvent] : [],
             ),
+            ...eventBus,
         },
         projections: crossings.flatMap((c) => (c.crossing === "Domain Event updates Read Model" ? [c.runs] : [])),
         errors,

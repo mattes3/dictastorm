@@ -3,7 +3,7 @@ import { blueprintOf } from "./blueprint";
 import { choose } from "./chosen-models";
 import { applyChanges, type Change, emptyModel } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
-import { type Crossing, crossingsOf, platformOf } from "./platform";
+import { type Crossing, crossingsOf, type Platform, platformOf } from "./platform";
 import type { RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
 
@@ -17,6 +17,8 @@ const crossings = (numbers: number[], room = ROOM) => crossingsOf(choose(numbers
 const web = (numbers: number[], room = ROOM) => platformOf(crossings(numbers, room), "web application");
 const ofKind = (kind: string, numbers: number[], room = ROOM) =>
     web(numbers, room).adapters.filter((a) => a.kind === kind);
+
+const cli = (numbers: number[], room = ROOM) => platformOf(crossings(numbers, room), "CLI");
 
 const needed = (topic: string) => [{ mark: "mapping rule needed" as const, topic }];
 const DELIVERY_OUTSIDE = [{ model: "Delivery", outsideThisExport: true as const }];
@@ -85,7 +87,18 @@ describe("the Platform Layer of the pizza example", () => {
     });
 
     test("is in the Blueprint, once per archetype", () => {
-        expect(blueprintOf(choose([MENU, ORDER], ROOM)).platforms).toEqual([web([MENU, ORDER])]);
+        const chosen = choose([MENU, ORDER], ROOM);
+        expect(blueprintOf(chosen, ["CLI"]).platforms).toEqual([cli([MENU, ORDER])]);
+        // Always in the same order, so the file is the same in whatever order they were ticked.
+        const both = blueprintOf(chosen, ["CLI", "web application"]);
+        expect(both.platforms).toEqual([web([MENU, ORDER]), cli([MENU, ORDER])]);
+    });
+
+    test("is all that a second archetype changes in the Blueprint", () => {
+        const chosen = choose([MENU, ORDER], ROOM);
+        const { platforms: _, ...one } = blueprintOf(chosen, ["web application"]);
+        const { platforms: __, ...both } = blueprintOf(chosen, ["web application", "CLI"]);
+        expect(both).toEqual(one);
     });
 
     test("has marks for the mapping rules that are no Gaps", () => {
@@ -225,6 +238,101 @@ describe("each crossing, for a web application", () => {
     });
 });
 
+describe("the Platform Layer for a CLI", () => {
+    /** Exported without Delivery, this Model has every sort of crossing. */
+    const room = changed(ORDER, [
+        add("domain_event", "e5", "Shop Closed"),
+        { op: "set_event_origin", domainEvent: "e5", origin: "point_in_time", when: "every day at 22:00" },
+        add("policy", "p3", "Clean the Oven"),
+        link("e5", "p3"),
+        link("e5", "r3"),
+        { op: "set_role", id: "e4", role: "outcome" },
+    ]);
+
+    test("is that of the prototype's second Blueprint, with the same differences as for a web application", () => {
+        const stdin = { kind: "stdin adapter" };
+        expect(cli([MENU, ORDER])).toEqual({
+            archetype: "CLI",
+            adapters: [
+                { ...stdin, actor: "m4/a1", parses: "m4/c1", calls: "m4/c1/operation", answersWith: [] },
+                { ...stdin, actor: "m7/a1", parses: "m7/c1", calls: "m7/c1/operation", answersWith: ["m7/r2"] },
+                { ...stdin, actor: "m7/a1", parses: "m7/c2", calls: "m7/c2/operation", answersWith: ["m7/r3"] },
+                { ...stdin, issuedBy: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+                { kind: "stdout", actor: "m7/a1", shows: "m4/r1" },
+                { kind: "stdout", actor: "m7/a1", shows: "m7/r2" },
+                { kind: "stdout", actor: "m7/a1", shows: "m7/r3" },
+                {
+                    kind: "event subscription adapter",
+                    domainEvent: "m7/e2",
+                    calls: "m7/p1/on-e2",
+                    finishedBeforeProgramEnds: true,
+                },
+                {
+                    kind: "Inbound Event Adapter",
+                    as: "a call that reads stdin",
+                    domainEvent: "m7/e3",
+                    sentBy: "m7/s1",
+                    calls: ["m7/p2/on-e3"],
+                },
+                {
+                    kind: "Outbound Event Adapter",
+                    domainEvent: "m7/e2",
+                    goesTo: DELIVERY_OUTSIDE,
+                    marks: needed("messaging"),
+                },
+                { kind: "Gateway", system: "m7/s1", operations: ["m7/c3"], marks: needed("Kitchen") },
+                { kind: "repository adapter", implements: "m4/k1/repository", marks: needed("database") },
+                { kind: "repository adapter", implements: "m7/k1/repository", marks: needed("database") },
+                { kind: "repository adapter", implements: "m7/k2/repository", marks: needed("database") },
+            ],
+            eventBus: { publishes: ["m4/e1", "m7/e1", "m7/e2", "m7/e4"], inTheSameProcess: true },
+            projections: ["m4/r1/on-e1", "m7/r2/on-e1", "m7/r3/on-e2", "m7/r3/on-e4"],
+            errors: {
+                "invalid data": "stderr, exit code 2",
+                "not found": "stderr, exit code 1",
+                rejection: "stderr, exit code 1, with its name",
+                "technical error": "stderr, exit code 3",
+            },
+        });
+    });
+
+    test("has a call of its own for a point in time, which something outside starts, so it needs no mapping rule", () => {
+        expect(cli([ORDER], room).adapters.filter((a) => a.kind === "call of its own")).toEqual([
+            { kind: "call of its own", domainEvent: "m7/e5", calls: ["m7/p3/on-e5"], runs: ["m7/r3/on-e5"] },
+        ]);
+    });
+
+    test("covers the same crossings as a web application", () => {
+        const all = crossings([ORDER], room);
+        expect(new Set(all.map((c) => c.crossing)).size).toBe(11);
+        const covered = ({ adapters, eventBus, projections }: Platform) => ({
+            // Without what an archetype says about a crossing, only the crossing is left.
+            adapters: adapters.map(({ kind: _, as: __, marks: ___, finishedBeforeProgramEnds: ____, ...rest }) => rest),
+            publishes: eventBus.publishes,
+            projections,
+        });
+        const { adapters, publishes, projections } = covered(cli([ORDER], room));
+        expect(covered(web([ORDER], room))).toEqual({ adapters, publishes, projections });
+        expect(adapters.length + publishes.length + projections.length).toBe(all.length);
+    });
+
+    test("never has a Domain Event on stdout", () => {
+        const readModels = ["m7/r2", "m7/r3"];
+        const { adapters } = cli([ORDER], room);
+        const onStdout = adapters.flatMap((a) => ("answersWith" in a ? a.answersWith : "shows" in a ? [a.shows] : []));
+        expect(new Set(onStdout)).toEqual(new Set(readModels));
+        const ofEvents = adapters.filter((a) => "domainEvent" in a);
+        expect(ofEvents.map((a) => a.kind)).toEqual([
+            "event subscription adapter",
+            "Inbound Event Adapter",
+            "call of its own",
+            "Outbound Event Adapter",
+            "Outbound Event Adapter",
+        ]);
+        expect(JSON.stringify(ofEvents)).not.toContain("stdout");
+    });
+});
+
 describe("an Element whose original is in another Model", () => {
     const BOTH = [ORDER, DELIVERY];
     /** The Actor of Delivery issues Place Order and sees the Order Status, both from the order Model. */
@@ -348,5 +456,5 @@ test("the crossings are the same in whatever order the Models were ticked, and n
     expect(crossings([DELIVERY, ORDER, MENU])).toEqual(crossings([MENU, ORDER, DELIVERY]));
     const sorts = new Set(crossings([MENU, ORDER, DELIVERY]).map((c): Crossing["crossing"] => c.crossing));
     expect(sorts.size).toBe(9);
-    expect(JSON.stringify(crossings([MENU, ORDER, DELIVERY]))).not.toContain("HTTP");
+    expect(JSON.stringify(crossings([MENU, ORDER, DELIVERY]))).not.toMatch(/HTTP|stdin|stdout/);
 });
