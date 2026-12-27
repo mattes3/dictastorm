@@ -48,9 +48,10 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/1.json");
         expect(blueprint.schemaVersion).toBe(1);
         expect(blueprint.about).toContain("Ask, don't invent.");
+        expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
     });
 
-    test("has every Element by kind, with its relations written at both ends and the Model's number in every ID", () => {
+    test("has every Element by kind, with its Links written at both ends and the Model's number in every ID", () => {
         expect(blueprintOf(7, ORDERING).models).toEqual([
             {
                 id: "m7",

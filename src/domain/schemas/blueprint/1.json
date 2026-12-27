@@ -37,7 +37,7 @@
                     },
                     "eventStorming": {
                         "type": "object",
-                        "description": "What happens: the Elements of the Model by kind, each with its relations to others.",
+                        "description": "What happens: the Elements of the Model by kind, each with its Links to others.",
                         "required": [
                             "actors",
                             "commands",
