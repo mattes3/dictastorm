@@ -4,7 +4,9 @@ On the DDD Layer, a Component becomes a module with an Application Service, exac
 
 ## Consequences
 
-- An operation never has to say which aggregate it works on.
+- An operation never has to say which kind of aggregate it works on. It may use several aggregates of that kind: "Transfer Money" calls "withdraw()" on one Account and "deposit()" on another. All of them are stored in one transaction (added in #65).
+- The aggregate has operations. Modelers dictate them. Until they do, it has one computed operation per Command (added in #65).
+- The aggregate hands its Domain Events to the Application Service, which publishes them. It doesn't know the event bus (added in #65).
 - Modelers can dictate further services, and assign Commands to an Application Service of their own. All of them work on the same aggregate.
 - A Policy becomes a module without an aggregate. A rule that needs a memory is modeled as a Component, so that it can be seen on the Event Storming Layer.
 - Allowing several aggregates per Component later would only add to this, and saved Models would stay valid. Components that were split because of this rule would stay split until a Modeler merges them.
