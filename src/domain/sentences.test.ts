@@ -121,7 +121,7 @@ describe("the example sentences of a Gap", () => {
             ],
             { room: { number: 1, models } },
         );
-        const model = resolveReferences(order, models);
+        const model = resolveReferences(order, models, 1);
         const gaps = gapsInPanel(model, model.elements[0]!);
         expect(gaps.map((g) => g.reason)).toEqual(["no fields described", "lookup undecided"]);
         for (const gap of gaps) {

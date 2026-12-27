@@ -176,14 +176,14 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
         const stored = pizzaRoom({
             order: [amount("k2", "price"), origin("c2", "k2-price", "r1", "price")],
         })[1]!;
-        const model = resolveReferences(stored.model, [menuModel!, stored]);
+        const model = resolveReferences(stored.model, [menuModel!, stored], ORDER);
         const placed = operations(model, "k2", ORDER);
         // Without the other Model in the Blueprint, the ID is that of the Element here.
         expect(placed.ofService[0]!.reads).toEqual(["m7/r1", "m7/r2"]);
         expect(placed.aggregate!.operations[0]!.inputs).toContainEqual({ field: "price", from: "m7/r1" });
         const changed = (change: Change) => {
             const other = { number: MENU, model: applyChanges(menuModel!.model, [change]) };
-            return unknownOrigins(resolveReferences(stored.model, [other, stored]));
+            return unknownOrigins(resolveReferences(stored.model, [other, stored], ORDER));
         };
         expect(changed({ op: "remove_field", id: "r1-pizzas-price" })).toEqual(["c2/operation k2-price"]);
         expect(changed({ op: "remove_element", id: "r1" })).toEqual(["c2/operation k2-price", "r2 r2-total"]);

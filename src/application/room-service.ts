@@ -4,7 +4,6 @@
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
-import type { Model } from "../domain/model";
 import { type RoomModel, resolveReferences } from "../domain/references";
 import {
     type DrawingOnWall,
@@ -303,7 +302,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
                         if (!withCounts) return Ok(onWall);
                         return models
                             .inRoom(ref.room)
-                            .map((room) => onWall.map((m) => ({ ...m, counts: countsOf(m.model, room) })));
+                            .map((room) => onWall.map((m) => ({ ...m, counts: countsOf(m, room) })));
                     }),
                 ),
             );
@@ -359,8 +358,8 @@ function roomIn(rooms: Pick<RoomRepository, "find">, id: string): AsyncResult<Ro
 }
 
 /** The Gaps and Hot Spots are those that the Export dialog lists when only this Model is ticked. */
-function countsOf(model: Model, room: RoomModel[]): ModelCounts {
-    const { gaps, hotSpots } = undecidedIn(resolveReferences(model, room));
+function countsOf({ number, model }: RoomModel, room: RoomModel[]): ModelCounts {
+    const { gaps, hotSpots } = undecidedIn(resolveReferences(model, room, number));
     return {
         components: model.elements.filter((e) => e.kind === "component").length,
         gaps: gaps.length,

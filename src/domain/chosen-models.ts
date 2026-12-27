@@ -19,7 +19,7 @@ export function choose(numbers: readonly number[], room: RoomModel[]): ChosenMod
     return {
         chosen: byNumber
             .filter((m) => numbers.includes(m.number))
-            .map((m) => ({ number: m.number, model: resolveReferences(m.model, room) })),
+            .map((m) => ({ number: m.number, model: resolveReferences(m.model, room, m.number) })),
         outside: byNumber.filter((m) => !numbers.includes(m.number)),
     };
 }

@@ -228,7 +228,7 @@ export const GAP_EXAMPLES: GapExample[] = [
 
 /** The Model with its references resolved, as pages show it, and the Gap that the example is about. */
 export function gapIn({ models, number, reason }: GapExample): { model: Model; gap: Gap } {
-    const model = resolveReferences(models.find((m) => m.number === number)!.model, models);
+    const model = resolveReferences(models.find((m) => m.number === number)!.model, models, number);
     const gaps = gapsOf(model).filter((g) => g.reason === reason);
     if (gaps.length !== 1) throw new Error(`${gaps.length} Gaps with the reason "${reason}" in this Model`);
     return { model, gap: gaps[0]! };

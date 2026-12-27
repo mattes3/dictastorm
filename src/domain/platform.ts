@@ -297,7 +297,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     // What is outside refers to our Commands from there, so its references are resolved here.
     const outsideResolved = outside.map((m) => ({
         number: m.number,
-        model: resolveReferences(m.model, [...chosen, ...outside]),
+        model: resolveReferences(m.model, [...chosen, ...outside], m.number),
     }));
     /** The Models outside with a Policy that issues this Command. */
     const issuersOutside = ({ in: { number }, element: { id } }: Shown) =>

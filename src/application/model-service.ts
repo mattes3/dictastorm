@@ -131,7 +131,10 @@ export function modelService({
         if (!hasReferences(model)) return Ok(stored).toAsyncResult();
         return transactions
             .read(({ models }) => models.inRoom(stored.room))
-            .map((models) => ({ ...stored, state: { ...stored.state, model: resolveReferences(model, models) } }));
+            .map((models) => ({
+                ...stored,
+                state: { ...stored.state, model: resolveReferences(model, models, stored.model) },
+            }));
     }
 
     /**
@@ -216,7 +219,7 @@ export function modelService({
             .andThen(({ proposal, applied }) =>
                 diagramRenderer
                     .render(
-                        generatePuml(resolveReferences(applied.model, inRoom.models), [
+                        generatePuml(resolveReferences(applied.model, inRoom.models, inRoom.number), [
                             ...earlierStatements,
                             statement.text,
                         ]),

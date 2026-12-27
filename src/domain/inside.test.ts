@@ -199,7 +199,7 @@ describe("an Element with its original in another Model", () => {
     );
     /** The inside of the kitchen's Policy after these changes to the order Model. */
     const after = (...changes: Change[]) =>
-        drawn(inside(resolveReferences(kitchen, room(applyChanges(order, changes))), "p"));
+        drawn(inside(resolveReferences(kitchen, room(applyChanges(order, changes)), 2), "p"));
 
     test("shows where that is, with the original's name and fields as they are now", () => {
         const puml = after({ op: "rename_element", id: "placed", label: "Order Submitted" });

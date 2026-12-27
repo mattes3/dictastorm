@@ -166,7 +166,7 @@ describe("the field panel of an Element with its original in another Model", () 
         ],
         { room: { number: 3, models: [{ number: 12, model: order }] } },
     );
-    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }]), "a");
+    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }], 3), "a");
 
     test("shows the original's fields, undecided ones red, and links to its Model", () => {
         const html = shown(order);
@@ -289,7 +289,7 @@ describe("a Gap in the field panel", () => {
             ],
             { room: { number: 3, models } },
         );
-        const html = panel(resolveReferences(kitchen, models), "a");
+        const html = panel(resolveReferences(kitchen, models, 3), "a");
         expect(html).toContain('Dictate it in <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
         expect(html.replace(/<details id="also-say">.*?<\/details>/, "")).not.toContain("data-sentence");
     });
@@ -306,7 +306,7 @@ describe("an ID in the field panel", () => {
     const order = applyChanges(pizza(), [field("pizza ID", reference)], {
         room: { number: 3, models: [{ number: 12, model: menu }] },
     });
-    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }]), "add");
+    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }], 3), "add");
 
     test("shows the Entity of another Model, with a link inside its Component there", () => {
         const html = shown(menu);

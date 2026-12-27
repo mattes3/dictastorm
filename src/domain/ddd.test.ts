@@ -417,7 +417,7 @@ describe("an original in another Model whose field holds a Value Object", () => 
     );
 
     test("shows the fields inside it, and a Blueprint without that Model has them as a group", () => {
-        const resolved = resolveReferences(referring, room);
+        const resolved = resolveReferences(referring, room, 2);
         expect(countFields(shownFields(resolved, element(resolved, "r"))!)).toEqual({ all: 2, undecided: 0 });
         expect(
             blueprintOf({ chosen: [{ number: 2, model: resolved }], outside: [] }).models[0]!.eventStorming

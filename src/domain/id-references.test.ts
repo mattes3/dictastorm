@@ -64,7 +64,7 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
     });
 
     test("has identifies and refersTo in the Blueprint", () => {
-        expect(blueprintField(ORDER, resolveReferences(order, room(menu, order)), "Add Pizza")).toEqual({
+        expect(blueprintField(ORDER, resolveReferences(order, room(menu, order), ORDER), "Add Pizza")).toEqual({
             name: "pizza ID",
             type: "ID",
             identifies: "Pizza",
@@ -78,7 +78,7 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
         const { model } = inOrder(BASE, [id("m", "add", "menu", MENU)]);
         expect(model.ddd?.fields).toEqual([{ field: "m", refersTo: { model: MENU, element: "menu/aggregate" } }]);
         const renamed = without(menu, { op: "rename_element", id: "menu", label: "Speisekarte" });
-        const now = resolveReferences(model, room(renamed, model));
+        const now = resolveReferences(model, room(renamed, model), ORDER);
         expect(blueprintField(ORDER, now, "Add Pizza").refersTo).toBe("m1/menu/aggregate");
         expect(renamed.elements[0]!.label).toBe("Speisekarte");
         expect(
@@ -93,13 +93,13 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
     });
 
     test("is a Gap at the field while the Entity is removed, and works again after Undo", () => {
-        const broken = resolveReferences(order, room(without(menu, NO_PIZZA), order));
+        const broken = resolveReferences(order, room(without(menu, NO_PIZZA), order), ORDER);
         expect(gapsAt(broken)).toEqual([{ element: "add", field: "pizza", reason: "original removed" }]);
         expect(blueprintField(ORDER, broken, "Add Pizza")).toMatchObject({
             refersTo: "m1/pizza",
             marks: [{ mark: "gap", reason: "original removed" }],
         });
-        expect(gapsAt(resolveReferences(order, room(menu, order)))).toEqual([]);
+        expect(gapsAt(resolveReferences(order, room(menu, order), ORDER))).toEqual([]);
     });
 
     test("is a Gap too when the Component of an aggregate is gone, or keeps no data any more", () => {
@@ -109,7 +109,7 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
             [NO_PIZZA, { op: "set_keeps_data", id: "menu", keepsData: false }],
         ];
         for (const changes of gone) {
-            expect(gapsAt(resolveReferences(model, room(without(menu, ...changes), model)))).toHaveLength(1);
+            expect(gapsAt(resolveReferences(model, room(without(menu, ...changes), model), ORDER))).toHaveLength(1);
         }
     });
 
@@ -227,7 +227,7 @@ describe("an original whose field is an ID with a reference", () => {
 
     test("leads to the same places from the Model that refers to it", () => {
         const fields = blueprintOf({
-            chosen: [{ number: KITCHEN, model: resolveReferences(kitchen, now) }],
+            chosen: [{ number: KITCHEN, model: resolveReferences(kitchen, now, KITCHEN) }],
             outside: [],
         }).models[0]!.eventStorming.commands[0]!;
         expect(fields.fields!.map((f) => f.refersTo)).toEqual(["m1/pizza", "m2/cart/aggregate"]);
@@ -255,17 +255,47 @@ describe("an original whose field is an ID with a reference", () => {
         expect(back.ddd?.fields?.map((f) => f.refersTo)).toEqual([{ element: "pizza" }, refs[1]!]);
     });
 
+    test("names no Model for what is in the Model that shows it, and gives what that needs", () => {
+        const list: Change[] = [
+            { op: "add_element", id: "back", kind: "domain_event", label: "Pizza Baked" },
+            { op: "set_reference", id: "back", model: ORDER, original: "baked" },
+            { op: "add_element", id: "list", kind: "read_model", label: "Baked Pizzas" },
+            { op: "add_link", from: "back", to: "list" },
+            id("listed", "list", "pizza"),
+            { op: "change_field", id: "listed", name: "pizza ID", type: "id", identifies: "Pizza", refersTo: "pizza" },
+        ];
+        const baking = inOrder(ordering, [
+            { op: "add_element", id: "baked", kind: "domain_event", label: "Pizza Baked" },
+            { op: "add_link", from: "cart", to: "baked", command: "add" },
+            id("pizza2", "baked", "pizza", MENU),
+            {
+                op: "change_field",
+                id: "pizza2",
+                name: "pizza ID",
+                type: "id",
+                identifies: "Pizza",
+                refersTo: "pizza",
+                refersToModel: MENU,
+            },
+        ]).model;
+        const stored = applyChanges(menu, list, { room: { number: MENU, models: room(menu, baking) } });
+        const shown = resolveReferences(stored, room(stored, baking), MENU);
+        expect(fieldOf(shown, "back").refersTo).toMatchObject({ element: "pizza", target: { name: "Pizza" } });
+        expect(fieldOf(shown, "back").refersTo).not.toHaveProperty("model");
+        expect(gapsOf(shown).filter((g) => g.reason === "origin unknown")).toEqual([]);
+    });
+
     test("is drawn again in every Model that shows it when the Entity's Model changes", () => {
         expect(modelsReferringTo({ model: MENU }, now)).toEqual([ORDER, KITCHEN]);
         expect(modelsReferringTo({ model: MENU, element: "price" }, now)).toEqual([]);
-        const broken = resolveReferences(kitchen, room(without(menu, NO_PIZZA), ordering, kitchen));
+        const broken = resolveReferences(kitchen, room(without(menu, NO_PIZZA), ordering, kitchen), KITCHEN);
         expect(fieldOf(broken, "a").refersTo?.removed).toBe(true);
     });
 });
 
 describe("the inside of a Component", () => {
     const drawn = (menuNow: Model) => {
-        const model = resolveReferences(order, room(menuNow, order));
+        const model = resolveReferences(order, room(menuNow, order), ORDER);
         return generateInsidePuml(model, model.elements.find((e) => e.id === "cart")!, []);
     };
 
@@ -283,7 +313,7 @@ describe("the inside of a Component", () => {
         );
         const next = inOrder(order, [{ op: "add_element", id: "n", kind: "actor", label: "Cook" }]).model;
         const done = complete(state, "s", next, "Added Cook");
-        const shown = { ...done, model: resolveReferences(next, room(without(menu, NO_PIZZA), next)) };
+        const shown = { ...done, model: resolveReferences(next, room(without(menu, NO_PIZZA), next), ORDER) };
         expect(outlineOf(shown, "inside/cart")).toEqual({ aliases: [], insides: [] });
     });
 });
@@ -327,7 +357,7 @@ describe("Business Rules on what an ID refers to", () => {
     const NO_TOPPING: Change = { op: "remove_ddd_element", id: "topping" };
     const NO_DATA: Change = { op: "set_keeps_data", id: "cart", keepsData: false };
     const gapsIn = (model: Model) =>
-        gapsOf(resolveReferences(model, room(menu, model)))
+        gapsOf(resolveReferences(model, room(menu, model), ORDER))
             .filter((g) => g.field || g.rule)
             .map((g) => `${g.element} ${g.field ?? g.rule}: ${g.reason}`);
     const MAX = "cart/aggregate max: rejection not named";
@@ -339,7 +369,8 @@ describe("Business Rules on what an ID refers to", () => {
             "s",
         );
         const done = complete(state, "s", after, "ok");
-        return outlineOf({ ...done, model: resolveReferences(after, room(menuNow, after)) }, "inside/cart").aliases;
+        return outlineOf({ ...done, model: resolveReferences(after, room(menuNow, after), ORDER) }, "inside/cart")
+            .aliases;
     };
 
     test("go away with the Entity, and the ID that referred to it is a Gap", () => {
@@ -377,7 +408,7 @@ describe("Business Rules on what an ID refers to", () => {
     });
 
     test("stand in the same box and in the Blueprint together with the IDs", () => {
-        const now = resolveReferences(both, room(menu, both));
+        const now = resolveReferences(both, room(menu, both), ORDER);
         const puml = generateInsidePuml(now, now.elements.find((e) => e.id === "cart")!, []);
         expect(puml).toContain("far ID: ID of Pizza <U+2197> Menu Care\n  --\n  § At most 20 pizzas.\n");
         expect(
