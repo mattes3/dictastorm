@@ -15,7 +15,7 @@ export function plantumlRenderer(serverUrl: string): DiagramRenderer {
             // POST, not GET /svg/<encoded>, so large Models don't hit URL length limits.
             const response = await fetch(`${server}/svg`, {
                 method: "POST",
-                headers: { "Content-Type": "text/plain" },
+                headers: { "Content-Type": "text/plain; charset=utf-8" },
                 body: puml,
                 signal: AbortSignal.timeout(30_000),
             });
