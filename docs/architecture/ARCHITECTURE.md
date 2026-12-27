@@ -186,6 +186,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
     - Handlers read the Modeler's name from its cookie and call the application services.
     - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`. `room-dialog.tsx` is the Room dialog both pages open, pure too.
     - `export-dialog.tsx` is the Export dialog of the Model page, pure too. Its Download and Copy both use `GET …/models/:model/blueprint`, Copy with `?inline`.
+    - `field-panel.tsx` is the field panel of the Model page, pure too: the fields of one Command, Domain Event or Read Model, in place of the Statements. It knows nothing of the two Views. A diagram brings `Openers`, which say which of its aliases open which Element, with the hash of the drawing they belong to; the page script uses them only while it shows that drawing. The page script opens and closes the panel. While it is open, every HTMX request names its Element in the `Open-Element` header, so the answer brings the panel as it is now. `GET …/models/:model/field-panel` with this header gives the panel alone, right after a click.
     - `dialog.tsx` is the frame and the look that both dialogs share.
     - `GET /app/schemas/blueprint/1.json` serves the Blueprint's schema, without a Room.
     - `urls.ts` builds the URLs of Walls and Models for both pages and routes.

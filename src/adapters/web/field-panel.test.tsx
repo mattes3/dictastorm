@@ -1,0 +1,153 @@
+import { describe, expect, test } from "bun:test";
+import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
+import { type View, viewAliases } from "../../domain/views";
+import { FieldPanel, Openers, openedBy } from "./field-panel";
+
+const BASE = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
+
+/** The customer adds a pizza to the cart: "Add Pizza" goes to a Component, "Pay" to the System under Design. */
+const pizza = (changes: Change[] = []): Model =>
+    applyChanges(emptyModel(), [
+        { op: "add_element", id: "shop", kind: "system", label: "Pizza Shop", systemUnderDesign: true },
+        { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+        { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+        { op: "add_element", id: "add", kind: "command", label: "Add Pizza" },
+        { op: "add_element", id: "pay", kind: "command", label: "Pay" },
+        { op: "add_element", id: "view", kind: "read_model", label: "Cart <View>" },
+        { op: "add_link", from: "add", to: "cart" },
+        { op: "add_link", from: "pay", to: "shop" },
+        { op: "add_link", from: "customer", to: "add" },
+        { op: "add_link", from: "customer", to: "pay" },
+        ...changes,
+    ]);
+
+const panel = (model: Model, element: string | null) =>
+    String(<FieldPanel base={BASE} model={model} element={element} />);
+
+/** What the panel says, without its markup, in one line. */
+const words = (html: string) =>
+    html
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+/** The texts marked as a Gap, which are drawn red. */
+const gaps = (html: string) => [...html.matchAll(/class="gap"[^>]*>([^<]*)</g)].map(([, text]) => text);
+
+const field = (id: string, more: Partial<Extract<Change, { op: "add_field" }>> = {}): Change => ({
+    op: "add_field",
+    id,
+    of: "add",
+    name: id,
+    ...more,
+});
+
+describe("the field panel", () => {
+    test("is hidden and empty while no Element is open", () => {
+        const html = panel(pizza(), null);
+        expect(html).toMatch(/^<section id="field-panel"[^>]* hidden/);
+        expect(html).not.toContain("data-element");
+        expect(words(html)).toBe("");
+    });
+
+    test("names the Element and its kind, escaped", () => {
+        const html = panel(pizza(), "view");
+        expect(html).toContain('data-element="view"');
+        expect(html).toContain("Cart &lt;View&gt;");
+        expect(words(html)).toContain("Read Model");
+        expect(html).toContain('id="close-field-panel"');
+    });
+
+    test.each<[Partial<Extract<Change, { op: "add_field" }>>, string]>([
+        [{ type: "text" }, "text"],
+        [{ type: "whole_number" }, "whole number"],
+        [{ type: "yes_no" }, "yes/no"],
+        [{ type: "amount_of_money", list: true }, "list of amount of money"],
+        [{ type: "choice", allowedValues: ["small", "large"] }, "choice: small, large"],
+        [{ type: "id", identifies: "Pizza" }, "ID of Pizza"],
+        [{ type: "id", identifies: "Pizza", list: true }, "list of ID of Pizza"],
+        [{ type: "date", optional: true }, "optional date"],
+    ])("shows a field %j as “%s”", (description, shown) => {
+        const html = panel(pizza([field("it", description)]), "add");
+        expect(words(html)).toEndWith(`it ${shown}`);
+        expect(gaps(html)).toEqual([]);
+    });
+
+    test("shows an undecided field red, also when it is an optional list", () => {
+        const html = panel(pizza([field("size"), field("extras", { list: true, optional: true })]), "add");
+        expect(words(html)).toEndWith("size undecided extras optional list, undecided");
+        expect(gaps(html)).toEqual(["undecided", "list, undecided"]);
+    });
+
+    test("puts the fields of a group into a list of their own below it", () => {
+        const html = panel(
+            pizza([
+                field("lines", { type: "group", list: true }),
+                field("quantity", { type: "whole_number", parent: "lines" }),
+                field("note", { type: "text" }),
+            ]),
+            "add",
+        );
+        expect(words(html)).toEndWith("lines list of groups quantity whole number note text");
+        expect(html).toMatch(/lines<.*<ul class="fields"><li>.*quantity.*<\/li><\/ul><\/li><li>.*note/);
+    });
+
+    test("shows a group red while nobody said what is inside", () => {
+        const html = panel(pizza([field("lines", { type: "group" })]), "add");
+        expect(gaps(html)).toEqual(["group, no fields described"]);
+    });
+
+    test("tells “no fields described”, a Gap, from “carries no data”", () => {
+        expect(gaps(panel(pizza(), "add"))).toEqual(["No fields described"]);
+        const without = panel(pizza([{ op: "set_carries_no_data", id: "add", carriesNoData: true }]), "add");
+        expect(gaps(without)).toEqual([]);
+        expect(words(without)).toEndWith("Carries no data");
+    });
+
+    test("shows red that a Command isn't assigned to a Component", () => {
+        expect(gaps(panel(pizza(), "pay"))).toEqual(["Not assigned to a Component", "No fields described"]);
+    });
+
+    test("says that the Element was removed, and stays open", () => {
+        const html = panel(pizza([{ op: "remove_element", id: "add" }]), "add");
+        expect(html).toContain('data-element="add"');
+        expect(html).not.toMatch(/^<section[^>]* hidden/);
+        expect(words(html)).toContain("This Element was removed from the Model.");
+        expect(html).toContain('id="close-field-panel"');
+    });
+});
+
+describe("what opens the field panel", () => {
+    const booked = pizza([
+        { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
+        { op: "add_link", from: "cart", to: "added", command: "add" },
+        { op: "add_link", from: "added", to: "view" },
+        { op: "add_element", id: "why", kind: "hot_spot", label: "Why?" },
+    ]);
+
+    test.each<View>(["time", "responsibility"])(
+        "is every copy of a Command, Domain Event or Read Model, in the %s View",
+        (view) => {
+            const aliases = viewAliases(booked, view);
+            const opens = openedBy(booked, aliases);
+            const drawn = ["add", "pay", "view", "added"].flatMap((id) => (aliases[id] ?? []).map((a) => [a, id]));
+            expect(Object.entries(opens).sort()).toEqual(drawn.sort() as [string, string][]);
+            expect(Object.values(opens)).toContain("add");
+            expect(Object.values(opens)).toContain("added");
+        },
+    );
+
+    test("is each of several copies of the same Element", () => {
+        expect(openedBy(booked, { add: ["left", "right"], customer: ["c"], why: ["w"], gone: ["g"] })).toEqual({
+            left: "add",
+            right: "add",
+        });
+    });
+
+    test("is written for the drawing it belongs to", () => {
+        const html = String(<Openers model={booked} aliases={{ add: ["e4"] }} hash="h7" />);
+        expect(html).toBe(
+            '<div id="openers" hidden="" data-hash="h7" data-elements="{&quot;e4&quot;:&quot;add&quot;}"></div>',
+        );
+    });
+});

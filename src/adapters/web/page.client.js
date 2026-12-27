@@ -2,10 +2,15 @@
 // It is checked by hand in the browser.
 
 // Every HTMX request sends the diagram key of the diagram shown, so that the server sends the
-// diagram back only when it would look different.
+// diagram back only when it would look different, and the Element whose field panel is open, so that
+// the server sends the panel as it is now.
 document.addEventListener("htmx:config:request", (event) => {
     const key = document.getElementById("picture")?.dataset.diagramKey ?? "";
-    event.detail.ctx.request.headers["Diagram-Key"] = key;
+    const { headers } = event.detail.ctx.request;
+    headers["Diagram-Key"] = key;
+    const element = openElement();
+    // Encoded, because a header holds no umlauts.
+    if (element !== undefined) headers["Open-Element"] = encodeURIComponent(element);
 });
 
 // Zoom, in the browser only: the diagram is scaled with CSS between Fit and 200%, in steps.
@@ -170,15 +175,19 @@ document.addEventListener("htmx:after:swap", () => {
     scrolled = null;
 });
 
-// Polling replaces the Statements every few seconds; they keep their scroll position.
-let statementsTop = null;
+// Polling replaces the Statements and the open field panel every few seconds; they keep their scroll
+// position.
+const SCROLLING = ["statements", "field-panel-body"];
+let scrollTops = [];
 document.addEventListener("htmx:before:swap", () => {
-    statementsTop = document.getElementById("statements")?.scrollTop ?? null;
+    scrollTops = SCROLLING.map((id) => [id, document.getElementById(id)?.scrollTop]);
 });
 document.addEventListener("htmx:after:swap", () => {
-    const list = document.getElementById("statements");
-    if (list && statementsTop !== null) list.scrollTop = statementsTop;
-    statementsTop = null;
+    for (const [id, top] of scrollTops) {
+        const list = document.getElementById(id);
+        if (list && top !== undefined) list.scrollTop = top;
+    }
+    scrollTops = [];
 });
 
 // The Elements the last Statement changed are outlined. The diagram area names their aliases when a
@@ -188,6 +197,7 @@ document.addEventListener("htmx:after:swap", () => {
 // Each Statement's changes are outlined once at most, and never those of a Statement that was
 // done when the page loaded: after an Undo, polling brings back the diagram of the Statement
 // before, whose changes are old news.
+const aliasOf = (group) => group.getAttribute("data-qualified-name").split(".").pop();
 const outlinedOnce = new Set(
     [...document.querySelectorAll("#statements li.done[data-statement-id]")].map((li) => li.dataset.statementId),
 );
@@ -202,7 +212,7 @@ function outlineChanged() {
     outlinedOnce.add(statement);
     const wanted = new Set(aliases.split(" "));
     for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
-        if (wanted.has(group.getAttribute("data-qualified-name").split(".").pop())) group.classList.add("outlined");
+        if (wanted.has(aliasOf(group))) group.classList.add("outlined");
     }
 }
 // Watches the page rather than an htmx event, so that it also catches the diagram swapped in out
@@ -213,6 +223,88 @@ new MutationObserver(outlineChanged).observe(document.body, {
     attributeFilter: ["class"],
 });
 outlineChanged();
+
+// The field panel shows the fields of one Command, Domain Event or Read Model in place of the
+// Statements. The panel itself names the open Element, and only this script opens and closes it.
+// A click on any copy of an Element opens it. #openers says which alias opens which Element, for the
+// drawing with its hash only: a drawing of an older Model may have another Element under that alias.
+const fieldPanel = () => document.getElementById("field-panel");
+const openElement = () => fieldPanel()?.dataset.element;
+
+/** The Element each alias in the diagram shown opens. */
+function elementsByAlias() {
+    const openers = document.getElementById("openers");
+    const picture = document.getElementById("picture");
+    if (!openers || openers.dataset.hash !== picture?.dataset.hash) return {};
+    return JSON.parse(openers.dataset.elements);
+}
+
+function openFieldPanel(element) {
+    const panel = fieldPanel();
+    if (!panel) return;
+    // Another Element's fields start at the top.
+    const body = document.getElementById("field-panel-body");
+    if (body && element !== openElement()) body.scrollTop = 0;
+    panel.dataset.element = element;
+    showOpenElement();
+    htmx.trigger(panel, "openFieldPanel");
+}
+
+function closeFieldPanel() {
+    const panel = fieldPanel();
+    if (!panel) return;
+    delete panel.dataset.element;
+    panel.hidden = true;
+    panel.replaceChildren();
+    showOpenElement();
+}
+
+/** Marks what can be opened, and outlines every copy of the open Element. */
+function showOpenElement() {
+    const picture = document.getElementById("picture");
+    // While htmx settles the swap, it puts back the groups' own attributes.
+    if (!picture || picture.classList.contains("htmx-settling")) return;
+    const elements = elementsByAlias();
+    const open = openElement();
+    for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
+        const element = elements[aliasOf(group)];
+        mark(group, "opens", element !== undefined);
+        mark(group, "open", element !== undefined && element === open);
+    }
+}
+
+/** Changes the class only if needed, because the observer below watches for changed classes. */
+function mark(group, name, on) {
+    if (group.classList.contains(name) !== on) group.classList.toggle(name, on);
+}
+
+new MutationObserver(showOpenElement).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["class"],
+});
+showOpenElement();
+
+document.addEventListener("click", (event) => {
+    if (event.target.closest?.("#close-field-panel")) {
+        closeFieldPanel();
+        return;
+    }
+    const group = event.target.closest?.("#picture g[data-qualified-name]");
+    const element = group && elementsByAlias()[aliasOf(group)];
+    if (element === undefined || element === null) return;
+    openFieldPanel(element);
+    setTimeout(() => field()?.focus());
+});
+
+// A response that was on its way while the Modeler opened or closed the panel brings the panel as it
+// was before. The page keeps its own then.
+document.addEventListener("htmx:before:swap", (event) => {
+    for (const { fragment } of event.detail.tasks) {
+        const brought = fragment?.querySelector?.("#field-panel");
+        if (brought && brought.dataset.element !== openElement()) brought.replaceWith(fieldPanel().cloneNode(true));
+    }
+});
 
 // Submitting the next Statement clears the outline.
 document.addEventListener(
@@ -304,8 +396,14 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         run(view);
     } else if (event.code === "Escape") {
-        // Closes the key, also when the focus is already back in the field.
-        document.getElementById("key-all")?.hidePopover?.();
+        // Closes the key, also when the focus is already back in the field, or else the field panel.
+        const key = document.getElementById("key-all");
+        if (key?.matches(":popover-open")) key.hidePopover();
+        else if (openElement() !== undefined) {
+            // The browser's own Esc would stop a request that is just on its way.
+            event.preventDefault();
+            closeFieldPanel();
+        }
         field()?.focus();
         return;
     } else {

@@ -486,6 +486,49 @@ describe("the diagram", () => {
     });
 });
 
+describe("the field panel", () => {
+    const OPEN = (id: string) => ({ ...HTMX, "Open-Element": encodeURIComponent(id) });
+
+    test("shows the Element named in the header", async () => {
+        const { app } = await withDrawing();
+        const res = await app.request(`${MODEL_URL}/field-panel`, { headers: OPEN("ordered") });
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toStartWith('<section id="field-panel"');
+        expect(html).toContain("Pizza Ordered");
+        expect(html).toContain("No fields described");
+    });
+
+    test("comes along with polling, a Statement and the other View while it is open", async () => {
+        const { app, post } = await withDrawing();
+        const headers = { ...AS("Ann"), ...OPEN("ordered") };
+        const responses = [
+            await app.request(`${MODEL_URL}/statements`, { headers }),
+            await app.request(`${MODEL_URL}/main?view=responsibility`, { headers }),
+            await post(`${MODEL_URL}/statements`, { text: "it gets baked" }, headers),
+        ];
+        for (const res of responses) expect(await res.text()).toContain('data-element="ordered"');
+    });
+
+    test("says that the Element was removed once Undo took it away", async () => {
+        const { post } = await withDrawing();
+        const html = await (await post(`${MODEL_URL}/undo`, {}, OPEN("ordered"))).text();
+        expect(html).toContain("This Element was removed from the Model.");
+    });
+
+    test("takes an ID with any characters, and a header that is no valid encoding", async () => {
+        const { app } = await withDrawing();
+        const panel = async (header: string) => {
+            const headers = { ...HTMX, "Open-Element": header };
+            const res = await app.request(`${MODEL_URL}/field-panel`, { headers });
+            expect(res.status).toBe(200);
+            return res.text();
+        };
+        expect(await panel(encodeURIComponent("größe & 1+1"))).toContain('data-element="größe &amp; 1+1"');
+        expect(await panel("%E0%A4%A")).toContain("This Element was removed from the Model.");
+    });
+});
+
 describe("a View as SVG", () => {
     test("is the stored drawing, cached for good under its hash", async () => {
         const { app, models } = await withDrawing();
