@@ -57,7 +57,7 @@ const quoted = (name: string) => `“${name}”`;
 const inWords = (e: Element) => `${KIND_NAMES[e.kind]} ${quoted(e.label)}`;
 
 /** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
-function placeOfGap(model: Model, gap: Gap): string {
+export function placeOfGap(model: Model, gap: Gap): string {
     const { name, fields = [], rulesOf } = ownerOf(model, gap.element);
     const path = gap.field === undefined ? undefined : pathTo(fields, gap.field);
     const rule = rulesOf && dictatedOn(model, { of: rulesOf }).rules?.find((r) => r.id === gap.rule);
