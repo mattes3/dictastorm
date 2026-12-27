@@ -231,17 +231,20 @@ const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
 
 /**
  * The field asking for the Modeler's name, in place of the field for Statements: before the first
- * Statement, which it keeps and sends along, or to change the name, which it offers to edit. The
+ * Statement, which it keeps and sends along with the place it was dictated in (`inside`, as in
+ * `Open`), because the Modeler may navigate on; or to change the name, which it offers to edit. The
  * name comes back as the answer's cookie, together with the Statements.
  */
 export const NameField = ({
     base,
     text,
+    inside,
     name,
     reason,
 }: {
     base: string;
     text: string;
+    inside: string | null;
     name: string;
     reason: ModelerNameError["reason"] | null;
 }) => (
@@ -259,6 +262,7 @@ export const NameField = ({
             placeholder="Your name, then Enter"
         />
         <input type="hidden" name="text" value={text} />
+        <input type="hidden" name="inside" value={inside ?? ""} />
         {reason && <p class="error">{NAME_REFUSED[reason]}</p>}
     </form>
 );

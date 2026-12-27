@@ -56,12 +56,21 @@ const modelerOf = (c: Context): Option<string> => modelerName(getCookie(c, MODEL
 const keepModeler = (c: Context, name: string) =>
     setCookie(c, MODELER_COOKIE, name, { path: APP, maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
 
-/** Asks for the Modeler's name in place of the field, keeping the Statement to send along. */
-const askForName = (c: Context<ModelEnv>, text: string, name: string, reason: ModelerNameError["reason"] | null) =>
-    c.html(<NameField base={c.var.at.base} text={text} name={name} reason={reason} />, reason ? 400 : 200, {
-        "HX-Retarget": "#dictation",
-        "HX-Reswap": "outerHTML",
-    });
+/** Asks for the Modeler's name in place of the field, keeping the Statement and its place to send along. */
+const askForName = (
+    c: Context<ModelEnv>,
+    { text, inside }: { text: string; inside: string | null },
+    name: string,
+    reason: ModelerNameError["reason"] | null,
+) =>
+    c.html(
+        <NameField base={c.var.at.base} text={text} inside={inside} name={name} reason={reason} />,
+        reason ? 400 : 200,
+        {
+            "HX-Retarget": "#dictation",
+            "HX-Reswap": "outerHTML",
+        },
+    );
 
 const BLUEPRINT_SCHEMA_TEXT = `${JSON.stringify(BLUEPRINT_SCHEMA, null, 4)}\n`;
 
@@ -325,20 +334,23 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         .post("/statements", async (c) => {
             const form = await c.req.formData();
             const text = textOf(form.get("text"));
+            // The field asking for a name sends the place the Statement was dictated in; otherwise it is what is open.
+            const sent = form.get("inside");
+            const inside = (sent === null ? open(c).inside : textOf(sent)) || null;
             const given = form.get("modeler");
             if (typeof given === "string") {
                 const named = modelerName(given);
-                if (named.isErr()) return askForName(c, text, given, named.error.reason);
+                if (named.isErr()) return askForName(c, { text, inside }, given, named.error.reason);
                 keepModeler(c, named.value);
-                return changed(c, models.dictate(c.var.ref, text, named.value), "statement", Some(named.value));
+                return changed(c, models.dictate(c.var.ref, text, named.value, inside), "statement", Some(named.value));
             }
             if (!text.trim()) return fragment(c, c.var.stored, "statement", None);
             const modeler = modelerOf(c);
-            if (modeler.isNone()) return askForName(c, text, "", null);
-            return changed(c, models.dictate(c.var.ref, text, modeler.value), "statement");
+            if (modeler.isNone()) return askForName(c, { text, inside }, "", null);
+            return changed(c, models.dictate(c.var.ref, text, modeler.value, inside), "statement");
         })
         // ✎ by “you are: <name>”: the field asking for the name, to change it.
-        .get("/modeler", (c) => askForName(c, "", modelerOf(c).unwrapOr(""), null))
+        .get("/modeler", (c) => askForName(c, { text: "", inside: null }, modelerOf(c).unwrapOr(""), null))
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))

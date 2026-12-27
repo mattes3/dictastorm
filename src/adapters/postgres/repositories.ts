@@ -43,6 +43,7 @@ interface StatementRow {
     id: string;
     text: string;
     modeler: string;
+    inside: string | null;
     status: Statement["status"];
     summary: string | null;
     error: string | null;
@@ -61,7 +62,7 @@ function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<
 export function modelRepository(sql: SQL): ModelRepository {
     async function load(row: ModelRow): Promise<StoredModel> {
         const statements: StatementRow[] = await sql`
-            SELECT id, text, modeler, status, summary, error, failure, model_before
+            SELECT id, text, modeler, inside, status, summary, error, failure, model_before
             FROM statements WHERE room = ${row.room} AND model = ${row.number}
             ORDER BY position`;
         return {
@@ -75,6 +76,7 @@ export function modelRepository(sql: SQL): ModelRepository {
                     id: s.id,
                     text: s.text,
                     modeler: s.modeler,
+                    inside: s.inside,
                     status: s.status,
                     summary: s.summary,
                     error: s.error,
@@ -95,6 +97,7 @@ export function modelRepository(sql: SQL): ModelRepository {
             position: i,
             text: s.text,
             modeler: s.modeler,
+            inside: s.inside,
             status: s.status,
             summary: s.summary,
             error: s.error,
@@ -108,13 +111,13 @@ export function modelRepository(sql: SQL): ModelRepository {
               AND NOT (id = ANY (SELECT jsonb_array_elements_text(${ids}::jsonb)))`;
         if (rows.length === 0) return;
         await sql`
-            INSERT INTO statements (room, model, id, position, text, modeler, status, summary, error, failure,
-                                    model_before)
-            SELECT ${ref.room}, ${ref.model}, x.id, x.position, x.text, x.modeler, x.status, x.summary, x.error,
-                   x.failure, x.model_before
+            INSERT INTO statements (room, model, id, position, text, modeler, inside, status, summary, error,
+                                    failure, model_before)
+            SELECT ${ref.room}, ${ref.model}, x.id, x.position, x.text, x.modeler, x.inside, x.status, x.summary,
+                   x.error, x.failure, x.model_before
             FROM jsonb_to_recordset(${rows}::jsonb) AS x(
-                id text, position integer, text text, modeler text, status text, summary text, error text,
-                failure text, model_before jsonb)
+                id text, position integer, text text, modeler text, inside text, status text, summary text,
+                error text, failure text, model_before jsonb)
             ON CONFLICT (room, model, id) DO UPDATE SET
                 position = excluded.position, status = excluded.status, summary = excluded.summary,
                 error = excluded.error, failure = excluded.failure, model_before = excluded.model_before

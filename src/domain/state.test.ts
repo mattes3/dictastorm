@@ -8,6 +8,7 @@ import {
     emptyState,
     fail,
     firstFailed,
+    insideAsHint,
     modelerName,
     nextToProcess,
     processedStatements,
@@ -50,6 +51,45 @@ describe("submitting", () => {
     test("keeps the given ID and the Modeler who dictated it", () => {
         const s = submit(emptyState(), { id: "abc", text: " the customer books a ticket ", modeler: "Bea" });
         expect(s.statements[0]).toMatchObject({ id: "abc", text: "the customer books a ticket", modeler: "Bea" });
+    });
+});
+
+describe("the place a Statement was dictated in", () => {
+    const model = applyChanges(emptyModel(), [
+        { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+        { op: "add_element", id: "billing", kind: "policy", label: "Billing" },
+        { op: "add_element", id: "bank", kind: "system", label: "Bank" },
+        { op: "add_element", id: "paid", kind: "domain_event", label: "Paid" },
+    ]);
+    const dictatedIn = (inside: string | null | undefined) =>
+        submit({ ...emptyState(), model }, { id: "s", text: "it has a delivery address", modeler: "Ann", inside });
+    const placeOf = (state: State) => state.statements[0]?.inside;
+
+    test.each(["cart", "billing", "bank"])("is the Element whose inside was open: %s", (id) => {
+        expect(placeOf(dictatedIn(id))).toBe(id);
+    });
+
+    test("is a View when no inside was open", () => {
+        expect(placeOf(dictatedIn(null))).toBeNull();
+        expect(placeOf(dictatedIn(undefined))).toBeNull();
+    });
+
+    test("is a View when the Model has no such Element, or one without an inside", () => {
+        for (const id of ["gone", "paid", "", "time"]) expect(placeOf(dictatedIn(id))).toBeNull();
+    });
+
+    test("stays after a failure and a Retry", () => {
+        const failed = fail(startProcessing(dictatedIn("cart"), "s"), "s", { kind: "statement", reason: "boom" });
+        expect(placeOf(retry(failed, "s"))).toBe("cart");
+    });
+
+    test("is no hint any more once the Element is gone, or has no inside", () => {
+        const statement = dictatedIn("cart").statements[0]!;
+        const gone = applyChanges(model, [{ op: "remove_element", id: "cart" }]);
+        const replaced = applyChanges(gone, [{ op: "add_element", id: "cart", kind: "domain_event", label: "Cart" }]);
+        expect(insideAsHint(model, statement)).toBe("cart");
+        expect(insideAsHint(gone, statement)).toBeNull();
+        expect(insideAsHint(replaced, statement)).toBeNull();
     });
 });
 

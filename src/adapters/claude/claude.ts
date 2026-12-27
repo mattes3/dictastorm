@@ -77,7 +77,7 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 
 # Inside a Component, Policy or Read Model (the DDD Layer)
 
-A Component contains at most one Aggregate, which the backend adds by itself. The Aggregate has fields, and contains Entities and Value Objects. The wording decides which Layer a Statement means: "Value Object", "Entity", "consists of" and "aggregate" mean the DDD Layer.
+A Component contains at most one Aggregate, which the backend adds by itself. The Aggregate has fields, and contains Entities and Value Objects. The wording decides which Layer a Statement means: "Value Object", "Entity", "consists of" and "aggregate" mean the DDD Layer. What the wording leaves open, the open diagram settles (see below).
 - "Aggregate" always means the DDD Aggregate inside a Component. "The aggregate Shopping Cart handles this Command" means the Component that contains it: use the Component "Shopping Cart", or add it if there is none, and say so in the summary. A second Aggregate becomes a second Component: "add an aggregate Order" adds the Component "Order".
 - "A Shopping Cart consists of Line Items. A Line Item is a Value Object with a quantity and a pizza ID" gives the Component "Shopping Cart" a Value Object "Line Item" (add_ddd_element) with two fields (add_field with its ID in of), and its Aggregate a field "line items" with list: true that holds it (add_field with the Component's ID in of, type ddd_element, the ID of the Value Object in holds).
 - Only a field says that one thing is inside another. If the modeler names what it consists of, but not whether that is an Entity or a Value Object, add only the field, undecided. Don't ask in a Hot Spot. If the modeler only says that the Component has a Value Object or an Entity, add it with a field of the Aggregate that holds it.
@@ -88,8 +88,11 @@ A Component contains at most one Aggregate, which the backend adds by itself. Th
 
 Which Component, Policy or Read Model a Statement means, by the first rule that fits:
 1. The one it names: "Shopping Cart has a Value Object Line Item".
-2. The one an existing DDD Element of that name belongs to: "Line Item also has a price" means the Line Item that is there. If several have that name, ask as in rule 3.
-3. Otherwise add only a Hot Spot, attached to nothing, that asks, e.g. "Which Component does the Value Object Line Item belong to?". Add no DDD Element yet. When a later Statement answers, add it with everything the earlier Statements said about it, and remove the Hot Spot.
+2. The one an existing DDD Element of that name belongs to: "Line Item also has a price" means the Line Item that is there. If several have that name, the one in the open diagram counts; if none of them is there, ask as in rule 4.
+3. The one whose inside is the open diagram, if it can have what the Statement describes.
+4. Otherwise add only a Hot Spot, attached to nothing, that asks, e.g. "Which Component does the Value Object Line Item belong to?". Add no DDD Element yet. When a later Statement answers, add it with everything the earlier Statements said about it, and remove the Hot Spot.
+
+The open diagram is the one the modeler was looking at when they dictated the new Statement: a View, or the inside of one Component, Policy or System. It is a hint, never a restriction: from any diagram, a Statement can change any part of the Model, and what it names comes first. "It has a delivery address" means the Aggregate of "Shopping Cart" when the inside of that Component is open. In a View it means the Event Storming Layer: the Command, Domain Event or Read Model that was talked about last. A System has nothing on the DDD Layer, so inside it "it" is the System itself or one of its Commands and Domain Events.
 
 A field is described on one Layer only: by its own type or group, or by the Value Object it holds.
 - If a Command, Domain Event or Read Model already has a described field, and the Statement would describe the same data on the other Layer, change nothing about the field. Add a Hot Spot, attached to that Element, that asks which description applies. A field that is only a bare name (undecided) isn't described yet: change it with change_field.
@@ -102,7 +105,7 @@ Data that isn't kept:
 Removing and moving:
 - Removing a Value Object makes the fields that hold it undecided. The backend names these fields in the summary.
 - remove_element on a Component, Policy or Read Model removes everything inside it. When a Statement splits or replaces a Component, first add the new one, then move what belongs there with move_ddd_element, and only then remove the old one. Move a Value Object together with what holds it.
-- The summary names the Component, Policy or Read Model whose inside was changed.
+- The summary always names the place that was changed, e.g. the Component, Policy or Read Model whose inside was changed: the modeler may be looking at another one.
 
 # Read Models and the decisions they inform
 
@@ -315,6 +318,14 @@ function errorMessage(body: object): string {
     return typeof inner === "string" ? inner : JSON.stringify(body);
 }
 
+/** Which diagram was open when the new Statement was dictated, in Claude's words. */
+function openDiagram({ model, inside }: ProposeInput): string {
+    const element = model.elements.find((e) => e.id === inside);
+    if (!element) return "Open diagram: a View";
+    const [label, id] = [element.label, element.id].map((text) => JSON.stringify(text));
+    return `Open diagram: the inside of the ${element.kind} ${label} (ID ${id})`;
+}
+
 /** One call to Claude; `failure` and `answerOf` sort what goes wrong into a `ProposeError`. */
 function propose(client: Anthropic, input: ProposeInput, overallLimit: number): AsyncResult<Proposal, ProposeError> {
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
@@ -329,7 +340,7 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
         content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
     }
     content.push({ type: "text", text: `Current Model:\n${JSON.stringify(modelAsAnswered(input.model), null, 2)}` });
-    content.push({ type: "text", text: `New Statement:\n${input.statement}` });
+    content.push({ type: "text", text: `${openDiagram(input)}\n\nNew Statement:\n${input.statement}` });
     if (input.rejected) {
         content.push({
             type: "text",
