@@ -341,12 +341,15 @@ describe("the Room's other Models for Claude", () => {
                     { id: "placed", kind: "domain_event", name: "Order Placed" },
                     { id: "open", kind: "read_model", name: "Open Orders" },
                 ],
+                identifiables: [{ id: "cart", kind: "aggregate", name: "Shopping Cart" }],
             },
         ]);
     });
 
     test("leave out what leads back to this Model or to nothing", () => {
-        expect(otherModels(ORDER, room(order, kitchen))).toEqual([{ number: KITCHEN, title: "Kitchen", elements: [] }]);
+        expect(otherModels(ORDER, room(order, kitchen))).toEqual([
+            { number: KITCHEN, title: "Kitchen", elements: [], identifiables: [] },
+        ]);
         const removed = applyChanges(order, [{ op: "remove_element", id: "placed" }]);
         expect(otherModels(3, room(removed, kitchen))[1]?.elements).toEqual([]);
     });

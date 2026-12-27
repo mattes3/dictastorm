@@ -160,6 +160,40 @@ describe("the field panel of an Element with its original in another Model", () 
     });
 });
 
+describe("an ID in the field panel", () => {
+    const MODELS = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models";
+    const menu = applyChanges(emptyModel(), [
+        { op: "set_title", title: "Menu Care" },
+        { op: "add_element", id: "menu", kind: "component", label: "Menu" },
+        { op: "add_ddd_element", id: "p", kind: "entity", name: "Pizza", belongsTo: "menu" },
+    ]);
+    const reference = { type: "id", identifies: "Pizza", refersTo: "p", refersToModel: 12 } as const;
+    const order = applyChanges(pizza(), [field("pizza ID", reference)], {
+        room: { number: 3, models: [{ number: 12, model: menu }] },
+    });
+    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }]), "add");
+
+    test("shows the Entity of another Model, with a link inside its Component there", () => {
+        const html = shown(menu);
+        expect(words(html)).toEndWith("pizza ID ID of Pizza ↗ Entity Pizza in Menu , from “Menu Care”");
+        expect(html).toContain(`<a href="${MODELS}/12?view=time&amp;inside=menu&amp;kind=component">Menu</a>`);
+        expect(gaps(html)).toEqual([]);
+    });
+
+    test("shows an aggregate of this Model, with a link inside its Component", () => {
+        const html = panel(pizza([field("cart ID", { type: "id", identifies: "Cart", refersTo: "cart" })]), "add");
+        expect(words(html)).toEndWith("cart ID ID of Cart ↗ Aggregate Shopping Cart");
+        expect(html).toContain(`hx-get="${BASE}/main?view=time&amp;inside=cart&amp;kind=component"`);
+    });
+
+    test("is red once what it refers to was removed", () => {
+        const html = shown(applyChanges(menu, [{ op: "remove_ddd_element", id: "p" }]));
+        expect(words(html)).toEndWith("ID of Pizza No longer in Menu Care");
+        expect(gaps(html)).toEqual(["ID of Pizza"]);
+        expect(html).toContain(`<a href="${MODELS}/12">Menu Care</a>`);
+    });
+});
+
 describe("what opens the field panel", () => {
     const booked = pizza([
         { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },

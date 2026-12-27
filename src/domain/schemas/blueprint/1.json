@@ -154,7 +154,7 @@
                         "type undecided",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'original removed': the Element refers to an original in another Model, and it was removed there."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 }
             },
             "if": {
@@ -209,6 +209,10 @@
                 "identifies": {
                     "type": "string",
                     "description": "What the ID identifies, in words, e.g. 'Pizza'. Only for an 'ID'."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The aggregate or Entity whose ID this field holds. It may be in another Model, and then only its ID crosses over. Only for an 'ID'. With the mark 'original removed', it no longer exists. Missing: nobody has said what it refers to, which is no gap."
                 },
                 "holds": {
                     "$ref": "#/$defs/id",

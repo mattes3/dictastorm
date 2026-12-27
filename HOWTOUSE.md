@@ -137,6 +137,7 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
 - If your Element already had fields or Links to what produces or handles it, they go away once it refers to another Model. The summary names them, and Undo brings them back.
 - If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that.
+- An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
 
 ## Working alone

@@ -4,12 +4,12 @@
 
 import type { Child } from "hono/jsx";
 import { shownFields } from "../../domain/ddd";
-import { type Field, typeInWords } from "../../domain/fields";
+import { type Field, type IdReference, typeInWords } from "../../domain/fields";
 import { type Gap, gapsShown } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
-import { modelName, type Original } from "../../domain/references";
+import { modelName, type Original, placeOf } from "../../domain/references";
 import type { View } from "../../domain/views";
-import { DiagramLink, stepInside } from "./diagram-link";
+import { DiagramLink, openQuery, stepInside } from "./diagram-link";
 import { otherModelUrl } from "./urls";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
@@ -78,7 +78,12 @@ const Content = ({ base, model, view, element }: ContentProps) => {
                     <>
                         {shown.original && <Origin base={base} original={shown.original} />}
                         <Handler base={base} model={model} view={view} of={shown} />
-                        <Fields fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        <Fields
+                            base={base}
+                            view={view}
+                            fields={shownFields(model, shown)}
+                            gaps={gapsShown(model, shown)}
+                        />
                     </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
@@ -116,7 +121,9 @@ const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of
     );
 };
 
-const Fields = ({ fields, gaps }: { fields: Field[] | undefined; gaps: Gap[] }) => (
+type Where = { base: string; view: View };
+
+const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefined; gaps: Gap[] }) => (
     <>
         {gaps
             .filter((gap) => gap.field === undefined)
@@ -124,11 +131,11 @@ const Fields = ({ fields, gaps }: { fields: Field[] | undefined; gaps: Gap[] }) 
                 <p class="gap">{capitalized(reason)}</p>
             ))}
         {fields?.length === 0 && <p>Carries no data</p>}
-        {fields && fields.length > 0 && <FieldList fields={fields} gaps={gaps} />}
+        {fields && fields.length > 0 && <FieldList {...where} fields={fields} gaps={gaps} />}
     </>
 );
 
-const FieldList = ({ fields, gaps }: { fields: Field[]; gaps: Gap[] }) => (
+const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: Gap[] }) => (
     <ul class="fields">
         {fields.map((field) => {
             const gap = gaps.find((g) => g.field === field.id);
@@ -139,12 +146,38 @@ const FieldList = ({ fields, gaps }: { fields: Field[]; gaps: Gap[] }) => (
                         {field.optional && <small> optional</small>}
                     </span>
                     <span class={gap ? "gap" : "type"}>{typeInWords(field, gap)}</span>
-                    {field.fields && <FieldList fields={field.fields} gaps={gaps} />}
+                    {field.refersTo && <Referred {...where} to={field.refersTo} />}
+                    {field.fields && <FieldList {...where} fields={field.fields} gaps={gaps} />}
                 </li>
             );
         })}
     </ul>
 );
+
+/** The aggregate or Entity that an ID refers to, with a link to its Component, or that it is gone. */
+const Referred = ({ base, view, to }: Where & { to: IdReference }) => {
+    const { model, target } = to;
+    if (!target) {
+        const place = model === undefined ? placeOf(to) : <a href={otherModelUrl(base, model)}>{placeOf(to)}</a>;
+        return <span class="refers gap">No longer in {place}</span>;
+    }
+    const { id, name } = target.component;
+    const open = stepInside(view, { id, kind: "component" });
+    return (
+        <span class="refers">
+            ↗ {target.kind === "entity" ? `Entity ${target.name} in ` : "Aggregate "}
+            {model === undefined ? (
+                <DiagramLink base={base} open={open}>
+                    {name}
+                </DiagramLink>
+            ) : (
+                <>
+                    <a href={`${otherModelUrl(base, model)}?${openQuery(open)}`}>{name}</a>, from “{placeOf(to)}”
+                </>
+            )}
+        </span>
+    );
+};
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -199,6 +232,7 @@ export const FIELD_PANEL_STYLE = `
 .fields .fields { flex-basis: 100%; padding-left: 16px; }
 .fields .fields li:last-child { border-bottom: none; padding-bottom: 0; }
 .fields .type { color: var(--muted); }
+.fields .refers { flex-basis: 100%; font-size: .75rem; }
 #field-panel-body a { color: var(--accent); }
 #field-panel .gap { color: var(--danger); }
 #diagram g.opens { cursor: pointer; }

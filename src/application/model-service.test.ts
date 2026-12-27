@@ -748,6 +748,47 @@ describe("a Model that refers to another one of its Room", () => {
     const changed = (db: ReturnType<typeof fakeDatabase>) =>
         db.fired.filter((e) => e.name.endsWith("Changed")).map((e) => [e.name, e.ref.model]);
 
+    test("draws a Model anew when the aggregate that one of its IDs refers to is removed in another Model", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("Added Menu", { op: "add_element", id: "menu", kind: "component", label: "Menu" }),
+            proposal(
+                "Added Baked with an ID of the Menu",
+                { op: "add_element", id: "oven", kind: "component", label: "Oven" },
+                {
+                    op: "add_field",
+                    id: "m",
+                    of: "oven",
+                    name: "menu ID",
+                    type: "id",
+                    identifies: "Menu",
+                    refersTo: "menu",
+                    refersToModel: 1,
+                },
+            ),
+            proposal("Removed Menu", { op: "remove_element", id: "menu" }),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(ORDER, "a component Menu");
+        await say(KITCHEN, "the Oven has the ID of the Menu from the order Model");
+        const drawn = async () => {
+            await models.drawModel(KITCHEN, { lastAttempt: true });
+            return (await models.drawing(KITCHEN, "inside/oven")).unwrap().unwrap().hash;
+        };
+        const before = await drawn();
+        const stored = structuredClone(db.model(KITCHEN)!);
+        db.fired.length = 0;
+
+        await say(ORDER, "remove the Menu");
+
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+        expect(await drawn()).not.toBe(before);
+        expect(db.model(KITCHEN)).toEqual(stored);
+        expect(db.model(ORDER)!.state.statements.at(-1)!.summary).toContain("Still referring to “Menu”: “Model 2”.");
+    });
+
     test("gives Claude the Room's other Models, and shows a change to the original without being written to", async () => {
         const { proposer, calls } = fakeChangeProposer([
             proposal("The kitchen starts with Order Placed", ...refer),
@@ -757,7 +798,12 @@ describe("a Model that refers to another one of its Room", () => {
         const { db, models, say } = await withTwoModels(proposer);
         await say(KITCHEN, "it starts with Order Placed from the order Model");
         expect(calls[0]!.input.otherModels).toEqual([
-            { number: 1, title: "Order", elements: [{ id: "placed", kind: "domain_event", name: "Order Placed" }] },
+            {
+                number: 1,
+                title: "Order",
+                elements: [{ id: "placed", kind: "domain_event", name: "Order Placed" }],
+                identifiables: [],
+            },
         ]);
         await models.drawModel(KITCHEN, { lastAttempt: true });
         const drawn = async () => (await models.drawing(KITCHEN, "time")).unwrap().unwrap();
