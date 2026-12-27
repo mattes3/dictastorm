@@ -145,7 +145,7 @@
             "items": {
                 "$ref": "#/$defs/platform"
             },
-            "description": "The Platform Layer: how calls enter and leave the modules, once per archetype. It is computed from the other two Layers. Nothing in it is dictated."
+            "description": "The Platform Layer: how calls enter and leave the modules, once per archetype. It is computed from the other two Layers. Nothing in it is dictated. With several entries, everything else in this Blueprint holds for each of them."
         }
     },
     "$defs": {
@@ -1496,7 +1496,7 @@
             "required": ["archetype", "adapters", "eventBus", "projections", "errors"],
             "properties": {
                 "archetype": {
-                    "enum": ["web application"],
+                    "enum": ["web application", "CLI"],
                     "description": "The sort of application to build. It names no programming language, framework or database."
                 },
                 "adapters": {
@@ -1542,6 +1542,10 @@
                                 "$ref": "#/$defs/id"
                             },
                             "description": "The Domain Events that the Application Services of Components publish, after the transaction."
+                        },
+                        "inTheSameProcess": {
+                            "const": true,
+                            "description": "The event bus runs in the process of the program that publishes on it. Missing: that is left open."
                         }
                     }
                 },
@@ -1554,7 +1558,7 @@
                 },
                 "errors": {
                     "type": "object",
-                    "description": "How each kind of error is answered. The mapping rules may choose other codes.",
+                    "description": "How each kind of error is answered: with an HTTP status, or on stderr with an exit code. The mapping rules may choose other codes.",
                     "required": ["invalid data", "not found", "rejection", "technical error"],
                     "properties": {
                         "invalid data": {
@@ -1583,8 +1587,8 @@
             "required": ["kind", "parses", "calls"],
             "properties": {
                 "kind": {
-                    "enum": ["HTTP adapter"],
-                    "description": "What it is on this archetype."
+                    "enum": ["HTTP adapter", "stdin adapter"],
+                    "description": "What it is on this archetype. A 'stdin adapter' reads the data from stdin and answers on stdout."
                 },
                 "actor": {
                     "$ref": "#/$defs/id",
@@ -1629,8 +1633,8 @@
             "required": ["kind", "actor", "shows"],
             "properties": {
                 "kind": {
-                    "enum": ["HTTP answer"],
-                    "description": "What it is on this archetype."
+                    "enum": ["HTTP answer", "stdout"],
+                    "description": "What it is on this archetype. 'stdout' writes the Read Model to stdout."
                 },
                 "actor": {
                     "$ref": "#/$defs/id",
@@ -1658,6 +1662,10 @@
                 "calls": {
                     "$ref": "#/$defs/id",
                     "description": "The operation of the Policy's Application Service that it calls."
+                },
+                "finishedBeforeProgramEnds": {
+                    "const": true,
+                    "description": "The program ends only after the operation is done. Missing: the application goes on running, so it needn't wait."
                 }
             }
         },
@@ -1671,7 +1679,7 @@
                     "description": "What it is, on every archetype."
                 },
                 "as": {
-                    "enum": ["HTTP endpoint"],
+                    "enum": ["HTTP endpoint", "a call that reads stdin"],
                     "description": "How the Domain Event comes in on this archetype."
                 },
                 "domainEvent": {
@@ -1705,8 +1713,8 @@
             "required": ["kind", "domainEvent", "calls"],
             "properties": {
                 "kind": {
-                    "enum": ["Scheduler"],
-                    "description": "What it is on this archetype."
+                    "enum": ["Scheduler", "call of its own"],
+                    "description": "What it is on this archetype. A 'call of its own' is started at that time by something outside the program, e.g. cron."
                 },
                 "domainEvent": {
                     "$ref": "#/$defs/id",
@@ -1732,7 +1740,7 @@
                     "items": {
                         "$ref": "#/$defs/mark"
                     },
-                    "description": "The mark 'mapping rule needed' for how it is scheduled."
+                    "description": "The mark 'mapping rule needed' for how it is scheduled. Missing: something outside the program does that."
                 }
             }
         },

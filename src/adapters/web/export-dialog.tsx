@@ -1,9 +1,10 @@
-// The Export dialog of the Model page: a Modeler ticks the Models that belong to the application, and gets them as one
-// Blueprint, as a file or on the clipboard. Pure, like page.tsx. The page script opens it and copies. htmx fetches its
-// body when it opens and after each change, so the choice is only ever in the browser.
+// The Export dialog of the Model page: a Modeler ticks the Models that belong to the application and the archetypes it
+// is for, and gets one Blueprint, as a file or on the clipboard. Pure, like page.tsx. The page script opens it and
+// copies. htmx fetches its body when it opens and after each change, so the choice is only ever in the browser.
 
 import type { ExportOptions, UndecidedModel } from "../../application/blueprint-service";
 import type { Choice } from "../../domain/chosen-models";
+import { ARCHETYPES } from "../../domain/platform";
 import type { UndecidedPlace } from "../../domain/undecided";
 import { Dialog } from "./dialog";
 
@@ -33,24 +34,26 @@ export const ExportDialog = () => (
 );
 
 /** The query of the Blueprint's route for what is ticked. The order of ticking doesn't show in it. */
-const blueprintQuery = ({ models, strict }: ExportOptions): string =>
+const blueprintQuery = ({ models, archetypes, strict }: ExportOptions): string =>
     [
         ...models
             .filter((m) => m.ticked)
             .map((m) => m.number)
             .toSorted((a, b) => a - b)
             .map((n) => `model=${n}`),
+        ...ARCHETYPES.filter((a) => archetypes.includes(a)).map((a) => `archetype=${encodeURIComponent(a)}`),
         ...(strict ? ["strict=on"] : []),
     ].join("&");
 
 /**
  * What a Modeler can choose, what is undecided in the ticked Models, and Download and Copy, which give the same text.
- * Neither is offered while nothing is ticked, or while something stops a strict Blueprint. The hidden `chosen` tells
- * the server that nothing is ticked on purpose.
+ * Neither is offered while no Model or no archetype is ticked, or while something stops a strict Blueprint. The hidden
+ * `chosen` tells the server that nothing is ticked on purpose.
  */
 export const ExportDialogBody = ({ base, options }: { base: string; options: ExportOptions }) => {
-    const { models, strict, undecided } = options;
+    const { models, archetypes, strict, undecided } = options;
     const isEmpty = !models.some((m) => m.ticked);
+    const missing = [...(isEmpty ? ["Model"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
     const isStopped = strict && undecided.length > 0;
     const file = `${base}/blueprint?${blueprintQuery(options)}`;
     return (
@@ -71,6 +74,25 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
                     ))}
                 </ul>
             </fieldset>
+            <fieldset>
+                <legend>Archetypes: how the application is called</legend>
+                <ul>
+                    {ARCHETYPES.map((archetype, i) => (
+                        <li>
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    id={`export-archetype-${i + 1}`}
+                                    name="archetype"
+                                    value={archetype}
+                                    checked={archetypes.includes(archetype)}
+                                />{" "}
+                                {archetype}
+                            </label>
+                        </li>
+                    ))}
+                </ul>
+            </fieldset>
             <p>
                 <label>
                     <input type="checkbox" id="export-strict" name="strict" checked={strict} /> Strict: only if there is
@@ -80,7 +102,7 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
             {isStopped && <p class="stopped">There is no strict Blueprint yet. These Gaps and Hot Spots stopped it:</p>}
             {!isEmpty && <Undecided models={undecided} />}
             <p class="actions">
-                {isEmpty || isStopped ? (
+                {missing.length > 0 || isStopped ? (
                     <>
                         <button type="button" disabled>
                             Download
@@ -88,7 +110,7 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
                         <button type="button" disabled>
                             Copy
                         </button>
-                        {isEmpty && " Tick at least one Model."}
+                        {missing.map((what) => ` Tick at least one ${what}.`)}
                     </>
                 ) : (
                     <>

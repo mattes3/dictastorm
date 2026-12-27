@@ -10,6 +10,7 @@ import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
 import { findGap } from "../../domain/gaps";
+import { ARCHETYPES, type Archetype } from "../../domain/platform";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
@@ -106,6 +107,14 @@ function number(param: string | undefined): number | null {
 function chosenModels(c: Context, otherwise: number[]): number[] {
     const named = c.req.queries("model");
     return named ? named.map((n) => number(n) ?? 0) : otherwise;
+}
+
+/** The archetypes chosen for an export, or `otherwise` if the query names none. With an unknown one, it is none of them. */
+function chosenArchetypes(c: Context, otherwise: Archetype[]): Archetype[] {
+    const named = c.req.queries("archetype");
+    if (!named) return otherwise;
+    const known = ARCHETYPES.filter((a) => named.includes(a));
+    return named.every((n) => known.some((a) => a === n)) ? known : [];
 }
 
 const isStrict = (c: Context): boolean => c.req.query("strict") !== undefined;
@@ -386,17 +395,22 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })
-        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the open Model.
+        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the open Model and the
+        // web application.
         .get("/export", async (c) => {
-            const models = chosenModels(c, c.req.query("chosen") === undefined ? [c.var.ref.model] : []);
-            const options = await blueprints.options(c.var.ref, { models, strict: isStrict(c) });
+            const isOpening = c.req.query("chosen") === undefined;
+            const models = chosenModels(c, isOpening ? [c.var.ref.model] : []);
+            const archetypes = chosenArchetypes(c, isOpening ? ["web application"] : []);
+            const options = await blueprints.options(c.var.ref, { models, archetypes, strict: isStrict(c) });
             if (options.isErr()) return notFoundFor(c, options.error);
             return c.html(<ExportDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
         })
-        // The chosen Models as one Blueprint; without a choice, the open one. `?inline` serves the same text for Copy.
+        // The chosen Models as one Blueprint; without a choice, the open one for a web application. `?inline`
+        // serves the same text for Copy.
         .get("/blueprint", async (c) => {
             const models = chosenModels(c, [c.var.ref.model]);
-            const file = await blueprints.exportModels(c.var.ref, { models, strict: isStrict(c) });
+            const archetypes = chosenArchetypes(c, ["web application"]);
+            const file = await blueprints.exportModels(c.var.ref, { models, archetypes, strict: isStrict(c) });
             if (file.isErr()) {
                 return file.error.kind === "notDecided"
                     ? c.text(notDecidedText(file.error.undecided), 409)

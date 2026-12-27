@@ -10,6 +10,7 @@ const OPTIONS: ExportOptions = {
         { ...model, number: 9, name: "Delivery", refersTo: ["Order"] },
         { ...model, number: 4, name: "Menu <b>", ticked: true, referredToBy: ["Order"] },
     ],
+    archetypes: ["web application"],
     strict: false,
     undecided: [
         {
@@ -46,9 +47,28 @@ describe("the Export dialog", () => {
 
     test("offers Download and Copy for what is ticked", () => {
         const html = body();
-        expect(html).toContain(`<a href="${BASE}/blueprint?model=4&amp;model=7" download`);
-        expect(html).toContain(`data-copy-blueprint="${BASE}/blueprint?model=4&amp;model=7&amp;inline"`);
-        expect(body({ strict: true, undecided: [] })).toContain("model=4&amp;model=7&amp;strict=on");
+        expect(html).toContain(
+            `<a href="${BASE}/blueprint?model=4&amp;model=7&amp;archetype=web%20application" download`,
+        );
+        expect(html).toContain(
+            `data-copy-blueprint="${BASE}/blueprint?model=4&amp;model=7&amp;archetype=web%20application&amp;inline"`,
+        );
+        expect(body({ strict: true, undecided: [] })).toContain("&amp;archetype=web%20application&amp;strict=on");
+    });
+
+    test("has a checkbox per archetype, and both can be ticked", () => {
+        const ticked = (html: string) =>
+            [...html.matchAll(/name="archetype" value="([^"]*)"( checked)?/g)].map((m) => [m[1], m[2] !== undefined]);
+        expect(ticked(body())).toEqual([
+            ["web application", true],
+            ["CLI", false],
+        ]);
+        const both = body({ archetypes: ["CLI", "web application"] });
+        expect(ticked(both)).toEqual([
+            ["web application", true],
+            ["CLI", true],
+        ]);
+        expect(both).toContain("model=7&amp;archetype=web%20application&amp;archetype=CLI&amp;inline");
     });
 
     test("offers neither while something stops a strict Blueprint, or nothing is ticked", () => {
@@ -56,7 +76,9 @@ describe("the Export dialog", () => {
         expect(text(stopped)).toContain("These Gaps and Hot Spots stopped it: 2 Gaps · 1 Hot Spot");
         const empty = body({ models: OPTIONS.models.map((m) => ({ ...m, ticked: false })), undecided: [] });
         expect(text(empty)).toContain("Tick at least one Model.");
-        for (const html of [stopped, empty]) {
+        const withoutArchetype = body({ archetypes: [] });
+        expect(text(withoutArchetype)).toContain("Tick at least one archetype.");
+        for (const html of [stopped, empty, withoutArchetype]) {
             expect(html).not.toContain("/blueprint");
             expect(html.match(/<button type="button" disabled/g)).toHaveLength(2);
         }

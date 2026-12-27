@@ -954,6 +954,21 @@ describe("exporting a Model as a Blueprint", () => {
         }
     });
 
+    test("has the Platform Layers that the query names, and the one for a web application if it names none", async () => {
+        const { app } = await withRoom();
+        const archetypes = async (query: string) => {
+            const { platforms } = await (await app.request(`${MODEL_URL}/blueprint${query}`)).json();
+            return platforms.map((p: { archetype: string }) => p.archetype);
+        };
+        expect(await archetypes("")).toEqual(["web application"]);
+        expect(await archetypes("?archetype=CLI")).toEqual(["CLI"]);
+        // As a form sends it.
+        expect(await archetypes("?archetype=CLI&archetype=web+application")).toEqual(["web application", "CLI"]);
+        for (const unknown of ["?archetype=", "?archetype=cli", "?archetype=CLI&archetype=mainframe"]) {
+            expect((await app.request(`${MODEL_URL}/blueprint${unknown}`)).status).toBe(404);
+        }
+    });
+
     test("that is strict is refused with the reasons", async () => {
         const { app, models } = await withRoom();
         await models.dictate(REF, "a pizza gets ordered", "Ann");
@@ -971,11 +986,13 @@ describe("exporting a Model as a Blueprint", () => {
         expect(opened).toMatch(/name="model" value="1" checked/);
         expect(opened).not.toMatch(/name="model" value="2" checked/);
         expect(opened).not.toMatch(/name="strict" checked/);
-        expect(opened).toContain(`href="${MODEL_URL}/blueprint?model=1"`);
-        expect(await dialog("?chosen=yes&model=2&model=1&strict=on")).toContain(
-            `href="${MODEL_URL}/blueprint?model=1&amp;model=2&amp;strict=on"`,
+        expect(opened).toContain(`href="${MODEL_URL}/blueprint?model=1&amp;archetype=web%20application"`);
+        expect(await dialog("?chosen=yes&model=2&model=1&archetype=CLI&strict=on")).toContain(
+            `href="${MODEL_URL}/blueprint?model=1&amp;model=2&amp;archetype=CLI&amp;strict=on"`,
         );
-        expect(await dialog("?chosen=yes")).toContain("Tick at least one Model.");
+        const nothing = await dialog("?chosen=yes");
+        expect(nothing).toContain("Tick at least one Model.");
+        expect(nothing).toContain("Tick at least one archetype.");
         expect((await app.request(`/app/rooms/${ROOM}/models/9/export`)).status).toBe(404);
     });
 

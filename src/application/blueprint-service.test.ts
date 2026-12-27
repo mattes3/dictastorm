@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { complete, startProcessing, submit } from "../domain/state";
-import { blueprintService } from "./blueprint-service";
+import { blueprintService, type ExportChoice } from "./blueprint-service";
 import { fakeChangeProposer, fakeDatabase } from "./fakes";
 import { roomService } from "./room-service";
 
@@ -11,7 +11,11 @@ const OTHER_ROOM = "ZbCdEfGhIjKlMnOpQr-_09";
 const REF: ModelRef = { room: ROOM, model: 1 };
 
 /** Only this Model is ticked. */
-const ONLY = ({ model }: ModelRef) => ({ models: [model], strict: false });
+const ONLY = ({ model }: ModelRef): ExportChoice => ({
+    models: [model],
+    archetypes: ["web application"],
+    strict: false,
+});
 
 /** A Room whose Model 1 went through one Statement of Modeler Ann, while one of Ben's is being processed. */
 async function setUp() {
@@ -104,7 +108,11 @@ describe("exporting a Model as a Blueprint", () => {
         for (let i = 0; i < 3; i++) await inRoom(OTHER_ROOM).newModel({ room: OTHER_ROOM, wall: 1 });
         return { db, blueprints, rooms: inRoom(ROOM) };
     }
-    const choose = (models: number[], strict = false) => ({ models, strict });
+    const choose = (
+        models: number[],
+        strict = false,
+        archetypes: ExportChoice["archetypes"] = ["web application"],
+    ): ExportChoice => ({ models, archetypes, strict });
 
     test("of several Models gives the same text in whatever order they were ticked, called after the open one", async () => {
         const { blueprints } = await withOthers();
@@ -155,6 +163,19 @@ describe("exporting a Model as a Blueprint", () => {
         expect((await blueprints.options(REF, choose([1, 2]))).unwrap().undecided as unknown).toEqual(undecided);
         const strict = (await blueprints.exportModels(REF, choose([2], true))).unwrap();
         expect(strict.text).toBe((await blueprints.exportModels(REF, choose([2]))).unwrap().text);
+    });
+
+    test("has a Platform Layer for each ticked archetype, and there is none without one", async () => {
+        const { blueprints } = await setUp();
+        const archetypes = async (...ticked: ExportChoice["archetypes"]) => {
+            const { text } = (await blueprints.exportModels(REF, choose([1], false, ticked))).unwrap();
+            return JSON.parse(text).platforms.map((p: { archetype: string }) => p.archetype);
+        };
+        expect(await archetypes("CLI")).toEqual(["CLI"]);
+        expect(await archetypes("CLI", "web application")).toEqual(["web application", "CLI"]);
+        const none = choose([1], false, []);
+        expect((await blueprints.exportModels(REF, none)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await blueprints.options(REF, none)).unwrap().archetypes).toEqual([]);
     });
 
     test("isn't stopped by steps that nobody described", async () => {
