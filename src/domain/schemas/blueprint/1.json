@@ -141,8 +141,13 @@
                     "description": "'gap': the structure is undecided here. Ask, don't invent. 'steps not described': the structure is there, but nobody has said yet how it works. Write the signature and a marked placeholder."
                 },
                 "reason": {
-                    "enum": ["not assigned to a Component", "no fields described", "type undecided"],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds."
+                    "enum": [
+                        "not assigned to a Component",
+                        "no fields described",
+                        "type undecided",
+                        "original removed"
+                    ],
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'original removed': the Element refers to an original in another Model, and it was removed there."
                 }
             },
             "if": {
@@ -259,7 +264,15 @@
         "command": {
             "type": "object",
             "description": "A decision or intention to do something, always addressed to one System or Component.",
-            "required": ["id", "name", "issuedBy", "handledBy"],
+            "required": ["id", "name", "issuedBy"],
+            "anyOf": [
+                {
+                    "required": ["handledBy"]
+                },
+                {
+                    "required": ["refersTo"]
+                }
+            ],
             "properties": {
                 "id": {
                     "$ref": "#/$defs/id",
@@ -268,6 +281,10 @@
                 "name": {
                     "type": "string",
                     "description": "The name of this Command, in the language of the dictation."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the original of this Command, which is in another Model. The name and the fields here are those of the original. How it is handled is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
                 },
                 "role": {
                     "enum": ["trigger", "outcome"],
@@ -282,7 +299,7 @@
                 },
                 "handledBy": {
                     "$ref": "#/$defs/id",
-                    "description": "The one Component or System that handles this Command."
+                    "description": "The one Component or System that handles this Command. Missing, with 'refersTo': it is handled where its original is."
                 },
                 "fields": {
                     "type": "array",
@@ -313,13 +330,17 @@
                     "type": "string",
                     "description": "The name of this Domain Event, in the language of the dictation."
                 },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the original of this Domain Event, which is in another Model. The name and the fields here are those of the original. How it is produced is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                },
                 "role": {
                     "enum": ["trigger", "outcome"],
                     "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
                 },
                 "resultsFrom": {
                     "$ref": "#/$defs/id",
-                    "description": "The Command this Domain Event results from. Missing: it comes from outside, is a point in time being reached, or nobody has said yet."
+                    "description": "The Command this Domain Event results from. Missing, without 'refersTo': it comes from outside, is a point in time being reached, or nobody has said yet."
                 },
                 "updates": {
                     "type": "array",
@@ -392,6 +413,10 @@
                 "name": {
                     "type": "string",
                     "description": "The name of this Read Model, in the language of the dictation."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the original of this Read Model, which is in another Model. The name and the fields here are those of the original. How it is updated is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
                 },
                 "role": {
                     "enum": ["outcome"],

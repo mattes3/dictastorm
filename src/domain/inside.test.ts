@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateInsidePuml, insidePumlAliases } from "./inside";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { type RoomModel, resolveReferences } from "./references";
 
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -168,6 +169,52 @@ class "Pizza Baked" as e2 <<Domain Event>> #FFB66C {
 
 e1 --> e2
 @enduml`);
+    });
+});
+
+describe("an Element with its original in another Model", () => {
+    const order = build(
+        { op: "set_title", title: "Order" },
+        { op: "add_element", id: "placed", kind: "domain_event", label: "Order Placed" },
+        { op: "add_field", id: "f1", of: "placed", name: "order ID", type: "id", identifies: "Order" },
+        { op: "add_field", id: "f2", of: "placed", name: "extras" },
+    );
+    const room = (model: Model): RoomModel[] => [{ number: 1, model }];
+    const kitchen = applyChanges(
+        emptyModel(),
+        [
+            { op: "add_element", id: "start", kind: "domain_event", label: "Order Placed" },
+            { op: "set_reference", id: "start", model: 1, original: "placed" },
+            { op: "add_element", id: "p", kind: "policy", label: "Bake" },
+            { op: "add_link", from: "start", to: "p" },
+        ],
+        { room: { number: 2, models: room(order) } },
+    );
+    /** The inside of the kitchen's Policy after these changes to the order Model. */
+    const after = (...changes: Change[]) =>
+        drawn(inside(resolveReferences(kitchen, room(applyChanges(order, changes))), "p"));
+
+    test("shows where that is, with the original's name and fields as they are now", () => {
+        const puml = after({ op: "rename_element", id: "placed", label: "Order Submitted" });
+        expect(puml).toStartWith(`class "Order Submitted" as e1 <<Domain Event>> #FFB66C {
+--
+<color:#777777><U+2197> Order</color>
+--
+order ID: ID of Order
+extras: <color:#B00020>undecided</color>
+}
+`);
+        expect(puml).toContain("<b>On Order Submitted</b>");
+    });
+
+    test("says red that the original was removed, and nothing about fields", () => {
+        expect(
+            after({ op: "remove_element", id: "placed" }),
+        ).toStartWith(`class "Order Placed" as e1 <<Domain Event>> #FFB66C {
+--
+<color:#B00020>no longer in Order</color>
+}
+`);
     });
 });
 

@@ -5,6 +5,7 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import { KINDS_WITH_INSIDE } from "../../domain/inside";
 import type { Model } from "../../domain/model";
+import type { RoomModel } from "../../domain/references";
 import type {
     ApiKeyRepository,
     Drawing,
@@ -158,6 +159,12 @@ export function modelRepository(sql: SQL): ModelRepository {
                               WHERE s.room = m.room AND s.model = m.number AND s.status = 'failed')
                 ORDER BY m.number`;
             return new AsyncResult(rows.then(async (found) => Ok(await Promise.all(found.map(load)))));
+        },
+
+        inRoom(room) {
+            const rows: Promise<RoomModel[]> = sql`
+                SELECT number, model FROM models WHERE room = ${room} ORDER BY number`;
+            return new AsyncResult(rows.then((found) => Ok(found.map(({ number, model }) => ({ number, model })))));
         },
 
         findHanging(ref) {
@@ -317,6 +324,11 @@ export function roomRepository(sql: SQL): RoomRepository {
 
         async markStateFileMoved(room) {
             await sql`INSERT INTO state_file_moved (room) VALUES (${room})`;
+        },
+
+        async takeTurn(room) {
+            // Conflicts with itself, but not with the key locks that writing a Room's Models takes.
+            await sql`SELECT 1 FROM rooms WHERE id = ${room} FOR NO KEY UPDATE`;
         },
 
         async takeModelNumber(room) {

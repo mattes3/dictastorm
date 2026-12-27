@@ -64,13 +64,15 @@ web adapter ──▶ ModelService.dictate
 pg-boss ──▶ "process Model" job ──▶ ModelService.processModel   (loops while a Statement waits)
                   run { load, requeueInterrupted, startProcessing, save }
                   run { read the Room's API Key as set now, note its use }   (before each request)
-                  ChangeProposer:  Model + Statements ──▶ Claude ──▶ change list + summary
+                  ChangeProposer:  Model + Statements + the Room's other Models ──▶ Claude ──▶ change list + summary
                   model:           validate and apply the changes (one retry with the error)
                   generator:       Model ──▶ .puml (same output for the same Model, every time)
                   DiagramRenderer: .puml ──▶ SVG, so a PlantUML failure fails the Statement
-                  run { load; if still processing and the Model unchanged: complete or fail;
-                        save (version check); on complete, if the Model changed:
-                        EventBus.fireModelChanged }
+                  run { take a turn in the Room; load; if still processing and the Model unchanged:
+                        apply the changes again, to the Room's Models as they are now,
+                        and complete, or fail; save (version check); on complete, if the Model
+                        changed: EventBus.fireModelChanged, and fireOriginalChanged for each
+                        Model that refers to it }
 pg-boss ──▶ "draw Model" job ──▶ ModelService.drawModel
                   load the Model as it is now; generator ──▶ every diagram's .puml and its hash
                   DiagramRenderer: .puml ──▶ SVG, only if the hash differs from the stored drawing's
@@ -79,7 +81,7 @@ pg-boss ──▶ "draw Model" job ──▶ ModelService.drawModel
 page, Wall ◀──HTMX polling── web adapter ◀── Transactions.read (Models, drawings)
 ```
 
-Undo and moving `state.json` fire `modelChanged` too. Pages never call PlantUML: they read `drawings`, the projection of `modelChanged` ([ADR 0009](../adr/0009-views-are-drawn-by-a-projection-of-model-changed.md)). The Wall shows each View as an `<img>` whose URL carries the drawing's hash, so the browser fetches it again only when it looks different. The Model page swaps its diagram by the same hash.
+Undo and moving `state.json` fire `modelChanged` too. When a Model changes, `originalChanged` is fired for every Model that refers to it. It sends a "draw Model" job as well, but the Model's version and Undo stay as they are. Pages never call PlantUML: they read `drawings`, the projection of `modelChanged` ([ADR 0009](../adr/0009-views-are-drawn-by-a-projection-of-model-changed.md)). The Wall shows each View as an `<img>` whose URL carries the drawing's hash, so the browser fetches it again only when it looks different. The Model page swaps its diagram by the same hash.
 
 Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore. The Claude call is never inside a transaction.
 
@@ -102,7 +104,7 @@ flowchart TB
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>fields, gaps, modules, inside, views, blueprint, file-name</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>references, summary, generator, responsibility,<br/>fields, gaps, modules, inside, views, blueprint, file-name</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
@@ -144,17 +146,18 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `failure.ts`: the five kinds of failure, which of them a new API Key may cure, and what the status line says about each.
 - `state-file.ts`: the State as `state.json` kept it before Rooms, and the State it becomes as Model 1 of First Room Ever.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
-- `summary.ts`: the check on Claude's one-line summary.
+- `summary.ts`: the check on Claude's one-line summary, and what the backend adds to it about references.
+- `references.ts`: finds the original of an Element in another Model of the Room, given the Room's Models ([ADR 0015](../adr/0015-an-element-has-one-original-and-other-models-refer-to-it.md)). `resolveReferences` gives the Model with the names and fields of the originals; the pages, the generator, `gaps.ts` and `blueprint.ts` take a Model resolved this way, and it is never stored. It also says which Models refer to a Model or an Element, and what Claude gets to know about the other Models.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `file-name.ts`: a Title as the first part of a file name, for the `.puml` and the Blueprint.
 - `inside.ts`: the inside of a Component, Policy or System → a self-contained `.puml` class diagram, and the alias of each Command, Domain Event and Read Model in it. A module is a package with its computed boxes, dashed. The aliases count within the diagram, so a change elsewhere in the Model leaves its `.puml` as it is. Dictated text stands on lines of its own there, so everything PlantUML would read as markup or a directive is escaped.
 - `views.ts`: the diagrams of a Model, i.e. the two Views and the inside of each Component, Policy and System: each one's `.puml`, aliases, Elements and file name, and when it has nothing to draw. `Diagram` is what a drawing is of, and the key it is stored under: `time`, `responsibility` or `inside/<Element ID>`. `diagramsOf` lists those a Model has. `drawingSource` gives a diagram's `.puml` without the Statements, and the hash by which its drawing is recognised.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
-- `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design, a Command, Domain Event or Read Model without described fields, a group without fields, or a field without a type. Everything that shows or marks a Gap takes it from here.
+- `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design, a Command, Domain Event or Read Model without described fields, a group without fields, a field without a type, or an Element whose original was removed. What is undecided about an original is a Gap of its own Model only. Everything that shows or marks a Gap takes it from here.
 - `modules.ts`: the DDD Layer: a Model → its modules, one per Component and one per Policy, each with an application part and a domain part ([ADR 0014](../adr/0014-a-component-becomes-a-module-with-one-aggregate.md)). It is computed each time and never stored ([ADR 0012](../adr/0012-lower-layers-are-computed-only-dictated-details-are-stored.md)). IDs are made from Element IDs, so a new name never changes them. Everything that shows or exports the DDD Layer takes it from here. `moduleOf` gives the module of one Element; a Policy has one also in a Model without Components, where `modulesOf` and the Blueprint have none.
 - `blueprint.ts`: a Model and its number → its Blueprint, with the Links written at both ends and the modules from `modules.ts`, and its file name. The same Model gives a byte-identical file ([ADR 0017](../adr/0017-the-blueprint-is-a-format-of-its-own.md)).
 - `schemas/blueprint/1.json`: the Blueprint's public JSON Schema, one file per version. It explains every property. A property added to `blueprint.ts` is added here too; `blueprint.test.ts` fails otherwise.
-- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and diagram, with the hash of what the SVG was drawn from and the Model version it is right for; `save` never replaces a newer version, and a failure keeps the last good SVG and its hash; `keepOnly` deletes the drawings of diagrams that are gone; `onWall` gives the Views' drawings on a Wall without their SVGs).
+- Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops; `inRoom` gives all Models of a Room, which are the only ones its Models can refer to), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `takeTurn` lets changes to the Models of a Room happen one after the other; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and diagram, with the hash of what the SVG was drawn from and the Model version it is right for; `save` never replaces a newer version, and a failure keeps the last good SVG and its hash; `keepOnly` deletes the drawings of diagrams that are gone; `onWall` gives the Views' drawings on a Wall without their SVGs).
 
 ### Application: `src/application/`
 
@@ -163,7 +166,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `BlueprintService`: reads the Model an export needs and gives its Blueprint as a file. It never writes.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
-    - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
+    - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved`, `fireModelChanged` and, for each Model that refers to the changed one, `fireOriginalChanged`, published inside the open transaction.
     - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`. A failed call returns `Err({ kind, message })`, its kind one of `noApiKey`, `apiKeyRefused`, `outOfCredit`, `claudeBusy` or `statement`. `message` holds Claude's own words, for the server log only; for `statement` it is the reason the Modeler reads. `outOfCredit` also says whether the usage tier's monthly spend cap was reached.
     - `DiagramRenderer`: `render(puml)` → SVG.
 

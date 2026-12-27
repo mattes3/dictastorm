@@ -464,6 +464,7 @@ describe("two Statements dictated into one Model at the same moment", () => {
             fireStatementRetried: quiet,
             fireStatementRemoved: quiet,
             fireModelChanged: quiet,
+            fireOriginalChanged: quiet,
         };
         let ids = 0;
         const models = modelService({
@@ -719,6 +720,7 @@ describe("moving state.json into First Room Ever", () => {
         fireStatementRetried: quiet,
         fireStatementRemoved: quiet,
         fireModelChanged: quiet,
+        fireOriginalChanged: quiet,
     };
     const file = { model: { ...emptyModel(), title: "Pizza Shop" }, statements: [] };
 
@@ -749,5 +751,48 @@ describe("moving state.json into First Room Ever", () => {
             version: 1,
             state: { model: file.model, statements: [] },
         });
+    });
+});
+
+describe("the Models of a Room", () => {
+    test("are those of this Room, by number, also one that is taken off its Wall", async () => {
+        const first = await aRoom();
+        await aRoom();
+        const models = modelRepository(sql);
+        const second = { room: first.room, model: await roomRepository(sql).takeModelNumber(first.room) };
+        await models.create(second, 1, emptyState());
+        await models.saveHanging(first, { wall: 1, position: 1, takenOffAt: new Date() });
+        expect((await models.inRoom(first.room)).unwrap()).toEqual([
+            { number: 1, model: emptyModel() },
+            { number: 2, model: emptyModel() },
+        ]);
+    });
+
+    test("change one after the other for those who take turns, while a Statement can still be dictated", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        const order: string[] = [];
+        const go = Promise.withResolvers<void>();
+        const inTurn = Promise.withResolvers<void>();
+        const turn = (name: string, during: () => Promise<void>) =>
+            transactions.run(({ rooms }) =>
+                Ok.EMPTY.toAsyncResult().map(async () => {
+                    await rooms.takeTurn(ref.room);
+                    order.push(`${name} begins`);
+                    await during();
+                    order.push(`${name} ends`);
+                }),
+            );
+        const first = turn("first", async () => {
+            inTurn.resolve();
+            await go.promise;
+        });
+        await inTurn.promise;
+        const second = turn("second", async () => {});
+        (await modelRepository(sql).save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1)).unwrap();
+        order.push("dictated");
+        go.resolve();
+        await Promise.all([first, second]);
+        expect(order).toEqual(["first begins", "dictated", "first ends", "second begins", "second ends"]);
     });
 });

@@ -2,6 +2,7 @@
 
 import type { AsyncResult } from "ts-results-es";
 import { blueprintFileName, blueprintOf, blueprintText } from "../domain/blueprint";
+import { resolveReferences } from "../domain/references";
 import { type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
 import type { Transactions } from "./ports";
 
@@ -18,10 +19,17 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
         /** The Blueprint of the Model as it is after the last finished Statement. */
         exportModel(ref: ModelRef): AsyncResult<BlueprintFile, NotFound> {
             return transactions
-                .read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)))
-                .map(({ model: number, state: { model } }) => ({
+                .read(({ models }) =>
+                    models
+                        .find(ref)
+                        .andThen((found) => found.toResult(NOT_FOUND))
+                        .andThen(({ state }) =>
+                            models.inRoom(ref.room).map((inRoom) => resolveReferences(state.model, inRoom)),
+                        ),
+                )
+                .map((model) => ({
                     name: blueprintFileName(model.title),
-                    text: blueprintText(blueprintOf(number, model)),
+                    text: blueprintText(blueprintOf(ref.model, model)),
                 }));
         },
     };

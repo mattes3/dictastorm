@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
+import { resolveReferences } from "../../domain/references";
 import { diagramAliases, type View } from "../../domain/views";
 import { FieldPanel, Openers, openedBy } from "./field-panel";
 
@@ -114,6 +115,36 @@ describe("the field panel", () => {
         expect(html).not.toMatch(/^<section[^>]* hidden/);
         expect(words(html)).toContain("This Element was removed from the Model.");
         expect(html).toContain('id="close-field-panel"');
+    });
+});
+
+describe("the field panel of an Element with its original in another Model", () => {
+    const order = pizza([
+        { op: "set_title", title: "Order" },
+        field("size"),
+        field("quantity", { type: "whole_number" }),
+    ]);
+    const kitchen = applyChanges(
+        emptyModel(),
+        [
+            { op: "add_element", id: "a", kind: "command", label: "Add Pizza" },
+            { op: "set_reference", id: "a", model: 12, original: "add" },
+        ],
+        { room: { number: 3, models: [{ number: 12, model: order }] } },
+    );
+    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }]), "a");
+
+    test("shows the original's fields, undecided ones red, and links to its Model", () => {
+        const html = shown(order);
+        expect(html).toContain('↗ <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
+        expect(words(html)).toEndWith("↗ Order size undecided quantity whole number");
+        expect(gaps(html)).toEqual(["undecided"]);
+    });
+
+    test("says red that the original was removed", () => {
+        const html = shown(applyChanges(order, [{ op: "remove_element", id: "add" }]));
+        expect(words(html)).toEndWith("Add Pizza Command ✕ No longer in Order");
+        expect(gaps(html)).toEqual(["No longer in "]);
     });
 });
 

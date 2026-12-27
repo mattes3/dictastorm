@@ -12,6 +12,15 @@ import {
     type InvalidField,
     removeField,
 } from "./fields";
+import {
+    modelName,
+    modelsReferringTo,
+    type Original,
+    originalOf,
+    REFERRING_KINDS,
+    type Reference,
+    type RoomModel,
+} from "./references";
 
 export const ELEMENT_KINDS = [
     "domain_event",
@@ -47,6 +56,13 @@ export interface Element {
      * said that it carries no data; left out while no fields are described.
      */
     fields?: Field[];
+    /**
+     * Command, Domain Event and Read Model only: its original in another Model of the Room (ADR 0015). Then
+     * the label is the name the original had when the reference was made, and there are no fields here.
+     */
+    reference?: Reference;
+    /** Never stored: `resolveReferences` sets it, together with the original's name and fields. */
+    original?: Original;
 }
 
 /**
@@ -94,7 +110,18 @@ export type Change =
     | ({ op: "change_field"; id: string } & FieldDescription)
     | { op: "remove_field"; id: string }
     | { op: "copy_fields"; from: string; to: string }
-    | { op: "set_carries_no_data"; id: string; carriesNoData: boolean };
+    | { op: "set_carries_no_data"; id: string; carriesNoData: boolean }
+    | { op: "set_reference"; id: string; model: number; original: string }
+    | { op: "end_reference"; id: string };
+
+/** What the summary of a Statement has to say beyond Claude's words, because only the backend knows it for sure. */
+export type Note =
+    /** A change to the name or the fields of an Element did nothing, because its original is in another Model. */
+    | { kind: "changedAtOriginal"; element: string; model: string }
+    /** What an Element lost here when it was given a reference: its own fields, and Links to these Elements. */
+    | { kind: "droppedForReference"; element: string; model: string; fields: string[]; links: string[] }
+    /** An Element was removed that these other Models refer to. */
+    | { kind: "stillReferredTo"; element: string; models: string[] };
 
 const FIELD_CHANGES: ReadonlyArray<Change["op"]> = [
     "add_field",
@@ -102,6 +129,8 @@ const FIELD_CHANGES: ReadonlyArray<Change["op"]> = [
     "remove_field",
     "copy_fields",
     "set_carries_no_data",
+    "set_reference",
+    "end_reference",
 ];
 
 export class ValidationError extends Error {
@@ -156,18 +185,49 @@ export function emptyModel(): Model {
 export interface ApplyOptions {
     /** Language of the dictation (e.g. "en", "de"), for texts the backend writes itself. */
     language?: string;
+    /** The Model's number, and the Models of its Room as they are now: the only ones it can refer to. */
+    room?: { number: number; models: RoomModel[] };
 }
 
+/** What applying a change list needs besides the Model, and what it finds out. */
+interface Applying {
+    /** This Model's number; null outside a Room, where nothing can be referred to. */
+    number: number | null;
+    /** The Room's other Models. */
+    others: RoomModel[];
+    notes: Note[];
+    /** The changes that did nothing, because they belong to an original in another Model. */
+    skipped: Set<Change>;
+    /** The IDs of the fields that would have been added to such an Element, by the Element they were for. */
+    skippedFields: Map<string, Element>;
+}
+
+/** `applyWithNotes` for a caller that needs only the new Model. */
+export const applyChanges = (model: Model, changes: Change[], options: ApplyOptions = {}): Model =>
+    applyWithNotes(model, changes, options).model;
+
 /**
- * Applies a change list to a copy of the Model and returns the new Model.
+ * Applies a change list to a copy of the Model and returns the new Model, with what the summary has to add
+ * and whether no change did anything because all of them belong to originals in other Models.
  * Throws a ValidationError, naming the failing change, if any change breaks the
  * domain rules (SPEC §4). The given Model is never modified.
  */
-export function applyChanges(model: Model, changes: Change[], options: ApplyOptions = {}): Model {
+export function applyWithNotes(
+    model: Model,
+    changes: Change[],
+    { language, room }: ApplyOptions = {},
+): { model: Model; notes: Note[]; nothingDone: boolean } {
     const m = structuredClone(model);
+    const applying: Applying = {
+        number: room?.number ?? null,
+        others: room?.models.filter((other) => other.number !== room.number) ?? [],
+        notes: [],
+        skipped: new Set(),
+        skippedFields: new Map(),
+    };
     changes.forEach((change, i) => {
         try {
-            applyChange(m, change);
+            applyChange(m, change, applying);
         } catch (e) {
             if (e instanceof ValidationError) {
                 throw new ValidationError(`change ${i + 1} (${JSON.stringify(change)}): ${e.message}`);
@@ -177,21 +237,93 @@ export function applyChanges(model: Model, changes: Change[], options: ApplyOpti
     });
     checkRoles(m);
     checkReadModelCommands(m);
-    ensureSystemUnderDesign(m, options.language ?? "en");
-    if (options.language && changes.some((c) => FIELD_CHANGES.includes(c.op))) m.fieldsLanguage = options.language;
+    ensureSystemUnderDesign(m, language ?? "en");
+    if (language && changes.some((c) => FIELD_CHANGES.includes(c.op) && !applying.skipped.has(c))) {
+        m.fieldsLanguage = language;
+    }
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
-    return m;
+    return {
+        model: m,
+        notes: [...applying.notes, ...stillReferredTo(model, m, room)],
+        nothingDone: changes.length > 0 && changes.every((c) => applying.skipped.has(c)),
+    };
 }
 
-function applyChange(m: Model, change: Change): void {
+/** For each Element that `after` no longer has: the other Models of the Room that refer to it, if any do. */
+function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]): Note[] {
+    if (!room) return [];
+    const { number, models } = room;
+    const kept = new Set(after.elements.map((e) => `${e.kind} ${e.id}`));
+    return before.elements
+        .filter((e) => !kept.has(`${e.kind} ${e.id}`))
+        .flatMap((e): Note[] => {
+            const referring = modelsReferringTo({ model: number, element: e.id }, models);
+            if (referring.length === 0) return [];
+            return [{ kind: "stillReferredTo", element: e.label, models: referring.map((n) => nameOf(n, models)) }];
+        });
+}
+
+const nameOf = (number: number, models: RoomModel[]): string =>
+    modelName(number, models.find((m) => m.number === number)?.model.title ?? null);
+
+/**
+ * The Element whose name or fields the change is about, if they are those of an original in another Model. Such
+ * a change does nothing here (ADR 0015).
+ */
+function changedAtOriginal(m: Model, change: Change, { others, skippedFields }: Applying): Element | undefined {
+    const referring = (id: string) => m.elements.find((e) => e.id === id && e.reference);
+    switch (change.op) {
+        case "rename_element":
+        case "set_carries_no_data":
+            return referring(change.id);
+        case "add_field":
+            return referring(change.of);
+        case "copy_fields":
+            return referring(change.to);
+        case "change_field":
+        case "remove_field":
+            if (fieldOwner(m, change.id)) return undefined;
+            return (
+                skippedFields.get(change.id) ??
+                m.elements.find(
+                    (e) => e.reference && allFields(fieldsOf(e, others) ?? []).some((f) => f.id === change.id),
+                )
+            );
+        default:
+            return undefined;
+    }
+}
+
+/** The fields the Element shows: its original's, if it refers to one. */
+const fieldsOf = (e: Element, others: RoomModel[]): Field[] | undefined =>
+    e.reference ? originalOf(e.reference, e.kind, others)?.element.fields : e.fields;
+
+/** The name the Element shows: its original's, if it refers to one that is still there. */
+const labelOf = (e: Element, others: RoomModel[]): string =>
+    (e.reference && originalOf(e.reference, e.kind, others)?.element.label) || e.label;
+
+function applyChange(m: Model, change: Change, applying: Applying): void {
+    const { others } = applying;
+    const elsewhere = changedAtOriginal(m, change, applying);
+    if (elsewhere) {
+        applying.skipped.add(change);
+        if (change.op === "add_field") applying.skippedFields.set(change.id, elsewhere);
+        const element = labelOf(elsewhere, others);
+        if (!applying.notes.some((n) => n.kind === "changedAtOriginal" && n.element === element)) {
+            const original = originalOf(elsewhere.reference!, elsewhere.kind, others);
+            const model = nameOf(original?.model.number ?? elsewhere.reference!.model, others);
+            applying.notes.push({ kind: "changedAtOriginal", element, model });
+        }
+        return;
+    }
     switch (change.op) {
         case "add_element":
-            return addElement(m, change);
+            return addElement(m, change, others);
         case "rename_element": {
             const e = find(m, change.id);
             const label = requireLabel(change.label);
-            checkUniqueLabel(m, e.kind, label, e.id);
+            checkUniqueLabel(m, e.kind, label, e.id, others);
             e.label = label;
             return;
         }
@@ -238,13 +370,9 @@ function applyChange(m: Model, change: Change): void {
         case "copy_fields": {
             const from = findDataElement(m, change.from);
             const to = findDataElement(m, change.to);
-            if (!from.fields?.length) throw new ValidationError(`"${from.id}" has no fields to copy`);
-            const taken = new Set(m.elements.flatMap((e) => allFields(e.fields ?? [])).map((f) => f.id));
-            to.fields = copyFields(from.fields, to.fields ?? [], (id) => {
-                const copy = firstFree(`${to.id}.${id}`, (free) => taken.has(free));
-                taken.add(copy);
-                return copy;
-            });
+            const copied = fieldsOf(from, others);
+            if (!copied?.length) throw new ValidationError(`"${from.id}" has no fields to copy`);
+            to.fields = copyInto(m, to, copied);
             return;
         }
         case "set_carries_no_data": {
@@ -253,12 +381,126 @@ function applyChange(m: Model, change: Change): void {
             else if (e.fields?.length === 0) delete e.fields;
             return;
         }
+        case "set_reference":
+            return setReference(m, change, applying);
+        case "end_reference":
+            return endReference(m, change.id, others);
         default:
             throw new ValidationError(`unknown operation ${JSON.stringify((change as { op: unknown }).op)}`);
     }
 }
 
-function addElement(m: Model, c: Extract<Change, { op: "add_element" }>): void {
+/** The fields of `to`, followed by copies of these fields under IDs that are free in the Model. */
+function copyInto(m: Model, to: Element, fields: Field[]): Field[] {
+    const taken = new Set(m.elements.flatMap((e) => allFields(e.fields ?? [])).map((f) => f.id));
+    return copyFields(fields, to.fields ?? [], (id) => {
+        const copy = firstFree(`${to.id}.${id}`, (free) => taken.has(free));
+        taken.add(copy);
+        return copy;
+    });
+}
+
+/**
+ * Makes the Element refer to its original in another Model of the Room. The reference is kept to the original
+ * itself, also if the Element named there only refers to it. From then on the original describes the fields and how
+ * the Element is produced or handled, so both go away here.
+ */
+function setReference(
+    m: Model,
+    c: Extract<Change, { op: "set_reference" }>,
+    { number, others, notes }: Applying,
+): void {
+    const e = find(m, c.id);
+    const insteadAsk = "leave the reference out and add a Hot Spot that asks";
+    if (!REFERRING_KINDS.includes(e.kind)) {
+        const allowed = REFERRING_KINDS.map(kindName).join(", ");
+        throw new ValidationError(`a ${kindName(e.kind)} cannot refer to another Model; allowed: ${allowed}`);
+    }
+    if (c.model === number) {
+        throw new ValidationError(
+            `Model ${c.model} is this Model; only an Element of another Model can be referred to`,
+        );
+    }
+    const target = others.find((other) => other.number === c.model);
+    if (!target) throw new ValidationError(`there is no other Model ${c.model} in this Room; ${insteadAsk}`);
+    const named = target.model.elements.find((x) => x.id === c.original);
+    if (named?.kind !== e.kind) {
+        throw new ValidationError(
+            `there is no ${kindName(e.kind)} with ID "${c.original}" in Model ${c.model}; ${insteadAsk}`,
+        );
+    }
+    const original = originalOf({ model: c.model, element: c.original }, e.kind, others);
+    if (!original) {
+        throw new ValidationError(
+            `"${c.original}" in Model ${c.model} has no original that this Model can refer to; ${insteadAsk}`,
+        );
+    }
+    const reference = { model: original.model.number, element: original.element.id };
+    const same = m.elements.find(
+        (x) => x.id !== e.id && x.reference?.model === reference.model && x.reference.element === reference.element,
+    );
+    if (same) throw new ValidationError(`"${same.id}" already refers to that original; reuse that Element`);
+    checkUniqueLabel(m, e.kind, original.element.label, e.id, others);
+
+    const fields = (e.fields ?? []).map((f) => f.name);
+    const links = dropOriginLinks(m, e);
+    delete e.fields;
+    e.reference = reference;
+    e.label = original.element.label;
+    if (fields.length > 0 || links.length > 0) {
+        const model = modelName(reference.model, original.model.model.title);
+        notes.push({ kind: "droppedForReference", element: e.label, model, fields, links });
+    }
+}
+
+/** Takes away the Links that say how the Element is produced or handled, and gives the names at their other ends. */
+function dropOriginLinks(m: Model, e: Element): string[] {
+    const labels = (wanted: (x: Element) => boolean) => m.elements.filter(wanted).map((x) => x.label);
+    switch (e.kind) {
+        case "command": {
+            const dropped = labels((x) => x.id === e.handledBy || x.resultsFrom === e.id);
+            e.handledBy = null;
+            // What handled the Command produced these.
+            for (const x of m.elements) if (x.resultsFrom === e.id) x.resultsFrom = null;
+            return dropped;
+        }
+        case "domain_event": {
+            const command = m.elements.find((x) => x.id === e.resultsFrom);
+            e.resultsFrom = null;
+            return labels((x) => !!command && x.id === command.handledBy);
+        }
+        case "read_model": {
+            const from = new Set(m.links.filter((l) => l.to === e.id).map((l) => l.from));
+            m.links = m.links.filter((l) => l.to !== e.id);
+            return labels((x) => from.has(x.id));
+        }
+        default:
+            return [];
+    }
+}
+
+/** Makes the Element independent of its original: it keeps the name and gets copies of the fields. */
+function endReference(m: Model, id: string, others: RoomModel[]): void {
+    const e = find(m, id);
+    if (!e.reference) throw new ValidationError(`"${id}" refers to no other Model`);
+    const label = labelOf(e, others);
+    const fields = fieldsOf(e, others);
+    checkUniqueLabel(m, e.kind, label, e.id, others);
+    delete e.reference;
+    e.label = label;
+    if (fields) e.fields = copyInto(m, e, fields);
+}
+
+/** Refuses a Link that says how an Element is produced or handled which has its original in another Model. */
+function checkOriginIsHere(e: Element, how: "handled" | "produced"): void {
+    if (!e.reference) return;
+    throw new ValidationError(
+        `"${e.id}" has its original in Model ${e.reference.model}, and only there it is modeled how it is ${how}; ` +
+            "leave this Link out",
+    );
+}
+
+function addElement(m: Model, c: Extract<Change, { op: "add_element" }>, others: RoomModel[]): void {
     if (typeof c.id !== "string" || c.id.trim() === "") throw new ValidationError("an Element needs an ID");
     if (m.elements.some((e) => e.id === c.id)) throw new ValidationError(`an Element with ID "${c.id}" already exists`);
     if (!ELEMENT_KINDS.includes(c.kind)) {
@@ -267,7 +509,7 @@ function addElement(m: Model, c: Extract<Change, { op: "add_element" }>): void {
     const role = c.role ?? null;
     checkRoleKind(c.kind, role);
     const element: Element = { id: c.id, kind: c.kind, label: requireLabel(c.label), role };
-    checkUniqueLabel(m, c.kind, element.label, null);
+    checkUniqueLabel(m, c.kind, element.label, null, others);
 
     if (c.attachedTo != null) {
         if (c.kind !== "hot_spot") throw new ValidationError("only a Hot Spot can be attached to an Element");
@@ -307,6 +549,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     const to = find(m, toId);
 
     if (from.kind === "command" && isHandler(to.kind)) {
+        checkOriginIsHere(from, "handled");
         if (from.handledBy && from.handledBy !== to.id) {
             throw new ValidationError(
                 `Command "${from.id}" already goes to "${from.handledBy}"; every Command goes to exactly one System or Component, ` +
@@ -318,6 +561,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     }
 
     if (isHandler(from.kind) && to.kind === "domain_event") {
+        checkOriginIsHere(to, "produced");
         const handler = kindName(from.kind);
         if (!commandId) {
             throw new ValidationError(
@@ -326,6 +570,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
         }
         const command = find(m, commandId);
         if (command.kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
+        checkOriginIsHere(command, "handled");
         if (command.handledBy && command.handledBy !== from.id) {
             throw new ValidationError(`Command "${commandId}" goes to "${command.handledBy}", not to "${from.id}"`);
         }
@@ -345,6 +590,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
                 "Hot Spots are attached, not linked",
         );
     }
+    if (from.kind === "domain_event" && to.kind === "read_model") checkOriginIsHere(to, "produced");
     if (commandId) {
         if (from.kind !== "read_model" || to.kind !== "actor") {
             throw new ValidationError(
@@ -442,7 +688,8 @@ function checkRoles(m: Model): void {
 
 /**
  * An Outcome Command leaves the process: it goes to a System other than the System
- * under Design, and nothing comes back from it (no Domain Event results from it).
+ * under Design, and nothing comes back from it (no Domain Event results from it). One whose
+ * original is in another Model leaves it too.
  */
 function checkOutcomeCommands(m: Model): void {
     // Report every broken Outcome Command at once, so one retry can fix them all.
@@ -509,12 +756,13 @@ function checkReadModelCommands(m: Model): void {
 
 /**
  * Every Command goes to exactly one System or Component; a Command without one goes to the
- * System under Design, which is created as a placeholder when first needed.
+ * System under Design, which is created as a placeholder when first needed. A Command whose original is
+ * in another Model is handled there.
  * While it carries the placeholder label, a Hot Spot attached to it asks what it
  * is called; once it has a real name, that Hot Spot goes away.
  */
 function ensureSystemUnderDesign(m: Model, language: string): void {
-    const orphans = m.elements.filter((e) => e.kind === "command" && !e.handledBy);
+    const orphans = m.elements.filter((e) => e.kind === "command" && !e.handledBy && !e.reference);
     let sud = m.elements.find((e) => e.systemUnderDesign);
     if (orphans.length > 0 && !sud) {
         sud = {
@@ -555,14 +803,25 @@ function firstFree(base: string, isTaken: (id: string) => boolean): string {
     return id;
 }
 
-/** Every thing appears once in the Model: no two Elements of a kind share a label (Hot Spots excepted). */
-function checkUniqueLabel(m: Model, kind: ElementKind, label: string, exceptId: string | null): void {
+/**
+ * Every thing appears once in the Model: no two Elements of a kind share a label (Hot Spots excepted). An Element
+ * with an original in another Model counts with the name it shows.
+ */
+function checkUniqueLabel(
+    m: Model,
+    kind: ElementKind,
+    label: string,
+    exceptId: string | null,
+    others: RoomModel[],
+): void {
     if (kind === "hot_spot") return;
     const key = label.toLowerCase();
-    const same = m.elements.find((e) => e.kind === kind && e.id !== exceptId && e.label.toLowerCase() === key);
+    const same = m.elements.find(
+        (e) => e.kind === kind && e.id !== exceptId && labelOf(e, others).toLowerCase() === key,
+    );
     if (same) {
         throw new ValidationError(
-            `there already is a ${kindName(kind)} "${same.label}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
+            `there already is a ${kindName(kind)} "${labelOf(same, others)}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
                 (kind === "actor" ? "The diagram draws an Actor once per Command they issue by itself." : ""),
         );
     }

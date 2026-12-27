@@ -4,10 +4,12 @@
 
 import type { Child } from "hono/jsx";
 import { type Field, typeInWords } from "../../domain/fields";
-import { type Gap, gapsOf } from "../../domain/gaps";
+import { type Gap, gapsShown } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
+import { modelName, type Original } from "../../domain/references";
 import type { View } from "../../domain/views";
 import { DiagramLink } from "./diagram-link";
+import { otherModelUrl } from "./urls";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
 export const OPEN_ELEMENT = "Open-Element";
@@ -73,8 +75,9 @@ const Content = ({ base, model, view, element }: ContentProps) => {
             <div id="field-panel-body">
                 {shown ? (
                     <>
+                        {shown.original && <Origin base={base} original={shown.original} />}
                         <Handler base={base} model={model} view={view} of={shown} />
-                        <Fields of={shown} gaps={gapsOf(model).filter((gap) => gap.element === element)} />
+                        <Fields of={shown} gaps={gapsShown(model, shown)} />
                     </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
@@ -82,6 +85,12 @@ const Content = ({ base, model, view, element }: ContentProps) => {
             </div>
         </>
     );
+};
+
+/** Where the original of the Element is, with a link to its Model. */
+const Origin = ({ base, original }: { base: string; original: Original }) => {
+    const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
+    return original.removed ? <p class="gap">No longer in {link}</p> : <p>↗ {link}</p>;
 };
 
 const Name = ({ of }: { of: Element }) => (

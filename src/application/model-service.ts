@@ -4,7 +4,15 @@
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
-import { applyChanges, type Change, type Model, ValidationError } from "../domain/model";
+import { applyWithNotes, type Change, type Model, ValidationError } from "../domain/model";
+import {
+    hasReferences,
+    modelsReferringTo,
+    otherModels,
+    type RoomModel,
+    resolveReferences,
+    withCurrentNames,
+} from "../domain/references";
 import {
     type Drawing,
     type Drawn,
@@ -16,7 +24,7 @@ import {
 } from "../domain/repositories";
 import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
-import { summaryProblem } from "../domain/summary";
+import { summaryProblem, withNotes } from "../domain/summary";
 import { type Diagram, diagramsOf, drawingSource, drawsNothing } from "../domain/views";
 import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
 
@@ -37,8 +45,11 @@ export type DrawError = NotFound | RenderError;
 /** The Model after a Statement, and the summary of its changes. */
 type Applied = { model: Model; summary: string };
 
-/** What processing a Statement writes into the State: its completion or its failure. */
-type Outcome = (state: S.State) => S.State;
+/** A Model in its Room: its number there, and the Room's Models, itself included. */
+type InRoom = { number: number; models: RoomModel[] };
+
+/** What processing a Statement writes into the State, given the Room's Models: its completion or its failure. */
+type Outcome = (state: S.State, models: RoomModel[]) => S.State;
 
 /** How often a change is read and decided again after another write came first. */
 const ATTEMPTS = 3;
@@ -64,33 +75,59 @@ export function modelService({
     /**
      * Loads the Model, applies `decide` and saves it with a version check, then `fire`s with the
      * new State, when the State changed. A conflict rolls back and the change is decided again, up
-     * to 3 times.
+     * to 3 times. A change that may touch the Model itself, and not only its Statements, says so with
+     * `inTurn`: then both functions get the Room's Models, and no other such change in the Room happens
+     * meanwhile. Otherwise two Models could refer to each other's Elements without either knowing it, and
+     * a Model that just referred to this one could keep its old drawing.
      */
     function change(
         ref: ModelRef,
-        decide: (state: S.State) => S.State,
-        fire: (bus: EventBus, next: S.State) => Promise<void>,
-        attempt = 1,
+        decide: (state: S.State, models: RoomModel[]) => S.State,
+        fire: (bus: EventBus, next: S.State, models: RoomModel[]) => Promise<void>,
+        { inTurn = false, attempt = 1 } = {},
     ): AsyncResult<StoredModel, ModelError> {
         return transactions
-            .run(({ models, eventBus }) =>
-                models
-                    .find(ref)
-                    .andThen((found) => found.toResult(NOT_FOUND))
-                    .andThen((found): AsyncResult<StoredModel, VersionConflict> => {
-                        const next = decide(found.state);
-                        if (next === found.state) return Ok(found).toAsyncResult();
-                        return models.save(ref, next, found.version).map(async (saved) => {
-                            await fire(eventBus, next);
-                            return saved;
-                        });
-                    }),
+            .run(({ models, rooms, eventBus }) =>
+                Ok.EMPTY.toAsyncResult()
+                    .map(() => (inTurn ? rooms.takeTurn(ref.room) : undefined))
+                    .andThen(() => (inTurn ? models.inRoom(ref.room) : Ok<RoomModel[]>([])))
+                    .andThen((inRoom) =>
+                        models
+                            .find(ref)
+                            .andThen((found) => found.toResult(NOT_FOUND))
+                            .andThen((found): AsyncResult<StoredModel, VersionConflict> => {
+                                const next = decide(found.state, inRoom);
+                                if (next === found.state) return Ok(found).toAsyncResult();
+                                return models.save(ref, next, found.version).map(async (saved) => {
+                                    await fire(eventBus, next, inRoom);
+                                    return saved;
+                                });
+                            }),
+                    ),
             )
             .orElse((error) =>
                 error.kind === "versionConflict" && attempt < ATTEMPTS
-                    ? change(ref, decide, fire, attempt + 1)
+                    ? change(ref, decide, fire, { inTurn, attempt: attempt + 1 })
                     : Err(error),
             );
+    }
+
+    /** Fires modelChanged for the Model, and originalChanged for each Model that refers to it as it is now. */
+    async function fireChanged(ref: ModelRef, bus: EventBus, next: S.State, models: RoomModel[]): Promise<void> {
+        await bus.fireModelChanged(ref);
+        const now = models.map((m) => (m.number === ref.model ? { ...m, model: next.model } : m));
+        for (const model of modelsReferringTo({ model: ref.model }, now)) {
+            await bus.fireOriginalChanged({ room: ref.room, model });
+        }
+    }
+
+    /** The Model with its references resolved, as everybody but `change` gets it: it is for showing, not for saving. */
+    function shown(stored: StoredModel): AsyncResult<StoredModel, never> {
+        const { model } = stored.state;
+        if (!hasReferences(model)) return Ok(stored).toAsyncResult();
+        return transactions
+            .read(({ models }) => models.inRoom(stored.room))
+            .map((models) => ({ ...stored, state: { ...stored.state, model: resolveReferences(model, models) } }));
     }
 
     /**
@@ -127,12 +164,20 @@ export function modelService({
     function ask(
         room: string,
         model: Model,
+        { number, models }: InRoom,
         earlierStatements: string[],
         statement: string,
         rejected?: { changes: Change[]; error: string },
     ): AsyncResult<Proposal, Failure> {
+        const input = {
+            model: withCurrentNames(model, models),
+            otherModels: otherModels(number, models),
+            earlierStatements,
+            statement,
+            rejected,
+        };
         return useApiKey(room).andThen((apiKey) =>
-            changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }).orElse((error) => {
+            changeProposer.propose(apiKey, input).orElse((error) => {
                 if (error.kind !== "apiKeyRefused") return Err(error);
                 return transactions
                     .run(({ apiKeys }) => Ok.EMPTY.toAsyncResult().map(() => apiKeys.markRefused(room, apiKey)))
@@ -143,28 +188,35 @@ export function modelService({
 
     /**
      * Asks Claude, validates and applies; on invalid changes asks once more with the error.
-     * Then draws the new Model, so a PlantUML failure fails the Statement.
+     * Then draws the new Model, so a PlantUML failure fails the Statement. Gives the Proposal that was valid.
      */
     function proposeAndDraw(
         room: string,
         model: Model,
+        inRoom: InRoom,
         earlierStatements: string[],
         statement: string,
-    ): AsyncResult<Applied, StatementError> {
-        return ask(room, model, earlierStatements, statement)
+    ): AsyncResult<Proposal, StatementError> {
+        const valid = (proposal: Proposal) => apply(model, proposal, inRoom).map((applied) => ({ proposal, applied }));
+        return ask(room, model, inRoom, earlierStatements, statement)
             .andThen((proposal) =>
-                new AsyncResult(apply(model, proposal)).orElse((invalid) => {
+                new AsyncResult(valid(proposal)).orElse((invalid) => {
                     console.warn(`Change list rejected, asking again: ${invalid.reason}`);
-                    return ask(room, model, earlierStatements, statement, {
+                    return ask(room, model, inRoom, earlierStatements, statement, {
                         changes: proposal.changes,
                         error: invalid.reason,
-                    }).andThen((second) => apply(model, second));
+                    }).andThen(valid);
                 }),
             )
-            .andThen((applied) =>
+            .andThen(({ proposal, applied }) =>
                 diagramRenderer
-                    .render(generatePuml(applied.model, [...earlierStatements, statement]))
-                    .map(() => applied),
+                    .render(
+                        generatePuml(resolveReferences(applied.model, inRoom.models), [
+                            ...earlierStatements,
+                            statement,
+                        ]),
+                    )
+                    .map(() => proposal),
             );
     }
 
@@ -174,13 +226,26 @@ export function modelService({
      * because Claude's changes were made for the old Model. A Statement dictated meanwhile
      * changes neither.
      */
-    function settle(id: string, claimed: Model, outcome: Outcome): (state: S.State) => S.State {
-        return (state) => {
+    function settle(id: string, claimed: Model, outcome: Outcome): Outcome {
+        return (state, models) => {
             if (state.statements.find((s) => s.id === id)?.status !== "processing") return state;
             if (!Bun.deepEquals(state.model, claimed)) return S.requeueInterrupted(state);
-            return outcome(state);
+            return outcome(state, models);
         };
     }
+
+    /**
+     * Completes the Statement with Claude's changes, applied to the Room's Models as they are now: another Model may
+     * have changed while Claude was thinking. If the changes no longer fit, because an original is gone, the
+     * Statement is queued again.
+     */
+    const completeWith =
+        (ref: ModelRef, id: string, claimed: Model, proposal: Proposal): Outcome =>
+        (state, models) => {
+            const applied = apply(claimed, proposal, { number: ref.model, models });
+            if (applied.isErr()) return S.requeueInterrupted(state);
+            return S.complete(state, id, applied.value.model, applied.value.summary);
+        };
 
     /**
      * Processes the Statement `state` claimed, writes its outcome, and goes on with the next.
@@ -190,19 +255,28 @@ export function modelService({
         // A Statement is processed only when none is, so the one `processing` is the one claimed.
         const statement = state.statements.find((s) => s.status === "processing");
         if (!statement) return Ok.EMPTY.toAsyncResult();
-        return proposeAndDraw(ref.room, state.model, S.processedStatements(state), statement.text)
-            .map(
-                (done): Outcome =>
-                    (s) =>
-                        S.complete(s, statement.id, done.model, done.summary),
+        const { model } = state;
+        return transactions
+            .read(({ models }) => models.inRoom(ref.room))
+            .andThen((models) =>
+                proposeAndDraw(
+                    ref.room,
+                    model,
+                    { number: ref.model, models },
+                    S.processedStatements(state),
+                    statement.text,
+                ),
             )
+            .map((proposal) => completeWith(ref, statement.id, model, proposal))
             .orElse((error): Result<Outcome, never> => {
                 const failure = statementFailure(error);
                 console.error(`Statement failed: ${failure.kind}`);
                 return Ok((s) => S.fail(s, statement.id, failure));
             })
             .andThen((outcome) =>
-                change(ref, settle(statement.id, state.model, outcome), firedOnDone(ref, statement.id, state.model)),
+                change(ref, settle(statement.id, model, outcome), firedOnDone(ref, statement.id, model), {
+                    inTurn: true,
+                }),
             )
             .andThen(() => processNext(ref));
     }
@@ -222,13 +296,14 @@ export function modelService({
     const fireNothing = async () => {};
 
     /**
-     * Fires modelChanged when the Statement got done and changed the Model it was claimed from;
+     * Fires that the Model changed when the Statement got done and changed the Model it was claimed from;
      * not when it failed, was queued again, or changed nothing.
      */
-    const firedOnDone = (ref: ModelRef, id: string, claimed: Model) => async (bus: EventBus, next: S.State) => {
-        const done = next.statements.find((s) => s.id === id)?.status === "done";
-        if (done && !Bun.deepEquals(next.model, claimed)) await bus.fireModelChanged(ref);
-    };
+    const firedOnDone =
+        (ref: ModelRef, id: string, claimed: Model) => async (bus: EventBus, next: S.State, models: RoomModel[]) => {
+            const done = next.statements.find((s) => s.id === id)?.status === "done";
+            if (done && !Bun.deepEquals(next.model, claimed)) await fireChanged(ref, bus, next, models);
+        };
 
     /**
      * Draws one diagram. PlantUML is asked only when the stored drawing is of another content or
@@ -282,7 +357,9 @@ export function modelService({
     }
 
     function read(ref: ModelRef): AsyncResult<StoredModel, NotFound> {
-        return transactions.read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)));
+        return transactions
+            .read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)))
+            .andThen(shown);
     }
 
     function readDrawing(ref: ModelRef, diagram: Diagram): AsyncResult<Option<Drawing>, never> {
@@ -290,6 +367,7 @@ export function modelService({
     }
 
     return {
+        /** The Model with the current names and fields of the originals it refers to in other Models. */
         read,
 
         /** The diagram's drawing as stored, if the Model has one yet. */
@@ -301,7 +379,7 @@ export function modelService({
                 ref,
                 (state) => S.submit(state, { id, text, modeler }),
                 (bus) => bus.fireStatementDictated(ref),
-            );
+            ).andThen(shown);
         },
 
         retry(ref: ModelRef, statementId: string) {
@@ -309,7 +387,7 @@ export function modelService({
                 ref,
                 (state) => S.retry(state, statementId),
                 (bus) => bus.fireStatementRetried(ref),
-            );
+            ).andThen(shown);
         },
 
         remove(ref: ModelRef, statementId: string) {
@@ -317,15 +395,17 @@ export function modelService({
                 ref,
                 (state) => S.remove(state, statementId),
                 (bus) => bus.fireStatementRemoved(ref),
-            );
+            ).andThen(shown);
         },
 
         undo(ref: ModelRef) {
-            return change(ref, S.undo, (bus) => bus.fireModelChanged(ref));
+            return change(ref, S.undo, (bus, next, models) => fireChanged(ref, bus, next, models), {
+                inTurn: true,
+            }).andThen(shown);
         },
 
         /**
-         * The projection of modelChanged (ADR 0009): draws every diagram of the Model as it is now,
+         * The projection of modelChanged and originalChanged (ADR 0009): draws every diagram of the Model as it is now,
          * outside any transaction, and stores each with the Model's version. PlantUML gets only
          * those whose content changed. The store keeps a newer drawing. A diagram PlantUML failed
          * to draw is stored only on the last attempt, with its error; before that the drawing
@@ -353,14 +433,17 @@ export function modelService({
     };
 }
 
-function apply(model: Model, proposal: Proposal): Result<Applied, InvalidChanges> {
+/** The changes, applied to the Model as it is stored; the summary also says what only the backend knows. */
+function apply(model: Model, proposal: Proposal, room: InRoom): Result<Applied, InvalidChanges> {
     if (proposal.changes.length === 0) return Ok({ model, summary: "no change" });
     const problem = summaryProblem(proposal.summary);
     if (problem) return Err({ kind: "invalidChanges", reason: problem });
     try {
+        const { language } = proposal;
+        const applied = applyWithNotes(model, proposal.changes, { language, room });
         return Ok({
-            model: applyChanges(model, proposal.changes, { language: proposal.language }),
-            summary: proposal.summary,
+            model: applied.model,
+            summary: withNotes(proposal.summary, applied.notes, applied.nothingDone, language),
         });
     } catch (e) {
         if (e instanceof ValidationError) return Err({ kind: "invalidChanges", reason: e.message });

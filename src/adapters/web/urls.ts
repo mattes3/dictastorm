@@ -57,6 +57,9 @@ export const wallOrderUrl = (ref: WallRef) => `${wallUrl(ref)}/order`;
 /** A Model's page; its requests, Views and Download hang below it. */
 export const modelUrl = (ref: ModelRef) => `${roomUrl(ref.room)}/models/${ref.model}`;
 
+/** The page of another Model in the same Room, from the URL of a Model's page. */
+export const otherModelUrl = (base: string, model: number) => base.replace(/[^/]+$/, String(model));
+
 /** Takes a Model off its Wall. */
 export const takeOffUrl = (ref: ModelRef) => `${modelUrl(ref)}/take-off`;
 

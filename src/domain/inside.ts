@@ -3,10 +3,11 @@
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
 import { type Field, typeInWords } from "./fields";
-import { type Gap, gapsOf } from "./gaps";
+import { type Gap, gapsShown } from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
 import { type Module, moduleOf, type ServiceOperation } from "./modules";
+import { modelName } from "./references";
 
 /** The kinds that a Modeler can step inside. */
 export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
@@ -72,20 +73,13 @@ const aliasAt = (index: number) => `e${index + 1}`;
 
 export function generateInsidePuml(model: Model, element: Element, statements: string[]): string {
     const { around, module, arrows } = insideOf(model, element);
-    const gaps = gapsOf(model);
     const alias = (e: Element | "service") => (e === "service" ? e : aliasAt(around.indexOf(e)));
     return [
         "@startuml",
         ...statements.map((s) => `' ${oneLine(s)}`),
         ...STYLE,
         "",
-        ...around.flatMap((e) =>
-            stickyBox(
-                e,
-                alias(e),
-                gaps.filter((g) => g.element === e.id),
-            ),
-        ),
+        ...around.flatMap((e) => stickyBox(e, alias(e), gapsShown(model, e))),
         ...(module ? moduleLines(module) : []),
         "",
         ...(module?.domain.aggregate ? ["service ..> aggregate"] : []),
@@ -121,11 +115,21 @@ const STEREOTYPES: Partial<Record<ElementKind, string>> = {
     read_model: "Read Model",
 };
 
-/** A Command, Domain Event or Read Model with its fields, then what is undecided about it as a whole. */
+/**
+ * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
+ * then what is undecided about it as a whole.
+ */
 function stickyBox(e: Element, alias: string, gaps: Gap[]): string[] {
     const fields = e.fields?.length === 0 ? [gray("carries no data")] : fieldLines(e.fields ?? [], gaps);
     const own = gaps.filter((g) => g.field === undefined).map((g) => red(g.reason));
-    return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [fields, own]);
+    return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [originLines(e), fields, own]);
+}
+
+/** "↗ Order", for an original in the Model "Order"; "no longer in Order", in red, if it was removed there. */
+function originLines({ original }: Element): string[] {
+    if (!original) return [];
+    const model = modelName(original.model, original.title);
+    return original.removed ? lines(`no longer in ${model}`).map(red) : lines(`↗ ${model}`).map(gray);
 }
 
 /** The module as a package. All of it is computed, so its boxes have a dashed border. */

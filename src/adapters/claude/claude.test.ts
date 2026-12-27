@@ -53,7 +53,7 @@ describe("checking an API Key", () => {
 });
 
 /** A Statement to propose changes for; what it says does not matter to a failed call. */
-const INPUT = { model: emptyModel(), earlierStatements: [], statement: "uhm" };
+const INPUT = { model: emptyModel(), otherModels: [], earlierStatements: [], statement: "uhm" };
 
 /**
  * Claude answering every request with an error: `status`, the error's `type`, its `error_code` if
@@ -327,6 +327,20 @@ describe("proposing changes", () => {
             { op: "add_field", id: "y", of: "a", parent: "g", ...field, type: "group", identifies: null },
             { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
         ]);
+    });
+
+    test("shows Claude the Room's other Models, and only if there are any", async () => {
+        /** What the user message says, below the instructions. */
+        const said = async (input: ProposeInput): Promise<string> => {
+            const { bodies, proposer } = proposing([]);
+            await proposer.propose(KEY, input);
+            return bodies[0].messages[0].content.map((block: { text: string }) => block.text).join("\n");
+        };
+        const elements = [{ id: "placed", kind: "domain_event" as const, name: "Order Placed" }];
+        const withOthers = await said({ ...INPUT, otherModels: [{ number: 4, title: "Order", elements }] });
+        expect(withOthers).toContain("The Room's other Models:");
+        expect(withOthers).toContain("Order Placed");
+        expect(await said(INPUT)).not.toContain("other Models");
     });
 
     test("keeps every other value, an empty label included", async () => {

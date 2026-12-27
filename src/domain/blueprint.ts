@@ -5,7 +5,7 @@
 
 import { type Field, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
-import { type GapReason, gapsOf } from "./gaps";
+import { type GapReason, gapsInFields, gapsOf } from "./gaps";
 import type { Element, ElementKind, Model, Role } from "./model";
 import { type AggregateOperation, type Module, modulesOf, type ServiceOperation } from "./modules";
 
@@ -23,6 +23,7 @@ const ABOUT = [
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group.",
+    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name and fields here are those of the original. How it is produced or handled is described there only.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
@@ -37,6 +38,8 @@ interface Named {
     name: string;
     /** Left out for an Element that is neither a Trigger nor an Outcome. */
     role?: NonNullable<Role>;
+    /** The ID of the original in another Model, for an Element that refers to one. */
+    refersTo?: string;
 }
 
 export interface BlueprintField {
@@ -60,7 +63,7 @@ interface Handler extends Named {
 
 export interface EventStormingSection {
     actors: (Named & { issues: string[]; sees: string[] })[];
-    commands: (Named & { issuedBy: string[]; handledBy: string; fields?: BlueprintField[]; marks?: Mark[] })[];
+    commands: (Named & { issuedBy: string[]; handledBy?: string; fields?: BlueprintField[]; marks?: Mark[] })[];
     domainEvents: (Named & {
         resultsFrom?: string;
         updates: string[];
@@ -146,7 +149,9 @@ const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
 
 function eventStorming(modelId: string, model: Model): EventStormingSection {
     const { elements, links } = model;
-    const gaps = gapsOf(model);
+    // The original's own Gaps are marked too, because its Model isn't in the Blueprint.
+    const originals = elements.filter((e) => e.original && !e.original.removed);
+    const gaps = [...gapsOf(model), ...originals.flatMap(gapsInFields)];
 
     const idOf = idIn(modelId);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
@@ -161,6 +166,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
         id: idOf(e.id),
         name: e.label,
         ...(e.role && { role: e.role }),
+        ...(e.original && { refersTo: idIn(`m${e.original.model}`)(e.original.element) }),
     });
 
     const handled = (handler: Element) => {
@@ -217,8 +223,8 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
         commands: ofKind("command").map((e) => ({
             ...named(e),
             issuedBy: from(e, "actor", "policy"),
-            // applyChanges sends every Command to one System or Component.
-            handledBy: idOf(e.handledBy!),
+            // applyChanges sends every Command to one System or Component, unless its original is in another Model.
+            ...(e.handledBy && { handledBy: idOf(e.handledBy) }),
             ...fields(e),
             ...marks(e),
         })),
