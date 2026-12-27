@@ -63,7 +63,6 @@ describe("a Blueprint of several Models", () => {
             id: "m7/r1",
             name: "Menu",
             refersTo: "m4/r1",
-            builtFrom: [],
             seenBy: [{ actor: "m7/a1", toIssue: "m7/c1" }],
         });
         expect(JSON.stringify(both.models)).not.toContain('"refersToName"');

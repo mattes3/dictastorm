@@ -52,7 +52,7 @@ describe("the Platform Layer of the pizza example", () => {
                     answersWith: ["m7/r3"],
                 },
                 // Not in the prototype: there, Delivery only refers to Order Placed. Here its Policy issues Place Order.
-                { kind: "HTTP adapter", issuedBy: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+                { kind: "HTTP adapter", comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
                 { kind: "HTTP answer", actor: "m7/a1", shows: "m4/r1" },
                 { kind: "HTTP answer", actor: "m7/a1", shows: "m7/r2" },
                 { kind: "HTTP answer", actor: "m7/a1", shows: "m7/r3" },
@@ -126,9 +126,9 @@ describe("each crossing, for a web application", () => {
     });
 
     test("a Policy in a Model outside the export that issues the Command: an HTTP adapter, but none for an Actor there", () => {
-        const fromOutside = (room = ROOM) => ofKind("HTTP adapter", [ORDER], room).filter((a) => "issuedBy" in a);
+        const fromOutside = (room = ROOM) => ofKind("HTTP adapter", [ORDER], room).filter((a) => "comesFrom" in a);
         expect(fromOutside()).toEqual([
-            { kind: "HTTP adapter", issuedBy: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+            { kind: "HTTP adapter", comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
         ]);
         const byActor = changed(DELIVERY, [
             { op: "remove_link", from: "p2", to: "c2" },
@@ -257,7 +257,7 @@ describe("the Platform Layer for a CLI", () => {
                 { ...stdin, actor: "m4/a1", parses: "m4/c1", calls: "m4/c1/operation", answersWith: [] },
                 { ...stdin, actor: "m7/a1", parses: "m7/c1", calls: "m7/c1/operation", answersWith: ["m7/r2"] },
                 { ...stdin, actor: "m7/a1", parses: "m7/c2", calls: "m7/c2/operation", answersWith: ["m7/r3"] },
-                { ...stdin, issuedBy: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+                { ...stdin, comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
                 { kind: "stdout", actor: "m7/a1", shows: "m4/r1" },
                 { kind: "stdout", actor: "m7/a1", shows: "m7/r2" },
                 { kind: "stdout", actor: "m7/a1", shows: "m7/r3" },
@@ -358,7 +358,7 @@ describe("an Element whose original is in another Model", () => {
 
     test("in the export, a Command issued by a Policy is a direct call, so it needs no Platform Element", () => {
         const { adapters } = web(BOTH);
-        expect(adapters.filter((a) => "issuedBy" in a)).toEqual([]);
+        expect(adapters.filter((a) => "comesFrom" in a)).toEqual([]);
         expect(JSON.stringify(adapters.filter((a) => a.kind === "Gateway"))).not.toContain("/c2");
     });
 
