@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
+import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import SCHEMA from "./schemas/blueprint/1.json";
 
@@ -32,6 +33,17 @@ const ORDERING = build(
     { op: "add_link", from: "e2", to: "r2" },
     { op: "add_link", from: "r1", to: "a1", command: "c1" },
     { op: "add_link", from: "r2", to: "a1" },
+    { op: "add_field", id: "f1", of: "c1", name: "order ID", type: "id", identifies: "Order" },
+    {
+        op: "add_field",
+        id: "f2",
+        of: "c1",
+        name: "size",
+        type: "choice",
+        allowedValues: ["small", "large"],
+        optional: true,
+    },
+    { op: "add_field", id: "f3", of: "c1", name: "extras" },
 );
 
 /** A process-level Model: its Commands go to the System under Design. */
@@ -73,8 +85,19 @@ describe("the Blueprint of a Model", () => {
                             role: "trigger",
                             issuedBy: ["m7/a1"],
                             handledBy: "m7/k1",
+                            fields: [
+                                { name: "order ID", type: "ID", identifies: "Order" },
+                                { name: "size", type: "choice", values: ["small", "large"], optional: true },
+                                { name: "extras", marks: [{ mark: "gap", reason: "type undecided" }] },
+                            ],
                         },
-                        { id: "m7/c2", name: "Bake Pizza", issuedBy: ["m7/p1"], handledBy: "m7/s1" },
+                        {
+                            id: "m7/c2",
+                            name: "Bake Pizza",
+                            issuedBy: ["m7/p1"],
+                            handledBy: "m7/s1",
+                            marks: [{ mark: "gap", reason: "no fields described" }],
+                        },
                     ],
                     domainEvents: [
                         {
@@ -136,12 +159,43 @@ describe("the Blueprint of a Model", () => {
                 name: "Place Order",
                 issuedBy: [],
                 handledBy: "m3/shop",
-                marks: [{ mark: "gap", reason: "not assigned to a Component" }],
+                marks: [
+                    { mark: "gap", reason: "not assigned to a Component" },
+                    { mark: "gap", reason: "no fields described" },
+                ],
             },
         ]);
         expect(model!.eventStorming.systems).toEqual([
             { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
         ]);
+    });
+});
+
+describe("the fields in a Blueprint", () => {
+    const commandOf = (...changes: Change[]) =>
+        blueprintOf(
+            1,
+            build(
+                { op: "add_element", id: "k", kind: "component", label: "Cart" },
+                { op: "add_element", id: "c", kind: "command", label: "Empty Cart" },
+                { op: "add_link", from: "c", to: "k" },
+                ...changes,
+            ),
+        ).models[0]!.eventStorming.commands[0]!;
+
+    test("are an empty list without a mark when the Command carries no data", () => {
+        const command = commandOf({ op: "set_carries_no_data", id: "c", carriesNoData: true });
+        expect(command.fields).toEqual([]);
+        expect(command.marks).toBeUndefined();
+    });
+
+    test("name every type as the schema lists it", () => {
+        const plain = FIELD_TYPES.filter((type) => type !== "choice" && type !== "id");
+        const command = commandOf(
+            ...plain.map((type): Change => ({ op: "add_field", id: type, of: "c", name: type, type })),
+        );
+        const { enum: listed } = SCHEMA.$defs.field.properties.type;
+        expect([...command.fields!.map((f) => f.type!), "choice", "ID"]).toEqual(listed);
     });
 });
 
