@@ -8,12 +8,14 @@ import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
 import { type Gap, gapId, gapsInLookup, gapsInPanel, gapsShown, isOfEventStorming } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
+import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, otherReads } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
 import { modelName, type Original, placeOf } from "../../domain/references";
+import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
-import { Explained, ExplainedGap } from "./sentences";
+import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
 import { otherModelUrl } from "./urls";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
@@ -86,6 +88,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
+                        <AlsoSay model={model} of={shown} />
                     </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
@@ -115,6 +118,18 @@ const DesignGaps = ({ base, model, gaps }: Where & { gaps: Gap[] }) =>
             ))}
         </details>
     );
+
+/** What is optional about the Element, folded, so that it disturbs nobody. */
+const AlsoSay = ({ model, of }: { model: Model; of: Element }) => {
+    const sentences = offeredInPanel(model, of);
+    if (sentences.length === 0) return null;
+    return (
+        <details id="also-say">
+            <summary>You can also say…</summary>
+            <OfferedSentences sentences={sentences} language={sentenceLanguage(model)} />
+        </details>
+    );
+};
 
 /** The red text of a Gap, which unfolds what to say about it. */
 const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: Child }) => (
@@ -289,12 +304,15 @@ export function openedBy(model: Model, aliases: Record<string, string[]>): Recor
 export const Openers = ({
     model,
     aliases,
+    boxes = {},
     hash,
     oob = false,
     children,
 }: {
     model: Model;
     aliases: Record<string, string[]>;
+    /** The ID of the box behind each alias that gets a "+", because something can be said about it. */
+    boxes?: Record<string, string>;
     hash: string | undefined;
     oob?: boolean;
     children?: Child;
@@ -304,6 +322,7 @@ export const Openers = ({
         hidden
         data-hash={hash}
         data-elements={JSON.stringify(openedBy(model, aliases))}
+        data-boxes={JSON.stringify(boxes)}
         hx-swap-oob={oob ? "true" : undefined}
     >
         {children}
@@ -335,8 +354,8 @@ export const FIELD_PANEL_STYLE = `
 #field-panel summary { cursor: pointer; }
 #field-panel summary .gap { text-decoration: underline dotted; }
 #field-panel details:not(.fields *) { margin: 0 0 8px; }
-#design-gaps { margin-top: 16px; }
-#design-gaps > summary { color: var(--muted); }
+:is(#design-gaps, #also-say) { margin-top: 16px; }
+:is(#design-gaps, #also-say) > summary { color: var(--muted); }
 .fields .refers { flex-basis: 100%; font-size: .75rem; }
 #field-panel-body a { color: var(--accent); }
 #field-panel .gap { color: var(--danger); }

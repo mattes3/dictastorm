@@ -1,5 +1,6 @@
 // The example sentences that show Modelers what they can dictate (#76): a fixed set in English and German, with the
-// names from the Model. Claude doesn't write them. `explainGap` has those that close a Gap.
+// names from the Model. Claude doesn't write them. `explainGap` has those that close a Gap; those for things that are
+// optional are in `offered-sentences.ts`, made of the same words.
 //
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
@@ -21,7 +22,7 @@ export type SentenceLanguage = (typeof SENTENCE_LANGUAGES)[number];
 export type Sentence = (string | { replace: string })[];
 
 /** The same sentence in each language. */
-type Both = Record<SentenceLanguage, Sentence>;
+export type Both = Record<SentenceLanguage, Sentence>;
 
 /** What a Gap is about and what to say about it. */
 export interface Explained {
@@ -65,7 +66,7 @@ function describedElsewhere(model: Model, { element, field, reason }: Gap): Orig
 // ---------- What a sentence is about ----------
 
 /** Something with a name that a sentence speaks about, e.g. the Command "Place Order". */
-interface Thing {
+export interface Thing {
     noun: { en: string; de: string; gender: "n" | "f" | "m" };
     name: string;
     /** What it belongs to, where its name alone may not be enough. */
@@ -105,7 +106,7 @@ const DDD_NOUNS: Record<DddKind, Thing["noun"]> = {
     factory: { en: "factory", de: "Factory", gender: "f" },
 };
 
-const thingOf = ({ kind, label }: Element): Thing => ({ noun: ELEMENT_NOUNS[kind], name: oneLine(label) });
+export const thingOf = ({ kind, label }: Element): Thing => ({ noun: ELEMENT_NOUNS[kind], name: oneLine(label) });
 
 /** The aggregate of the Component, or the Component itself if it keeps no data. */
 const aggregateOf = (model: Model, component: Element): Thing =>
@@ -113,10 +114,10 @@ const aggregateOf = (model: Model, component: Element): Thing =>
         ? thingOf(component)
         : { noun: AGGREGATE, name: oneLine(component.label) };
 
-const elementWith = (model: Model, id: string | null | undefined) => model.elements.find((e) => e.id === id);
+export const elementWith = (model: Model, id: string | null | undefined) => model.elements.find((e) => e.id === id);
 
 /** The thing with this ID; a Component stands for its aggregate. */
-function findThing(model: Model, id: string): Thing {
+export function findThing(model: Model, id: string): Thing {
     const element = elementWith(model, id);
     if (element) return element.kind === "component" ? aggregateOf(model, element) : thingOf(element);
     const ddd = dddElements(model).find((d) => d.id === id);
@@ -172,17 +173,21 @@ function wayTo(fields: Field[], id: string): Field[] | undefined {
 
 // ---------- Words ----------
 
-const replace = (text: string) => ({ replace: text });
+/** A part of a sentence that the Modeler replaces. */
+export const replace = (text: string) => ({ replace: text });
 
 /** Puts a sentence together. Its first letter is a capital one, also when it starts with "the command". */
-function say(texts: TemplateStringsArray, ...values: Sentence[number][]): Sentence {
+export function say(texts: TemplateStringsArray, ...values: Sentence[number][]): Sentence {
     const parts = texts.flatMap((text, i) => [text, ...values.slice(i, i + 1)]).filter((part) => part !== "");
     const [first, ...rest] = parts;
-    return typeof first === "string" ? [first.charAt(0).toUpperCase() + first.slice(1), ...rest] : parts;
+    if (first === undefined) return parts;
+    return [typeof first === "string" ? capitalized(first) : replace(capitalized(first.replace)), ...rest];
 }
 
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** "the operation Withdraw of the aggregate Account". */
-const en = ({ noun, name, of }: Thing): string => `the ${noun.en} ${name}${of ? ` of ${en(of)}` : ""}`;
+export const en = ({ noun, name, of }: Thing): string => `the ${noun.en} ${name}${of ? ` of ${en(of)}` : ""}`;
 
 const ARTICLES = {
     nominative: { n: "das", f: "die", m: "der" },
@@ -191,7 +196,7 @@ const ARTICLES = {
 };
 
 /** "die Operation Withdraw des Aggregats Account". */
-function de({ noun, name, of }: Thing, grammaticalCase: keyof typeof ARTICLES = "nominative"): string {
+export function de({ noun, name, of }: Thing, grammaticalCase: keyof typeof ARTICLES = "nominative"): string {
     const ending = grammaticalCase === "genitive" && noun.gender !== "f" ? "s" : "";
     const article = ARTICLES[grammaticalCase][noun.gender];
     return `${article} ${noun.de}${ending} ${name}${of ? ` ${de(of, "genitive")}` : ""}`;
@@ -376,7 +381,7 @@ function dataOf(model: Model, { element: id }: Gap, { thing }: Place): Both[] {
 }
 
 /** Whether nothing says yet that the Component has an aggregate; otherwise a Hot Spot would ask which is right. */
-const mayKeepNoData = (model: Model, component: string): boolean =>
+export const mayKeepNoData = (model: Model, component: string): boolean =>
     !aggregateDetails(model, component)?.onlyOne &&
     !dddElementsOf(model, component).some((d) => d.kind === "entity") &&
     !dddElements(model).some((d) => d.creates === component) &&
