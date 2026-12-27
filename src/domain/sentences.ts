@@ -1,0 +1,492 @@
+// The example sentences that show Modelers what they can dictate (#76): a fixed set in English and German, with the
+// names from the Model. Claude doesn't write them. `explainGap` has those that close a Gap.
+//
+// Every sentence is said in both languages at once (`Both`), so none can be forgotten.
+
+import { eventsAt } from "./business-rules";
+import { aggregateDetails, dddElements, dddElementsOf, type FieldOwner, fieldOwners } from "./ddd";
+import type { DddKind } from "./ddd-kinds";
+import type { Field } from "./fields";
+import { type Gap, type GapReason, gapsOf, withoutPart } from "./gaps";
+import { oneLine } from "./generator";
+import type { Element, ElementKind, Model } from "./model";
+import { dictatedOperations, findersOf, operationsOf } from "./operations";
+import type { Original } from "./references";
+import { placeOfGap } from "./undecided";
+
+export const SENTENCE_LANGUAGES = ["en", "de"] as const;
+export type SentenceLanguage = (typeof SENTENCE_LANGUAGES)[number];
+
+/** A sentence in pieces: plain text, and the parts that the Modeler replaces by their own words. */
+export type Sentence = (string | { replace: string })[];
+
+/** The same sentence in each language. */
+type Both = Record<SentenceLanguage, Sentence>;
+
+/** What a Gap is about and what to say about it. */
+export interface Explained {
+    /** What is undecided, in English like the rest of the page. */
+    what: string;
+    /** One or two, each of which closes the Gap; none if it is a Gap of another Model. */
+    sentences: Sentence[];
+    /** Where to say it instead, when the original in another Model describes it. */
+    elsewhere?: Original;
+}
+
+/** The language of the example sentences: that of the last Statement, or English for any other and for an empty Model. */
+export const sentenceLanguage = ({ elements, dictationLanguage }: Model): SentenceLanguage =>
+    (elements.length > 0 && SENTENCE_LANGUAGES.find((l) => l === dictationLanguage)) || "en";
+
+/** The whole sentence, as a click puts it into the field. */
+export const sentenceText = (sentence: Sentence): string =>
+    sentence.map((part) => (typeof part === "string" ? part : part.replace)).join("");
+
+export function explainGap(model: Model, gap: Gap): Explained {
+    const elsewhere = describedElsewhere(model, gap);
+    if (elsewhere) return { what: inWords(model, gap), sentences: [], elsewhere };
+    // What an Element shows of a Value Object is a Gap of the Value Object.
+    const own = gapsOf(model).find((g) => gap.field && g.field === gap.field && g.reason === gap.reason) ?? gap;
+    const language = sentenceLanguage(model);
+    return {
+        what: inWords(model, own),
+        sentences: CLOSING[gap.reason](model, gap, findPlace(model, gap)).map((both) => both[language]),
+    };
+}
+
+/** As the Export dialog lists it. */
+const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.reason}`;
+
+/** The original that describes what is undecided: it can be said in its own Model only. */
+function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
+    const isRemoval = reason === "original removed" && field === undefined;
+    return isRemoval ? undefined : model.elements.find((e) => e.id === withoutPart(element))?.original;
+}
+
+// ---------- What a sentence is about ----------
+
+/** Something with a name that a sentence speaks about, e.g. the Command "Place Order". */
+interface Thing {
+    noun: { en: string; de: string; gender: "n" | "f" | "m" };
+    name: string;
+    /** What it belongs to, where its name alone may not be enough. */
+    of?: Thing;
+}
+
+/** What a Gap names: the thing, and the field in it with the names of the groups around that field. */
+interface Place {
+    thing: Thing;
+    owner?: FieldOwner;
+    field?: Field;
+    groups: string[];
+}
+
+const neuter = (en: string, de: string): Thing["noun"] => ({ en, de, gender: "n" });
+const AGGREGATE = neuter("aggregate", "Aggregat");
+const COMPONENT = { en: "component", de: "Komponente", gender: "f" } as const;
+const OPERATION = { en: "operation", de: "Operation", gender: "f" } as const;
+const FINDER = { en: "finder", de: "Finder", gender: "m" } as const;
+
+const ELEMENT_NOUNS: Record<ElementKind, Thing["noun"]> = {
+    command: neuter("command", "Command"),
+    domain_event: neuter("domain event", "Domain Event"),
+    read_model: neuter("read model", "Read Model"),
+    component: COMPONENT,
+    system: neuter("system", "System"),
+    policy: { en: "policy", de: "Policy", gender: "f" },
+    actor: { en: "actor", de: "Akteur", gender: "m" },
+    hot_spot: { en: "hot spot", de: "Hot Spot", gender: "m" },
+};
+const DDD_NOUNS: Record<DddKind, Thing["noun"]> = {
+    entity: { en: "entity", de: "Entity", gender: "f" },
+    value_object: neuter("value object", "Value Object"),
+    application_service: { en: "application service", de: "Application Service", gender: "m" },
+    domain_service: { en: "domain service", de: "Domain Service", gender: "m" },
+    undecided_service: { en: "service", de: "Service", gender: "m" },
+    factory: { en: "factory", de: "Factory", gender: "f" },
+};
+
+const thingOf = ({ kind, label }: Element): Thing => ({ noun: ELEMENT_NOUNS[kind], name: oneLine(label) });
+
+/** The aggregate of the Component, or the Component itself if it keeps no data. */
+const aggregateOf = (model: Model, component: Element): Thing =>
+    aggregateDetails(model, component.id)?.keepsNoData
+        ? thingOf(component)
+        : { noun: AGGREGATE, name: oneLine(component.label) };
+
+const elementWith = (model: Model, id: string | null | undefined) => model.elements.find((e) => e.id === id);
+
+/** The thing with this ID; a Component stands for its aggregate. */
+function findThing(model: Model, id: string): Thing {
+    const element = elementWith(model, id);
+    if (element) return element.kind === "component" ? aggregateOf(model, element) : thingOf(element);
+    const ddd = dddElements(model).find((d) => d.id === id);
+    if (ddd) {
+        const isAmbiguous = dddElements(model).some((d) => d.id !== id && d.kind === ddd.kind && d.name === ddd.name);
+        const owner = elementWith(model, ddd.belongsTo);
+        const of = isAmbiguous && owner ? thingOf(owner) : undefined;
+        return { noun: DDD_NOUNS[ddd.kind], name: oneLine(ddd.name), ...(of && { of }) };
+    }
+    const operation = dictatedOperations(model).find((o) => o.id === id);
+    if (!operation) return { noun: neuter("element", "Element"), name: id };
+    return {
+        noun: operation.finder ? FINDER : OPERATION,
+        name: oneLine(operation.name),
+        of: findThing(model, operation.of),
+    };
+}
+
+function findPlace(model: Model, { element, field: id }: Gap): Place {
+    const thing = findThing(model, withoutPart(element).replace(/\/aggregate$/, ""));
+    if (id === undefined) return { thing, groups: [] };
+    const described = elementWith(model, withoutPart(element));
+    // Those of an original come with the Element, and their IDs count in the other Model.
+    const owners = described?.original
+        ? [
+              {
+                  id: described.id,
+                  name: described.label,
+                  fields: described.fields,
+                  is: "element",
+                  part: "fields",
+              } as const,
+          ]
+        : fieldOwners(model).filter((o) => o.is !== "element" || !elementWith(model, o.id)?.original);
+    for (const owner of owners) {
+        const way = wayTo(owner.fields ?? [], id);
+        if (!way) continue;
+        const groups = way.slice(0, -1).map((f) => oneLine(f.name));
+        return { thing: findThing(model, owner.id), owner, field: way.at(-1), groups };
+    }
+    return { thing, groups: [] };
+}
+
+/** The field with this ID, after the groups it is in. */
+function wayTo(fields: Field[], id: string): Field[] | undefined {
+    for (const field of fields) {
+        if (field.id === id) return [field];
+        const way = wayTo(field.fields ?? [], id);
+        if (way) return [field, ...way];
+    }
+    return undefined;
+}
+
+// ---------- Words ----------
+
+const replace = (text: string) => ({ replace: text });
+
+/** Puts a sentence together. Its first letter is a capital one, also when it starts with "the command". */
+function say(texts: TemplateStringsArray, ...values: Sentence[number][]): Sentence {
+    const parts = texts.flatMap((text, i) => [text, ...values.slice(i, i + 1)]).filter((part) => part !== "");
+    const [first, ...rest] = parts;
+    return typeof first === "string" ? [first.charAt(0).toUpperCase() + first.slice(1), ...rest] : parts;
+}
+
+/** "the operation Withdraw of the aggregate Account". */
+const en = ({ noun, name, of }: Thing): string => `the ${noun.en} ${name}${of ? ` of ${en(of)}` : ""}`;
+
+const ARTICLES = {
+    nominative: { n: "das", f: "die", m: "der" },
+    genitive: { n: "des", f: "der", m: "des" },
+    dative: { n: "dem", f: "der", m: "dem" },
+};
+
+/** "die Operation Withdraw des Aggregats Account". */
+function de({ noun, name, of }: Thing, grammaticalCase: keyof typeof ARTICLES = "nominative"): string {
+    const ending = grammaticalCase === "genitive" && noun.gender !== "f" ? "s" : "";
+    const article = ARTICLES[grammaticalCase][noun.gender];
+    return `${article} ${noun.de}${ending} ${name}${of ? ` ${de(of, "genitive")}` : ""}`;
+}
+
+/** The field in words that also say where it is: "the field “size” inside “lines” of the command Add Pizza". */
+function fieldWords({ thing, owner, field, groups }: Place): Record<SentenceLanguage, string> {
+    const name = oneLine(field?.name ?? "");
+    const inside = {
+        en: [...groups].reverse().map((g) => ` inside “${g}”`),
+        de: [...groups].reverse().map((g) => ` in „${g}“`),
+    };
+    if (owner?.is === "lookup") {
+        return {
+            en: `the field “${name}”${inside.en.join("")}, by which ${en(thing)} is found,`,
+            de: `das Feld „${name}“${inside.de.join("")}, über das ${de(thing)} gefunden wird,`,
+        };
+    }
+    const isResult = owner?.part === "result" && groups.length === 0;
+    return {
+        en: `the ${isResult ? "result" : "field"} “${name}”${inside.en.join("")} of ${en(thing)}`,
+        de: `das ${isResult ? "Ergebnis" : "Feld"} „${name}“${inside.de.join("")} ${de(thing, "genitive")}`,
+    };
+}
+
+// ---------- The sentences that close a Gap ----------
+
+/** For every reason: the sentences for this Gap, the most likely one first. */
+const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[]> = {
+    "not assigned to a Component": (_model, _gap, { thing }) => [
+        {
+            en: say`the component ${replace("Order")} handles ${en(thing)}.`,
+            de: say`die Komponente ${replace("Bestellung")} behandelt ${de(thing)}.`,
+        },
+    ],
+
+    "no fields described": (model, gap, place) => (place.field ? contentOf(model, place) : dataOf(model, gap, place)),
+
+    "type undecided": (_model, _gap, place) => {
+        const field = fieldWords(place);
+        const isList = place.field?.list;
+        const simple = isList
+            ? { en: "a list of texts", de: "eine Liste von Texten" }
+            : { en: "a text", de: "ein Text" };
+        return [
+            {
+                en: say`${field.en} is ${replace(simple.en)}.`,
+                de: say`${field.de} ist ${replace(simple.de)}.`,
+            },
+            isList
+                ? {
+                      en: say`${field.en} is a list, each entry with ${replace("a name and a price")}.`,
+                      de: say`${field.de} ist eine Liste, jeder Eintrag mit ${replace("einem Namen und einem Preis")}.`,
+                  }
+                : groupOf(field),
+        ];
+    },
+
+    "sort of service undecided": (_model, _gap, { thing }) => [
+        { en: say`${en(thing)} is a domain service.`, de: say`${de(thing)} ist ein Domain Service.` },
+        { en: say`${en(thing)} is an application service.`, de: say`${de(thing)} ist ein Application Service.` },
+    ],
+
+    "rejection not named": (model, gap, { thing }) => {
+        const rule = shortRule(model, gap.rule);
+        return [
+            {
+                en: say`if the rule “${rule}” of ${en(thing)} is broken, reject it with ${replace("Limit Reached")}.`,
+                de: say`wenn die Regel „${rule}“ ${de(thing, "genitive")} verletzt wird, lehne mit ${replace("Limit erreicht")} ab.`,
+            },
+            {
+                en: say`the rule “${rule}” of ${en(thing)} can't be broken, because ${replace("the quantity is increased")}.`,
+                de: say`die Regel „${rule}“ ${de(thing, "genitive")} kann nicht verletzt werden, weil ${replace("die Menge erhöht wird")}.`,
+            },
+        ];
+    },
+
+    "origin unknown": (model, gap, place) => {
+        const element = elementWith(model, withoutPart(gap.element));
+        if (element?.kind === "read_model") return originsInReadModel(model, element, place);
+        return element?.kind === "command"
+            ? originsInAggregate(model, element, place)
+            : originsInEvent(model, element, place);
+    },
+
+    "lookup undecided": (_model, _gap, { thing }) => [
+        {
+            en: say`${en(thing)} is found by ${replace("its ID")}.`,
+            de: say`${de(thing)} wird über ${replace("seine ID")} gefunden.`,
+        },
+        {
+            en: say`there is only one ${thing.noun.en} ${thing.name}.`,
+            de: say`es gibt nur ein einziges ${thing.noun.de} ${thing.name}.`,
+        },
+    ],
+
+    "origin undecided": (_model, _gap, { thing }) => [
+        {
+            en: say`${en(thing)} is a point in time: ${replace("the last day of the month at midnight")}.`,
+            de: say`${de(thing)} ist ein Zeitpunkt: ${replace("der letzte Tag des Monats um Mitternacht")}.`,
+        },
+        { en: say`${en(thing)} comes from outside.`, de: say`${de(thing)} kommt von außen.` },
+    ],
+
+    "point in time not described": (_model, _gap, { thing }) => [
+        {
+            en: say`${en(thing)} happens ${replace("on the last day of the month at midnight")}.`,
+            de: say`${de(thing)} passiert ${replace("am letzten Tag des Monats um Mitternacht")}.`,
+        },
+    ],
+
+    "original removed": (_model, _gap, place) => {
+        if (place.field) {
+            const field = fieldWords(place);
+            const { identifies = place.field.name } = place.field;
+            return [
+                {
+                    en: say`${field.en} is just the ID of ${replace(identifies)} and refers to nothing.`,
+                    de: say`${field.de} ist nur die ID von ${replace(identifies)} und verweist auf nichts.`,
+                },
+            ];
+        }
+        const { thing } = place;
+        return [
+            { en: say`${en(thing)} now belongs to this Model.`, de: say`${de(thing)} gehört jetzt zu diesem Model.` },
+            // The accusative of these three nouns is the nominative.
+            { en: say`remove ${en(thing)}.`, de: say`entferne ${de(thing)}.` },
+        ];
+    },
+};
+
+/** A group with example fields. */
+const groupOf = (field: Record<SentenceLanguage, string>): Both => ({
+    en: say`${field.en} consists of ${replace("a street, a postal code and a city")}.`,
+    de: say`${field.de} besteht aus ${replace("Straße, Postleitzahl und Ort")}.`,
+});
+
+/** For a group without fields, or a field that holds an Entity or Value Object without fields. */
+function contentOf(model: Model, place: Place): Both[] {
+    const holds = model.ddd?.fields?.find((f) => f.field === place.field?.id)?.holds;
+    return holds === undefined ? [groupOf(fieldWords(place))] : [hasFields(findThing(model, holds))];
+}
+
+const hasFields = (thing: Thing): Both => ({
+    en: say`${en(thing)} has ${replace("a quantity and a date")}.`,
+    de: say`${de(thing)} hat ${replace("eine Menge und ein Datum")}.`,
+});
+
+/** For something of which nobody described the data. */
+function dataOf(model: Model, { element: id }: Gap, { thing }: Place): Both[] {
+    const element = elementWith(model, id);
+    if (element) {
+        return [
+            {
+                en: say`${en(thing)} carries ${replace("a quantity and a date")}.`,
+                de: say`${de(thing)} enthält ${replace("eine Menge und ein Datum")}.`,
+            },
+            { en: say`${en(thing)} carries no data.`, de: say`${de(thing)} enthält keine Daten.` },
+        ];
+    }
+    if (dictatedOperations(model).some((o) => o.id === id) || thing.noun === DDD_NOUNS.factory) {
+        return [
+            {
+                en: say`${en(thing)} takes ${replace("a quantity and a date")}.`,
+                de: say`${de(thing)} bekommt ${replace("eine Menge und ein Datum")}.`,
+            },
+            { en: say`${en(thing)} takes nothing.`, de: say`${de(thing)} bekommt nichts.` },
+        ];
+    }
+    const component = elementWith(model, id.replace(/\/aggregate$/, ""));
+    return [
+        hasFields(thing),
+        ...(component && mayKeepNoData(model, component.id)
+            ? [
+                  {
+                      en: say`${en(thingOf(component))} keeps no data.`,
+                      de: say`${de(thingOf(component))} speichert keine Daten.`,
+                  },
+              ]
+            : []),
+    ];
+}
+
+/** Whether nothing says yet that the Component has an aggregate; otherwise a Hot Spot would ask which is right. */
+const mayKeepNoData = (model: Model, component: string): boolean =>
+    !aggregateDetails(model, component)?.onlyOne &&
+    !dddElementsOf(model, component).some((d) => d.kind === "entity") &&
+    !dddElements(model).some((d) => d.creates === component) &&
+    !model.ddd?.rules?.some((r) => r.of === component) &&
+    operationsOf(model, component).length + findersOf(model, component).length === 0;
+
+const RULE_WORDS = 8;
+
+/** The Business Rule in its first words, or in full if another one starts the same way. */
+function shortRule(model: Model, id: string | undefined): string {
+    const start = (text: string) => oneLine(text).split(" ").slice(0, RULE_WORDS).join(" ");
+    const rules = model.ddd?.rules ?? [];
+    const text = oneLine(rules.find((r) => r.id === id)?.text ?? "");
+    const isShort =
+        text.split(" ").length > RULE_WORDS && !rules.some((r) => r.id !== id && start(r.text) === start(text));
+    return isShort ? `${start(text)}…` : text.replace(/\.$/, "");
+}
+
+/** Something that another Read Model shows, if this Model has one: without it, Claude could only ask which. */
+const otherReadModel = (model: Model, not?: Element): Thing | undefined => {
+    const found = model.elements.find((e) => e.kind === "read_model" && e.id !== not?.id && !e.original?.removed);
+    return found && thingOf(found);
+};
+
+/** For a field of the aggregate that a Command creates. */
+function originsInAggregate(model: Model, command: Element, place: Place): Both[] {
+    const field = fieldWords(place);
+    const start = startingValue(place.field);
+    return [
+        {
+            en: say`with ${en(thingOf(command))}, ${field.en} starts at ${replace(start.en)}.`,
+            de: say`mit ${de(thingOf(command), "dative")} beginnt ${field.de} bei ${replace(start.de)}.`,
+        },
+        ...takenBy(thingOf(command), field, otherReadModel(model)),
+    ];
+}
+
+/** For a field of a Domain Event that one of our Components produces. */
+function originsInEvent(model: Model, event: Element | undefined, place: Place): Both[] {
+    const field = fieldWords(place);
+    const command = elementWith(model, event?.resultsFrom);
+    const component = elementWith(model, command?.handledBy);
+    if (!command || !component) return [];
+    const worksItOut = aggregateOf(model, component);
+    return [
+        {
+            en: say`${en(worksItOut)} works out ${field.en}.`,
+            de: say`${de(worksItOut)} berechnet ${field.de}.`,
+        },
+        ...takenBy(thingOf(command), field, otherReadModel(model)),
+    ];
+}
+
+const takenBy = (command: Thing, field: Record<SentenceLanguage, string>, from: Thing | undefined): Both[] =>
+    from
+        ? [
+              {
+                  en: say`${en(command)} takes ${field.en} from ${replace(en(from))}.`,
+                  de: say`${de(command)} nimmt ${field.de} aus ${replace(de(from, "dative"))}.`,
+              },
+          ]
+        : [];
+
+/** For a field of a Read Model: what one of its Domain Events does to it, or the first one of the Model if it has none. */
+function originsInReadModel(model: Model, readModel: Element, { thing, field }: Place): Both[] {
+    const name = oneLine(field?.name ?? "");
+    const events = model.elements.filter((e) => e.kind === "domain_event");
+    const updating = events.find((e) => eventsAt(model, readModel.id).includes(e.id));
+    const some = updating ?? events[0];
+    const event = {
+        en: some ? `${en(thingOf(some))} happens` : "an order is placed",
+        de: some ? `${de(thingOf(some))} passiert` : "eine Bestellung aufgegeben wird",
+    };
+    const when = updating ? event : { en: replace(event.en), de: replace(event.de) };
+    const from = otherReadModel(model, readModel);
+    return [
+        {
+            en: say`when ${when.en}, ${en(thing)} works out “${name}” from ${replace("its other fields")}.`,
+            de: say`wenn ${when.de}, berechnet ${de(thing)} „${name}“ aus ${replace("seinen anderen Feldern")}.`,
+        },
+        ...(from
+            ? [
+                  {
+                      en: say`when ${when.en}, ${en(thing)} takes “${name}” from ${replace(en(from))}.`,
+                      de: say`wenn ${when.de}, nimmt ${de(thing)} „${name}“ aus ${replace(de(from, "dative"))}.`,
+                  },
+              ]
+            : []),
+    ];
+}
+
+/** What a new aggregate may start with, by the type of the field; the German one follows "bei". */
+function startingValue(field: Field | undefined): Record<SentenceLanguage, string> {
+    if (field?.list) return { en: "an empty list", de: "einer leeren Liste" };
+    switch (field?.type) {
+        case "whole_number":
+        case "decimal_number":
+        case "amount_of_money":
+            return { en: "0", de: "0" };
+        case "yes_no":
+            return { en: "no", de: "nein" };
+        case "date":
+        case "time_of_day":
+        case "date_and_time":
+            return { en: "the current time", de: "der aktuellen Zeit" };
+        case "choice": {
+            const [first = ""] = field.allowedValues ?? [];
+            return { en: first, de: first };
+        }
+        default:
+            return { en: "a new value", de: "einem neuen Wert" };
+    }
+}

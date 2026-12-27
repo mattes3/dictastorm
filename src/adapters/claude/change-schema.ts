@@ -185,9 +185,10 @@ export const fromAnswer = (change: object): Change =>
 
 /**
  * The Model as Claude reads it. What a field holds or refers to stands at the field, written as in a change, and not in the
- * list where the Model stores it. Otherwise a change that repeats the field's description would lose it.
+ * list where the Model stores it. Otherwise a change that repeats the field's description would lose it. The language of
+ * the last Statement is left out, because Claude takes it from the new one.
  */
-export function modelAsAnswered(model: Model): object {
+export function modelAsAnswered({ dictationLanguage: _language, ...model }: Model): object {
     if (!model.ddd) return model;
     const asAnswered = (fields: Field[]): object[] =>
         fields.map(({ held, refersTo, ...field }) => ({

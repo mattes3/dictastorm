@@ -304,6 +304,8 @@ document.addEventListener("click", (event) => {
         closeFieldPanel();
         return;
     }
+    // A red text stands on the box of its Element, and opens its example sentences instead.
+    if (event.target.closest?.(GAP_LINK)) return;
     const group = event.target.closest?.("#picture g[data-qualified-name]");
     if (!group) return;
     const inside = linkInside(aliasOf(group));
@@ -312,6 +314,88 @@ document.addEventListener("click", (event) => {
     if (inside) inside.click();
     else openFieldPanel(element);
     setTimeout(() => field()?.focus());
+});
+
+// The example sentences. A click on a red text inside an Element opens a box with those of its Gap: the
+// text is a link to `#gap-…`, the ID that the server knows the Gap by. `openSentences` shows any fragment
+// of sentences in the box, so other places can offer some too.
+const GAP_LINK = '#picture a[href^="#gap-"]';
+const sentencesBox = () => document.getElementById("sentences-box");
+/** The last box asked for: an answer that comes later than a newer click is dropped. */
+let askedFor = 0;
+
+async function openSentences(url, x, y) {
+    const asked = ++askedFor;
+    const response = await fetch(url).catch(() => null);
+    const text = response?.ok ? await response.text() : "<p>The example sentences can't be loaded right now.</p>";
+    const box = sentencesBox();
+    if (!box || asked !== askedFor) return;
+    box.innerHTML = text;
+    box.showPopover();
+    box.style.left = `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`;
+    box.style.top = `${Math.max(8, Math.min(y + 10, innerHeight - box.offsetHeight - 8))}px`;
+}
+
+document.addEventListener("click", (event) => {
+    const link = event.target.closest?.(GAP_LINK);
+    if (!link) return;
+    event.preventDefault();
+    openSentences(`${sentencesBox().dataset.gaps}/${link.getAttribute("href").slice(1)}`, event.clientX, event.clientY);
+});
+
+// A click on a sentence, wherever it is offered, puts it into the field with its first part to replace
+// selected. It is typed in as an edit, so that Ctrl/⌘+Z brings back what was there; a line below the
+// field shows that text too. A sentence that nobody changed isn't worth keeping.
+let lastSentence = null;
+
+function putIntoField(sentence, from, to) {
+    const input = field();
+    if (!input) return;
+    const before = input.value;
+    input.focus();
+    input.select();
+    if (!document.execCommand("insertText", false, sentence)) input.value = sentence;
+    input.setSelectionRange(from, to);
+    if (before.trim() && before !== lastSentence && before !== sentence) showReplacedText(before);
+    lastSentence = null;
+}
+
+/** Shows the text that a sentence took the place of; with null, there is none any more. */
+function showReplacedText(text) {
+    const line = document.getElementById("replaced-text");
+    if (!line) return;
+    line.hidden = text === null;
+    line.querySelector("q").textContent = text ?? "";
+}
+
+document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-sentence]");
+    if (button) {
+        const { sentence } = button.dataset;
+        const part = button.querySelector("mark");
+        let from = 0;
+        for (let node = part?.previousSibling; node; node = node.previousSibling) from += node.textContent.length;
+        // Closed first, because closing gives the focus back to where it was.
+        if (sentencesBox()?.matches(":popover-open")) sentencesBox().hidePopover();
+        putIntoField(sentence, part ? from : sentence.length, part ? from + part.textContent.length : sentence.length);
+        lastSentence = sentence;
+    } else if (event.target.closest?.("[data-put-back]")) {
+        const text = document.querySelector("#replaced-text q").textContent;
+        showReplacedText(null);
+        putIntoField(text, text.length, text.length);
+    }
+});
+
+// What a Modeler unfolded in the field panel stays unfolded when polling brings the panel again.
+let unfolded = [];
+document.addEventListener("htmx:before:swap", () => {
+    unfolded = [...document.querySelectorAll("#field-panel details[open]")].map((details) => details.id);
+});
+document.addEventListener("htmx:after:swap", () => {
+    for (const id of unfolded) {
+        const details = document.getElementById(id);
+        if (details) details.open = true;
+    }
 });
 
 // A response that was on its way while the Modeler opened or closed the panel brings the panel as it
@@ -323,13 +407,15 @@ document.addEventListener("htmx:before:swap", (event) => {
     }
 });
 
-// Submitting the next Statement clears the outline.
+// Submitting the next Statement clears the outline, and the text that a sentence replaced.
 document.addEventListener(
     "submit",
     (event) => {
         if (!event.target.querySelector?.("#statement")) return;
         for (const id of doneStatements()) outlineOver.add(id);
         showOutline();
+        showReplacedText(null);
+        lastSentence = null;
     },
     true,
 );
@@ -414,10 +500,10 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         run(view);
     } else if (event.code === "Escape") {
-        // Closes the key, also when the focus is already back in the field, or else the field panel,
-        // or else goes back from the inside of an Element.
-        const key = document.getElementById("key-all");
-        if (key?.matches(":popover-open")) key.hidePopover();
+        // Closes the key or the example sentences, also when the focus is already back in the field, or
+        // else the field panel, or else goes back from the inside of an Element.
+        const popover = document.querySelector(":popover-open");
+        if (popover) popover.hidePopover();
         else if (openElement() !== undefined) {
             // The browser's own Esc would stop a request that is just on its way.
             event.preventDefault();
@@ -442,7 +528,7 @@ document.addEventListener("click", (event) => {
     if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
     else if (event.target.closest?.("[data-open-export]")) document.getElementById("export-dialog")?.showModal();
     else if (event.target.closest?.(`${DIALOGS}, [data-open-room]`)) return;
-    else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
+    else if (event.target.closest?.("button, a, summary")) setTimeout(() => field()?.focus());
 });
 for (const dialog of document.querySelectorAll(DIALOGS)) dialog.addEventListener("close", () => field()?.focus());
 

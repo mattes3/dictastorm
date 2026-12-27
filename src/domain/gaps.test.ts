@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { gapsOf } from "./gaps";
-import { applyChanges, emptyModel } from "./model";
+import { GAP_EXAMPLES, gapIn } from "./gap-examples";
+import { findGap, gapId, gapsOf } from "./gaps";
+import { applyChanges, emptyModel, type Model } from "./model";
+import { ORDER, pizzaRoom, resolvedIn } from "./pizza-models";
+import { diagramPuml, drawingSource, elementsWithInside, insideDiagram } from "./views";
 
 describe("the Gaps of a Model", () => {
     test("are none in an empty Model", () => {
@@ -77,5 +80,40 @@ describe("the Gaps of a Model", () => {
             { op: "set_keeps_data", id: "cart", keepsData: false },
         ]);
         expect(gapsOf(model)).toEqual([]);
+    });
+});
+
+describe("the ID of a Gap", () => {
+    const MODELS = GAP_EXAMPLES.map((e): [string, Model] => [e.about, gapIn(e).model]);
+    /** The IDs that the red texts inside each Element of the Model link to. */
+    const linked = (model: Model) =>
+        elementsWithInside(model).flatMap((e) =>
+            [...drawingSource(model, insideDiagram(e.id)).puml.matchAll(/\[\[#(gap-[0-9a-f]+)\{/g)].map((m) => m[1]!),
+        );
+
+    test.each([...MODELS, ["the pizza example", resolvedIn(pizzaRoom(), ORDER)] as [string, Model]])(
+        "is found for every red text of a drawing: %s",
+        (_, model) => {
+            for (const id of linked(model)) expect(gapId(findGap(model, id)!)).toBe(id);
+        },
+    );
+
+    test("stays the same while the Gap is there, and is found no more once it is closed", () => {
+        const { model, gap } = gapIn(GAP_EXAMPLES.find((e) => e.about === "a field without a type")!);
+        const id = gapId(gap);
+        const renamed = applyChanges(model, [{ op: "rename_element", id: "place", label: "Submit Order" }]);
+        expect(findGap(renamed, id)).toEqual(gap);
+        const closed = applyChanges(model, [
+            { op: "change_field", id: gap.field!, name: "special wishes", type: "text" },
+        ]);
+        expect(findGap(closed, id)).toBeUndefined();
+    });
+
+    test("stands in the drawing only, not in the `.puml` to download", () => {
+        const { model } = gapIn(GAP_EXAMPLES.find((e) => e.about === "a field without a type")!);
+        expect(linked(model).length).toBeGreaterThan(0);
+        const download = diagramPuml({ model, statements: [] }, insideDiagram("order"));
+        expect(download).toContain("special wishes: <color:#B00020>undecided</color>");
+        expect(download).not.toMatch(/\[\[|hyperlink/);
     });
 });

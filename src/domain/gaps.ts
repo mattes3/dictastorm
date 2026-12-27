@@ -1,6 +1,7 @@
 // The Gaps of a Model: where its structure is still undecided. Everything that shows or marks a Gap
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
+import { createHash } from "node:crypto";
 import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
 import {
     aggregateDetails,
@@ -10,6 +11,7 @@ import {
     lookupOf,
     type ShownLookup,
     shownFields,
+    shownLookup,
     withHeld,
 } from "./ddd";
 import { eventOriginOf, needsOrigin } from "./event-origins";
@@ -95,7 +97,16 @@ export function gapsOf(model: Model): Gap[] {
 }
 
 /** The ID under which a Gap names the lookup of a Read Model. */
-export const lookupId = (readModel: string): string => `${readModel}/lookup`;
+export const lookupId = (readModel: string): string => `${readModel}${LOOKUP}`;
+const LOOKUP = "/lookup";
+
+/** The ID under which a Gap names the computed operation of a Command, for a field of the aggregate it creates. */
+export const commandOperationId = (command: string): string => `${command}${OPERATION}`;
+const OPERATION = "/operation";
+
+/** The ID of what a Gap names without what it says about it: of the Read Model, Command or Component. */
+export const withoutPart = (id: string): string =>
+    [LOOKUP, OPERATION].reduce((left, part) => (left.endsWith(part) ? left.slice(0, -part.length) : left), id);
 
 /** What is undecided about how a Read Model is found, given its lookup as it is shown. */
 export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined): Gap[] =>
@@ -159,7 +170,7 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
     const reason = "origin unknown" as const;
     if (e.kind === "command") {
         const unknown = originsOf(model, e)?.unknown ?? [];
-        return unknown.map((f) => ({ element: `${e.id}/operation`, field: f.id, reason }));
+        return unknown.map((f) => ({ element: commandOperationId(e.id), field: f.id, reason }));
     }
     if (e.kind === "read_model") {
         return unknownInReadModel(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
@@ -189,3 +200,41 @@ export function gapsShown(model: Model, e: Element, fields = shownFields(model, 
         ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
     ];
 }
+
+/**
+ * By this the page knows which Gap a red text stands for. It is made from what the Gap is about, so it stays the
+ * same for as long as the Gap is there. As a hash it can stand in a `.puml`, whatever the IDs are.
+ */
+export const gapId = ({ element, field, rule, reason }: Gap): string =>
+    `gap-${createHash("sha256")
+        .update(JSON.stringify([element, field, rule, reason]))
+        .digest("hex")
+        .slice(0, 12)}`;
+
+/** What is undecided about an Element and, for a Read Model, about how it is found: all that its field panel shows. */
+export const gapsInPanel = (model: Model, e: Element): Gap[] => [
+    ...(e.original?.removed ? [{ element: e.id, reason: "original removed" as const }] : gapsShown(model, e)),
+    ...(e.kind === "read_model" && !e.original?.removed ? gapsInLookup(e.id, shownLookup(model, e)) : []),
+];
+
+/** The Gap with this ID, as `gapsOf` lists it or as an Element shows it, or undefined once it is closed. */
+export const findGap = (model: Model, id: string): Gap | undefined =>
+    [...gapsOf(model), ...model.elements.filter((e) => carriesData(e.kind)).flatMap((e) => gapsInPanel(model, e))].find(
+        (gap) => gapId(gap) === id,
+    );
+
+const EVENT_STORMING_REASONS: readonly GapReason[] = [
+    "not assigned to a Component",
+    "no fields described",
+    "type undecided",
+    "original removed",
+];
+
+/**
+ * Whether a Gap that an Element shows is one of the Event Storming Layer. In a View, only these are red (#76). How a
+ * Read Model is found, where data comes from and what an ID refers to are questions of the DDD Layer.
+ */
+export const isOfEventStorming = ({ element, field, reason }: Gap): boolean =>
+    EVENT_STORMING_REASONS.includes(reason) &&
+    !element.endsWith(LOOKUP) &&
+    !(reason === "original removed" && field !== undefined);

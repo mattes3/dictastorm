@@ -6,7 +6,16 @@ import type { BusinessRule, Dictated } from "./business-rules";
 import { shownFields, shownLookup, withHeld } from "./ddd";
 import { eventOriginInWords } from "./event-origins";
 import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
-import { type Gap, gapsInFields, gapsInLookup, gapsInOperation, gapsInRules, gapsShown } from "./gaps";
+import {
+    commandOperationId,
+    type Gap,
+    gapId,
+    gapsInFields,
+    gapsInLookup,
+    gapsInOperation,
+    gapsInRules,
+    gapsShown,
+} from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
 import {
@@ -115,7 +124,21 @@ export const insidePumlAliases = (model: Model, element: Element): Record<string
 const aliasAt = (index: number) => `e${index + 1}`;
 const dictatedAliasAt = (index: number) => `d${index + 1}`;
 
-export function generateInsidePuml(model: Model, element: Element, statements: string[]): string {
+/**
+ * With `gapsAsLinks`, each red text is a link to its Gap (`gapId`), so that the page knows what a click means. Only
+ * the drawing on the page has them: elsewhere they would lead nowhere.
+ */
+export function generateInsidePuml(
+    model: Model,
+    element: Element,
+    statements: string[],
+    { gapsAsLinks = false } = {},
+): string {
+    const puml = insidePuml(model, element, statements, gapsAsLinks ? [...STYLE, ...LINK_STYLE] : STYLE);
+    return gapsAsLinks ? puml : puml.replace(GAP_LINK, (_, text) => red(text));
+}
+
+function insidePuml(model: Model, element: Element, statements: string[], style: string[]): string {
     const { around, module, arrows } = insideOf(model, element);
     const dictated = dictatedIn(module);
     const isDrawn = (id: string) => dictated.some((d) => d.id === id);
@@ -127,7 +150,7 @@ export function generateInsidePuml(model: Model, element: Element, statements: s
     return [
         "@startuml",
         ...statements.map((s) => `' ${oneLine(s)}`),
-        ...STYLE,
+        ...style,
         "",
         ...around.flatMap((e) =>
             stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)), detailLines(model, e)),
@@ -169,6 +192,10 @@ const STYLE = [
     "hide empty members",
 ];
 
+const RED = "#B00020";
+/** A link is as red as the text it stands for. */
+const LINK_STYLE = [`skinparam hyperlinkColor ${RED}`, "skinparam hyperlinkUnderline false"];
+
 const [, COMPONENT_COLOR] = KIND_COLORS.component;
 /** Lighter than the Component or Policy they belong to. */
 const SERVICE_COLORS: Partial<Record<ElementKind, string>> = { component: "#FFF6CC", policy: "#EFE3FA" };
@@ -187,7 +214,7 @@ const STEREOTYPES: Partial<Record<ElementKind, string>> = {
  */
 function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
     const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
-    const own = gaps.filter((g) => g.field === undefined).map((g) => red(g.reason));
+    const own = gaps.filter((g) => g.field === undefined).map((g) => gapLink(g));
     return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [originLines(e), fields, own, ...details]);
 }
 
@@ -202,7 +229,7 @@ function detailLines(model: Model, e: Element): string[][] {
     const gaps = gapsInLookup(e.id, lookup);
     return [
         [
-            ...gaps.filter((g) => g.field === undefined).map((g) => red(g.reason)),
+            ...gaps.filter((g) => g.field === undefined).map((g) => gapLink(g)),
             ...(lookup?.onlyOne ? [gray("there is only one")] : []),
             ...(lookup?.inputs ? [gray("found by"), ...fieldLines(lookup.inputs, gaps, INDENT)] : []),
         ],
@@ -224,10 +251,11 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
 };
 
 /** "↗ Order", for an original in the Model "Order"; "no longer in Order", in red, if it was removed there. */
-function originLines({ original }: Element): string[] {
+function originLines({ id, original }: Element): string[] {
     if (!original) return [];
     const model = modelName(original.model, original.title);
-    return original.removed ? lines(`no longer in ${model}`).map(red) : lines(`↗ ${model}`).map(gray);
+    if (!original.removed) return lines(`↗ ${model}`).map(gray);
+    return lines(`no longer in ${model}`).map((line) => gapLink({ element: id, reason: "original removed" }, line));
 }
 
 /**
@@ -259,7 +287,7 @@ function moduleLines(
         owner: { id: string; fields?: Field[]; rules?: BusinessRule[]; ownOperations: OwnOperation[] } | Aggregate,
         needsRejections: boolean,
     ) => [
-        described(owner) ?? [red("no fields described")],
+        described(owner) ?? [gapLink({ element: owner.id, reason: "no fields described" })],
         ruleLines(owner.rules ?? [], needsRejections ? gapsInRules(owner.id, owner.rules) : []),
         ...owner.ownOperations.map(ownLines),
     ];
@@ -287,7 +315,9 @@ function moduleLines(
             ),
         ),
         ...undecidedServices.flatMap((service) =>
-            serviceBox(aliasOf(service.id), service, "Service", DICTATED_COLOR, [[red("sort of service undecided")]]),
+            serviceBox(aliasOf(service.id), service, "Service", DICTATED_COLOR, [
+                [gapLink({ element: service.id, reason: "sort of service undecided" })],
+            ]),
         ),
         ...(aggregate
             ? box(
@@ -297,7 +327,7 @@ function moduleLines(
                   isDictated ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
                   isDictated
                       ? [aggregate.onlyOne ? [gray("there is only one")] : [], ...elementSections(aggregate, true)]
-                      : [[red("nothing dictated yet")]],
+                      : [[gapLink({ element: aggregate.id, reason: "no fields described" }, "nothing dictated yet")]],
               )
             : []),
         ...domain.entities.flatMap(dictatedBox("Entity")),
@@ -439,14 +469,17 @@ const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, s
 const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
 
 const operationLines = (
-    { name, dictated, origins, reads = origins?.reads ?? [] }: ServiceOperation,
+    { name, input, dictated, origins, reads = origins?.reads ?? [] }: ServiceOperation,
     called: string[],
     aggregate: string | undefined,
 ): string[] => [
     ...nameLines(name),
     ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
     ...sourceLines(origins?.dictated ?? [], reads),
-    ...(origins?.unknown ?? []).flatMap((f) => lines(`${f.name}: origin unknown`).map(red)),
+    ...(origins?.unknown ?? []).flatMap((f) => {
+        const gap: Gap = { element: commandOperationId(input.id), field: f.id, reason: "origin unknown" };
+        return lines(`${f.name}: origin unknown`).map((line) => gapLink(gap, line));
+    }),
     ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
     ...dictatedLines(dictated),
 ];
@@ -468,7 +501,7 @@ function ownOperationLines(
     const events = "handsOver" in others ? others.handsOver.map((e) => e.label) : [];
     return [
         ...nameLines(name),
-        ...gaps.filter((g) => g.field === undefined).map((g) => red(g.reason)),
+        ...gaps.filter((g) => g.field === undefined).map((g) => gapLink(g)),
         ...(inputs?.length === 0 ? [gray("takes nothing")] : fieldLines(inputs ?? [], gaps, INDENT)),
         ...(result ? [gray("returns"), ...fieldLines([result], gaps, INDENT)] : []),
         ...(events.length > 0 ? lines(`hands over ${events.join(", ")}`).map(gray) : []),
@@ -490,7 +523,7 @@ const ruleLines = (rules: BusinessRule[], gaps: Gap[]): string[] =>
         const broken = [
             ...(rule.rejection ? lines(`otherwise ${rule.rejection}`).map(gray) : []),
             ...(rule.cannotBeBroken ? [gray("can't be broken")] : []),
-            ...(gap ? [red(gap.reason)] : []),
+            ...(gap ? [gapLink(gap)] : []),
         ];
         return [...sentenceLines(`§ ${rule.text}`), ...broken.map((line) => `${INDENT}${line}`)];
     });
@@ -518,7 +551,7 @@ function fieldLines(fields: Field[], gaps: Gap[], indent = ""): string[] {
         const name = `${field.name}${field.optional ? " (optional)" : ""}:`;
         const type = `${typeInWords(field, gap)}${whereReferred(field)}`;
         const own = gap ? wrapped(name) : wrapped(`${name} ${type}`);
-        if (gap) own[own.length - 1] += ` ${red(type)}`;
+        if (gap) own[own.length - 1] += ` ${gapLink(gap, type)}`;
         return [
             ...own.map((line, i) => `${indent}${i > 0 ? INDENT : ""}${line}`),
             ...fieldLines(field.fields ?? [], gaps, `${indent}${INDENT}`),
@@ -533,7 +566,10 @@ function whereReferred({ refersTo }: Field): string {
     return refersTo.model ? ` ↗ ${placeOf(refersTo)}` : "";
 }
 
-const red = (text: string) => `<color:#B00020>${escaped(text)}</color>`;
+/** The red text of a Gap. `escaped` leaves no bracket in a text, so no dictated one looks like this or ends it. */
+const gapLink = (gap: Gap, text: string = gap.reason) => `[[#${gapId(gap)}{What can I say?} ${escaped(text)}]]`;
+const GAP_LINK = /\[\[#gap-[0-9a-f]+\{[^}]*\} (.*?)\]\]/g;
+const red = (text: string) => `<color:${RED}>${text}</color>`;
 const gray = (text: string) => `<color:#777777>${escaped(text)}</color>`;
 
 const LINE_LENGTH = 44;

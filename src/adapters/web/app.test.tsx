@@ -5,6 +5,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
+import { gapId } from "../../domain/gaps";
 import { applyChanges, type Change } from "../../domain/model";
 import { fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
@@ -539,6 +540,26 @@ describe("the diagram", () => {
         const html = await after.text();
         expect(html).toContain("a pizza gets ordered");
         expect(html).toContain("<svg>");
+    });
+});
+
+describe("the example sentences of a Gap", () => {
+    test("come for the ID that a red text in the drawing links to, and say so once the Gap is closed", async () => {
+        const { app } = await withDrawing();
+        const gap = gapId({ element: "ordered", reason: "no fields described" });
+        const res = await app.request(`${MODEL_URL}/gaps/${gap}`);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain('data-sentence="The domain event Pizza Ordered carries no data."');
+        const closed = await app.request(`${MODEL_URL}/gaps/gap-000000000000`);
+        expect(closed.status).toBe(200);
+        expect(await closed.text()).toBe("<p>This is decided by now.</p>");
+    });
+
+    test("have a box on the page that knows where to fetch them", async () => {
+        const { app } = await withDrawing();
+        const html = await (await app.request(MODEL_URL)).text();
+        expect(html).toMatch(new RegExp(`<div id="sentences-box" popover="auto"[^>]* data-gaps="${MODEL_URL}/gaps">`));
+        expect(html).toMatch(/<p id="replaced-text" hidden/);
     });
 });
 

@@ -9,6 +9,7 @@ import { type AsyncResult, None, type Option, Some } from "ts-results-es";
 import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
+import { findGap } from "../../domain/gaps";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
@@ -32,6 +33,7 @@ import {
 import SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
+import { Explained, GapClosed } from "./sentences";
 import { APP, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
@@ -333,11 +335,17 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                 <FieldPanel
                     base={c.var.at.base}
                     model={c.var.stored.state.model}
-                    view={open(c).view}
+                    open={open(c)}
                     element={openElement(c)}
                 />,
             ),
         )
+        // What to say about the Gap whose red text a Modeler clicked in the diagram. The drawing may be older than the Model.
+        .get("/gaps/:gap", (c) => {
+            const { model } = c.var.stored.state;
+            const gap = findGap(model, c.req.param("gap"));
+            return c.html(gap ? <Explained base={c.var.at.base} model={model} gap={gap} /> : <GapClosed />);
+        })
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
         // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
         // one first; the answer brings the name and the Statement, if there is one, together.
