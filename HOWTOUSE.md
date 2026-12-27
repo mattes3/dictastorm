@@ -140,6 +140,23 @@ Say in plain sentences what must hold and how something works. Dictastorm keeps 
 - Steps and rules of a Command stay with it when another Component handles it, and go away when you remove it. While no Component handles it yet, they are kept but not shown. A Command of another System has none.
 - A Policy keeps no data. If one of its steps needs a memory, such as "only when all pizzas are baked", a Hot Spot proposes a Component.
 
+### Operations, services, factories and Finders
+
+Dictastorm gives a Component one service with an operation for each Command, and gives the aggregate one operation for each Command too. That is often enough. Say more only where you know more:
+
+> Transfer Money calls Withdraw and Deposit. Withdraw takes an amount and hands over Money Withdrawn.
+
+- **Operations of the aggregate** take the place of the computed one for the Commands you name. Several Commands may use the same operation. If a Command uses several and you don't say which one hands over a Domain Event, a Hot Spot asks.
+- **Entities and Value Objects** can have operations too: "a Line Item can raise its quantity". A Value Object never changes, so its operation returns a new one. Having none is not a Gap.
+- Say what an operation takes and returns as you describe fields: "Compute Interest takes a balance and returns an amount of money". While nobody has said what it takes, it says "no fields described" in red. "It takes nothing" settles that.
+- "The Application Service Checkout has the Command Place Order" gives this Command to a service of your own. The computed service keeps the others, and disappears when none are left. If the Command moves to another Component, it leaves your service.
+- A **Domain Service** holds logic that belongs to no single aggregate, Entity or Value Object. If you only say "service", it is shown in red as "sort of service undecided", until you say which sort it is.
+- A **factory** creates the aggregate, an Entity or a Value Object: "the Order Factory creates an Order from a cart ID".
+- A **Finder** finds aggregates in the repository: "find all customers with a high revenue". Say in Business Rules what makes one match. What an Actor only wants to look at is a Read Model.
+- Business Rules, steps and Rejections work on each of these as they do on a Command. A Finder has only Business Rules.
+- A Policy can have services and factories too.
+- Inside the Component, what you dictated has a solid border, and what Dictastorm computes has a dashed one.
+
 ### An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
@@ -164,7 +181,7 @@ Go from rough to fine, just like on a paper wall.
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
-7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these, only their Business Rules, steps and Rejections: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
+7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. Dictastorm computes these, and renaming a Component or a Command renames them too. What you dictated about them, and services and operations of your own, are in it as well. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, a service whose sort is undecided, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
 
 Tips:
 
