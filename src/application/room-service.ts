@@ -4,6 +4,8 @@
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
+import type { Model } from "../domain/model";
+import { type RoomModel, resolveReferences } from "../domain/references";
 import {
     type DrawingOnWall,
     type ModelRef,
@@ -43,12 +45,22 @@ import {
 } from "../domain/room";
 import { emptyState, hasWork, retryKeyFailure } from "../domain/state";
 import { type StateFile, stateFromFile } from "../domain/state-file";
+import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
 import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
+
+/** How many Components, Gaps and Hot Spots a Model has. */
+export interface ModelCounts {
+    components: number;
+    gaps: number;
+    hotSpots: number;
+}
 
 /** A Model as it hangs on its Wall, with each View's drawing, if it has one yet. */
 export interface ModelOnWall extends StoredModelOnWall {
     drawings: Record<View, Option<DrawingOnWall>>;
+    /** Only if they were asked for. */
+    counts?: ModelCounts;
 }
 
 /** The Room `state.json` was moved into, and whether this call moved it. */
@@ -274,21 +286,26 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /**
          * The Models hanging on the Wall, in the Wall's order, each with its drawings but not their
-         * SVGs: the Wall's thumbnails fetch those on their own.
+         * SVGs: the Wall's thumbnails fetch those on their own. The counts need all Models of the Room,
+         * because a Model may refer to any of them. One query reads them, however many hang here.
          */
-        modelsOnWall(ref: WallRef, order: WallOrder): AsyncResult<ModelOnWall[], never> {
+        modelsOnWall(
+            ref: WallRef,
+            order: WallOrder,
+            { withCounts = false }: { withCounts?: boolean } = {},
+        ): AsyncResult<ModelOnWall[], never> {
             return transactions.read(({ models, drawings }) =>
-                models
-                    .onWall(ref)
-                    .andThen((storedModels) =>
-                        drawings
-                            .onWall(ref)
-                            .map((storedDrawings) =>
-                                inWallOrder(storedModels, order).map(
-                                    (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
-                                ),
-                            ),
-                    ),
+                models.onWall(ref).andThen((storedModels) =>
+                    drawings.onWall(ref).andThen((storedDrawings) => {
+                        const onWall = inWallOrder(storedModels, order).map(
+                            (m): ModelOnWall => ({ ...m, drawings: drawingsOf(m, storedDrawings) }),
+                        );
+                        if (!withCounts) return Ok(onWall);
+                        return models
+                            .inRoom(ref.room)
+                            .map((room) => onWall.map((m) => ({ ...m, counts: countsOf(m.model, room) })));
+                    }),
+                ),
             );
         },
 
@@ -339,6 +356,16 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 /** The Room as its repository reads it now, or NotFound. */
 function roomIn(rooms: Pick<RoomRepository, "find">, id: string): AsyncResult<Room, NotFound> {
     return rooms.find(id).andThen((found) => found.toResult(NOT_FOUND));
+}
+
+/** The Gaps and Hot Spots are those that the Export dialog lists when only this Model is ticked. */
+function countsOf(model: Model, room: RoomModel[]): ModelCounts {
+    const { gaps, hotSpots } = undecidedIn(resolveReferences(model, room));
+    return {
+        components: model.elements.filter((e) => e.kind === "component").length,
+        gaps: gaps.length,
+        hotSpots: hotSpots.length,
+    };
 }
 
 /** Each View's drawing of the Model, from the drawings on its Wall. */

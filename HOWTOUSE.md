@@ -8,7 +8,7 @@ Think of a building with exhibition rooms.
 
 - A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
 - A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day or per subdomain.
-- A **Model** is one event storming model of one process. It hangs on exactly one Wall. On the Wall you see its Title, how many Statements it has, and both Views in small. Click it to work on it.
+- A **Model** is one event storming model of one process. It hangs on exactly one Wall. On the Wall you see its Title, how many Statements it has, and both Views in small. A line such as "5 Components · 3 Gaps · 1 Hot Spot" says how far it has come and what is still undecided; what it has none of is left out. The Export dialog lists the same Gaps and Hot Spots. Click the Model to work on it.
 - A **Statement** is one sentence you dictate into a Model, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
 
 ```

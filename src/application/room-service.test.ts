@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Err, None, Ok } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import { applyChanges, emptyModel } from "../domain/model";
+import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
 import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
@@ -349,6 +350,42 @@ describe("the Models on a Wall", () => {
         expect(modelOnWall?.statementCount).toBe(1);
         expect(modelOnWall?.drawings.time.unwrap()).toEqual({ hash: expect.any(String), error: null });
         expect(modelOnWall?.drawings.responsibility.unwrap()).toEqual({ hash: null, error: null });
+    });
+
+    describe("with counts", () => {
+        /** The pizza Models, and empty ones, on Wall 1. */
+        async function withPizzaModels() {
+            const { db, rooms } = setUp();
+            await rooms.create("Pizza Shop");
+            for (let i = 0; i < DELIVERY; i++) await rooms.newModel(WALL);
+            const write = (models = pizzaRoomWithDelivery()) => {
+                for (const { number, model } of models) {
+                    db.writeBehindTheBack({ room: ROOM_ID, model: number }, (s) => ({ ...s, model }));
+                }
+            };
+            write();
+            const counts = async (number: number) =>
+                (await rooms.modelsOnWall(WALL, "oldestFirst", { withCounts: true }))
+                    .unwrap()
+                    .find((m) => m.number === number)?.counts;
+            return { rooms, write, counts };
+        }
+
+        test("say how many Components, Gaps and Hot Spots each Model has", async () => {
+            const { rooms, counts } = await withPizzaModels();
+            expect(await counts(ORDER)).toEqual({ components: 2, gaps: 2, hotSpots: 1 });
+            expect(await counts(DELIVERY)).toEqual({ components: 0, gaps: 0, hotSpots: 0 });
+            expect(await counts(1)).toEqual({ components: 0, gaps: 0, hotSpots: 0 });
+            expect((await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap()[0]).not.toHaveProperty("counts");
+        });
+
+        test("count what is undecided in an original, also when its Model is taken off", async () => {
+            const { rooms, write, counts } = await withPizzaModels();
+            await rooms.takeOff({ room: ROOM_ID, model: MENU });
+            write(pizzaRoomWithDelivery({ menu: [{ op: "add_field", id: "new", of: "r1", name: "extras" }] }));
+            expect(await counts(ORDER)).toEqual({ components: 2, gaps: 3, hotSpots: 1 });
+            expect(await counts(MENU)).toBeUndefined();
+        });
     });
 
     test("are none on a new Room's Wall", async () => {

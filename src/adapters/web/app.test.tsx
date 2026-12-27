@@ -5,7 +5,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
-import { applyChanges } from "../../domain/model";
+import { applyChanges, type Change } from "../../domain/model";
 import { fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
 
@@ -217,6 +217,59 @@ describe("a Wall", () => {
 
         expect(res.status).toBe(204);
         expect(await res.text()).toBe("");
+    });
+
+    describe("shows how many Components, Gaps and Hot Spots each Model has", () => {
+        /**
+         * Models 1 and 2 on the Wall, 2 with a Command that refers to the one of 1. Its field without a type is a
+         * Gap in both. In 1 the Command has no Component, and a Hot Spot asks what the System under Design is called.
+         */
+        async function withReference() {
+            const setup = await withRoom();
+            await setup.post(`${WALL_URL}/models`, {}, {});
+            const command = { op: "add_element", id: "c", kind: "command", label: "Order Pizza" } as const;
+            const change = (model: number, ...changes: Change[]) =>
+                setup.db.writeBehindTheBack({ room: ROOM, model }, (s) => ({
+                    ...s,
+                    model: applyChanges(s.model, changes, {
+                        room: { number: model, models: [{ number: 1, model: setup.db.model(REF)!.state.model }] },
+                    }),
+                }));
+            change(1, command, { op: "add_field", id: "f", of: "c", name: "size" });
+            change(2, command, { op: "set_reference", id: "c", model: 1, original: "c" });
+            change(2, { op: "add_element", id: "h", kind: "hot_spot", label: "Who pays?" });
+            const poll = (shown: string) =>
+                setup.app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+            return { ...setup, change, poll };
+        }
+        const linesOf = (html: string) => [...html.matchAll(/<p class="counts">(.*?)<\/p>/g)].map((m) => m[1]);
+
+        test("not at once, but with the first poll; after that a poll answers 204 until something changes", async () => {
+            const { app, poll } = await withReference();
+            const page = await (await app.request(WALL_URL)).text();
+            expect(linesOf(page)).toEqual([]);
+
+            const first = await (await poll(page)).text();
+            expect(linesOf(first)).toEqual(["2 Gaps · 1 Hot Spot", "1 Gap · 1 Hot Spot"]);
+            expect((await poll(first)).status).toBe(204);
+        });
+
+        test("also for a Model that refers to an original, when that one changes", async () => {
+            const { app, change, poll } = await withReference();
+            const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+            change(1, { op: "add_field", id: "g", of: "c", name: "special wishes" });
+            const res = await poll(shown);
+            expect(res.status).toBe(200);
+            expect(linesOf(await res.text())).toEqual(["3 Gaps · 1 Hot Spot", "2 Gaps · 1 Hot Spot"]);
+        });
+
+        test("in every answer that brings the Models, so that no line goes away", async () => {
+            const { post } = await withReference();
+            const both = ["2 Gaps · 1 Hot Spot", "1 Gap · 1 Hot Spot"];
+            expect(linesOf(await (await post(`${WALL_URL}/order`, { order: "oldestFirst" })).text())).toEqual(both);
+            expect(linesOf(await (await post(`${MODEL_URL}/take-off`)).text())).toEqual(["1 Gap · 1 Hot Spot"]);
+            expect(linesOf(await (await post(`${MODEL_URL}/hang-back`)).text())).toEqual(both);
+        });
     });
 });
 

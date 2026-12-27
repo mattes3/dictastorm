@@ -184,13 +184,14 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
 
     /**
      * What a Wall shows: the Room's Walls, the Models hanging on it in the Wall's order, and those
-     * taken off. Pages never call PlantUML (ADR 0009).
+     * taken off. Pages never call PlantUML (ADR 0009). The Models come with their counts, unless
+     * `withCounts` is false, so that a full page appears at once and its first poll brings them.
      */
-    async function shownOn(room: Room, wall: Wall) {
+    async function shownOn(room: Room, wall: Wall, { withCounts = true } = {}) {
         const ref = { room: room.id, wall: wall.number };
         const [walls, modelsOnWall, takenOff] = await Promise.all([
             rooms.walls(room.id),
-            rooms.modelsOnWall(ref, wall.order),
+            rooms.modelsOnWall(ref, wall.order, { withCounts }),
             rooms.takenOff(ref),
         ]);
         return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap(), takenOff: takenOff.unwrap() };
@@ -418,7 +419,12 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) =>
-            c.html(<WallPage {...(await shownOn(c.var.room, c.var.wall))} plausibleScriptUrl={plausibleScriptUrl} />),
+            c.html(
+                <WallPage
+                    {...(await shownOn(c.var.room, c.var.wall, { withCounts: false }))}
+                    plausibleScriptUrl={plausibleScriptUrl}
+                />,
+            ),
         )
         // The Wall's poll: 204 while the fingerprint it sent is still that of what it shows, so
         // that htmx swaps nothing and no thumbnail is built again.
@@ -536,7 +542,7 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
-                    const shown = await shownOn(found.value.room, found.value.wall);
+                    const shown = await shownOn(found.value.room, found.value.wall, { withCounts: false });
                     return c.html(
                         <WallPage {...shown} addWall={{ name, reason }} plausibleScriptUrl={plausibleScriptUrl} />,
                         400,
