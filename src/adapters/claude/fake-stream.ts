@@ -11,7 +11,7 @@ export function answerEvents(text: string, stopReason = "end_turn"): StreamEvent
                 id: "msg_1",
                 type: "message",
                 role: "assistant",
-                model: "claude-opus-5-5",
+                model: "claude-opus-5-6",
                 content: [],
                 stop_reason: null,
                 stop_sequence: null,

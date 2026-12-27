@@ -54,6 +54,10 @@ describe.each([
         expect(refs).toBe(0);
     });
 
+    test("stays below a size that the 5.6 models took (ADR 0018)", () => {
+        expect(JSON.stringify(schema).length).toBeLessThan(16_000);
+    });
+
     test("has each kind of change once", () => {
         const ops = schema.properties.changes.items.anyOf.map((v) => JSON.stringify(v)).map((v) => JSON.parse(v));
         const names = ops.map((v) => v.properties.op.const);

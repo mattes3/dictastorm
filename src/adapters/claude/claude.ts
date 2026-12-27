@@ -10,7 +10,8 @@ import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
 import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer } from "./change-schema";
 
-export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+/** The change schema for all Layers needs a 5.6 model or a later one (ADR 0018). */
+export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-6";
 
 /** Thinking and the change list share this. Such a long answer has to be streamed: the SDK refuses it otherwise. */
 const MAX_TOKENS = 64_000;
