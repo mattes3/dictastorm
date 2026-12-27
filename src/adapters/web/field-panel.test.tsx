@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
-import { type View, viewAliases } from "../../domain/views";
+import { diagramAliases, type View } from "../../domain/views";
 import { FieldPanel, Openers, openedBy } from "./field-panel";
 
 const BASE = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/3";
@@ -22,7 +22,7 @@ const pizza = (changes: Change[] = []): Model =>
     ]);
 
 const panel = (model: Model, element: string | null) =>
-    String(<FieldPanel base={BASE} model={model} element={element} />);
+    String(<FieldPanel base={BASE} model={model} view="time" element={element} />);
 
 /** What the panel says, without its markup, in one line. */
 const words = (html: string) =>
@@ -128,7 +128,7 @@ describe("what opens the field panel", () => {
     test.each<View>(["time", "responsibility"])(
         "is every copy of a Command, Domain Event or Read Model, in the %s View",
         (view) => {
-            const aliases = viewAliases(booked, view);
+            const aliases = diagramAliases(booked, view);
             const opens = openedBy(booked, aliases);
             const drawn = ["add", "pay", "view", "added"].flatMap((id) => (aliases[id] ?? []).map((a) => [a, id]));
             expect(Object.entries(opens).sort()).toEqual(drawn.sort() as [string, string][]);

@@ -118,7 +118,7 @@ document.addEventListener(
     { passive: false },
 );
 
-// Copy .puml fetches the open View's .puml from the download route, and Copy in the Export dialog the
+// Copy .puml fetches the open diagram's .puml from the download route, and Copy in the Export dialog the
 // Blueprint from its own route. Both are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
     copyOnClick(event, "data-copy-puml", "Copy .puml");
@@ -224,20 +224,28 @@ new MutationObserver(outlineChanged).observe(document.body, {
 });
 outlineChanged();
 
+// A click on any copy of an Element opens it: a Component, Policy or System has a link in #openers,
+// which steps inside it, and any other Element opens the field panel. #openers says which alias opens
+// which Element, for the drawing with its hash only: a drawing of an older Model may have another
+// Element under that alias.
+//
 // The field panel shows the fields of one Command, Domain Event or Read Model in place of the
 // Statements. The panel itself names the open Element, and only this script opens and closes it.
-// A click on any copy of an Element opens it. #openers says which alias opens which Element, for the
-// drawing with its hash only: a drawing of an older Model may have another Element under that alias.
 const fieldPanel = () => document.getElementById("field-panel");
 const openElement = () => fieldPanel()?.dataset.element;
 
-/** The Element each alias in the diagram shown opens. */
-function elementsByAlias() {
+/** #openers, while it belongs to the diagram shown. */
+function currentOpeners() {
     const openers = document.getElementById("openers");
-    const picture = document.getElementById("picture");
-    if (!openers || openers.dataset.hash !== picture?.dataset.hash) return {};
-    return JSON.parse(openers.dataset.elements);
+    const hash = document.getElementById("picture")?.dataset.hash;
+    return openers && openers.dataset.hash === hash ? openers : null;
 }
+
+/** The Element whose field panel each alias in the diagram shown opens. */
+const elementsByAlias = () => JSON.parse(currentOpeners()?.dataset.elements ?? "{}");
+
+/** The link that steps inside the Element with this alias, if it has an inside. */
+const linkInside = (alias) => currentOpeners()?.querySelector(`[data-opened-by~="${CSS.escape(alias)}"]`);
 
 function openFieldPanel(element) {
     const panel = fieldPanel();
@@ -268,7 +276,7 @@ function showOpenElement() {
     const open = openElement();
     for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
         const element = elements[aliasOf(group)];
-        mark(group, "opens", element !== undefined);
+        mark(group, "opens", element !== undefined || Boolean(linkInside(aliasOf(group))));
         mark(group, "open", element !== undefined && element === open);
     }
 }
@@ -291,9 +299,12 @@ document.addEventListener("click", (event) => {
         return;
     }
     const group = event.target.closest?.("#picture g[data-qualified-name]");
-    const element = group && elementsByAlias()[aliasOf(group)];
-    if (element === undefined || element === null) return;
-    openFieldPanel(element);
+    if (!group) return;
+    const inside = linkInside(aliasOf(group));
+    const element = elementsByAlias()[aliasOf(group)];
+    if (!inside && element === undefined) return;
+    if (inside) inside.click();
+    else openFieldPanel(element);
     setTimeout(() => field()?.focus());
 });
 
@@ -396,13 +407,17 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         run(view);
     } else if (event.code === "Escape") {
-        // Closes the key, also when the focus is already back in the field, or else the field panel.
+        // Closes the key, also when the focus is already back in the field, or else the field panel,
+        // or else goes back from the inside of an Element.
         const key = document.getElementById("key-all");
         if (key?.matches(":popover-open")) key.hidePopover();
         else if (openElement() !== undefined) {
             // The browser's own Esc would stop a request that is just on its way.
             event.preventDefault();
             closeFieldPanel();
+        } else if (document.querySelector('[data-shortcut="back"]')) {
+            event.preventDefault();
+            run("back");
         }
         field()?.focus();
         return;
@@ -510,7 +525,7 @@ document.addEventListener("htmx:after:swap", () => palette()?.open && showEntrie
 // Polling swaps the button bar and the tabs every second while a Statement is queued. A keyboard
 // user on one of their controls stays on its replacement. When a swap removed the focused control
 // and it has none, e.g. Retry, the focus goes to the field.
-const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post"];
+const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post", "hx-get"];
 let focusedControl = null;
 document.addEventListener("htmx:before:swap", () => {
     const control = document.activeElement;

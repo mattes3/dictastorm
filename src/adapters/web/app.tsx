@@ -13,7 +13,8 @@ import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repo
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { type ModelerNameError, modelerName } from "../../domain/state";
-import type { View } from "../../domain/views";
+import { type Diagram, hasDiagram, type View } from "../../domain/views";
+import { diagramOf, type Open, openOf } from "./diagram-link";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
 import {
     type Answered,
@@ -25,7 +26,6 @@ import {
     NameField,
     Page,
     pumlFile,
-    viewOf as viewOfUrls,
     type Where,
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
@@ -100,7 +100,7 @@ const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
  */
 const ROOM_CHANGED = { "HX-Trigger": JSON.stringify({ roomChanged: { target: "body" } }) };
 
-const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Current-URL") ?? null);
+const open = (c: Context): Open => openOf(c.req.url, c.req.header("HX-Current-URL") ?? null);
 
 /** The Element whose field panel the page shows, so that the response brings the panel as it is now. */
 const openElement = (c: Context): string | null => openElementOf(c.req.header(OPEN_ELEMENT));
@@ -190,9 +190,9 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         return c.html(<WallUpdate {...onWall} {...shown} />);
     }
 
-    /** The open View's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
-    async function drawingOf(ref: ModelRef, view: View) {
-        return (await models.drawing(ref, view)).unwrap();
+    /** The diagram's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
+    async function drawingOf(ref: ModelRef, diagram: Diagram) {
+        return (await models.drawing(ref, diagram)).unwrap();
     }
 
     /**
@@ -201,16 +201,16 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
      * back, saying who dictates.
      */
     async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered, named: Option<string>) {
-        const view = viewOf(c);
+        const shown = open(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
-        const drawing = await drawingOf(c.var.ref, view);
+        const drawing = await drawingOf(c.var.ref, diagramOf(shown));
         return c.html(
             <>
                 <Fragment
                     {...c.var.at}
                     state={stored.state}
                     version={stored.version}
-                    view={view}
+                    open={shown}
                     sentKey={sentKey}
                     drawing={drawing}
                     openElement={openElement(c)}
@@ -264,16 +264,16 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             await next();
         })
         .get("/", async (c) => {
-            const view = viewOf(c);
+            const shown = open(c);
             const { stored, at, ref } = c.var;
-            const [drawing, walls] = await Promise.all([drawingOf(ref, view), rooms.walls(ref.room)]);
+            const [drawing, walls] = await Promise.all([drawingOf(ref, diagramOf(shown)), rooms.walls(ref.room)]);
             return c.html(
                 <Page
                     {...at}
                     walls={walls.unwrap()}
                     state={stored.state}
                     version={stored.version}
-                    view={view}
+                    open={shown}
                     drawing={drawing}
                     modeler={modelerOf(c)}
                     plausibleScriptUrl={plausibleScriptUrl}
@@ -281,15 +281,15 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             );
         })
         .get("/main", async (c) => {
-            const view = viewOf(c);
+            const shown = open(c);
             const { stored, at, ref } = c.var;
-            const drawing = await drawingOf(ref, view);
+            const drawing = await drawingOf(ref, diagramOf(shown));
             return c.html(
                 <Main
                     {...at}
                     state={stored.state}
                     version={stored.version}
-                    view={view}
+                    open={shown}
                     drawing={drawing}
                     openElement={openElement(c)}
                     withToolbar
@@ -310,7 +310,14 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         })
         // The field panel of the Element that a Modeler clicked, named in the request's header.
         .get("/field-panel", (c) =>
-            c.html(<FieldPanel base={c.var.at.base} model={c.var.stored.state.model} element={openElement(c)} />),
+            c.html(
+                <FieldPanel
+                    base={c.var.at.base}
+                    model={c.var.stored.state.model}
+                    view={open(c).view}
+                    element={openElement(c)}
+                />,
+            ),
         )
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
         // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
@@ -342,8 +349,11 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         )
         .post("/hang-back", (c) => answerWithItsWall(c, rooms.hangBack(c.var.ref)))
         .get("/download", (c) => {
+            const diagram = diagramOf(open(c));
+            const { state } = c.var.stored;
+            if (!hasDiagram(state.model, diagram)) return notFound(c);
             // `?inline` serves the same text for Copy .puml.
-            const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
+            const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })
         // The Model as a Blueprint, for the Export dialog. `?inline` serves the same text for Copy.

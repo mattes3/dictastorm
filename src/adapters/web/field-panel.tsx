@@ -1,10 +1,13 @@
 // The field panel: the fields of one Command, Domain Event or Read Model, next to the diagram and
 // in place of the Statements. Pure, like page.tsx. The page script opens it from any diagram that
-// says which of its aliases open which Element (`Openers`), so it knows nothing of the two Views.
+// says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
+import type { Child } from "hono/jsx";
 import { type Field, typeInWords } from "../../domain/fields";
 import { type Gap, gapsOf } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
+import type { View } from "../../domain/views";
+import { DiagramLink } from "./diagram-link";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
 export const OPEN_ELEMENT = "Open-Element";
@@ -24,16 +27,19 @@ const KIND_NAMES: Partial<Record<ElementKind, string>> = {
 /**
  * The panel of the open Element, or, with null, the closed one: hidden, and there only so that it
  * can be opened. The script opens it by naming the Element on it; then it fetches itself. Polling
- * brings it again for as long as it is open, also after the Element was removed.
+ * brings it again for as long as it is open, also after the Element was removed. `view` is the open
+ * tab, which stays open when a Modeler steps inside from here.
  */
 export const FieldPanel = ({
     base,
     model,
+    view,
     element,
     oob = false,
 }: {
     base: string;
     model: Model;
+    view: View;
     element: string | null;
     oob?: boolean;
 }) => (
@@ -48,11 +54,13 @@ export const FieldPanel = ({
         hx-swap-oob={oob ? "true" : undefined}
         hidden={element === null}
     >
-        {element !== null && <Content model={model} element={element} />}
+        {element !== null && <Content base={base} model={model} view={view} element={element} />}
     </section>
 );
 
-const Content = ({ model, element }: { model: Model; element: string }) => {
+type ContentProps = { base: string; model: Model; view: View; element: string };
+
+const Content = ({ base, model, view, element }: ContentProps) => {
     const shown = model.elements.find((e) => e.id === element && carriesData(e.kind));
     return (
         <>
@@ -64,7 +72,10 @@ const Content = ({ model, element }: { model: Model; element: string }) => {
             </header>
             <div id="field-panel-body">
                 {shown ? (
-                    <Fields of={shown} gaps={gapsOf(model).filter((gap) => gap.element === element)} />
+                    <>
+                        <Handler base={base} model={model} view={view} of={shown} />
+                        <Fields of={shown} gaps={gapsOf(model).filter((gap) => gap.element === element)} />
+                    </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
                 )}
@@ -78,6 +89,22 @@ const Name = ({ of }: { of: Element }) => (
         {of.label} <small>{KIND_NAMES[of.kind]}</small>
     </>
 );
+
+/** The Component or System that handles the Command or produces the Domain Event, as a link inside it. */
+const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of: Element }) => {
+    const byId = (id: string | null | undefined) => model.elements.find((e) => e.id === id);
+    const command = of.kind === "command" ? of : byId(of.resultsFrom);
+    const handler = byId(command?.handledBy);
+    if (!handler) return null;
+    return (
+        <p>
+            {of.kind === "command" ? "Handled by " : "Produced by "}
+            <DiagramLink base={base} open={{ view, inside: handler.id }} id="step-inside-handler">
+                {handler.label}
+            </DiagramLink>
+        </p>
+    );
+};
 
 const Fields = ({ of, gaps }: { of: Element; gaps: Gap[] }) => (
     <>
@@ -120,18 +147,20 @@ export function openedBy(model: Model, aliases: Record<string, string[]>): Recor
 /**
  * Tells the page script which Element each alias opens in the drawing with this hash. It counts only
  * while the page shows that drawing: in a drawing of an older Model, the same alias may be another
- * Element.
+ * Element. The children are links for the Elements that open another diagram instead of the panel.
  */
 export const Openers = ({
     model,
     aliases,
     hash,
     oob = false,
+    children,
 }: {
     model: Model;
     aliases: Record<string, string[]>;
     hash: string | undefined;
     oob?: boolean;
+    children?: Child;
 }) => (
     <div
         id="openers"
@@ -139,7 +168,9 @@ export const Openers = ({
         data-hash={hash}
         data-elements={JSON.stringify(openedBy(model, aliases))}
         hx-swap-oob={oob ? "true" : undefined}
-    ></div>
+    >
+        {children}
+    </div>
 );
 
 /** While the panel is open, it covers the Statements, which stay where they are scrolled to. */
@@ -158,6 +189,7 @@ export const FIELD_PANEL_STYLE = `
 .fields .fields { flex-basis: 100%; padding-left: 16px; }
 .fields .fields li:last-child { border-bottom: none; padding-bottom: 0; }
 .fields .type { color: var(--muted); }
+#field-panel-body a { color: var(--accent); }
 #field-panel .gap { color: var(--danger); }
 #diagram g.opens { cursor: pointer; }
 @media (max-width: 900px) {

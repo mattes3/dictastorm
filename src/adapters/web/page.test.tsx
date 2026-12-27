@@ -12,20 +12,9 @@ import {
     type State,
     startProcessing,
 } from "../../domain/state";
-import { drawingSource, viewPuml } from "../../domain/views";
-import {
-    type Answered,
-    Dictation,
-    diagramHint,
-    diagramKey,
-    Fragment,
-    Main,
-    NameField,
-    Page,
-    pumlFile,
-    type View,
-    viewOf,
-} from "./page";
+import { diagramPuml, drawingSource, type View } from "../../domain/views";
+import { openOf } from "./diagram-link";
+import { type Answered, Dictation, diagramHint, diagramKey, Fragment, Main, NameField, Page, pumlFile } from "./page";
 import PAGE_SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 
@@ -63,12 +52,22 @@ const submit = (state: State, text: string, modeler = "Ann") =>
 /** The whole page, as the server sends it to a browser whose Modeler is Ann, unless another or none is given. */
 const pageHtml = (state: State, view: View, drawing: Option<Drawing>, modeler: Option<string> = Some("Ann")) =>
     String(
-        <Page {...AT} walls={WALLS} state={state} version={VERSION} view={view} drawing={drawing} modeler={modeler} />,
+        <Page
+            {...AT}
+            walls={WALLS}
+            state={state}
+            version={VERSION}
+            open={{ view }}
+            drawing={drawing}
+            modeler={modeler}
+        />,
     );
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
-    String(<Main {...AT} state={state} version={VERSION} view={view} drawing={drawing} withToolbar={withToolbar} />);
+    String(
+        <Main {...AT} state={state} version={VERSION} open={{ view }} drawing={drawing} withToolbar={withToolbar} />,
+    );
 
 /** A response to polling, from a page showing the diagram `sentKey`. */
 const fragmentHtml = (state: State, view: View, sentKey: string | null, drawing: Option<Drawing> = SVG) =>
@@ -77,7 +76,7 @@ const fragmentHtml = (state: State, view: View, sentKey: string | null, drawing:
             {...AT}
             state={state}
             version={VERSION}
-            view={view}
+            open={{ view }}
             sentKey={sentKey}
             drawing={drawing}
             answers="polling"
@@ -128,7 +127,7 @@ describe("Plausible on the Model page", () => {
                 walls={WALLS}
                 state={emptyState()}
                 version={VERSION}
-                view="time"
+                open={{ view: "time" }}
                 drawing={None}
                 modeler={None}
                 plausibleScriptUrl={url}
@@ -142,17 +141,17 @@ describe("Plausible on the Model page", () => {
 
 describe("the open View", () => {
     test("comes from the request's own URL", () => {
-        expect(viewOf("http://localhost/?view=responsibility", null)).toBe("responsibility");
-        expect(viewOf("http://localhost/main?view=time", "http://localhost/?view=responsibility")).toBe("time");
+        expect(openOf("http://localhost/?view=responsibility", null).view).toBe("responsibility");
+        expect(openOf("http://localhost/main?view=time", "http://localhost/?view=responsibility").view).toBe("time");
     });
 
     test("comes from the page an HTMX request was sent from, when the request has none", () => {
-        expect(viewOf("http://localhost/undo", "http://localhost/?view=responsibility")).toBe("responsibility");
+        expect(openOf("http://localhost/undo", "http://localhost/?view=responsibility").view).toBe("responsibility");
     });
 
     test("is the Time-based View otherwise, and for an unknown value", () => {
-        expect(viewOf("http://localhost/", null)).toBe("time");
-        expect(viewOf("http://localhost/?view=nonsense", "http://localhost/?view=other")).toBe("time");
+        expect(openOf("http://localhost/", null).view).toBe("time");
+        expect(openOf("http://localhost/?view=nonsense", "http://localhost/?view=other").view).toBe("time");
     });
 
     test("is marked in the tabs", () => {
@@ -346,7 +345,7 @@ describe("the line above the field", () => {
                     room={{ ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } }}
                     state={emptyState()}
                     version={VERSION}
-                    view="time"
+                    open={{ view: "time" }}
                     sentKey={null}
                     drawing={None}
                     answers="polling"
@@ -376,7 +375,7 @@ describe("the line above the field", () => {
                 room={{ ...ROOM, name: "Pizza Place" }}
                 state={emptyState()}
                 version={VERSION}
-                view="time"
+                open={{ view: "time" }}
                 sentKey={null}
                 drawing={None}
                 answers="polling"
@@ -714,7 +713,7 @@ describe("the outline of the Elements the last Statement changed", () => {
                 {...AT}
                 state={state}
                 version={VERSION}
-                view={view}
+                open={{ view }}
                 sentKey={diagramKey(commands, view, Some({ ...DRAWN, version: VERSION - 2, hash: "h5" }))}
                 drawing={Some({ ...DRAWN, version: drawn })}
                 answers={answers}
@@ -1056,7 +1055,7 @@ describe("the field panel on the page", () => {
                 {...AT}
                 state={state}
                 version={VERSION}
-                view="time"
+                open={{ view: "time" }}
                 sentKey={null}
                 drawing={drawing}
                 openElement={openElement}
@@ -1081,7 +1080,14 @@ describe("the field panel on the page", () => {
 
     test("stays open when the Modeler switches Views", () => {
         const html = String(
-            <Main {...AT} state={booking} version={VERSION} view="responsibility" drawing={SVG} openElement="book" />,
+            <Main
+                {...AT}
+                state={booking}
+                version={VERSION}
+                open={{ view: "responsibility" }}
+                drawing={SVG}
+                openElement="book"
+            />,
         );
         expect(tagWithId(html, "field-panel")).toContain('data-element="book"');
     });
@@ -1105,13 +1111,13 @@ describe("the field panel on the page", () => {
 describe("the .puml file", () => {
     test("is the open View's .puml, served as an attachment by default", () => {
         const file = pumlFile(withComponent, "responsibility", false);
-        expect(file.text).toBe(viewPuml(withComponent, "responsibility"));
+        expect(file.text).toBe(diagramPuml(withComponent, "responsibility"));
         expect(file.headers["Content-Disposition"]).toBe('attachment; filename="event-storming-responsibility.puml"');
     });
 
     test("is the same text, served inline, when Copy .puml asks for it", () => {
         const file = pumlFile(withComponent, "time", true);
-        expect(file.text).toBe(viewPuml(withComponent, "time"));
+        expect(file.text).toBe(diagramPuml(withComponent, "time"));
         expect(file.headers["Content-Disposition"]).toBe("inline");
     });
 });

@@ -30,6 +30,14 @@ A few rules follow from this:
 
 Each Model has two Views. The **Time-based View** shows the process along the time line, from its Triggers on the left to its Outcomes on the right. The **Responsibility-based View** shows each Component with the Commands it handles and the Domain Events that result. It fills only once you dictate Components.
 
+Click a **Component, Policy or System** in either View to step inside it. You see one diagram of it, with its Commands on the left and its Domain Events on the right, each with its fields:
+
+- Inside a Component are the parts of its module: a service, an aggregate and a repository. Dictastorm computes them, so their border is dashed.
+- Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
+- Inside a System are only its Commands and Domain Events.
+
+What is still undecided is red. The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link.
+
 ## Getting started
 
 1. Open [dictastorm.de](https://dictastorm.de), type a Room name and press **Start a Room**.
@@ -98,7 +106,7 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - A field can be a list, and it can be a group with fields of its own: "the Shopping Cart shows its lines, each with pizza name, quantity and price". The sticky counts the fields inside a group, not the group itself: "3 fields".
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
-- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. You can go on dictating meanwhile. ✕ or Esc brings the Statements back.
+- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
 
 ## Working alone
 
@@ -109,7 +117,7 @@ Go from rough to fine, just like on a paper wall.
 3. **Add reactions and information.** Policies: "whenever the order is placed, the kitchen starts baking". Read Models: "the driver sees the delivery address".
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components, i.e. Aggregates: "the Order component handles Place Order". Then switch to the Responsibility-based View.
-6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open View.
+6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
 7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. You don't dictate these: Dictastorm computes them, and renaming a Component or a Command renames them too. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, or a field without a type. The Blueprint has the Model as it is after the last finished Statement.
 
 Tips:
