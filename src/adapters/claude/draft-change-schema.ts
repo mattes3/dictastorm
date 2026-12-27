@@ -14,7 +14,7 @@ import { answerSchema, bool, CHANGE_VARIANTS, modelNumber, oneOf, str, variant }
 
 const strings = { type: "array", items: str };
 
-/** What a field is (#84, #85), and what it holds or identifies (#91, #98). */
+/** What a field is (#84, #85), what it holds (#91), and what its ID refers to (#98). */
 const field = {
     name: str,
     type: oneOf(
@@ -35,7 +35,8 @@ const field = {
     allowedValues: strings,
     /** What an ID identifies, in words. */
     identifies: str,
-    /** The Entity or Value Object the field holds, or the aggregate or Entity its ID refers to. */
+    holds: str,
+    /** The aggregate or Entity its ID refers to. */
     refersTo: str,
     /** The Model that is in; 0 is this Model. */
     refersToModel: modelNumber,
@@ -65,14 +66,11 @@ const FIELDS = [
     variant("change_field", { id: str, ...field }),
 ];
 
-/** Entities, Value Objects, services and factories (#91, #94). */
+/** Services and factories (#94), besides the Entities and Value Objects of today. */
 const DDD_ELEMENTS = [
-    // `partOf`: the Entity or Value Object it is inside. `creates`: what a factory creates.
-    variant("add_ddd_element", { id: str, kind: dddKind, name: str, owner: str, partOf: str, creates: str }),
+    // `creates`: what a factory creates.
+    variant("add_ddd_element", { id: str, kind: dddKind, name: str, belongsTo: str, creates: str }),
     variant("change_ddd_element", { id: str, kind: dddKind, name: str, creates: str }),
-    variant("move_ddd_element", { id: str, owner: str, partOf: str }),
-    variant("remove_ddd_element", { id: str }),
-    variant("set_keeps_data", { component: str, keepsData: bool }),
 ];
 
 /** Business Rules, steps and Rejections (#93). The sentence is never the last field: a list may stop after it. */
@@ -117,7 +115,7 @@ const ORIGINS = [
 ];
 
 /** The changes that the draft still extends: they take the place of today's. */
-const EXTENDED = new Set(FIELDS.map((v) => v.properties.op.const));
+const EXTENDED = new Set([...FIELDS, ...DDD_ELEMENTS].map((v) => v.properties.op.const));
 
 export const DRAFT_ANSWER_SCHEMA = answerSchema([
     ...CHANGE_VARIANTS.filter((v) => !EXTENDED.has(v.properties.op.const)),

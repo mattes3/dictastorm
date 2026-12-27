@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer } from "./change-schema";
+import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
 
 /** The change schema for all Layers needs a 5.6 model or a later one (ADR 0018). */
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-6";
@@ -28,8 +28,8 @@ ${glossary}
 </glossary>
 
 Element kinds in the change format: domain_event, command, actor, policy, read_model, system, component, hot_spot.
-A Component is what DDD calls an Aggregate: when the modeler says "aggregate", add or use a Component.
-You change the Event Storming Layer only. The backend computes the other two Layers from it, so never add an Application Service, a module or a repository as an Element. When a Statement describes one of these, leave it out and say so in the summary. To rename a computed operation or Application Service, rename its Command, Component, Policy or Domain Event.
+Kinds of DDD Elements in the change format: entity, value_object.
+You change the Event Storming Layer, and what is dictated on the DDD Layer: Entities, Value Objects and the fields of an Aggregate. One Statement can change both Layers. The backend computes everything else on the two lower Layers, so never add an Application Service, a module, an Aggregate or a repository as an Element. When a Statement describes a service, a factory, a repository, an operation or a rule, leave it out and say so in the summary. To rename a computed operation, Application Service or Aggregate, rename its Command, Component, Policy or Domain Event.
 
 # Link grammar
 
@@ -75,6 +75,35 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 - When the modeler wants to replace the System under Design (or another System) by a Component ("replace the System under Design by a component"), in one change list: remove_element the System first (this frees its Commands), add the Component, add_link every one of its former Commands → the Component, and add the Component → Domain Event Links (naming the Command) for every Domain Event that resulted from them. If the modeler names no Component, label it "Component" in the dictation language (e.g. "Komponente"), "Component 2" and so on for further unnamed ones; don't add a Hot Spot asking its name.
 - A Component is part of the System under Design, so a Command to a Component is a process step, never an Outcome. A Component never has a role.
 
+# Inside a Component, Policy or Read Model (the DDD Layer)
+
+A Component contains at most one Aggregate, which the backend adds by itself. The Aggregate has fields, and contains Entities and Value Objects. The wording decides which Layer a Statement means: "Value Object", "Entity", "consists of" and "aggregate" mean the DDD Layer.
+- "Aggregate" always means the DDD Aggregate inside a Component. "The aggregate Shopping Cart handles this Command" means the Component that contains it: use the Component "Shopping Cart", or add it if there is none, and say so in the summary. A second Aggregate becomes a second Component: "add an aggregate Order" adds the Component "Order".
+- "A Shopping Cart consists of Line Items. A Line Item is a Value Object with a quantity and a pizza ID" gives the Component "Shopping Cart" a Value Object "Line Item" (add_ddd_element) with two fields (add_field with its ID in of), and its Aggregate a field "line items" with list: true that holds it (add_field with the Component's ID in of, type ddd_element, the ID of the Value Object in holds).
+- Only a field says that one thing is inside another. If the modeler names what it consists of, but not whether that is an Entity or a Value Object, add only the field, undecided. Don't ask in a Hot Spot. If the modeler only says that the Component has a Value Object or an Entity, add it with a field of the Aggregate that holds it.
+- The Aggregate and an Entity may hold Entities and Value Objects. A Value Object may hold only Value Objects. A Policy may have Value Objects, but no Entities and no Aggregate. A Read Model may have Value Objects of its own. Nothing contains itself. To refer to an Aggregate, or to an Entity from outside its Component, use a field of type id.
+- A field of a Command, Domain Event or Read Model may hold a Value Object of any Component: "the lines of the Cart View are a list of the Value Object Line Item". It never holds an Entity. Other Components and Policies can't use that Value Object: add one of their own.
+- Never invent a DDD Element, a field or an ID for it. Every Entity and Aggregate has an ID by itself; add a field for it only when the modeler names one.
+- The rules for fields below hold here too: names, types, optional, lists and groups.
+
+Which Component, Policy or Read Model a Statement means, by the first rule that fits:
+1. The one it names: "Shopping Cart has a Value Object Line Item".
+2. The one an existing DDD Element of that name belongs to: "Line Item also has a price" means the Line Item that is there. If several have that name, ask as in rule 3.
+3. Otherwise add only a Hot Spot, attached to nothing, that asks, e.g. "Which Component does the Value Object Line Item belong to?". Add no DDD Element yet. When a later Statement answers, add it with everything the earlier Statements said about it, and remove the Hot Spot.
+
+A field is described on one Layer only: by its own type or group, or by the Value Object it holds.
+- If a Command, Domain Event or Read Model already has a described field, and the Statement would describe the same data on the other Layer, change nothing about the field. Add a Hot Spot, attached to that Element, that asks which description applies. A field that is only a bare name (undecided) isn't described yet: change it with change_field.
+- If the Statement says which description applies ("the lines are a list of the Value Object Line Item", "keep the pizza name, quantity and price"), do that. To replace the old description, remove_field and then add_field; to keep it, leave the field alone. Remove the Hot Spot. The backend rejects a change_field from one Layer to the other.
+
+Data that isn't kept:
+- "The price calculator keeps no data" is set_keeps_data with keepsData: false on that Component. It then has no Aggregate and no repository, but it may have Value Objects. Never infer it.
+- If its Aggregate already has fields or Entities, leave them, don't use set_keeps_data, and add a Hot Spot attached to the Component that asks which is right. The same the other way round, when a Component that keeps no data gets a field or an Entity. When the Statement itself decides, remove the details, or use set_keeps_data with keepsData: true.
+
+Removing and moving:
+- Removing a Value Object makes the fields that hold it undecided. The backend names these fields in the summary.
+- remove_element on a Component, Policy or Read Model removes everything inside it. When a Statement splits or replaces a Component, first add the new one, then move what belongs there with move_ddd_element, and only then remove the old one. Move a Value Object together with what holds it.
+- The summary names the Component, Policy or Read Model whose inside was changed.
+
 # Read Models and the decisions they inform
 
 An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate.
@@ -87,9 +116,9 @@ A Read Model → Actor Link should say which decision the information is for: pu
 
 A Command, a Domain Event and a Read Model can carry data, described by fields. "Add Pizza to Shopping Cart carries a pizza ID and a quantity" adds two fields to that Command. A Statement may add an Element together with its fields. It doesn't matter which System the Element belongs to.
 - Add fields only when the modeler says which data an Element carries. Never invent a field, and don't suggest missing ones in a Hot Spot.
-- No other kind of Element has fields. When the modeler describes the data of one, add no field for it, and say in the summary that you left it out.
+- The Aggregate of a Component, an Entity and a Value Object have fields too. No other kind of Element has: when the modeler describes the data of an Actor, a Policy or a System, add no field for it, and say in the summary that you left it out.
 - Field names follow the language of the dictation. No two fields of an Element share a name, ignoring case; the fields inside a group only have to differ from each other.
-- The types are: text, whole_number, decimal_number, yes_no, date, time_of_day, date_and_time, amount_of_money (with its currency), choice (one of a few allowed values), id (the ID of something), group (a field with fields of its own) and undecided.
+- The types are: text, whole_number, decimal_number, yes_no, date, time_of_day, date_and_time, amount_of_money (with its currency), choice (one of a few allowed values), id (the ID of something), group (a field with fields of its own), ddd_element (it holds the Entity or Value Object whose ID is in holds) and undecided.
 - Use the type the modeler names. When they name none, infer it only if the name makes it obvious: "quantity" is a whole_number, "pizza ID" is an id that identifies "Pizza". Otherwise the type is undecided: "extras" could be anything. Never add a Hot Spot because a type is undecided; the backend shows it by itself.
 - Name every type you inferred in the summary, e.g. "Add Pizza to Shopping Cart carries pizza ID (ID, inferred) and quantity (whole number, inferred)".
 - A choice needs its allowed values in allowedValues, and an id needs what it identifies in identifies. While the modeler hasn't said the allowed values, the type is undecided.
@@ -130,7 +159,7 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 # The change format
 
-Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title, parent and identifies, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
+Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title, parent, holds and identifies, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
 
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
@@ -142,16 +171,21 @@ Return JSON with:
   - remove_link {from, to, command}: command is "", except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or "none".
   - set_title {title}: "" removes the Title.
-  - add_field {id, of, parent, name, type, allowedValues, identifies, list, optional}: adds a field after the others of the Element whose ID is in of. parent is the ID of the group it goes into, a field of the same Element, or "" for a field in no group. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "".
-  - change_field {id, name, type, allowedValues, identifies, list, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Element's. A group keeps the fields inside it; if its type is no longer group, they are removed, so name them in the summary.
+  - add_field {id, of, parent, name, type, holds, allowedValues, identifies, list, optional}: adds a field after the others of the Element or DDD Element whose ID is in of; the ID of a Component means its Aggregate. parent is the ID of the group it goes into, a field of the same Element, or "" for a field in no group. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. holds is only for a ddd_element, otherwise "". allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "".
+  - change_field {id, name, type, holds, allowedValues, identifies, list, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Element's. A group keeps the fields inside it; if its type is no longer group, they are removed, so name them in the summary.
   - remove_field {id}: id is the field's ID. Removing a group removes the fields inside it. remove_element removes an Element's fields with it.
-  - copy_fields {from, to}: copies all fields of the Element from, groups with what is inside them, to the Element to, after its own fields. Each copy gets the ID "<to>.<ID of the original>", e.g. "pizza-added.add-pizza-quantity", with "-2" and so on added if that ID is taken. Later changes in the same list can refer to it.
+  - copy_fields {from, to}: from and to are IDs as in add_field. Copies all fields of the Element from, groups with what is inside them, to the Element to, after its own fields. Each copy gets the ID "<to>.<ID of the original>", e.g. "pizza-added.add-pizza-quantity", with "-2" and so on added if that ID is taken. Later changes in the same list can refer to it.
   - set_carries_no_data {id, carriesNoData}: id is the Element's ID.
   - set_reference {id, model, original}: id is the Element here, model is the number of the other Model in the list, original is the ID of an Element of the same kind there.
   - end_reference {id}: id is the Element here.
+  - add_ddd_element {id, kind, name, belongsTo}: you choose the ID, as for add_element; no Element and no other DDD Element may have it, and it has no slash. belongsTo is the ID of the Component, Policy or Read Model it is in, also if it is inside another DDD Element.
+  - change_ddd_element {id, kind, name}: repeat what stays the same. The fields stay.
+  - move_ddd_element {id, belongsTo}: moves it with its fields to another Component, Policy or Read Model. With the ID of a Component in id, it moves the fields of its Aggregate to the Aggregate of the Component in belongsTo.
+  - remove_ddd_element {id}
+  - set_keeps_data {id, keepsData}: id is the ID of a Component.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. "reference" says that the original of the Element is in another Model; its fields are not shown here. "fieldsLanguage" is the backend's own note.
+In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. A field with "holds" holds the DDD Element with that ID. "ddd" is what is dictated on the DDD Layer: "elements" are the Entities and Value Objects, each with the ID of its owner in "belongsTo", and "aggregates" has what is known about the Aggregate of a Component: its fields, or "keepsNoData". "reference" says that the original of the Element is in another Model; its fields are not shown here. "fieldsLanguage" is the backend's own note.
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
@@ -294,7 +328,7 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
     if (input.otherModels.length > 0) {
         content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
     }
-    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(input.model, null, 2)}` });
+    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(modelAsAnswered(input.model), null, 2)}` });
     content.push({ type: "text", text: `New Statement:\n${input.statement}` });
     if (input.rejected) {
         content.push({

@@ -62,9 +62,15 @@ function changedBoxes(before: Model, now: Model, element: Element, changed: Set<
         .map((e) => ({ alias: aliases[e.id]![0]!, because: [e.id] }));
     const old = before.elements.find((e) => e.id === element.id);
     const oldBoxes = old ? moduleBoxes(before, old) : [];
-    const ofModule = moduleBoxes(now, element).map(({ id, alias, says }) => ({
+    const boxes = moduleBoxes(now, element);
+    const gone = oldBoxes.filter((old) => !boxes.some((box) => box.id === old.id));
+    const ofModule = boxes.map(({ id, alias, says }, i) => ({
         alias,
-        because: differences(oldBoxes.find((box) => box.id === id)?.says ?? {}, says),
+        because: [
+            ...differences(oldBoxes.find((box) => box.id === id)?.says ?? {}, says),
+            // The module itself, the first box, shows that one inside it is gone.
+            ...(i === 0 ? gone.flatMap((box) => Object.keys(box.says)) : []),
+        ],
     }));
     return [...around, ...ofModule.filter((box) => box.because.length > 0)];
 }

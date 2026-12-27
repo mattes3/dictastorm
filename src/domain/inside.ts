@@ -2,8 +2,9 @@
 // module from the DDD Layer, with its Commands on the left and its Domain Events on the right. The
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
-import { type Field, typeInWords } from "./fields";
-import { type Gap, gapsShown } from "./gaps";
+import { type DddElement, shownFields, withHeld } from "./ddd";
+import { allFields, type Field, typeInWords } from "./fields";
+import { type Gap, gapsInFields, gapsShown } from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
 import { type Module, moduleOf, type ServiceOperation } from "./modules";
@@ -58,35 +59,59 @@ function insideOfSystem(model: Model, system: Element): Inside {
     return { around: [...commands, ...arrows.map(([, event]) => event)], arrows };
 }
 
+/** How many a field holds, beside the arrow to it. */
+const howMany = ({ list, optional }: Field) => (list ? "*" : optional ? "0..1" : "1");
+
 const isLinked = (model: Model, from: Element, to: Element) =>
     model.links.some((l) => l.from === from.id && l.to === to.id);
 
 /** The Commands, Domain Events and Read Models that the inside of the Element shows. */
 export const insideElements = (model: Model, element: Element): Element[] => insideOf(model, element).around;
 
-/** The alias drawn inside the Element for each Element ID it shows: one each. */
+/** The dictated Entities and Value Objects that the inside of the Element shows. */
+const dictatedIn = (module: Module | undefined): DddElement[] =>
+    module ? [...module.domain.entities, ...module.domain.valueObjects] : [];
+
+/** The alias drawn inside the Element for the ID of each Element it shows, on both Layers: one each. */
 export const insidePumlAliases = (model: Model, element: Element): Record<string, string[]> =>
-    Object.fromEntries(insideElements(model, element).map((e, i) => [e.id, [aliasAt(i)]]));
+    Object.fromEntries([
+        ...insideElements(model, element).map((e, i) => [e.id, [aliasAt(i)]]),
+        ...dictatedIn(moduleOf(model, element)).map((d, i) => [d.id, [dictatedAliasAt(i)]]),
+    ]);
 
 /** Counted in this diagram only, so that a change elsewhere in the Model leaves its `.puml` as it is. */
 const aliasAt = (index: number) => `e${index + 1}`;
+const dictatedAliasAt = (index: number) => `d${index + 1}`;
 
 export function generateInsidePuml(model: Model, element: Element, statements: string[]): string {
     const { around, module, arrows } = insideOf(model, element);
+    const dictated = dictatedIn(module);
+    const isDrawn = (id: string) => dictated.some((d) => d.id === id);
+    const dictatedAlias = (id: string) => dictatedAliasAt(dictated.findIndex((d) => d.id === id));
+    /** What a field holds has a box of its own here, so it is only named, or it is written inside the field. */
+    const fieldsOf = (owner: Pick<Element, "fields" | "original">) => shownFields(model, owner, isDrawn);
     const alias = (e: Element | "service") => (e === "service" ? e : aliasAt(around.indexOf(e)));
     return [
         "@startuml",
         ...statements.map((s) => `' ${oneLine(s)}`),
         ...STYLE,
         "",
-        ...around.flatMap((e) => stickyBox(e, alias(e), gapsShown(model, e))),
-        ...(module ? moduleLines(module) : []),
+        ...around.flatMap((e) => stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)))),
+        ...(module ? moduleLines(module, fieldsOf, dictatedAlias) : []),
         "",
         ...(module?.domain.aggregate ? ["service ..> aggregate"] : []),
         ...(module?.domain.repository ? ["repository ..> aggregate"] : []),
+        ...holdingArrows("aggregate", module?.domain.aggregate),
+        ...dictated.flatMap((d) => holdingArrows(dictatedAlias(d.id), d)),
         ...arrows.map(([from, to]) => `${alias(from)} --> ${alias(to)}`),
         "@enduml",
     ].join("\n");
+
+    /** One from the box to each Entity and Value Object its fields hold that has a box here. */
+    function holdingArrows(from: string, owner: { fields?: Field[] } | undefined): string[] {
+        const held = allFields((owner && fieldsOf(owner)) ?? []).filter((f) => f.held && isDrawn(f.held.id));
+        return [...new Set(held.map((f) => `${from} *--> "${howMany(f)}" ${dictatedAlias(f.held!.id)}`))];
+    }
 }
 
 const STYLE = [
@@ -108,6 +133,7 @@ const [, COMPONENT_COLOR] = KIND_COLORS.component;
 /** Lighter than the Component or Policy they belong to. */
 const SERVICE_COLORS: Partial<Record<ElementKind, string>> = { component: "#FFF6CC", policy: "#EFE3FA" };
 const REPOSITORY_COLOR = "#EEEEEE";
+const DICTATED_COLOR = "#FFFFFF";
 
 const STEREOTYPES: Partial<Record<ElementKind, string>> = {
     command: "Command",
@@ -119,8 +145,8 @@ const STEREOTYPES: Partial<Record<ElementKind, string>> = {
  * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
  * then what is undecided about it as a whole.
  */
-function stickyBox(e: Element, alias: string, gaps: Gap[]): string[] {
-    const fields = e.fields?.length === 0 ? [gray("carries no data")] : fieldLines(e.fields ?? [], gaps);
+function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[]): string[] {
+    const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
     const own = gaps.filter((g) => g.field === undefined).map((g) => red(g.reason));
     return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [originLines(e), fields, own]);
 }
@@ -132,8 +158,23 @@ function originLines({ original }: Element): string[] {
     return original.removed ? lines(`no longer in ${model}`).map(red) : lines(`↗ ${model}`).map(gray);
 }
 
-/** The module as a package. All of it is computed, so its boxes have a dashed border. */
-function moduleLines({ from, name, application, domain }: Module): string[] {
+/**
+ * The module as a package. What is computed has a dashed border, and what is dictated a solid one, also the
+ * aggregate once Modelers described its fields.
+ */
+function moduleLines(
+    { from, name, application, domain }: Module,
+    fieldsOf: (owner: { fields?: Field[] }) => Field[] | undefined,
+    aliasOf: (id: string) => string,
+): string[] {
+    const described = (owner: { id: string; fields?: Field[] }) => {
+        const fields = fieldsOf(owner);
+        return fields && fieldLines(fields, gapsInFields(owner.id, fields));
+    };
+    const { aggregate } = domain;
+    const aggregateFields = aggregate && described(aggregate);
+    const dictatedBox = (stereotype: string) => (d: DddElement) =>
+        box(aliasOf(d.id), d.name, stereotype, DICTATED_COLOR, [described(d) ?? [red("no fields described")]]);
     const boxes = [
         ...application.services.flatMap((service) =>
             box(
@@ -144,11 +185,17 @@ function moduleLines({ from, name, application, domain }: Module): string[] {
                 service.operations.length > 0 ? service.operations.map(operationLines) : [[gray("no operations yet")]],
             ),
         ),
-        ...(domain.aggregate
-            ? box("aggregate", domain.aggregate.name, "Aggregate", `${COMPONENT_COLOR};line.dashed`, [
-                  [gray("nothing dictated yet")],
-              ])
+        ...(aggregate
+            ? box(
+                  "aggregate",
+                  aggregate.name,
+                  "Aggregate",
+                  aggregateFields ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
+                  [aggregateFields ?? [red("nothing dictated yet")]],
+              )
             : []),
+        ...domain.entities.flatMap(dictatedBox("Entity")),
+        ...domain.valueObjects.flatMap(dictatedBox("Value Object")),
         ...(domain.repository
             ? box("repository", domain.repository.name, "Repository", `${REPOSITORY_COLOR};line.dashed`, [])
             : []),
@@ -161,7 +208,7 @@ export interface ModuleBox {
     /** Stays the same when anything is renamed. */
     id: string;
     alias: string;
-    /** What the box says, each part under the ID of the Element it comes from. */
+    /** What the box says, each part under the ID of what it comes from: an Element, a DDD Element or the aggregate. */
     says: Record<string, string>;
 }
 
@@ -170,6 +217,10 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     const module = moduleOf(model, element);
     if (!module) return [];
     const { application, domain } = module;
+    const describedBox = (box: ModuleBox, { id, fields }: { id: string; fields?: Field[] }, title = ""): ModuleBox => ({
+        ...box,
+        says: { ...box.says, [id]: `${title} ${JSON.stringify(withHeld(model, fields ?? []))}` },
+    });
     const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): ModuleBox => ({
         id,
         alias,
@@ -182,7 +233,10 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
             for (const { input, name } of service.operations) box.says[input.id] = name;
             return box;
         }),
-        ...(domain.aggregate ? [named("aggregate", domain.aggregate)] : []),
+        ...(domain.aggregate ? [describedBox(named("aggregate", domain.aggregate), domain.aggregate)] : []),
+        ...dictatedIn(module).map((d, i) =>
+            describedBox({ id: d.id, alias: dictatedAliasAt(i), says: {} }, d, `${d.kind} ${d.name}`),
+        ),
         ...(domain.repository ? [named("repository", domain.repository)] : []),
     ];
 }

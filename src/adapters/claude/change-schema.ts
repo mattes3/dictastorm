@@ -4,8 +4,9 @@
 // that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
 // `change-schema.test.ts` guards the budget.
 
-import { FIELD_TYPES } from "../../domain/fields";
-import { type Change, ELEMENT_KINDS } from "../../domain/model";
+import { DDD_ELEMENT, DDD_KINDS, withHeld } from "../../domain/ddd";
+import { FIELD_TYPES, type Field } from "../../domain/fields";
+import { type Change, ELEMENT_KINDS, type Model } from "../../domain/model";
 
 export const str = { type: "string" };
 export const bool = { type: "boolean" };
@@ -23,7 +24,9 @@ const role = oneOf("trigger", "outcome", NO_ROLE);
 /** What a change says about a field. */
 const field = {
     name: str,
-    type: oneOf(...FIELD_TYPES, UNDECIDED),
+    type: oneOf(...FIELD_TYPES, DDD_ELEMENT, UNDECIDED),
+    /** The Entity or Value Object it holds. */
+    holds: str,
     allowedValues: { type: "array", items: str },
     identifies: str,
     list: bool,
@@ -62,6 +65,12 @@ export const CHANGE_VARIANTS = [
     // The original is an Element of the Room's Model with this number.
     variant("set_reference", { id: str, model: modelNumber, original: str }),
     variant("end_reference", { id: str }),
+    variant("add_ddd_element", { id: str, kind: oneOf(...DDD_KINDS), name: str, belongsTo: str }),
+    variant("change_ddd_element", { id: str, kind: oneOf(...DDD_KINDS), name: str }),
+    // The ID of a Component moves the details of its aggregate.
+    variant("move_ddd_element", { id: str, belongsTo: str }),
+    variant("remove_ddd_element", { id: str }),
+    variant("set_keeps_data", { id: str, keepsData: bool }),
 ];
 
 /** The schema of an answer whose changes are of these kinds. */
@@ -92,8 +101,8 @@ const NOTHING: Record<string, Record<string, string>> = {
     remove_link: { command: NO_TEXT },
     set_role: { role: NO_ROLE },
     set_title: { title: NO_TEXT },
-    add_field: { parent: NO_TEXT, type: UNDECIDED, identifies: NO_TEXT },
-    change_field: { type: UNDECIDED, identifies: NO_TEXT },
+    add_field: { parent: NO_TEXT, type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT },
+    change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT },
 } satisfies Partial<Record<Change["op"], Record<string, string>>>;
 
 /** The change with each field's value turned into another; `nothing` is what Claude writes there for `null`. */
@@ -111,6 +120,32 @@ export const fromAnswer = (change: object): Change =>
         const said = field === "role" || field === "type" ? String(value).toLowerCase() : value;
         return said === nothing ? null : said;
     }) as Change;
+
+/**
+ * The Model as Claude reads it. What a field holds stands at the field, written as in a change, and not in the
+ * list where the Model stores it. Otherwise a change that repeats the field's description would lose it.
+ */
+export function modelAsAnswered(model: Model): object {
+    if (!model.ddd) return model;
+    const asAnswered = (fields: Field[]): object[] =>
+        fields.map(({ held, ...field }) => ({
+            ...field,
+            ...(held && { type: DDD_ELEMENT, holds: held.id }),
+            ...(field.fields && { fields: asAnswered(field.fields) }),
+        }));
+    const described = <T extends { fields?: Field[] }>(owner: T) =>
+        owner.fields ? { ...owner, fields: asAnswered(withHeld(model, owner.fields)) } : owner;
+    const { elements, aggregates, fields: _, ...others } = model.ddd;
+    return {
+        ...model,
+        elements: model.elements.map(described),
+        ddd: {
+            ...others,
+            ...(elements && { elements: elements.map(described) }),
+            ...(aggregates && { aggregates: aggregates.map(described) }),
+        },
+    };
+}
 
 /** Changes as JSON, written the way Claude writes them. */
 export const asAnswered = (changes: object[]): string =>

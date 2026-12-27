@@ -1,14 +1,15 @@
 // The Gaps of a Model: where its structure is still undecided. Everything that shows or marks a Gap
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
-import { allFields, isEmptyGroup, isUndecided } from "./fields";
+import { aggregateDetails, aggregateId, dddElements, shownFields, withHeld } from "./ddd";
+import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { carriesData, type Element, type Model } from "./model";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export type GapReason = "not assigned to a Component" | "no fields described" | "type undecided" | "original removed";
 
 export interface Gap {
-    /** The ID of the Element where the structure is undecided. */
+    /** The ID of the Element where the structure is undecided; it may be a DDD Element or a computed aggregate. */
     element: string;
     /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
     field?: string;
@@ -16,45 +17,52 @@ export interface Gap {
 }
 
 /**
- * Every Gap of the Model, in the order of its Elements; those of its fields follow the Element's own. The
- * Model's references are resolved, or an original that was removed isn't found.
+ * Every Gap of the Model, in the order of its Elements, then those of the aggregates and of the dictated DDD
+ * Elements; those of fields follow the owner's own. The Model's references are resolved, or an original that was
+ * removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
  */
 export function gapsOf(model: Model): Gap[] {
-    const systemUnderDesign = model.elements.find((e) => e.systemUnderDesign);
-    return model.elements.filter((e) => carriesData(e.kind)).flatMap((e) => gapsOfElement(e, systemUnderDesign));
+    const aggregates = model.elements.filter(
+        (e) => e.kind === "component" && !aggregateDetails(model, e.id)?.keepsNoData,
+    );
+    const inFields = (id: string, fields: Field[] | undefined) => gapsInFields(id, fields && withHeld(model, fields));
+    return [
+        ...model.elements
+            .filter((e) => carriesData(e.kind))
+            .flatMap((e) => [...ownGaps(model, e), ...(e.reference ? [] : inFields(e.id, e.fields))]),
+        ...aggregates.flatMap((e) => inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields)),
+        ...dddElements(model).flatMap((d) => inFields(d.id, d.fields)),
+    ];
 }
 
-function gapsOfElement(e: Element, systemUnderDesign: Element | undefined): Gap[] {
+/** The Gaps of an Element that are not about its data. */
+function ownGaps(model: Model, e: Element): Gap[] {
     const element = e.id;
     // The original describes everything else, so what is undecided there is a Gap of its own Model.
     if (e.reference) return e.original?.removed ? [{ element, reason: "original removed" }] : [];
-    const gaps: Gap[] = [];
-    if (e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id) {
-        gaps.push({ element, reason: "not assigned to a Component" });
-    }
-    return [...gaps, ...gapsInFields(e)];
+    const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
+    return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
+        ? [{ element, reason: "not assigned to a Component" }]
+        : [];
 }
 
 /**
- * What is undecided about the data that an Element shows. For an Element with an original in another Model these
- * are Gaps of that Model, but whoever shows the original's fields here has to mark them.
+ * What is undecided about the data that something shows, given the fields it shows. Some of them may be a Gap of
+ * another place, as inside a Value Object or at an original in another Model, but whoever shows them has to mark them.
  */
-export function gapsInFields(e: Element): Gap[] {
-    const element = e.id;
-    const gaps: Gap[] = [];
-    if (!e.fields) gaps.push({ element, reason: "no fields described" });
-    for (const field of allFields(e.fields ?? []).filter(isUndecided)) {
-        gaps.push({ element, field: field.id, reason: isEmptyGroup(field) ? "no fields described" : "type undecided" });
-    }
-    return gaps;
+export function gapsInFields(element: string, fields: Field[] | undefined): Gap[] {
+    if (!fields) return [{ element, reason: "no fields described" }];
+    return allFields(fields)
+        .filter(isUndecided)
+        .map((f) => ({ element, field: f.id, reason: lacksFields(f) ? "no fields described" : "type undecided" }));
 }
 
 /**
- * The Gaps to mark where an Element is shown with its fields: its own, or those of its original in another Model.
- * That the original was removed is not among them, because whoever shows the Element says so together with where
- * the original was.
+ * The Gaps to mark where an Element is shown with these fields: its own, and those of what it shows of a Value
+ * Object or of its original in another Model. That the original was removed is not among them, because whoever
+ * shows the Element says so together with where the original was.
  */
-export function gapsShown(model: Model, e: Element): Gap[] {
-    if (!e.original) return gapsOf(model).filter((gap) => gap.element === e.id);
-    return e.original.removed ? [] : gapsInFields(e);
+export function gapsShown(model: Model, e: Element, fields = shownFields(model, e)): Gap[] {
+    if (e.original?.removed) return [];
+    return [...(e.reference ? [] : ownGaps(model, e)), ...gapsInFields(e.id, fields)];
 }

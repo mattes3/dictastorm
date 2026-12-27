@@ -1,6 +1,8 @@
 // The DDD Layer of a Model: what is inside each Component and Policy, as modules (ADR 0014). It is
-// computed each time and never stored (ADR 0012). The Blueprint and the diagrams take it from here.
+// computed each time (ADR 0012), together with the DDD Elements that Modelers dictated, which `ddd.ts` owns. The
+// Blueprint and the diagrams take it from here.
 
+import { aggregateDetails, aggregateId, type DddElement, dddElementsOf } from "./ddd";
 import type { Field } from "./fields";
 import type { Element, Model } from "./model";
 
@@ -19,7 +21,7 @@ interface Computed {
 export interface ServiceOperation extends Computed {
     /** The Command it handles, or the Domain Event it reacts to. */
     input: Element;
-    /** For a Command: the IDs of the operations of the aggregate that it calls. */
+    /** For a Command, unless its Component keeps no data: the IDs of the operations of the aggregate that it calls. */
     calls?: string[];
     /** For a Command: the Domain Events that result from it. */
     publishes?: Element[];
@@ -40,6 +42,8 @@ export interface AggregateOperation extends Computed {
 }
 
 export interface Aggregate extends Computed {
+    /** The dictated fields; left out while nobody has described them. */
+    fields?: Field[];
     operations: AggregateOperation[];
 }
 
@@ -50,8 +54,11 @@ export interface Repository extends Computed {
 export interface Module extends Computed {
     /** The application part: how the module is called, and what it shows. */
     application: { services: ApplicationService[]; readModels: Element[] };
-    /** The domain part. A Policy keeps no data, so it has neither an aggregate nor a repository. */
-    domain: { aggregate?: Aggregate; repository?: Repository };
+    /**
+     * The domain part, with the dictated Entities and Value Objects. A Policy, or a Component of which Modelers say
+     * so, keeps no data, so it has neither an aggregate nor a repository.
+     */
+    domain: { aggregate?: Aggregate; repository?: Repository; entities: DddElement[]; valueObjects: DddElement[] };
 }
 
 const REPOSITORY_OPERATIONS = ["Find by ID", "Add", "Remove"] as const;
@@ -78,8 +85,9 @@ export function moduleOf(model: Model, element: Element): Module | undefined {
 function moduleOfComponent(model: Model, component: Element): Module {
     const { id, label: name } = component;
     const commands = model.elements.filter((e) => e.kind === "command" && e.handledBy === id);
-    const aggregateId = `${id}/aggregate`;
-    const operationId = (command: Element) => `${aggregateId}/${command.id}`;
+    const aggregate = aggregateId(id);
+    const operationId = (command: Element) => `${aggregate}/${command.id}`;
+    const { fields, keepsNoData } = aggregateDetails(model, id) ?? {};
 
     return {
         id: `${id}/module`,
@@ -94,7 +102,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
                         from: command,
                         name: command.label,
                         input: command,
-                        calls: [operationId(command)],
+                        ...(!keepsNoData && { calls: [operationId(command)] }),
                         publishes: resultsOf(model, command),
                     })),
                 ),
@@ -104,24 +112,28 @@ function moduleOfComponent(model: Model, component: Element): Module {
             ),
         },
         domain: {
-            aggregate: {
-                id: aggregateId,
-                from: component,
-                name,
-                operations: commands.map((command) => ({
-                    id: operationId(command),
-                    from: command,
-                    name: command.label,
-                    ...(command.fields && { inputs: command.fields.map((field) => ({ field, from: command })) }),
-                    handsOver: resultsOf(model, command),
-                })),
-            },
-            repository: {
-                id: `${id}/repository`,
-                from: component,
-                name: `${name} Repository`,
-                operations: REPOSITORY_OPERATIONS,
-            },
+            ...(!keepsNoData && {
+                aggregate: {
+                    id: aggregate,
+                    from: component,
+                    name,
+                    ...(fields && { fields }),
+                    operations: commands.map((command) => ({
+                        id: operationId(command),
+                        from: command,
+                        name: command.label,
+                        ...(command.fields && { inputs: command.fields.map((field) => ({ field, from: command })) }),
+                        handsOver: resultsOf(model, command),
+                    })),
+                },
+                repository: {
+                    id: `${id}/repository`,
+                    from: component,
+                    name: `${name} Repository`,
+                    operations: REPOSITORY_OPERATIONS,
+                },
+            }),
+            ...dictatedIn(model, component),
         },
     };
 }
@@ -149,9 +161,17 @@ function moduleOfPolicy(model: Model, policy: Element): Module {
             ],
             readModels: [],
         },
-        domain: {},
+        domain: dictatedIn(model, policy),
     };
 }
+
+const dictatedIn = (model: Model, owner: Element) => {
+    const elements = dddElementsOf(model, owner.id);
+    return {
+        entities: elements.filter((d) => d.kind === "entity"),
+        valueObjects: elements.filter((d) => d.kind === "value_object"),
+    };
+};
 
 const serviceOf = (from: Element, operations: ServiceOperation[]): ApplicationService => ({
     id: `${from.id}/service`,

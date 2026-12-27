@@ -2,6 +2,7 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { shownFields } from "./ddd";
 import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
@@ -234,14 +235,14 @@ export function generatePuml(model: Model, statements: string[]): string {
     const triggers = inArea("triggers");
     if (triggers.length > 0) {
         out.push('rectangle "Triggers" <<box>> as box_triggers {');
-        for (const n of triggers) out.push(`  ${nodeLine(n, model.fieldsLanguage)}`);
+        for (const n of triggers) out.push(`  ${nodeLine(n, model)}`);
         out.push("}");
     }
-    for (const n of inArea("process")) out.push(nodeLine(n, model.fieldsLanguage));
+    for (const n of inArea("process")) out.push(nodeLine(n, model));
     const outcomes = inArea("outcomes");
     if (outcomes.length > 0) {
         out.push('rectangle "Outcomes" <<box>> as box_outcomes {');
-        for (const n of outcomes) out.push(`  ${nodeLine(n, model.fieldsLanguage)}`);
+        for (const n of outcomes) out.push(`  ${nodeLine(n, model)}`);
         out.push("}");
     }
 
@@ -293,8 +294,7 @@ export function generatePuml(model: Model, statements: string[]): string {
  */
 export function generateResponsibilityPuml(model: Model, statements: string[]): string {
     const alias = aliasOfElement(model);
-    const node = (e: Element) =>
-        `rectangle "${shaped(e, model.fieldsLanguage)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
+    const node = (e: Element) => `rectangle "${shaped(e, model)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
 
     const out: string[] = ["@startuml"];
     for (const s of statements) out.push(`' ${oneLine(s)}`);
@@ -305,7 +305,7 @@ export function generateResponsibilityPuml(model: Model, statements: string[]): 
     const groups = componentGroups(model);
     if (groups.length === 0)
         out.push(
-            'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."',
+            'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is a component”."',
         );
     const arrows: string[] = [];
     // With left to right direction, PlantUML stacks what is declared later higher up, so
@@ -334,9 +334,9 @@ function areaOf(e: Element): Area {
     return "process";
 }
 
-function nodeLine(n: Node, language: string | undefined): string {
+function nodeLine(n: Node, model: Model): string {
     const [stereotype] = KIND_COLORS[n.element.kind];
-    return `rectangle "${shaped(n.element, language)}" <<${stereotype}>> as ${n.alias}`;
+    return `rectangle "${shaped(n.element, model)}" <<${stereotype}>> as ${n.alias}`;
 }
 
 /**
@@ -344,12 +344,12 @@ function nodeLine(n: Node, language: string | undefined): string {
  * if that is in another Model, stands right below it. The count of the fields, if there are any, takes the lowest
  * of these lines.
  */
-function shaped(e: Element, language: string | undefined): string {
+function shaped(e: Element, model: Model): string {
     const { width, lines } = SHAPE[e.kind];
     const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
-    wrapped.push(...originLines(e, language));
-    const count = fieldCount(e, language);
+    wrapped.push(...originLines(e, model.fieldsLanguage));
+    const count = fieldCount(e, model);
     const blank = Math.max(0, lines - count.length - wrapped.length);
     const above = Math.floor(blank / 2);
     return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill(""), ...count].join("\\n");
@@ -380,11 +380,11 @@ function originLines({ kind, original }: Element, language: string | undefined):
     );
 }
 
-/** "5 fields, 2 undecided", in lines short enough for a sticky; no line for an Element without fields. */
-function fieldCount(e: Element, language: string | undefined): string[] {
-    const { all, undecided } = countFields(e.fields ?? []);
+/** "5 fields, 2 undecided", with both Layers taken together, in lines short enough for a sticky; no line for an Element without fields. */
+function fieldCount(e: Element, model: Model): string[] {
+    const { all, undecided } = countFields(shownFields(model, e) ?? []);
     if (all === 0) return [];
-    const words = wordsIn(language);
+    const words = wordsIn(model.fieldsLanguage);
     const fields = `${all} ${all === 1 ? words.field : words.fields}`;
     const lines = undecided === 0 ? [fields] : [`${fields},`, `${undecided} ${words.undecided}`];
     return lines.map(small);

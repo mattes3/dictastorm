@@ -3,6 +3,7 @@
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
+import { shownFields } from "../../domain/ddd";
 import { type Field, typeInWords } from "../../domain/fields";
 import { type Gap, gapsShown } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
@@ -77,7 +78,7 @@ const Content = ({ base, model, view, element }: ContentProps) => {
                     <>
                         {shown.original && <Origin base={base} original={shown.original} />}
                         <Handler base={base} model={model} view={view} of={shown} />
-                        <Fields of={shown} gaps={gapsShown(model, shown)} />
+                        <Fields fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                     </>
                 ) : (
                     <p>This Element was removed from the Model.</p>
@@ -115,15 +116,15 @@ const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of
     );
 };
 
-const Fields = ({ of, gaps }: { of: Element; gaps: Gap[] }) => (
+const Fields = ({ fields, gaps }: { fields: Field[] | undefined; gaps: Gap[] }) => (
     <>
         {gaps
             .filter((gap) => gap.field === undefined)
             .map(({ reason }) => (
                 <p class="gap">{capitalized(reason)}</p>
             ))}
-        {of.fields?.length === 0 && <p>Carries no data</p>}
-        {of.fields && of.fields.length > 0 && <FieldList fields={of.fields} gaps={gaps} />}
+        {fields?.length === 0 && <p>Carries no data</p>}
+        {fields && fields.length > 0 && <FieldList fields={fields} gaps={gaps} />}
     </>
 );
 
