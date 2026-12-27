@@ -2,7 +2,7 @@
 // in place of the Statements. Pure, like page.tsx. The page script opens it from any diagram that
 // says which of its aliases open which Element (`Openers`), so it knows nothing of the two Views.
 
-import type { Field, FieldType } from "../../domain/fields";
+import { type Field, typeInWords } from "../../domain/fields";
 import { type Gap, gapsOf } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
 
@@ -19,19 +19,6 @@ const KIND_NAMES: Partial<Record<ElementKind, string>> = {
     command: "Command",
     domain_event: "Domain Event",
     read_model: "Read Model",
-};
-
-const TYPE_NAMES: Record<Exclude<FieldType, "group">, string> = {
-    text: "text",
-    whole_number: "whole number",
-    decimal_number: "decimal number",
-    yes_no: "yes/no",
-    date: "date",
-    time_of_day: "time of day",
-    date_and_time: "date and time",
-    amount_of_money: "amount of money",
-    choice: "choice",
-    id: "ID",
 };
 
 /**
@@ -114,23 +101,13 @@ const FieldList = ({ fields, gaps }: { fields: Field[]; gaps: Gap[] }) => (
                         {field.name}
                         {field.optional && <small> optional</small>}
                     </span>
-                    <span class={gap ? "gap" : "type"}>{typeText(field, gap)}</span>
+                    <span class={gap ? "gap" : "type"}>{typeInWords(field, gap)}</span>
                     {field.fields && <FieldList fields={field.fields} gaps={gaps} />}
                 </li>
             );
         })}
     </ul>
 );
-
-/** The field's type in words, with what is still undecided about it. */
-function typeText(field: Field, gap: Gap | undefined): string {
-    const { type, list } = field;
-    if (type === null) return list ? "list, undecided" : "undecided";
-    if (type === "group") return `${list ? "list of groups" : "group"}${gap ? `, ${gap.reason}` : ""}`;
-    const detail =
-        type === "choice" ? `: ${field.allowedValues?.join(", ")}` : type === "id" ? ` of ${field.identifies}` : "";
-    return `${list ? "list of " : ""}${TYPE_NAMES[type]}${detail}`;
-}
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

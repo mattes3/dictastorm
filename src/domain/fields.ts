@@ -18,6 +18,20 @@ export const FIELD_TYPES = [
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+/** The types in words, for everything that shows them. A group has none: it has fields instead. */
+export const TYPE_NAMES: Record<Exclude<FieldType, "group">, string> = {
+    text: "text",
+    whole_number: "whole number",
+    decimal_number: "decimal number",
+    yes_no: "yes/no",
+    date: "date",
+    time_of_day: "time of day",
+    date_and_time: "date and time",
+    amount_of_money: "amount of money",
+    choice: "choice",
+    id: "ID",
+};
+
 export interface Field {
     /** Unique in the Model, so that a change can name the field alone. */
     id: string;
@@ -174,6 +188,16 @@ export const isEmptyGroup = (field: Field): boolean => field.type === "group" &&
 
 /** Whether the field's own structure is unknown; a group with fields is decided, whatever they are. */
 export const isUndecided = (field: Field): boolean => field.type === null || isEmptyGroup(field);
+
+/** The field's type in words, with what is still undecided about it, as its Gap says. */
+export function typeInWords(field: Field, gap: { reason: string } | undefined): string {
+    const { type, list } = field;
+    if (type === null) return list ? "list, undecided" : "undecided";
+    if (type === "group") return `${list ? "list of groups" : "group"}${gap ? `, ${gap.reason}` : ""}`;
+    const detail =
+        type === "choice" ? `: ${field.allowedValues?.join(", ")}` : type === "id" ? ` of ${field.identifies}` : "";
+    return `${list ? "list of " : ""}${TYPE_NAMES[type]}${detail}`;
+}
 
 /** How many fields there are, and how many of them are undecided. A group doesn't count, only the fields inside it. */
 export function countFields(fields: Field[]): { all: number; undecided: number } {
