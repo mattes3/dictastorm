@@ -29,7 +29,10 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                     ...(note.links.length > 0 ? [`the Links to ${quoted(note.links)}`] : []),
                 ].join(" and ")}.`;
             case "stillReferredTo":
-                return `Still referring to “${note.element}”: ${quoted(note.models)}.`;
+                return `Still referring to “${note.element}”: ${[
+                    ...(note.fields ?? []).map(({ name, of }) => `“${name}” of “${of}”`),
+                    ...note.models.map((name) => `“${name}”`),
+                ].join(", ")}.`;
             case "undecidedAgain":
                 return `Undecided again without “${note.element}”: ${note.fields
                     .map(({ name, of }) => `“${name}” of “${of}”`)
@@ -54,7 +57,10 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                     ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),
                 ])}.`;
             case "stillReferredTo":
-                return `Darauf verweisen noch („${note.element}“): ${german(note.models.map(germanQuoted))}.`;
+                return `Darauf verweisen noch („${note.element}“): ${german([
+                    ...(note.fields ?? []).map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
+                    ...note.models.map(germanQuoted),
+                ])}.`;
             case "undecidedAgain":
                 return `Ohne „${note.element}“ wieder offen: ${german(
                     note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),

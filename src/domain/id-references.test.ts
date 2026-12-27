@@ -197,6 +197,26 @@ describe("an ID that refers to something in the same Model", () => {
         expect(() => applyChanges(BASE, [none, id("x", "add", "cart")])).toThrow(/keeps no data/);
     });
 
+    test("is named in the summary once that is removed, together with other Models that refer to it", () => {
+        const before = applyChanges(BASE, [PIZZA, id("t", "cart", "topping"), id("u", "add", "topping")]);
+        const fields = [
+            { name: "u ID", of: "Add Pizza" },
+            { name: "t ID", of: "Cart" },
+        ];
+        const gone: Change = { op: "remove_ddd_element", id: "topping" };
+        expect(applyWithNotes(before, [gone]).notes).toEqual([
+            { kind: "stillReferredTo", element: "Topping", fields, models: [] },
+        ]);
+        const far = inOrder(BASE, [id("x", "add", "topping", 1)], before).model;
+        const inRoom = { room: { number: 1, models: room(before, far) } };
+        expect(applyWithNotes(before, [gone], inRoom).notes).toEqual([
+            { kind: "stillReferredTo", element: "Topping", fields, models: ["Order"] },
+        ]);
+        // Without the fields, nothing refers to it.
+        const all: Change[] = [gone, { op: "remove_field", id: "t" }, { op: "remove_field", id: "u" }];
+        expect(applyWithNotes(before, all).notes).toEqual([]);
+    });
+
     test("follows the aggregate whose details move to another Component", () => {
         const { model } = inOrder(BASE, [
             id("c", "add", "cart"),

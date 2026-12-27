@@ -23,6 +23,14 @@ describe("what the backend adds to the summary", () => {
                 "en",
             ),
         ).toBe("Removed Order Placed. Still referring to “Order Placed”: “Kitchen”.");
+        const fields = [{ name: "pizza ID", of: "Add Pizza" }];
+        const own = { kind: "stillReferredTo" as const, element: "Pizza", fields, models: ["Kitchen"] };
+        expect(withNotes("Removed Pizza", [own], false, "en")).toBe(
+            "Removed Pizza. Still referring to “Pizza”: “pizza ID” of “Add Pizza”, “Kitchen”.",
+        );
+        expect(withNotes("Pizza entfernt", [own], false, "de")).toBe(
+            "Pizza entfernt. Darauf verweisen noch („Pizza“): „pizza ID“ von „Add Pizza“, „Kitchen“.",
+        );
         expect(
             withNotes(
                 "Order Placed comes from Order.",

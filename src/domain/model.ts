@@ -257,8 +257,8 @@ export type Note =
           valueObjects?: string[];
           sentences?: string[];
       }
-    /** An Element, aggregate or Entity was removed that these other Models refer to. */
-    | { kind: "stillReferredTo"; element: string; models: string[] }
+    /** An Element, aggregate or Entity was removed that these IDs in this Model, or these other Models, refer to. */
+    | { kind: "stillReferredTo"; element: string; fields?: FieldPlace[]; models: string[] }
     /** A Value Object or Entity was removed, so the fields that held it are undecided again. */
     | { kind: "undecidedAgain"; element: string; fields: FieldPlace[] }
     /** An Element shows other fields since it was given a reference or lost it, and these fields came from there. */
@@ -453,12 +453,17 @@ function settleIdReferences(before: Model, m: Model, { described, others }: Appl
 }
 
 /**
- * For each Element, aggregate and Entity that `after` no longer has: the other Models of the Room that refer to it,
- * if any do.
+ * For each Element, aggregate and Entity that `after` no longer has: the IDs in `after` and the other Models of the
+ * Room that refer to it, if any do.
  */
 function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]): Note[] {
-    if (!room) return [];
-    const { number, models } = room;
+    const ids = (after.ddd?.fields ?? []).filter((f) => f.refersTo && f.refersTo.model === undefined);
+    const referringIds = (id: string): FieldPlace[] => {
+        const those = new Set(ids.filter((f) => f.refersTo!.element === id).map((f) => f.field));
+        return fieldOwners(after).flatMap(({ name: of, fields }) =>
+            allFields(fields!).flatMap(({ id, name }) => (those.has(id) ? [{ name, of }] : [])),
+        );
+    };
     const referable = (m: Model) => [
         ...m.elements.map(({ id, kind, label: name }) => ({ id, kind, name })),
         ...identifiables(m),
@@ -467,9 +472,17 @@ function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]
     return referable(before)
         .filter((e) => !kept.has(`${e.kind} ${e.id}`))
         .flatMap((e): Note[] => {
-            const referring = modelsReferringTo({ model: number, element: e.id }, models);
-            if (referring.length === 0) return [];
-            return [{ kind: "stillReferredTo", element: e.name, models: referring.map((n) => nameOf(n, models)) }];
+            const fields = referringIds(e.id);
+            const referring = room ? modelsReferringTo({ model: room.number, element: e.id }, room.models) : [];
+            if (fields.length + referring.length === 0) return [];
+            return [
+                {
+                    kind: "stillReferredTo",
+                    element: e.name,
+                    ...(fields.length > 0 && { fields }),
+                    models: referring.map((n) => nameOf(n, room!.models)),
+                },
+            ];
         });
 }
 
