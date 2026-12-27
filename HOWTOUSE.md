@@ -120,6 +120,14 @@ Everything red is a Gap, and each one tells you how to close it. Click the red t
 - In a View, only what matters for event storming is red: a Command without a Component, data that nobody has described, and an Element whose Original was removed. The rest is one gray line in the field panel, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
+Business Rules, Rejections, finders and the like are optional, so nothing is red without them. You find them in three places:
+
+- **+ What can I say?** at the right end of the tabs is about the open diagram. In a View it shows how to add a Policy, a Read Model, a Component or a Hot Spot. Inside a Component it shows what concerns the whole Component, such as a Domain Service, a factory or "keeps no data". It is in the menu too.
+- **+** on a box inside a Component or Policy is about that box, e.g. a field, an Invariant and an operation for the aggregate, or steps, a Business Rule and a Rejection for the service.
+- **You can also say…** in the field panel is about that Command, Domain Event or Read Model. There you also find how to refer to another Model.
+
+You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
+
 ### What is inside a Component
 
 Dictastorm adds the module, the service, the aggregate and the repository by itself. You say what the aggregate consists of:

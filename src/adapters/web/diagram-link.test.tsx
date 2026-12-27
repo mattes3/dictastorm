@@ -9,7 +9,7 @@ import { roomService } from "../../application/room-service";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
 import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
-import { drawingSource, insideDiagram } from "../../domain/views";
+import { type Diagram, drawingSource, insideDiagram } from "../../domain/views";
 import { webApp } from "./app";
 import { openOf, openQuery } from "./diagram-link";
 import { FieldPanel } from "./field-panel";
@@ -102,6 +102,30 @@ describe("the Model page inside an Element", () => {
             ["Say Thanks", `${BASE}?view=responsibility&amp;inside=thanks&amp;kind=policy`],
         ]);
         expect(html.match(/aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Cart");
+    });
+
+    test("“+ What can I say?” ends the tab line in every diagram, for the one that is open", () => {
+        const diagrams: [string, string][] = [
+            [main(null), ""],
+            [main(CART), "&amp;inside=k%20%C3%BC&amp;kind=component"],
+            [main("gone"), "&amp;inside=gone&amp;kind=component"],
+        ];
+        for (const [html, inside] of diagrams) {
+            expect(html).toContain(
+                `<button type="button" id="what-can-i-say" data-offers="${BASE}/sentences?view=responsibility${inside}">+ What can I say?</button></nav>`,
+            );
+        }
+    });
+
+    test("a box about which something can be said gets a “+”, and none in a View", () => {
+        const drawn = (diagram: Diagram) => Some({ ...DRAWN, hash: drawingSource(pizza.model, diagram).hash });
+        const boxes = (html: string) => html.match(/data-boxes="([^"]*)"/)?.[1]?.replaceAll("&quot;", '"');
+        expect(boxes(main(CART, drawn(insideDiagram(CART))))).toBe(
+            '{"service":"k ü/service","aggregate":"k ü/aggregate","repository":"k ü/repository"}',
+        );
+        expect(boxes(main(null, drawn("responsibility")))).toBe("{}");
+        // An older drawing may have another box under the same alias.
+        expect(boxes(main(CART))).toBe("{}");
     });
 
     test("has no bar in a View", () => {
@@ -254,6 +278,28 @@ describe("the inside of a Component, served", () => {
             expect(html).toContain(`data-hash="${hash}"`);
             expect(html).toContain("<svg>");
         }
+    });
+
+    test("says what can be said about the Component, and about one box in it", async () => {
+        const { app } = await drawn();
+        const what = async (query: string) => {
+            const html = await (await app.request(`${BASE}/sentences?${INSIDE}${query}`)).text();
+            return [html.match(/<p>(.*?)<\/p>/)?.[1], ...[...html.matchAll(/<small>(.*?)</g)].map(([, w]) => w)];
+        };
+        expect(await what("")).toEqual([
+            "About the component Cart, you can say, for example:",
+            "Entity",
+            "Value Object",
+            "Domain Service",
+            "Application Service",
+            "Factory",
+            "No data",
+        ]);
+        expect(await what(`&box=${encodeURIComponent(`${CART}/repository`)}`)).toEqual([
+            "About the repository of the component Cart, you can say, for example:",
+            "Finder",
+        ]);
+        expect(await what("&box=gone")).toEqual(["This is no longer in the Model."]);
     });
 
     test("says that the Component is gone, and shows its diagram again by itself after Undo", async () => {

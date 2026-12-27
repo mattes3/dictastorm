@@ -8,6 +8,7 @@ import type { Option } from "ts-results-es";
 import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
+import { boxesWithOffers } from "../../domain/offered-sentences";
 import { outlineOf } from "../../domain/outline";
 import type { Drawing } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
@@ -187,7 +188,7 @@ export const Main = ({
 }: Props & { openElement?: string | null; withToolbar?: boolean; outlineOver?: boolean }) => (
     <>
         <main id="main">
-            <Tabs base={base} state={state} view={open.view} />
+            <Tabs base={base} state={state} open={open} />
             {open.inside && <InsideBar base={base} model={state.model} open={open} />}
             <div id="workspace">
                 <div id="diagram">
@@ -314,7 +315,7 @@ export const Fragment = ({
         <WhereLine wall={wall} room={room} oob />
         <StatusLine base={base} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
-        <Tabs base={base} state={state} view={open.view} oob />
+        <Tabs base={base} state={state} open={open} oob />
         {open.inside && <InsideBar base={base} model={state.model} open={open} oob />}
         {openElement !== null && <FieldPanel base={base} model={state.model} open={open} element={openElement} oob />}
         <DiagramOpeners base={base} state={state} open={open} drawing={drawing} oob />
@@ -329,7 +330,7 @@ export const Fragment = ({
  * What a click in the diagram's drawing opens, if it was drawn from the Model as it is now. An older
  * drawing keeps what the page knows about it, because its aliases may have moved on. In a View, a
  * Component, Policy or System has a link that steps inside, which names all its aliases; the page
- * script clicks it.
+ * script clicks it. Inside a Component or Policy, a box about which something can be said gets a "+".
  */
 const DiagramOpeners = ({
     base,
@@ -343,8 +344,9 @@ const DiagramOpeners = ({
     const current = hash !== undefined && drawingSource(model, diagram).hash === hash;
     if (!current) return oob ? null : <Openers model={model} aliases={{}} hash={undefined} />;
     const aliases = diagramAliases(model, diagram);
+    const inside = elementsWithInside(model).find((e) => e.id === open.inside);
     return (
-        <Openers model={model} aliases={aliases} hash={hash} oob={oob}>
+        <Openers model={model} aliases={aliases} boxes={inside && boxesWithOffers(model, inside)} hash={hash} oob={oob}>
             {!open.inside &&
                 elementsWithInside(model).map((element) => (
                     <DiagramLink
@@ -764,6 +766,7 @@ function paletteEntries(base: string, state: State, open: Open): [label: string,
         ["New", "[data-new-model]"],
         [VIEW_NAMES.time, '[data-shortcut="time"]'],
         [VIEW_NAMES.responsibility, '[data-shortcut="responsibility"]'],
+        ["What can I say?", "#what-can-i-say"],
         ["Fit", '[data-zoom="fit"]'],
         ["100%", '[data-zoom="1"]'],
         ["Show or hide the side panel", "#side-panel-toggle"],
@@ -776,15 +779,18 @@ function paletteEntries(base: string, state: State, open: Open): [label: string,
     ];
 }
 
-/** The two Views; the Responsibility-based View's tab counts the Components and is dimmed while there are none. */
-const Tabs = ({ base, state, view, oob = false }: { base: string; state: State; view: View; oob?: boolean }) => {
+/**
+ * The two Views; the Responsibility-based View's tab counts the Components and is dimmed while there are none. At the
+ * right end, in every diagram, the button for what can be said about the open one.
+ */
+const Tabs = ({ base, state, open, oob = false }: { base: string; state: State; open: Open; oob?: boolean }) => {
     const components = state.model.elements.filter((e) => e.kind === "component").length;
     const Tab = ({ value, children, empty = false }: { value: View; children: Child; empty?: boolean }) => (
         <DiagramLink
             base={base}
             open={{ view: value }}
             {...shortcut(value, "alt", value === "time" ? "1" : "2")}
-            aria-current={value === view ? "page" : undefined}
+            aria-current={value === open.view ? "page" : undefined}
             class={empty ? "empty" : undefined}
         >
             {children}
@@ -800,6 +806,9 @@ const Tabs = ({ base, state, view, oob = false }: { base: string; state: State; 
                     {components}
                 </span>
             </Tab>
+            <button type="button" id="what-can-i-say" data-offers={`${base}/sentences?${openQuery(open)}`}>
+                + What can I say?
+            </button>
         </nav>
     );
 };
@@ -948,6 +957,8 @@ form.asking-name .error { margin: 0; font-size: .875rem; color: var(--danger); }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+/* One line in every diagram, however long its key is, so that the tabs below stay where they are. */
+#toolbar button { white-space: nowrap; }
 button, #toolbar a { font: inherit; font-size: .875rem; padding: 3px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); text-decoration: none; cursor: pointer; }
 button:hover:not(:disabled), #toolbar a:hover { border-color: var(--line); }
 button:disabled { color: var(--muted); opacity: .6; cursor: default; }
@@ -987,6 +998,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); text-decoration: none; font-size: .875rem; margin-bottom: -1px; }
 #tabs a[aria-current] { border-color: var(--line); background: var(--surface); color: var(--text); font-weight: 600; }
 #tabs a.empty { opacity: .55; }
+#what-can-i-say { align-self: center; margin-left: auto; color: var(--accent); }
 #inside-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 16px; padding: 6px 8px; border: 1px solid var(--line); border-top: none; font-size: .875rem; }
 #inside-bar a { color: var(--accent); text-decoration: none; padding: 2px 8px; border: 1px solid transparent; border-radius: 4px; }
 #inside-bar a.inside { color: var(--text); border-color: var(--line); border-left-width: 6px; }

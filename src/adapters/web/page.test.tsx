@@ -830,6 +830,7 @@ describe("the menu", () => {
         "New",
         "Time-based View",
         "Responsibility-based View",
+        "What can I say?",
         "Fit",
         "100%",
     ];
