@@ -1,8 +1,10 @@
 // The pizza example for tests: the Models "Menu", "Order a Pizza" and "Delivery" of one Room, as change lists that `applyChanges`
 // builds. The first two say what the second Blueprint of the prototype says (#70): the branch `prototype/pizza-blueprint`,
 // file `docs/prototypes/pizza-blueprint/web-v2/pizza.blueprint.json`. They have the numbers they have there, and the
-// Event Storming Elements the IDs. Delivery was only a name there; here it refers to the second one, in ways that the
-// first two don't have. It has no Component, and nothing in it is undecided.
+// Event Storming Elements the IDs. The Blueprint of both, kept in `docs/examples/`, is made from them. Only the rule
+// "one-line-item" differs: there it named a Rejection that the steps never let happen. Delivery was only a name there; here
+// it refers to the second one, in ways that the first two don't have. It has no Component, and nothing in it is
+// undecided.
 
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type RoomModel, resolveReferences } from "./references";
@@ -151,7 +153,7 @@ export const ORDER_CHANGES: Change[] = [
         id: "one-line-item",
         of: "k1",
         text: "Each pizza has at most one Line Item.",
-        rejection: "Pizza Already in Cart",
+        cannotBeBroken: true,
     },
     {
         op: "add_rule",
