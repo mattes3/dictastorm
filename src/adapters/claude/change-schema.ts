@@ -6,15 +6,16 @@
 
 import { DDD_ELEMENT, FIELD_PARTS, withHeld, withoutAggregate } from "../../domain/ddd";
 import { DDD_KINDS } from "../../domain/ddd-kinds";
+import { EVENT_ORIGINS } from "../../domain/event-origins";
 import { FIELD_TYPES, type Field } from "../../domain/fields";
 import { type Change, ELEMENT_KINDS, type Model } from "../../domain/model";
 import { CREATIONS } from "../../domain/origins";
 
-export const str = { type: "string" };
-export const bool = { type: "boolean" };
+const str = { type: "string" };
+const bool = { type: "boolean" };
 /** The number of a Model in the Room. */
-export const modelNumber = { type: "integer" };
-export const oneOf = (...values: string[]) => ({ type: "string", enum: values });
+const modelNumber = { type: "integer" };
+const oneOf = (...values: string[]) => ({ type: "string", enum: values });
 
 /** What Claude writes for no role, for no type, and for no ID and no text. */
 const NO_ROLE = "none";
@@ -53,7 +54,7 @@ const operation = { name: str, commands: strings, handsOver: strings, returnsLis
 const ruleBroken = { rejection: str, cannotBeBroken: bool };
 
 /** One kind of change: its `op` and its fields, all required. */
-export const variant = (op: string, properties: Record<string, object>) => ({
+const variant = (op: string, properties: Record<string, object>) => ({
     type: "object",
     properties: { op: { type: "string", const: op }, ...properties },
     required: ["op", ...Object.keys(properties)],
@@ -61,7 +62,7 @@ export const variant = (op: string, properties: Record<string, object>) => ({
 });
 
 /** The kinds of changes that `applyChanges` takes. */
-export const CHANGE_VARIANTS = [
+const CHANGE_VARIANTS = [
     variant("add_element", {
         id: str,
         kind: oneOf(...ELEMENT_KINDS),
@@ -90,18 +91,25 @@ export const CHANGE_VARIANTS = [
     variant("move_ddd_element", { id: str, belongsTo: str }),
     variant("remove_ddd_element", { id: str }),
     variant("set_keeps_data", { id: str, keepsData: bool }),
+    // A Component, for its aggregate, or a Read Model.
     variant("set_only_one", { id: str, onlyOne: bool }),
     variant("set_creation", { command: str, creation: oneOf(...CREATIONS, COMPUTED) }),
     // Where the operation of a Command takes a field from: "Place Order takes the lines from the Shopping Cart." Or, with
     // a Read Model in `of` and a Domain Event in `on`, where a Projection does.
     // `field`: the ID of a field of what has it. `fromField`: the ID or name of the field there.
     variant("set_field_origin", { of: str, on: str, field: str, from: str, fromField: str }),
+    // `of` and `on`: a Command, a Policy with its Domain Event, or a Read Model with the Domain Event of the Projection.
+    variant("add_read", { of: str, on: str, readModel: str }),
+    variant("remove_read", { of: str, on: str, readModel: str }),
+    // `when`: the sentence that says when a point in time is reached.
+    variant("set_event_origin", { domainEvent: str, when: str, origin: oneOf(...EVENT_ORIGINS, UNDECIDED) }),
     // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.
     variant("add_operation", { id: str, of: str, finder: bool, ...operation }),
     variant("change_operation", { id: str, ...operation }),
     variant("remove_operation", { id: str }),
     variant("assign_command", { command: str, service: str }),
-    // `of` is a DDD Element, a dictated operation, a Component (for its aggregate), a Command, or a Policy with its Domain Event in `on`.
+    // `of` is a DDD Element, a dictated operation, a Component (for its aggregate), a Command, or a Policy or
+    // Read Model with its Domain Event in `on`.
     // A sentence is never the last field, because Claude may stop the list of changes after one.
     variant("add_rule", { id: str, of: str, on: str, text: str, ...ruleBroken }),
     variant("change_rule", { id: str, text: str, ...ruleBroken }),
@@ -115,12 +123,12 @@ export const CHANGE_VARIANTS = [
     variant("remove_rejection", { of: str, on: str, name: str }),
 ];
 
-/** The schema of an answer whose changes are of these kinds. */
-export const answerSchema = (variants: object[]) => ({
+/** The schema of an answer. */
+export const ANSWER_SCHEMA = {
     type: "object",
     properties: {
         language: { type: "string", description: "ISO 639-1 code of the dictation language, e.g. en or de" },
-        changes: { type: "array", items: { anyOf: variants } },
+        changes: { type: "array", items: { anyOf: CHANGE_VARIANTS } },
         // After the changes, so the summary describes the change list Claude actually wrote.
         summary: {
             type: "string",
@@ -129,9 +137,7 @@ export const answerSchema = (variants: object[]) => ({
     },
     required: ["language", "changes", "summary"],
     additionalProperties: false,
-});
-
-export const ANSWER_SCHEMA = answerSchema(CHANGE_VARIANTS);
+};
 
 /**
  * Per kind of change, the fields where a `Change` may have `null`, and what Claude writes there
@@ -149,6 +155,9 @@ const NOTHING: Record<string, Record<string, string>> = {
     change_ddd_element: { creates: NO_TEXT },
     set_creation: { creation: COMPUTED },
     set_field_origin: { on: NO_TEXT, from: NO_TEXT, fromField: NO_TEXT },
+    add_read: { on: NO_TEXT },
+    remove_read: { on: NO_TEXT },
+    set_event_origin: { when: NO_TEXT, origin: UNDECIDED },
     assign_command: { service: NO_TEXT },
     add_rule: { on: NO_TEXT, rejection: NO_TEXT },
     change_rule: { rejection: NO_TEXT },
@@ -194,7 +203,7 @@ export function modelAsAnswered(model: Model): object {
         ...(owner.inputs && { inputs: shown(owner.inputs) }),
         ...(owner.result && { result: shown([owner.result])[0] }),
     });
-    const { elements, aggregates, operations, fields: _, ...others } = model.ddd;
+    const { elements, aggregates, lookups, operations, fields: _, ...others } = model.ddd;
     return {
         ...model,
         elements: model.elements.map(described),
@@ -202,6 +211,7 @@ export function modelAsAnswered(model: Model): object {
             ...others,
             ...(elements && { elements: elements.map(described) }),
             ...(aggregates && { aggregates: aggregates.map(described) }),
+            ...(lookups && { lookups: lookups.map(described) }),
             ...(operations && { operations: operations.map(described) }),
         },
     };
