@@ -8,6 +8,7 @@ import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
+import { type Diagram, insideDiagram, VIEWS } from "../../domain/views";
 import { migrate } from "./migrate";
 import {
     apiKeyRepository,
@@ -541,6 +542,26 @@ describe("a drawing", () => {
         expect(await drawingOf(ref)).toEqual(Some({ version: 4, hash: "h4", svg: "<svg>4</svg>", error: null }));
     });
 
+    test("goes away with its diagram, unless it is of a newer version", async () => {
+        const ref = await aRoom();
+        const other = await aRoom();
+        const drawings = drawingRepository(sql);
+        for (const diagram of ["time", "inside/k1", "inside/k2"] as const) {
+            await drawings.save(ref, diagram, 2, { svg: "<svg/>", hash: "h" });
+        }
+        await drawings.save(ref, "inside/k3", 4, { svg: "<svg/>", hash: "h" });
+        await drawings.save(other, "inside/k2", 2, { svg: "<svg/>", hash: "h" });
+
+        await drawings.keepOnly(ref, ["time", "responsibility", "inside/k1"], 3);
+
+        const there = async (of: ModelRef, diagram: Diagram) => (await drawings.find(of, diagram)).unwrap().isSome();
+        expect(await there(ref, "time")).toBe(true);
+        expect(await there(ref, "inside/k1")).toBe(true);
+        expect(await there(ref, "inside/k2")).toBe(false);
+        expect(await there(ref, "inside/k3")).toBe(true);
+        expect(await there(other, "inside/k2")).toBe(true);
+    });
+
     test("is read through a transaction's repositories, and without one", async () => {
         const ref = await aRoom();
         const transactions = postgresTransactions(sql, () => ({}) as EventBus);
@@ -666,6 +687,21 @@ describe("the Models without drawings", () => {
         expect(found).toContainEqual(undrawn);
         expect(found).toContainEqual(halfDrawn);
         expect(found).not.toContainEqual(drawn);
+    });
+
+    test("are found also when only the inside of an Element was never drawn", async () => {
+        const ref = await aRoom();
+        const drawings = drawingRepository(sql);
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "k 1", kind: "component", label: "Cart" },
+            { op: "add_element", id: "e1", kind: "domain_event", label: "Pizza Added" },
+        ]);
+        await modelRepository(sql).save(ref, { ...emptyState(), model }, 1);
+        for (const view of VIEWS) await drawings.save(ref, view, 2, { svg: null, hash: null });
+        expect(await modelsWithoutDrawings(sql)).toContainEqual(ref);
+
+        await drawings.save(ref, insideDiagram("k 1"), 2, { svg: "<svg/>", hash: "h" });
+        expect(await modelsWithoutDrawings(sql)).not.toContainEqual(ref);
     });
 });
 

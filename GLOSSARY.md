@@ -47,7 +47,7 @@ The Model's name, set by Claude from the Statements and changeable by dictation.
 _Avoid_: Name, heading
 
 **Drawing**:
-One View of a Model as PlantUML last drew it, kept with the Model version it was drawn from, so that every page shows it without waiting for PlantUML; while there is none yet, the page says "Drawing…".
+One View of a Model, or the inside of one Component, Policy or System, as PlantUML last drew it. It is kept, so that every page shows it without waiting for PlantUML; while there is none yet, the page says "Drawing…".
 _Avoid_: Rendering, image, cached SVG
 
 **Blueprint**:

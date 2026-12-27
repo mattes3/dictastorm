@@ -20,7 +20,7 @@ const DAILY = "0 3 * * *";
 
 /** The events that put a Model's queue to work. */
 const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved"] as const;
-/** The event that has a Model's Views drawn again. */
+/** The event that has a Model's diagrams drawn again. */
 const MODEL_CHANGED = "modelChanged";
 type Event = (typeof PROCESS_EVENTS)[number] | typeof MODEL_CHANGED;
 

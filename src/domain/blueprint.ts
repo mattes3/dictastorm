@@ -3,7 +3,7 @@
 // here is added and explained there too. Every list follows the order of the Model's Elements, so the
 // same Model gives a byte-identical file.
 
-import type { Field, FieldType } from "./fields";
+import { type Field, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import { type GapReason, gapsOf } from "./gaps";
 import type { Element, ElementKind, Model, Role } from "./model";
@@ -52,20 +52,6 @@ export interface BlueprintField {
     fields?: BlueprintField[];
     marks?: Mark[];
 }
-
-/** The field types as the Blueprint names them. A group has none: it has fields instead. */
-const TYPE_NAMES: Record<Exclude<FieldType, "group">, string> = {
-    text: "text",
-    whole_number: "whole number",
-    decimal_number: "decimal number",
-    yes_no: "yes/no",
-    date: "date",
-    time_of_day: "time of day",
-    date_and_time: "date and time",
-    amount_of_money: "amount of money",
-    choice: "choice",
-    id: "ID",
-};
 
 interface Handler extends Named {
     handles: string[];

@@ -1,5 +1,5 @@
 // The application service for a Model: dictate, Retry, Remove, Undo, read, processing the queued
-// Statements, and drawing the Views (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
+// Statements, and drawing the diagrams (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
 import type { Failure } from "../domain/failure";
@@ -17,7 +17,7 @@ import {
 import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem } from "../domain/summary";
-import { type Diagram, drawingSource, drawsNothing, VIEWS } from "../domain/views";
+import { type Diagram, diagramsOf, drawingSource, drawsNothing } from "../domain/views";
 import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
 
 export type ModelError = NotFound | VersionConflict;
@@ -251,14 +251,17 @@ export function modelService({
 
     /** Draws every diagram, each on its own: one diagram's failure does not stop the others. */
     async function drawDiagrams(stored: StoredModel, lastAttempt: boolean): Promise<Result<DrawnDiagram[], never>> {
-        const drawn = VIEWS.map(async (diagram) => ({
+        const drawn = diagramsOf(stored.state.model).map(async (diagram) => ({
             diagram,
             drawn: await drawDiagram(stored, diagram, lastAttempt),
         }));
         return Ok(await Promise.all(drawn));
     }
 
-    /** Stores the diagrams that were drawn or stayed the same, with the Model's version. */
+    /**
+     * Stores the diagrams that were drawn or stayed the same, with the Model's version, and deletes
+     * the drawings of the Components, Policies and Systems that are gone.
+     */
     function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, never> {
         return transactions.run(
             ({ drawings }) =>
@@ -267,6 +270,11 @@ export function modelService({
                         for (const { diagram, drawn } of diagrams) {
                             if (drawn.isOk()) await drawings.save(stored, diagram, stored.version, drawn.value);
                         }
+                        await drawings.keepOnly(
+                            stored,
+                            diagrams.map((d) => d.diagram),
+                            stored.version,
+                        );
                         return Ok.EMPTY;
                     })(),
                 ),

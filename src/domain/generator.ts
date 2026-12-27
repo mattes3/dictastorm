@@ -369,7 +369,7 @@ function fieldCount(e: Element, language: string | undefined): string[] {
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */
-function wrap(text: string, perLine: number): string[] {
+export function wrap(text: string, perLine: number): string[] {
     const lines: string[] = [];
     for (const word of text.split(" ")) {
         const last = lines.length - 1;
@@ -383,7 +383,7 @@ function label(text: string): string {
     return oneLine(text).replace(/"/g, "'");
 }
 
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
     return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
 }
 
