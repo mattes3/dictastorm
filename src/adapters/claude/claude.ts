@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ANSWER_SCHEMA, asAnswered, fromAnswer } from "./change-schema";
+import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer } from "./change-schema";
 
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 
@@ -258,7 +258,7 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
             type: "text",
             text:
                 `Your previous change list for this Statement was rejected:\n${asAnswered(input.rejected.changes)}\n\n` +
-                `Error: ${input.rejected.error}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
+                `Error: ${errorAsAnswered(input.rejected.error, input.rejected.changes)}\n\nReturn a corrected change list for the same Statement and the same current Model.`,
         });
     }
 

@@ -55,7 +55,7 @@ export interface ProposeInput {
     earlierStatements: string[];
     statement: string;
     /** The rejected attempt and why, for the one retry after a validation error. */
-    rejected?: { changes: unknown; error: string };
+    rejected?: { changes: Change[]; error: string };
 }
 
 /**
