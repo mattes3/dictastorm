@@ -47,6 +47,8 @@ export const diagramsOf = (model: Model): Diagram[] => [
  */
 interface Generated {
     puml: (model: Model, statements: string[]) => string;
+    /** What the page's drawing is made from, if that is not the same: inside an Element, a red text is a link to its Gap. */
+    drawnPuml?: (model: Model) => string;
     aliases: (model: Model) => Record<string, string[]>;
     drawn: (model: Model) => Element[];
     fileName: (title: string | null) => string;
@@ -73,6 +75,7 @@ const GENERATED_VIEWS: Record<View, Generated> = {
 
 const generatedInside = (element: Element): Generated => ({
     puml: (model, statements) => generateInsidePuml(model, element, statements),
+    drawnPuml: (model) => generateInsidePuml(model, element, [], { gapsAsLinks: true }),
     aliases: (model) => insidePumlAliases(model, element),
     drawn: (model) => insideElements(model, element),
     fileName: (title) => pumlFileName(title, fileSlug(element.label)),
@@ -107,7 +110,8 @@ export function diagramPuml(state: State, diagram: Diagram): string {
  * time and draw nothing, and its hash, by which the drawing is recognised.
  */
 export function drawingSource(model: Model, diagram: Diagram): { puml: string; hash: string } {
-    const puml = generated(model, diagram).puml(model, []);
+    const { puml: download, drawnPuml = (m) => download(m, []) } = generated(model, diagram);
+    const puml = drawnPuml(model);
     return { puml, hash: createHash("sha256").update(puml).digest("hex") };
 }
 
