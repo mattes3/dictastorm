@@ -30,7 +30,7 @@ describe("sending the draft of the change schema", () => {
         expect(bodies).toHaveLength(1);
         expect(bodies[0].output_config.format).toEqual({ type: "json_schema", schema: DRAFT_ANSWER_SCHEMA });
         expect(printed).toBe(
-            "Claude took the schema.\nModel: claude-opus-5-5, stopped with end_turn\nTime: 12.3 s\nTokens: 12 in, 34 out",
+            "Claude took the schema.\nModel: claude-opus-5-6, stopped with end_turn\nTime: 12.3 s\nTokens: 12 in, 34 out",
         );
     });
 

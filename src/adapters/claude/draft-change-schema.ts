@@ -1,7 +1,7 @@
 // A draft of the complete change schema: today's changes, and those that the later slices of #80
-// need. It only serves to find out whether Claude takes a schema of this size (#83), and to keep
-// it within its budget. Claude's answers don't use it. Each slice designs its own changes and adds
-// them to `change-schema.ts`; once the last one has, this file goes away.
+// need. The 5.6 models take a schema of this size, and the 5.5 models refuse it (ADR 0018). The draft
+// keeps the later slices within their budget. Claude's answers don't use it. Each slice designs its
+// own changes and adds them to `change-schema.ts`; once the last one has, this file goes away.
 //
 // The lists are flat, and things refer to each other by ID. An empty string means "none".
 //
