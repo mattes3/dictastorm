@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { gapsOf } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
-import { type Module, modulesOf } from "./modules";
+import { type Module, moduleOf, modulesOf } from "./modules";
 
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -76,6 +76,21 @@ describe("the modules of a Model", () => {
         );
         expect(modulesOf(model)).toEqual([]);
         expect(gapsOf(model)).toContainEqual({ element: "c1", reason: "not assigned to a Component" });
+    });
+
+    test("can be asked for one by one, a Policy's also in a Model without Components", () => {
+        const element = (id: string) => PIZZA.elements.find((e) => e.id === id)!;
+        expect(moduleOf(PIZZA, element("k1"))).toEqual(moduleFrom(PIZZA, "k1"));
+        expect(moduleOf(PIZZA, element("s1"))).toBeUndefined();
+        const processLevel = build(
+            { op: "add_element", id: "e1", kind: "domain_event", label: "Order Placed" },
+            { op: "add_element", id: "p1", kind: "policy", label: "Confirm Every Order" },
+            { op: "add_link", from: "e1", to: "p1" },
+        );
+        const policy = processLevel.elements.find((e) => e.id === "p1")!;
+        expect(moduleOf(processLevel, policy)?.application.services[0]?.operations).toMatchObject([
+            { name: "On Order Placed", input: { id: "e1" } },
+        ]);
     });
 
     test("keep their IDs when a Component, Command, Policy or Domain Event is renamed, and take the new names", () => {

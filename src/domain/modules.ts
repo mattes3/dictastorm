@@ -62,11 +62,17 @@ const REPOSITORY_OPERATIONS = ["Find by ID", "Add", "Remove"] as const;
  */
 export function modulesOf(model: Model): Module[] {
     if (!model.elements.some((e) => e.kind === "component")) return [];
-    return model.elements.flatMap((e) => {
-        if (e.kind === "component") return [moduleOfComponent(model, e)];
-        if (e.kind === "policy") return [moduleOfPolicy(model, e)];
-        return [];
-    });
+    return model.elements.flatMap((e) => moduleOf(model, e) ?? []);
+}
+
+/**
+ * The module of a Component or a Policy; other Elements have none. A Policy has one in every Model,
+ * because a Modeler can step inside it before there is a Component.
+ */
+export function moduleOf(model: Model, element: Element): Module | undefined {
+    if (element.kind === "component") return moduleOfComponent(model, element);
+    if (element.kind === "policy") return moduleOfPolicy(model, element);
+    return undefined;
 }
 
 function moduleOfComponent(model: Model, component: Element): Module {
