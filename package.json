@@ -6,6 +6,7 @@
     "scripts": {
         "start": "bun run src/main.ts",
         "dev": "PORT=3001 bun --watch src/main.ts",
+        "prototype:inside": "bun --watch src/adapters/web/inside.prototype.tsx",
         "build": "bun build src/main.ts --target=bun --minify --outfile=dist/server.js",
         "test": "bun test",
         "typecheck": "tsc --noEmit",
