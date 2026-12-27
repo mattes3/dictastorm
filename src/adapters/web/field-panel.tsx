@@ -8,7 +8,7 @@ import { type Gap, gapsShown } from "../../domain/gaps";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
 import { modelName, type Original } from "../../domain/references";
 import type { View } from "../../domain/views";
-import { DiagramLink } from "./diagram-link";
+import { DiagramLink, stepInside } from "./diagram-link";
 import { otherModelUrl } from "./urls";
 
 /** The request header that names the open Element, percent-encoded: its ID may hold any character. */
@@ -108,7 +108,7 @@ const Handler = ({ base, model, view, of }: Omit<ContentProps, "element"> & { of
     return (
         <p>
             {of.kind === "command" ? "Handled by " : "Produced by "}
-            <DiagramLink base={base} open={{ view, inside: handler.id }} id="step-inside-handler">
+            <DiagramLink base={base} open={stepInside(view, handler)} id="step-inside-handler">
                 {handler.label}
             </DiagramLink>
         </p>

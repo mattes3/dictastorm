@@ -36,7 +36,7 @@ Click a **Component, Policy or System** in either View to step inside it. You se
 - Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
 - Inside a System are only its Commands and Domain Events.
 
-What is still undecided is red. The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link.
+What is still undecided is red. The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
 
 ## Getting started
 
@@ -136,7 +136,7 @@ Go from rough to fine, just like on a paper wall.
 Tips:
 
 - Say one thing per Statement. Short Statements give better results and are easier to Undo.
-- Read the diagram after each Statement. Dictastorm outlines what the last Statement changed.
+- Read the diagram after each Statement. Dictastorm outlines what the last Statement changed. In a View, it outlines a Component if only its inside changed; step inside to see what. Inside another Component, the bar marks the one that changed.
 - If the AI got it wrong, say what's wrong ("Seat Reserved comes before Payment Received") or press Undo.
 - Start a new Model for a new process instead of growing one huge Model.
 - Press the menu button to find every action, and filter it by typing.
