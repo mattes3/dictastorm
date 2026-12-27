@@ -563,6 +563,30 @@ describe("the example sentences of a Gap", () => {
     });
 });
 
+describe("what can be said", () => {
+    const words = async (res: Response) => (await res.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+    test("is about the diagram in the URL that the button at the tabs has", async () => {
+        const { app } = await withDrawing();
+        const url = (html: string) =>
+            html.match(/id="what-can-i-say" data-offers="([^"]*)"/)![1]!.replace("&amp;", "&");
+        const inView = await (await app.request(MODEL_URL)).text();
+        expect(url(inView)).toBe(`${MODEL_URL}/sentences?view=time`);
+        const res = await app.request(url(inView));
+        expect(res.status).toBe(200);
+        expect(await words(res)).toContain("You can say, for example: Policy Whenever the domain event Pizza Ordered");
+    });
+
+    test("says so when the Element or the box is gone", async () => {
+        const { app } = await withDrawing();
+        for (const query of ["view=time&inside=gone", "view=time&inside=gone&box=gone/service"]) {
+            const res = await app.request(`${MODEL_URL}/sentences?${query}`);
+            expect(res.status).toBe(200);
+            expect(await res.text()).toBe("<p>This is no longer in the Model.</p>");
+        }
+    });
+});
+
 describe("the field panel", () => {
     const OPEN = (id: string) => ({ ...HTMX, "Open-Element": encodeURIComponent(id) });
 

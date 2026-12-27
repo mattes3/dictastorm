@@ -304,8 +304,8 @@ document.addEventListener("click", (event) => {
         closeFieldPanel();
         return;
     }
-    // A red text stands on the box of its Element, and opens its example sentences instead.
-    if (event.target.closest?.(GAP_LINK)) return;
+    // A red text or a "+" stands on the box of its Element, and opens example sentences instead.
+    if (event.target.closest?.(`${GAP_LINK}, ${PLUS}`)) return;
     const group = event.target.closest?.("#picture g[data-qualified-name]");
     if (!group) return;
     const inside = linkInside(aliasOf(group));
@@ -317,9 +317,11 @@ document.addEventListener("click", (event) => {
 });
 
 // The example sentences. A click on a red text inside an Element opens a box with those of its Gap: the
-// text is a link to `#gap-…`, the ID that the server knows the Gap by. `openSentences` shows any fragment
-// of sentences in the box, so other places can offer some too.
+// text is a link to `#gap-…`, the ID that the server knows the Gap by. "+ What can I say?" opens the same
+// box with what can be said about the open diagram, and a "+" on a box in it, about that box.
+// `openSentences` shows any fragment of sentences there.
 const GAP_LINK = '#picture a[href^="#gap-"]';
+const PLUS = "#picture a.plus";
 const sentencesBox = () => document.getElementById("sentences-box");
 /** The last box asked for: an answer that comes later than a newer click is dropped. */
 let askedFor = 0;
@@ -342,6 +344,57 @@ document.addEventListener("click", (event) => {
     event.preventDefault();
     openSentences(`${sentencesBox().dataset.gaps}/${link.getAttribute("href").slice(1)}`, event.clientX, event.clientY);
 });
+
+const whatCanISay = () => document.getElementById("what-can-i-say");
+
+document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("#what-can-i-say")) return;
+    // The menu and the keyboard click it too, so the box opens below the button, not at the mouse.
+    const { right, bottom } = whatCanISay().getBoundingClientRect();
+    openSentences(whatCanISay().dataset.offers, right - 400, bottom);
+});
+
+document.addEventListener("click", (event) => {
+    const plus = event.target.closest?.(PLUS);
+    if (!plus) return;
+    event.preventDefault();
+    const { right, bottom } = plus.getBoundingClientRect();
+    openSentences(`${whatCanISay().dataset.offers}&box=${encodeURIComponent(plus.dataset.box)}`, right, bottom);
+});
+
+/** Puts a "+" on the corner of each box that #openers names, for the drawing with its hash only. */
+function showPluses() {
+    const picture = document.getElementById("picture");
+    if (!picture) return;
+    const boxes = JSON.parse(currentOpeners()?.dataset.boxes ?? "{}");
+    for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
+        const box = boxes[aliasOf(group)];
+        const old = group.querySelector(":scope > a.plus");
+        // Changes nothing that is right already, because this runs again after each change.
+        if (old?.dataset.box === box) continue;
+        old?.remove();
+        if (box !== undefined) group.append(plusFor(group, box));
+    }
+}
+
+function plusFor(group, box) {
+    const { x, y, width } = group.getBBox();
+    const plus = document.createElementNS("http://www.w3.org/2000/svg", "a");
+    plus.setAttribute("class", "plus");
+    plus.setAttribute("href", "#what-can-i-say");
+    plus.setAttribute("aria-label", "What can I say about this?");
+    plus.setAttribute("transform", `translate(${x + width - 2},${y + 2})`);
+    plus.dataset.box = box;
+    plus.innerHTML = '<circle r="9"/><text y="5">+</text>';
+    return plus;
+}
+
+new MutationObserver(showPluses).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["class", "data-hash", "data-boxes"],
+});
+showPluses();
 
 // A click on a sentence, wherever it is offered, puts it into the field with its first part to replace
 // selected. It is typed in as an edit, so that Ctrl/⌘+Z brings back what was there; a line below the

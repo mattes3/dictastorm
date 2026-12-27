@@ -10,12 +10,14 @@ import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
 import { findGap } from "../../domain/gaps";
+import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
+import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
-import { type Diagram, hasDiagram, type View } from "../../domain/views";
+import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
 import { diagramOf, type Open, openOf } from "./diagram-link";
 import { ExportDialogBody, notDecidedText } from "./export-dialog";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
@@ -34,7 +36,7 @@ import {
 import SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
-import { Explained, GapClosed } from "./sentences";
+import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import { APP, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
@@ -354,6 +356,18 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             const { model } = c.var.stored.state;
             const gap = findGap(model, c.req.param("gap"));
             return c.html(gap ? <Explained base={c.var.at.base} model={model} gap={gap} /> : <GapClosed />);
+        })
+        // What else can be said about the open diagram, or with `?box=<ID>`, about that box in it.
+        .get("/sentences", (c) => {
+            const { model } = c.var.stored.state;
+            const { inside } = open(c);
+            const element = elementsWithInside(model).find((e) => e.id === inside);
+            if (inside && !element) return c.html(<NothingToSay />);
+            const box = c.req.query("box");
+            const offered =
+                element && box ? offeredInBox(model, element, box) : offeredInDiagram(model, element ?? null);
+            if (!offered) return c.html(<NothingToSay />);
+            return c.html(<WhatCanBeSaid offered={offered} language={sentenceLanguage(model)} />);
         })
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
         // A Statement, from the Modeler named in the cookie. Without a name, the field asks for

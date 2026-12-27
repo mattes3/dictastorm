@@ -30,9 +30,10 @@ const panel = (model: Model, element: string | null) =>
 const panelInView = (model: Model, element: string) =>
     String(<FieldPanel base={BASE} model={model} open={{ view: "time" }} element={element} />);
 
-/** What the panel says, without its markup and the folded example sentences, in one line. */
+/** What the panel says, without its markup, the folded example sentences and what else can be said, in one line. */
 const words = (html: string) =>
     html
+        .replace(/<details id="also-say">.*?<\/details>/, "")
         .replace(/<ul class="sentences">.*?<\/ul>/g, "")
         .replace(/<p class="elsewhere">.*?<\/p>/g, "")
         .replace(/<[^>]*>/g, " ")
@@ -56,6 +57,20 @@ describe("the field panel", () => {
         expect(html).toMatch(/^<section id="field-panel"[^>]* hidden/);
         expect(html).not.toContain("data-element");
         expect(words(html)).toBe("");
+    });
+
+    test("offers what else can be said, folded and in no red, in a View too", () => {
+        const model = pizza([field("quantity", { type: "whole_number" })]);
+        for (const html of [panel(model, "add"), panelInView(model, "add")]) {
+            const [folded] = html.match(/<details id="also-say">.*?<\/details>/)!;
+            expect(folded).toStartWith('<details id="also-say"><summary>You can also say…</summary>');
+            expect(folded).toContain("<small>Rejection</small>");
+            expect(folded).toContain(
+                'data-sentence="The command Add Pizza is rejected with Shop Closed." lang="en">The command Add Pizza is rejected with <mark>Shop Closed</mark>.',
+            );
+            expect(folded).not.toContain("gap");
+        }
+        expect(panel(model, "gone")).not.toContain("also-say");
     });
 
     test("shows the fields of a Value Object below the field that holds it", () => {
@@ -276,7 +291,7 @@ describe("a Gap in the field panel", () => {
         );
         const html = panel(resolveReferences(kitchen, models), "a");
         expect(html).toContain('Dictate it in <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
-        expect(html).not.toContain("data-sentence");
+        expect(html.replace(/<details id="also-say">.*?<\/details>/, "")).not.toContain("data-sentence");
     });
 });
 
@@ -344,7 +359,7 @@ describe("what opens the field panel", () => {
     test("is written for the drawing it belongs to", () => {
         const html = String(<Openers model={booked} aliases={{ add: ["e4"] }} hash="h7" />);
         expect(html).toBe(
-            '<div id="openers" hidden="" data-hash="h7" data-elements="{&quot;e4&quot;:&quot;add&quot;}"></div>',
+            '<div id="openers" hidden="" data-hash="h7" data-elements="{&quot;e4&quot;:&quot;add&quot;}" data-boxes="{}"></div>',
         );
     });
 });
