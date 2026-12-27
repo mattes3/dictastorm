@@ -2,7 +2,7 @@
 // here are pure: IDs come in as arguments.
 
 import { Err, Ok, type Result } from "ts-results-es";
-import { dddElementsOf, shownFields } from "./ddd";
+import { dddElementsOf, lookupOf, shownFields } from "./ddd";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
 import { sameFields } from "./fields";
 import { hasInside } from "./inside";
@@ -178,7 +178,9 @@ export function changedElements(state: State): string[] {
         const old = before.get(e.id);
         return (
             sameElement(old, e) &&
-            (!!e.reference || sameFields(ownFields(modelBefore, old!), ownFields(state.model, e)))
+            (!!e.reference ||
+                (sameFields(ownFields(modelBefore, old!), ownFields(state.model, e)) &&
+                    sameDetails(modelBefore, state.model, e)))
         );
     };
     const linked = new Set(
@@ -214,6 +216,26 @@ function sameElement(a: Element | undefined, b: Element): boolean {
  */
 const ownFields = (model: Model, e: Element) =>
     shownFields(model, e, (id) => !dddElementsOf(model, e.id).some((d) => d.id === id));
+
+/**
+ * Whether the DDD Layer says the same as before about a Read Model or a Domain Event: how the one is found and updated,
+ * and where the other comes from. No box inside a module says it, so the Element itself shows the change.
+ */
+function sameDetails(before: Model, now: Model, { id, kind }: Element): boolean {
+    if (kind !== "read_model" && kind !== "domain_event") return true;
+    const details = ({ ddd }: Model) => {
+        const at = <T extends { of: string }>(list: T[] | undefined) => (list ?? []).filter((x) => x.of === id);
+        return JSON.stringify([
+            lookupOf({ ...now, ddd }, id)?.onlyOne,
+            at(ddd?.steps),
+            at(ddd?.reads),
+            at(ddd?.origins),
+            ddd?.eventOrigins?.find((o) => o.domainEvent === id),
+        ]);
+    };
+    const inputs = (model: Model) => shownFields(model, { fields: lookupOf(model, id)?.inputs });
+    return details(before) === details(now) && sameFields(inputs(before), inputs(now));
+}
 
 function update(state: State, id: string, patch: Partial<Statement>): State {
     return { ...state, statements: state.statements.map((s) => (s.id === id ? { ...s, ...patch } : s)) };

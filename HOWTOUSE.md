@@ -106,7 +106,7 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - A field can be a list, and it can be a group with fields of its own: "the Shopping Cart shows its lines, each with pizza name, quantity and price". The sticky counts the fields inside a group, not the group itself: "3 fields".
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
-- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
+- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. Below the fields of a Read Model, you see how it is found and updated. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
 
 ### What is inside a Component
 
@@ -171,6 +171,27 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 - "The balance starts at 0" or "the total is computed from the lines" closes it too: the aggregate works the value out.
 - If a Command uses two aggregates of the same kind, such as the two Accounts of a transfer, say which one is meant: "the account ID of Money Withdrawn is the from account ID".
 
+### How a Read Model is found and updated
+
+> The Shopping Cart is found by its ID. When a pizza is added, it gets a new line. The total uses the prices from the Menu.
+
+- Say how a Read Model is found: "the Order Status is found by the order ID", or "there is only one Menu". Until then it says "lookup undecided" in red. What you say last counts.
+- Each Domain Event that updates a Read Model has a **Projection** of its own. Dictastorm adds it by itself, and you say its steps: "when the order is baked, set the status to baked". Without them it says "steps not described", which is not a Gap.
+- A Projection knows only its Domain Event, the Read Model itself and the other Read Models it reads. If a step needs more, such as something that happened earlier, a Hot Spot proposes a Component that remembers it.
+- Each field of a Read Model comes from one of its Domain Events or from what its Projections read, with the same name and type. Otherwise it says "origin unknown" in red. Say where it comes from: "Order Placed sets the status to placed", "the customer name is the name in Order Placed".
+- If you remove the Link from a Domain Event to a Read Model, the steps of that Projection go away too. Undo brings them back.
+- To see all of it, click the Read Model, or step inside its Component.
+- If the Original of a Read Model is in another Model, say all of this there.
+
+### Where a Domain Event comes from
+
+A Domain Event that no Command produces is a point in time, or it comes from outside:
+
+> End of Month Reached is a point in time: the last day of the month at midnight.
+
+- "The bank reports that the invoice was paid" comes from outside.
+- The AI works it out only if it is obvious, and says so in its summary. Otherwise the field panel says "origin undecided" in red, or "point in time not described" while nobody has said when.
+
 ### An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
@@ -195,7 +216,7 @@ Go from rough to fine, just like on a paper wall.
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
-7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. Dictastorm computes these, and renaming a Component or a Command renames them too. What you dictated about them, and services and operations of your own, are in it as well. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, a service whose sort is undecided, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
+7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. As soon as the Model has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. Dictastorm computes these, and renaming a Component or a Command renames them too. What you dictated about them, and services and operations of your own, are in it as well. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, a service whose sort is undecided, a field whose origin is unknown, a Read Model of which nobody has said how it is found, a Domain Event of which nobody has said where it comes from, or an Element whose Original was removed from its Model. The Blueprint has the Model as it is after the last finished Statement.
 
 Tips:
 

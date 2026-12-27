@@ -23,8 +23,6 @@ bun run check           # format + lint (with fixes), typecheck, tests
 
 The Postgres and pg-boss adapters' tests need `DATABASE_URL` and fail without it, so `bun run check` means the same everywhere. Each test file creates a database of its own through it and drops it afterwards. CI runs `bun run ci` against a Postgres service container: the same checks without writing files, plus the build.
 
-`ANTHROPIC_API_KEY=… bun run src/adapters/claude/send-draft-schema.ts` sends the draft of the complete change schema to Claude once, a small paid call, and prints whether Claude took it, the time and the tokens.
-
 ## Ground rules
 
 - **Speak the domain language.** [`GLOSSARY.md`](GLOSSARY.md) is authoritative for names in code, tests, UI and commits. Each term has a list of words to avoid. If a concept is missing, add it to the glossary in the same pull request.

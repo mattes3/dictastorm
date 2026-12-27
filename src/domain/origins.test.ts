@@ -25,7 +25,7 @@ const id = (of: string, name: string, identifies: string, more = {}) =>
 const amount = (of: string, name = "amount") => field(of, name, { type: "amount_of_money" });
 const origin = (command: string, of: string, from: string | null, fromField?: string): Change => ({
     op: "set_field_origin",
-    command,
+    of: command,
     field: of,
     from,
     fromField,
@@ -148,7 +148,7 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
         ] satisfies Change[]) {
             const model = without(change);
             expect(unknownOrigins(model)).toEqual(gap);
-            expect(model.ddd).not.toHaveProperty("origins");
+            expect(model.ddd!.origins!.some((o) => o.of === "c2")).toBe(false);
             const { ofService, aggregate } = operations(model, "k2", ORDER);
             expect(ofService[0]!.reads).toEqual([]);
             expect(aggregate!.operations[0]!.inputs).toContainEqual({
@@ -185,7 +185,7 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
             return unknownOrigins(resolveReferences(stored.model, [other, stored]));
         };
         expect(changed({ op: "remove_field", id: "r1-pizzas-price" })).toEqual(["c2/operation k2-price"]);
-        expect(changed({ op: "remove_element", id: "r1" })).toEqual(["c2/operation k2-price"]);
+        expect(changed({ op: "remove_element", id: "r1" })).toEqual(["c2/operation k2-price", "r2 r2-total"]);
         expect(changed({ op: "rename_element", id: "r1", label: "Card" })).toEqual([]);
         // A Statement meanwhile keeps the origin, because an Undo there may bring the field back.
         const without = {
@@ -449,7 +449,10 @@ describe("where a field comes from", () => {
         refused(origin("c", "nothing", "rates")).toThrow('no field with ID "nothing"');
         refused({ op: "set_creation", command: "e", creation: "creates" }).toThrow("no Command");
         // The Read Model as a whole is an origin too.
-        expect(unknownOrigins(applyChanges(model, [origin("c", "e-fee", "rates")]))).toEqual(["e e-address"]);
+        expect(unknownOrigins(applyChanges(model, [origin("c", "e-fee", "rates")]))).toEqual([
+            "e e-address",
+            "rates rates-amount",
+        ]);
     });
 
     test("stays when the source is renamed, and moves with the aggregate", () => {
@@ -472,7 +475,7 @@ describe("where a field comes from", () => {
             link("c", "savings"),
         ]);
         expect(moved.ddd!.origins).toEqual([
-            { command: "c", field: "e-rest", from: "savings", fromField: "account-balance" },
+            { of: "c", field: "e-rest", from: "savings", fromField: "account-balance" },
         ]);
         expect(unknownOrigins(moved)).not.toContain("e e-rest");
     });

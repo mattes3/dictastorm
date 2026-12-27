@@ -3,9 +3,10 @@
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
 import type { BusinessRule, Dictated } from "./business-rules";
-import { shownFields, withHeld } from "./ddd";
+import { shownFields, shownLookup, withHeld } from "./ddd";
+import { eventOriginInWords } from "./event-origins";
 import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
-import { type Gap, gapsInFields, gapsInOperation, gapsInRules, gapsShown } from "./gaps";
+import { type Gap, gapsInFields, gapsInLookup, gapsInOperation, gapsInRules, gapsShown } from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
 import {
@@ -19,7 +20,8 @@ import {
     type OwnOperation,
     type ServiceOperation,
 } from "./modules";
-import { dictatedCreation, type KnownOrigin, type Origins } from "./origins";
+import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads } from "./origins";
+import { projectionsOf } from "./read-models";
 import { modelName, placeOf } from "./references";
 
 /** The kinds that a Modeler can step inside. */
@@ -127,7 +129,9 @@ export function generateInsidePuml(model: Model, element: Element, statements: s
         ...statements.map((s) => `' ${oneLine(s)}`),
         ...STYLE,
         "",
-        ...around.flatMap((e) => stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)))),
+        ...around.flatMap((e) =>
+            stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)), detailLines(model, e)),
+        ),
         ...(module ? moduleLines(module, fieldsOf, dictatedAlias) : []),
         "",
         ...(module?.domain.aggregate
@@ -179,13 +183,45 @@ const STEREOTYPES: Partial<Record<ElementKind, string>> = {
 
 /**
  * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
- * then what is undecided about it as a whole.
+ * then what is undecided about it as a whole, and then its details.
  */
-function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[]): string[] {
+function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
     const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
     const own = gaps.filter((g) => g.field === undefined).map((g) => red(g.reason));
-    return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [originLines(e), fields, own]);
+    return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [originLines(e), fields, own, ...details]);
 }
+
+/** How a Read Model is found, and then each of its Projections; or where a Domain Event comes from. */
+function detailLines(model: Model, e: Element): string[][] {
+    if (e.kind === "domain_event") {
+        const origin = eventOriginInWords(model, e.id);
+        return origin ? [lines(origin).map(gray)] : [];
+    }
+    if (e.kind !== "read_model" || e.original?.removed) return [];
+    const lookup = shownLookup(model, e);
+    const gaps = gapsInLookup(e.id, lookup);
+    return [
+        [
+            ...gaps.filter((g) => g.field === undefined).map((g) => red(g.reason)),
+            ...(lookup?.onlyOne ? [gray("there is only one")] : []),
+            ...(lookup?.inputs ? [gray("found by"), ...fieldLines(lookup.inputs, gaps, INDENT)] : []),
+        ],
+        ...projectionsOf(model, e).map(({ event, reads, origins, steps }) => [
+            ...nameLines(`On ${event.label}`),
+            ...sourceLines(origins, reads, e),
+            ...dictatedLines({ steps }),
+        ]),
+    ];
+}
+
+/** Where fields are taken from, and which other Read Models are used. */
+const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Element): string[] => {
+    const others = otherReads(reads, origins).map((r) => r.label);
+    return [
+        ...origins.flatMap((o) => lines(originInWords(o, projected)).map(gray)),
+        ...(others.length > 0 ? lines(`reads ${others.join(", ")}`).map(gray) : []),
+    ];
+};
 
 /** "↗ Order", for an original in the Model "Order"; "no longer in Order", in red, if it was removed there. */
 function originLines({ original }: Element): string[] {
@@ -354,15 +390,16 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
                 ? named("service", { ...service, from })
                 : dictatedBox("application_service", service, operationsIn(service.ownOperations));
             for (const operation of service.operations) {
-                const { id, input, name, dictated, origins } = operation;
+                const { id, input, name, dictated, origins, reads = origins?.reads ?? [] } = operation;
                 const called = calledIn(operation, calledNames);
                 // What is computed changes only with the fields, which are outlined themselves.
                 const creation = dictatedCreation(model, input.id);
-                const from = origins?.dictated.map(originInWords) ?? [];
+                const from = origins?.dictated.map((o) => originInWords(o)) ?? [];
+                const others = otherReads(reads, origins?.dictated ?? []).map((r) => r.label);
                 box.says[input.id] = name;
                 // Without details there is no entry, so a new Command alone isn't a change to the inside only.
-                if (Object.keys(dictated).length + called.length + from.length > 0 || creation) {
-                    box.says[id] = JSON.stringify([dictated, called, creation, from]);
+                if (Object.keys(dictated).length + called.length + from.length + others.length > 0 || creation) {
+                    box.says[id] = JSON.stringify([dictated, called, creation, from, others]);
                 }
             }
             return box;
@@ -402,13 +439,13 @@ const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, s
 const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
 
 const operationLines = (
-    { name, dictated, origins }: ServiceOperation,
+    { name, dictated, origins, reads = origins?.reads ?? [] }: ServiceOperation,
     called: string[],
     aggregate: string | undefined,
 ): string[] => [
     ...nameLines(name),
     ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
-    ...(origins?.dictated ?? []).flatMap((o) => lines(originInWords(o)).map(gray)),
+    ...sourceLines(origins?.dictated ?? [], reads),
     ...(origins?.unknown ?? []).flatMap((f) => lines(`${f.name}: origin unknown`).map(red)),
     ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
     ...dictatedLines(dictated),
@@ -419,13 +456,6 @@ function creationLines({ creation, result }: Origins, aggregate: string): string
     if (creation === undefined || creation === "changes") return [];
     const what = `creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`;
     return lines(result ? `${what}, returns ${result.name}` : what).map(gray);
-}
-
-/** "takes lines from Shopping Cart", or "works out total" for what the aggregate gives without naming a field. */
-function originInWords({ field, from, fromField }: KnownOrigin): string {
-    if (from.kind === "component" && !fromField) return `works out ${field.name}`;
-    const there = fromField && fromField.name.toLowerCase() !== field.name.toLowerCase() ? `${fromField.name} of ` : "";
-    return `takes ${field.name} from ${there}${from.label}`;
 }
 
 /** A dictated operation: its name, its inputs, what it returns and hands over, and then what is dictated on it. */

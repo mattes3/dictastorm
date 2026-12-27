@@ -14,11 +14,11 @@ import type { Element, Model } from "./model";
 export interface Place {
     /**
      * The ID of an Entity, a Value Object or a factory; of a Component, for its aggregate; of a dictated operation or
-     * finder; of a Command, for its computed operation; or of a Policy, for the computed operation that reacts to the
-     * Domain Event `on`.
+     * finder; of a Command, for its computed operation; of a Policy, for the computed operation that reacts to the
+     * Domain Event `on`; or of a Read Model, for the Projection that updates it when the Domain Event `on` happens.
      */
     of: string;
-    /** Policy only: the ID of the Domain Event. */
+    /** Policy and Read Model only: the ID of the Domain Event. */
     on?: string;
 }
 
@@ -80,6 +80,10 @@ export function dictatedOn(model: Model, place: Place): Dictated {
 export const rulesWithoutRejection = (rules: BusinessRule[] | undefined): BusinessRule[] =>
     (rules ?? []).filter((r) => !r.rejection && !r.cannotBeBroken);
 
+/** The IDs of the Domain Events that a Policy reacts to or that update a Read Model, in the order of the Links. */
+export const eventsAt = (model: Model, id: string): string[] =>
+    model.links.filter((l) => l.to === id).map((l) => l.from);
+
 /** Every sentence and name dictated on what has this ID. */
 export function sentencesOf(model: Model, of: string): string[] {
     const { rules = [], steps = [], rejections = [] } = model.ddd ?? {};
@@ -89,7 +93,7 @@ export function sentencesOf(model: Model, of: string): string[] {
     ];
 }
 
-const samePlace = (a: Place, b: Place) => a.of === b.of && a.on === b.on;
+export const samePlace = (a: Place, b: Place) => a.of === b.of && a.on === b.on;
 const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // ---------- Changing ----------
@@ -99,7 +103,7 @@ export interface PlaceDescription {
     of: string;
     on?: string | null;
 }
-const placeIn = ({ of, on }: PlaceDescription): Place => ({ of, ...(on && { on }) });
+export const placeIn = ({ of, on }: PlaceDescription): Place => ({ of, ...(on && { on }) });
 
 export interface RuleDescription {
     text: string;
@@ -183,6 +187,8 @@ export function withoutPlaces(layer: DddLayer, isGone: (place: Place) => boolean
         rules: left(layer.rules),
         steps: left(layer.steps),
         rejections: left(layer.rejections),
+        reads: left(layer.reads),
+        origins: left(layer.origins),
     };
 }
 
@@ -248,8 +254,13 @@ export function ruleProblems(model: Model): string[] {
     return [
         // Several steps at the same wrong place are one problem.
         ...new Set([
-            ...rules.flatMap((r) => placeProblem(model, r, true) ?? []),
-            ...[...steps, ...rejections].flatMap((x) => placeProblem(model, x, false) ?? []),
+            ...rules.flatMap(
+                (r) => placeProblem(model, r, true) ?? projectionProblem(model, r, "a Business Rule") ?? [],
+            ),
+            ...steps.flatMap((s) => placeProblem(model, s, false) ?? []),
+            ...rejections.flatMap(
+                (r) => placeProblem(model, r, false) ?? projectionProblem(model, r, "a Rejection") ?? [],
+            ),
         ]),
         ...rejections.flatMap((r, i) => repeatedProblem(model, r, rejections.slice(0, i)) ?? []),
     ];
@@ -262,8 +273,8 @@ function placeProblem(model: Model, { of, on }: Place, isRule: boolean): string 
         "belongs to an operation: name the dictated operation, the Command whose operation it is, or the Policy with " +
         "its Domain Event";
     const e = model.elements.find((x) => x.id === of);
-    if (on !== undefined && e?.kind !== "policy") {
-        return `"on" is only for a Policy, and "${of}" is none; leave it empty there`;
+    if (on !== undefined && e?.kind !== "policy" && e?.kind !== "read_model") {
+        return `"on" is only for a Policy or a Read Model, and "${of}" is neither; leave it empty there`;
     }
     const operation = model.ddd?.operations?.find((o) => o.id === of);
     if (operation?.finder && !isRule) {
@@ -288,11 +299,13 @@ function placeProblem(model: Model, { of, on }: Place, isRule: boolean): string 
             return commandProblem(model, e);
         case "policy":
             return policyProblem(model, e, on);
+        case "read_model":
+            return readModelProblem(model, e, on);
         default:
             return (
                 `${what} can't be on "${of}", which is a ${e!.kind.split("_").map(capitalized).join(" ")}. Only a ` +
                 "Component (for its Aggregate), an Entity and a Value Object can have Business Rules, and only the " +
-                "operation of a Command or of a Policy, a dictated operation and a factory can have steps and Rejections too. Leave it out and say so in the summary"
+                "operation of a Command or of a Policy, a dictated operation and a factory can have steps and Rejections too, and a Projection steps. Leave it out and say so in the summary"
             );
     }
 }
@@ -313,14 +326,40 @@ function commandProblem(model: Model, command: Element): string | undefined {
 }
 
 function policyProblem(model: Model, policy: Element, on: string | undefined): string | undefined {
-    const reactsTo = model.links.filter((l) => l.to === policy.id).map((l) => l.from);
+    const reactsTo = eventsAt(model, policy.id);
     if (on !== undefined && reactsTo.includes(on)) return undefined;
-    const known = reactsTo.length > 0 ? reactsTo.map((id) => `"${id}"`).join(", ") : "none yet";
+    const known = named(reactsTo);
     return (
         `the Policy "${policy.id}" has one operation for each Domain Event it reacts to, and "${on ?? ""}" is none of ` +
         `them; put the ID of one into "on" (${known}), or link the Domain Event to the Policy`
     );
 }
+
+function readModelProblem(model: Model, readModel: Element, on: string | undefined): string | undefined {
+    if (readModel.reference) {
+        return (
+            `the Read Model "${readModel.id}" has its original in Model ${readModel.reference.model}, and only there it is ` +
+            "described how it is updated; leave the steps out and say so in the summary"
+        );
+    }
+    const updatedBy = eventsAt(model, readModel.id);
+    if (on !== undefined && updatedBy.includes(on)) return undefined;
+    return (
+        `the Read Model "${readModel.id}" has one Projection for each Domain Event that updates it, and "${on ?? ""}" is ` +
+        `none of them; put the ID of one into "on" (${named(updatedBy)}), or link the Domain Event to the Read Model`
+    );
+}
+
+/** A Projection has steps only: it neither checks nor refuses anything. */
+function projectionProblem(model: Model, { of }: Place, what: string): string | undefined {
+    if (model.elements.find((e) => e.id === of)?.kind !== "read_model") return undefined;
+    return (
+        `${what} can't be on the Read Model "${of}": a Projection has only steps and refuses nothing. Say it as a step, or ` +
+        "put it on the Component or the Command that decides"
+    );
+}
+
+const named = (ids: string[]) => (ids.length > 0 ? ids.map((id) => `"${id}"`).join(", ") : "none yet");
 
 /** What is wrong with a Rejection that the same operation already has, on its own or at a Business Rule. */
 function repeatedProblem(model: Model, rejection: Rejection, earlier: Rejection[]): string | undefined {

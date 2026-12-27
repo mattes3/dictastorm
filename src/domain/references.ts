@@ -13,7 +13,9 @@ import {
     identifiableIn,
     identifiables,
     lookedUp,
+    type ShownLookup,
     shownFields,
+    shownLookup,
     withoutAggregate,
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
@@ -38,6 +40,8 @@ export interface Original extends Reference {
     title: string | null;
     /** The original is no longer in its Model. */
     removed?: true;
+    /** Read Model only: how it is found; left out while nobody has said it there. */
+    lookup?: ShownLookup;
 }
 
 /** The kinds of Elements that can refer to an original in another Model. */
@@ -148,14 +152,20 @@ export function resolveReferences(model: Model, models: RoomModel[]): Model {
             }
             const { number, model: its } = found.model;
             const fields = shownFields(its, found.element);
+            // An ID there may refer to something in the Model that has it, so here every reference names its Model.
+            const fromHere = (fields: Field[]) =>
+                withReferences(fields, ({ model = number, element }) => resolved({ model, element }));
+            const lookup = e.kind === "read_model" ? shownLookup(its, found.element) : undefined;
             return {
                 ...e,
                 label: found.element.label,
-                // An ID there may refer to something in the Model that has it, so here every reference names its Model.
-                ...(fields && {
-                    fields: withReferences(fields, ({ model = number, element }) => resolved({ model, element })),
-                }),
-                original: { model: number, element: found.element.id, title: its.title },
+                ...(fields && { fields: fromHere(fields) }),
+                original: {
+                    model: number,
+                    element: found.element.id,
+                    title: its.title,
+                    ...(lookup && { lookup: { ...lookup, ...(lookup.inputs && { inputs: fromHere(lookup.inputs) }) } }),
+                },
             };
         }),
     };

@@ -4,10 +4,11 @@
 // same Model gives a byte-identical file.
 
 import type { BusinessRule, Dictated } from "./business-rules";
-import { aggregateId, withHeld } from "./ddd";
+import { aggregateId, shownLookup, withHeld } from "./ddd";
+import { type EventOrigin, eventOriginOf } from "./event-origins";
 import { type Field, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
-import { type GapReason, gapsInFields, gapsOf } from "./gaps";
+import { type GapReason, gapsInFields, gapsOf, lookupId } from "./gaps";
 import type { Element, ElementKind, Model, Role } from "./model";
 import {
     type AggregateOperation,
@@ -20,7 +21,8 @@ import {
     type OwnOperation,
     type ServiceOperation,
 } from "./modules";
-import type { Creation } from "./origins";
+import type { Creation, KnownOrigin } from "./origins";
+import { projectionsOf, readModelsWithoutModule } from "./read-models";
 
 /** Rises only when existing readers would break; an addition keeps it (ADR 0017). */
 const SCHEMA_VERSION = 1;
@@ -45,6 +47,8 @@ const ABOUT = [
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, the Rejection is only logged.",
     "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, or 'creates if missing'. An operation that creates one gives it a new ID made by the application, unless an input has that ID. 'result' is the ID of the aggregate, for a caller that can't know it before. If it creates an Entity and no input has its ID, the application makes that ID too. If an operation changes an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is exactly one such aggregate, so it needs no ID outside.",
     "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. If something it reads doesn't exist, that is 'not found', and nothing is stored. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. 'origins' lists what these names don't tell. The gap 'origin unknown' means that nobody has said where a field comes from.",
+    "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. After the transaction, the application runs one Projection for each Read Model that a Domain Event updates. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.",
+    "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
     "An aggregate never gets a Command, only its fields.",
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
@@ -90,6 +94,8 @@ export interface EventStormingSection {
     commands: (Named & { issuedBy: string[]; handledBy?: string; fields?: BlueprintField[]; marks?: Mark[] })[];
     domainEvents: (Named & {
         resultsFrom?: string;
+        /** Only for one that no Command produces; left out, with a mark, while nobody has said it. */
+        origin?: { kind: (typeof EVENT_ORIGIN)[EventOrigin["origin"]]; when?: string };
         updates: string[];
         triggers: string[];
         fields?: BlueprintField[];
@@ -120,7 +126,12 @@ const ON_AGGREGATE = {
     creates_if_missing: "creates if missing",
 } as const satisfies Record<Creation, string>;
 
-/** Where an operation takes a field from. */
+const EVENT_ORIGIN = {
+    point_in_time: "point in time",
+    outside: "outside",
+} as const satisfies Record<EventOrigin["origin"], string>;
+
+/** Where an operation or a Projection takes a field from. */
 interface BlueprintOrigin {
     /** The name of the field. */
     field: string;
@@ -185,6 +196,32 @@ interface BlueprintDddElement {
     marks?: Mark[];
 }
 
+/** How a Read Model is found: exactly one of the three. */
+interface BlueprintLookup {
+    onlyOne?: true;
+    inputs?: BlueprintField[];
+    marks?: Mark[];
+}
+
+/** What updates a Read Model when a Domain Event happens. */
+interface BlueprintProjection {
+    id: string;
+    domainEvent: string;
+    reads: string[];
+    /** What Modelers said and the names don't tell; left out while there is none. */
+    origins?: Omit<BlueprintOrigin, "of" | "marks">[];
+    /** Left out, with a mark, while nobody has described them. */
+    steps?: string[];
+    marks?: Mark[];
+}
+
+/** `from` is the ID of the Read Model, which has the name and the fields. */
+interface BlueprintReadModel {
+    from: string;
+    lookup: BlueprintLookup;
+    projections: BlueprintProjection[];
+}
+
 interface BlueprintModule extends Computed {
     application: {
         /** A dictated one has no `from`. */
@@ -196,7 +233,7 @@ interface BlueprintModule extends Computed {
                           input: string;
                           /** For a Command, unless its fields are unknown or its Component keeps no data. */
                           onAggregate?: (typeof ON_AGGREGATE)[Creation];
-                          /** For a Command: the IDs of the Read Models it takes data from. Left out while that is unknown. */
+                          /** The IDs of the Read Models it uses. Left out for a Command while that is unknown, and for a Policy while there are none. */
                           reads?: string[];
                           /** The ID of the aggregate it may have created. */
                           result?: BlueprintField;
@@ -210,7 +247,7 @@ interface BlueprintModule extends Computed {
                 | BlueprintOperation
             )[];
         })[];
-        readModels: { from: string }[];
+        readModels: BlueprintReadModel[];
     };
     /** Left out while there are none. */
     undecidedServices?: BlueprintService[];
@@ -245,6 +282,8 @@ export interface DddSection {
     modules: BlueprintModule[];
     /** The Value Objects of a Read Model stand here, because a Read Model may be in no module. */
     valueObjects: (BlueprintDddElement & { belongsTo: string })[];
+    /** The Read Models that are in no module; left out while there are none. */
+    readModels?: BlueprintReadModel[];
 }
 
 export interface Blueprint {
@@ -337,6 +376,9 @@ const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRul
     ...(cannotBeBroken && { cannotBeBroken }),
 });
 
+const eventOrigin = (said: EventOrigin | undefined) =>
+    said && { origin: { kind: EVENT_ORIGIN[said.origin], ...(said.when && { when: said.when }) } };
+
 function eventStorming(modelId: string, model: Model): EventStormingSection {
     const { elements, links } = model;
     const idOf = idIn(modelId);
@@ -391,6 +433,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
         domainEvents: ofKind("domain_event").map((e) => ({
             ...named(e),
             ...(e.resultsFrom && { resultsFrom: idOf(e.resultsFrom) }),
+            ...eventOrigin(eventOriginOf(model, e.id)),
             updates: to(e, "read_model"),
             triggers: to(e, "policy"),
             ...data(e),
@@ -495,11 +538,34 @@ function ddd(modelId: string, model: Model): DddSection {
         };
     };
 
+    /** Where a field comes from, apart from what has the field. */
+    const originIn = ({ field, from, fromField }: KnownOrigin) => ({
+        field: field.name,
+        from: sourceId(from),
+        ...(fromField && { fromField: fromField.name }),
+    });
+    const readModel = (e: Element): BlueprintReadModel => {
+        const lookup = shownLookup(model, e);
+        const { fields: inputs, marks } = data({ id: lookupId(e.id), fields: lookup?.inputs });
+        return {
+            from: idOf(e.id),
+            lookup: { ...(lookup?.onlyOne && { onlyOne: true }), ...(inputs && { inputs }), ...(marks && { marks }) },
+            projections: projectionsOf(model, e).map(({ id, event, reads, origins, steps }) => ({
+                id: idOf(id),
+                domainEvent: idOf(event.id),
+                reads: reads.map(sourceId),
+                ...(origins.length > 0 && { origins: origins.map(originIn) }),
+                ...details({ steps }),
+            })),
+        };
+    };
+
     /** `computedOnes`: the IDs of the operations of the aggregate that were computed, each from a Command. */
     const serviceOperation = (computedOnes: ReadonlySet<string>) => (o: ServiceOperation) => ({
         ...computed(o),
         input: idOf(o.input.id),
         ...origins(o, (id) => computedOnes.has(id)),
+        ...(o.reads?.length && { reads: o.reads.map(sourceId) }),
         ...(o.calls && { calls: o.calls.map(idOf) }),
         ...(o.publishes && { publishes: idsOf(o.publishes) }),
         ...(o.issues && { issues: idsOf(o.issues) }),
@@ -549,6 +615,7 @@ function ddd(modelId: string, model: Model): DddSection {
         }),
     });
 
+    const withoutModule = readModelsWithoutModule(model);
     return {
         modules: modulesOf(model).map((m) => ({
             ...computed(m),
@@ -562,7 +629,7 @@ function ddd(modelId: string, model: Model): DddSection {
                         ...ownOperations.map(operation),
                     ],
                 })),
-                readModels: idsOf(m.application.readModels).map((from) => ({ from })),
+                readModels: m.application.readModels.map(readModel),
             },
             ...(m.undecidedServices.length > 0 && { undecidedServices: m.undecidedServices.map(service) }),
             domain: domain(m.domain),
@@ -570,5 +637,6 @@ function ddd(modelId: string, model: Model): DddSection {
         valueObjects: model.elements
             .filter((e) => e.kind === "read_model")
             .flatMap((e) => dictatedElementsOf(model, e.id).map((d) => ({ ...dictated(d), belongsTo: idOf(e.id) }))),
+        ...(withoutModule.length > 0 && { readModels: withoutModule.map(readModel) }),
     };
 }

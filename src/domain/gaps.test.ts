@@ -50,10 +50,16 @@ describe("the Gaps of a Model", () => {
             { op: "add_field", id: "a", of: "cart", name: "address", type: "group" },
         ]);
         expect(gapsOf(model)).toEqual([
+            { element: "added", reason: "origin undecided" },
             { element: "added", reason: "no fields described" },
+            { element: "month", reason: "origin undecided" },
             { element: "menu", reason: "no fields described" },
+            { element: "menu/lookup", reason: "lookup undecided" },
             { element: "cart", field: "x", reason: "type undecided" },
             { element: "cart", field: "a", reason: "no fields described" },
+            // No Domain Event updates it, so nobody knows where its data comes from.
+            { element: "cart", field: "l", reason: "origin unknown" },
+            { element: "cart/lookup", reason: "lookup undecided" },
         ]);
     });
 

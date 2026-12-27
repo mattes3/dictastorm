@@ -8,6 +8,7 @@
 import { Err, Ok, type Result } from "ts-results-es";
 import { type RuleLists, ruleProblems, withoutPlaces, withRulesMoved } from "./business-rules";
 import { DDD_KIND_NAMES, DDD_KINDS, type DddKind, holdsData, isService } from "./ddd-kinds";
+import type { EventOriginList } from "./event-origins";
 import {
     allFields,
     copyFields,
@@ -62,6 +63,17 @@ export interface AggregateDetails {
 }
 
 /**
+ * What Modelers said about how an Actor finds a Read Model: there is only one, or by its inputs, such as an ID. Never
+ * both; without such an entry, nobody has said it.
+ */
+export interface Lookup {
+    readModel: string;
+    onlyOne?: true;
+    /** Never empty. */
+    inputs?: Field[];
+}
+
+/**
  * What the DDD Layer says about one field. It stands here also for a field of a Command, Domain Event or Read
  * Model, because the Event Storming Layer never refers to the Layer below it (ADR 0013). A field that
  * holds something has no type of its own.
@@ -75,9 +87,10 @@ export interface FieldDetails {
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
-export interface DddLayer extends RuleLists, OperationLists, OriginLists {
+export interface DddLayer extends RuleLists, OperationLists, OriginLists, EventOriginList {
     elements?: DddElement[];
     aggregates?: AggregateDetails[];
+    lookups?: Lookup[];
     fields?: FieldDetails[];
 }
 
@@ -95,6 +108,20 @@ export const dddElementsOf = (model: Model, owner: string): DddElement[] =>
 
 export const aggregateDetails = (model: Model, component: string): AggregateDetails | undefined =>
     model.ddd?.aggregates?.find((a) => a.component === component);
+
+export const lookupOf = (model: Model, readModel: string): Lookup | undefined =>
+    model.ddd?.lookups?.find((l) => l.readModel === readModel);
+
+/** How a Read Model is found, as it is shown: its inputs like all shown fields. */
+export type ShownLookup = Pick<Lookup, "onlyOne" | "inputs">;
+
+/** How the Read Model is found, that of its original if that is in another Model. Undefined while nobody has said it. */
+export function shownLookup(model: Model, readModel: Element): ShownLookup | undefined {
+    if (readModel.original) return readModel.original.lookup;
+    const { onlyOne, inputs } = lookupOf(model, readModel.id) ?? {};
+    if (onlyOne) return { onlyOne };
+    return inputs && { inputs: shownFields(model, { fields: inputs }) };
+}
 
 /**
  * The Component whose module has the Read Model: the first in the Model with a Domain Event that
@@ -156,14 +183,14 @@ export type FieldPart = (typeof FIELD_PARTS)[number];
 
 /**
  * Something that has fields: an Element that carries data, the aggregate of a Component, a DDD Element, or a
- * dictated operation, once for its inputs and once for its result.
+ * dictated operation, once for its inputs and once for its result. The lookup of a Read Model has inputs too.
  */
 export interface FieldOwner {
     /** For an aggregate, the ID of its Component. */
     id: string;
     name: string;
     fields?: Field[];
-    is: "element" | "aggregate" | DddKind | "operation";
+    is: "element" | "aggregate" | DddKind | "operation" | "lookup";
     part: FieldPart;
 }
 
@@ -182,8 +209,18 @@ export const fieldOwners = (model: Model): FieldOwner[] =>
                 part: "fields",
             }),
         ),
+        ...(model.ddd?.lookups ?? []).map(({ readModel }) => lookupFieldOwner(model, readModel)),
         ...[...dddElements(model), ...dictatedOperations(model)].flatMap(({ id }) => dddFieldOwners(model, id)),
     ].filter((owner) => owner.fields);
+
+/** The lookup of a Read Model, whose inputs are fields. It has the ID of the Read Model. */
+export const lookupFieldOwner = (model: Model, id: string): FieldOwner => ({
+    id,
+    name: labelOf(model, id),
+    fields: lookupOf(model, id)?.inputs,
+    is: "lookup",
+    part: "inputs",
+});
 
 /** The DDD Element or dictated operation with this ID, for each part of it that can have fields; a service has none. */
 export function dddFieldOwners(model: Model, id: string): FieldOwner[] {
@@ -353,7 +390,12 @@ export const removeOperation = (model: Model, id: string): Result<DddLayer, Inva
  */
 export const removeDddElementsOf = (model: Model, owner: string): DddLayer => {
     const left = without(model, new Set([owner, ...dddElementsOf(model, owner).map((d) => d.id)]));
-    return { ...left, aggregates: left.aggregates?.filter((a) => a.component !== owner) };
+    return {
+        ...left,
+        aggregates: left.aggregates?.filter((a) => a.component !== owner),
+        lookups: left.lookups?.filter((l) => l.readModel !== owner),
+        eventOrigins: left.eventOrigins?.filter((o) => o.domainEvent !== owner),
+    };
 };
 
 export function setKeepsData(model: Model, component: string, keepsData: boolean): Result<DddLayer, InvalidDddElement> {
@@ -364,10 +406,20 @@ export function setKeepsData(model: Model, component: string, keepsData: boolean
     return Ok(withAggregate(model, { ...details, ...(!keepsData && { keepsNoData: true as const }) }));
 }
 
-/** Says whether there is exactly one aggregate of this Component. */
+/**
+ * Says whether there is exactly one aggregate of this Component, or only one of this Read Model. For a Read Model, that
+ * takes the place of the inputs it was found by.
+ */
 export function setOnlyOne(model: Model, component: string, onlyOne: boolean): Result<DddLayer, InvalidDddElement> {
+    if (kindOf(model, component) === "read_model") {
+        if (onlyOne) return Ok(withLookup(model, { readModel: component, onlyOne }));
+        const { inputs } = lookupOf(model, component) ?? {};
+        return Ok(withLookup(model, { readModel: component, ...(inputs && { inputs }) }));
+    }
     if (kindOf(model, component) !== "component") {
-        return invalid(`only a Component has an aggregate of which there can be only one, and "${component}" is none`);
+        return invalid(
+            `there can be only one of a Read Model or of the aggregate of a Component, and "${component}" is neither`,
+        );
     }
     const { onlyOne: _, ...details } = aggregateDetails(model, component) ?? { component };
     return Ok(withAggregate(model, { ...details, ...(onlyOne && { onlyOne: true as const }) }));
@@ -429,6 +481,12 @@ const withAggregate = (model: Model, details: AggregateDetails): DddLayer => {
     const others = (model.ddd?.aggregates ?? []).filter((a) => a.component !== details.component);
     return { ...model.ddd, aggregates: [...others, details] };
 };
+
+/** The layer with this lookup in the place of the one the Read Model had. */
+const withLookup = (model: Model, lookup: Lookup): DddLayer => ({
+    ...model.ddd,
+    lookups: [...(model.ddd?.lookups ?? []).filter((l) => l.readModel !== lookup.readModel), lookup],
+});
 
 const kindOf = (model: Model, id: string): ElementKind | undefined => model.elements.find((e) => e.id === id)?.kind;
 
@@ -499,7 +557,7 @@ export const withFieldDetails = (model: Model, { field, holds, refersTo }: Field
     ],
 });
 
-/** The layer with these fields in the aggregate of a Component, in a DDD Element or in a dictated operation. */
+/** The layer with these fields in the aggregate of a Component, in the lookup of a Read Model, in a DDD Element or in a dictated operation. */
 export function withFieldsOf(model: Model, { id, is, part }: FieldOwner, fields: Field[] | undefined): DddLayer {
     const described = fields?.length ? { fields } : {};
     // No inputs differ from inputs that nobody has described.
@@ -508,6 +566,8 @@ export function withFieldsOf(model: Model, { id, is, part }: FieldOwner, fields:
         const { fields: _, ...details } = aggregateDetails(model, id) ?? { component: id };
         return withAggregate(model, { ...details, ...described });
     }
+    // What a Read Model is found by takes the place of "there is only one".
+    if (is === "lookup") return withLookup(model, { readModel: id, ...(fields?.length && inputs) });
     if (is !== "operation") {
         return replaced(model, id, ({ fields: _, inputs: __, ...d }) => ({
             ...d,
@@ -547,10 +607,11 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { aggregates, fields, origins } = model.ddd ?? {};
+    const { aggregates, lookups, fields, origins } = model.ddd ?? {};
     const left: DddLayer = {
         ...model.ddd,
         aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne),
+        lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
         origins: origins?.filter((o) => ids.has(o.field)),
     };
@@ -690,7 +751,7 @@ function holdingProblem(model: Model, owner: FieldOwner, field: Field): string |
     }
     if (!holdsData(held.kind)) return `${where} can't hold the ${inWords(held)}, only an Entity or a Value Object`;
     const isOfComponent = kindOf(model, held.belongsTo) === "component";
-    if (owner.is === "element") {
+    if (owner.is === "element" || owner.is === "lookup") {
         if (held.kind === "entity") {
             return `${where} can't hold the ${inWords(held)}, which never leaves its aggregate; ${byId}, or use a Value Object`;
         }
