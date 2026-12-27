@@ -215,7 +215,7 @@ describe("an Element with a reference", () => {
             [order],
             "de",
         );
-        expect(model).toEqual(kitchen);
+        expect(model).toEqual({ ...kitchen, dictationLanguage: "de" });
         expect(nothingDone).toBe(true);
         expect(notes).toEqual([{ kind: "changedAtOriginal", element: "Order Placed", model: "Order" }]);
     });

@@ -164,6 +164,8 @@ export interface Model {
     links: Link[];
     /** The dictation language of the last Statement that changed a field, for the counts on the stickies. */
     fieldsLanguage?: string;
+    /** The dictation language of the last processed Statement, for the example sentences; missing before the first. */
+    dictationLanguage?: string;
     /** What Modelers dictated on the DDD Layer (ADR 0012); left out while there is nothing. */
     ddd?: DddLayer;
 }
@@ -378,6 +380,7 @@ export function applyWithNotes(
     if (language && changes.some((c) => FIELD_CHANGES.includes(c.op) && !applying.skipped.has(c))) {
         m.fieldsLanguage = language;
     }
+    if (language) m.dictationLanguage = language;
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
     m.ddd = withoutTiesOfMoved(model, m);

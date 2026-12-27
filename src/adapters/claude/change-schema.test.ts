@@ -355,6 +355,6 @@ describe("what a field holds or refers to", () => {
                 aggregates: [{ component: "cart", fields: lines("cart-lines") }],
             },
         });
-        expect(modelAsAnswered(emptyModel())).toEqual(emptyModel());
+        expect(modelAsAnswered({ ...emptyModel(), dictationLanguage: "de" })).toEqual(emptyModel());
     });
 });

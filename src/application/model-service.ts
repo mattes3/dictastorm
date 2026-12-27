@@ -297,7 +297,9 @@ export function modelService({
     const firedOnDone =
         (ref: ModelRef, id: string, claimed: Model) => async (bus: EventBus, next: S.State, models: RoomModel[]) => {
             const done = next.statements.find((s) => s.id === id)?.status === "done";
-            if (done && !Bun.deepEquals(next.model, claimed)) await fireChanged(ref, bus, next, models);
+            // The dictation language alone changes no diagram and nothing that another Model shows.
+            const isSame = Bun.deepEquals({ ...next.model, dictationLanguage: claimed.dictationLanguage }, claimed);
+            if (done && !isSame) await fireChanged(ref, bus, next, models);
         };
 
     /**
@@ -431,7 +433,9 @@ export function modelService({
 
 /** The changes, applied to the Model as it is stored; the summary also says what only the backend knows. */
 function apply(model: Model, proposal: Proposal, room: InRoom): Result<Applied, InvalidChanges> {
-    if (proposal.changes.length === 0) return Ok({ model, summary: "no change" });
+    if (proposal.changes.length === 0) {
+        return Ok({ model: { ...model, dictationLanguage: proposal.language }, summary: "no change" });
+    }
     const problem = summaryProblem(proposal.summary);
     if (problem) return Err({ kind: "invalidChanges", reason: problem });
     try {
