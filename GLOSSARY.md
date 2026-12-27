@@ -50,6 +50,14 @@ _Avoid_: Name, heading
 One View of a Model as PlantUML last drew it, kept with the Model version it was drawn from, so that every page shows it without waiting for PlantUML; while there is none yet, the page says "Drawing…".
 _Avoid_: Rendering, image, cached SVG
 
+**Blueprint**:
+One or more Models of a Room as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
+_Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
+
+**Gap**:
+A place in a Model where the structure is still undecided, such as a field without a type. It is computed, never dictated. A Hot Spot, in contrast, is a question that Modelers put there.
+_Avoid_: Error, hole, todo, missing part
+
 ## Event storming notation
 
 **Element**:

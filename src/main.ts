@@ -21,6 +21,7 @@ import { postgresTransactions } from "./adapters/postgres/transactions";
 import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
 import { publicUrl, roomLink } from "./adapters/web/urls";
+import { blueprintService } from "./application/blueprint-service";
 import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
 
@@ -60,7 +61,12 @@ export async function main(): Promise<void> {
         port,
         hostname: process.env.HOST || "127.0.0.1",
         idleTimeout: 60,
-        fetch: webApp({ models, rooms, plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined }).fetch,
+        fetch: webApp({
+            models,
+            rooms,
+            blueprints: blueprintService({ transactions }),
+            plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined,
+        }).fetch,
     });
     console.log(`Dictastorm on ${url}`);
 }

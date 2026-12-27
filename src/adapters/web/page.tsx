@@ -20,6 +20,8 @@ import {
     type Statement,
 } from "../../domain/state";
 import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import { DIALOG_STYLE } from "./dialog";
+import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { scriptUrl } from "./urls";
@@ -102,7 +104,7 @@ export const Page = ({
                 <script src={scriptUrl("htmx.min.js")}></script>
                 <script src={scriptUrl("page.js")} defer></script>
                 <script src={scriptUrl("room.js")} defer></script>
-                <style>{raw(STYLE + ROOM_DIALOG_STYLE)}</style>
+                <style>{raw(STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>
@@ -114,6 +116,7 @@ export const Page = ({
                     <Toolbar base={base} newModel={newModel} state={state} view={view} />
                     <KeyPopover />
                     <Palette />
+                    <ExportDialog base={base} />
                 </header>
                 <Main base={base} newModel={newModel} state={state} version={version} view={view} drawing={drawing} />
             </body>
@@ -292,9 +295,14 @@ export function pumlFile(state: State, view: View, inline: boolean): { text: str
     const fileName = viewFileName(state.model.title, view);
     return {
         text: viewPuml(state, view),
-        headers: { "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"` },
+        headers: contentDisposition(fileName, inline),
     };
 }
+
+/** The header that makes a browser save a text under this name, or, for a Copy button, gives it inline. */
+export const contentDisposition = (fileName: string, inline: boolean) => ({
+    "Content-Disposition": inline ? "inline" : `attachment; filename="${fileName}"`,
+});
 
 /**
  * What the diagram area shows, as a short key: the hint, the View's drawing by its version, or
@@ -507,6 +515,7 @@ const Toolbar = ({ base, newModel, state, view, oob = false }: At & { state: Sta
             Download
             <Keys mod="ctrl" keyName="S" />
         </a>
+        <OpensExport />
         <button type="button" data-copy-puml={`${base}/download?view=${view}&inline`}>
             Copy .puml
         </button>
@@ -613,6 +622,7 @@ function paletteEntries(base: string, state: State): [label: string, runs: strin
     const statementAction = (action: string) => `#status-line [hx-post="${base}/statements/${failed?.id}/${action}"]`;
     return [
         ["Download", '[data-shortcut="download"]'],
+        ["Export…", "[data-open-export]"],
         ["Copy .puml", "[data-copy-puml]"],
         ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
         ["New", "[data-new-model]"],
@@ -788,7 +798,7 @@ form.new-model { display: contents; }
 .key .sticky svg { width: 12px; height: 12px; }
 #zoom { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
 #zoom-level { min-width: 3.5em; font-size: .8rem; color: var(--muted); }
-[data-copy-puml].copied { color: var(--accent); }
+[data-copy-puml].copied, [data-copy-blueprint].copied { color: var(--accent); }
 #toolbar [popovertarget="key-all"] { anchor-name: --key-button; }
 #key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
 @supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }

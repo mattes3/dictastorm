@@ -4,7 +4,7 @@
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
-import { applyChanges, type Model, ValidationError } from "../domain/model";
+import { applyChanges, type Change, type Model, ValidationError } from "../domain/model";
 import {
     type Drawing,
     type Drawn,
@@ -129,7 +129,7 @@ export function modelService({
         model: Model,
         earlierStatements: string[],
         statement: string,
-        rejected?: { changes: unknown; error: string },
+        rejected?: { changes: Change[]; error: string },
     ): AsyncResult<Proposal, Failure> {
         return useApiKey(room).andThen((apiKey) =>
             changeProposer.propose(apiKey, { model, earlierStatements, statement, rejected }).orElse((error) => {

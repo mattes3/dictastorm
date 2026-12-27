@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AsyncResult, Err, Ok } from "ts-results-es";
+import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
@@ -47,6 +48,7 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
     const app = webApp({
         models: { ...models, ...override.models },
         rooms: { ...rooms, ...override.rooms },
+        blueprints: blueprintService({ transactions: db.transactions }),
     });
     const post = (path: string, form: Record<string, string> = {}, headers: Record<string, string> = HTMX) =>
         app.request(path, { method: "POST", body: new URLSearchParams(form), headers });
@@ -105,7 +107,7 @@ describe("every URL the server puts in a page", () => {
         const urls = pages.flatMap((html) =>
             [
                 ...html.matchAll(
-                    /\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite|data-copy-puml)="([^"]*)"/g,
+                    /\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite|data-copy-puml|data-copy-blueprint)="([^"]*)"/g,
                 ),
             ].map((m) => m[1]),
         );
@@ -743,6 +745,40 @@ describe("a failed Statement, Undo and Download", () => {
         expect(await res.text()).toContain("@startuml");
         const inline = await app.request(`${MODEL_URL}/download?view=time&inline`);
         expect(inline.headers.get("Content-Disposition")).toBe("inline");
+    });
+});
+
+describe("exporting a Model as a Blueprint", () => {
+    test("Download gives it as a JSON file called after the Model, and Copy the same text inline", async () => {
+        const { app, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+
+        const res = await app.request(`${MODEL_URL}/blueprint`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toStartWith("application/json");
+        expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="event-storming.blueprint.json"');
+        const text = await res.text();
+        expect(JSON.parse(text).models[0].eventStorming.domainEvents[0].name).toBe("Pizza Ordered");
+
+        const inline = await app.request(`${MODEL_URL}/blueprint?inline`);
+        expect(inline.headers.get("Content-Disposition")).toBe("inline");
+        expect(await inline.text()).toBe(text);
+    });
+
+    test("of an unknown Model is a 404", async () => {
+        const { app } = await withRoom();
+        expect((await app.request(`/app/rooms/${ROOM}/models/9/blueprint`)).status).toBe(404);
+    });
+
+    test("its schema is served without a Room, at the path every Blueprint names", async () => {
+        const { app } = await withRoom();
+        const { $schema } = await (await app.request(`${MODEL_URL}/blueprint`)).json();
+        const res = await app.request(new URL($schema).pathname);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toStartWith("application/json");
+        expect((await res.json()).$id).toBe($schema);
+        expect((await app.request("/app/schemas/blueprint/2.json")).status).toBe(404);
     });
 });
 

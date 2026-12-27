@@ -113,12 +113,21 @@ document.addEventListener(
     { passive: false },
 );
 
-// Copy .puml fetches the open View's .puml from the download route, served inline, and puts it on
-// the clipboard. The ClipboardItem takes the pending text, so that Safari still counts the click.
+// Copy .puml fetches the open View's .puml from the download route, and Copy in the Export dialog the
+// Blueprint from its own route. Both are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
-    const control = event.target.closest?.("[data-copy-puml]");
-    if (!control) return;
-    const text = fetch(control.dataset.copyPuml).then((r) => {
+    copyOnClick(event, "data-copy-puml", "Copy .puml");
+    copyOnClick(event, "data-copy-blueprint", "Copy");
+});
+
+/**
+ * Copies the text at the URL in the clicked control's `attribute`. The ClipboardItem takes the
+ * pending text, so that Safari still counts the click.
+ */
+function copyOnClick(event, attribute, label) {
+    const url = event.target.closest?.(`[${attribute}]`)?.getAttribute(attribute);
+    if (!url) return;
+    const text = fetch(url).then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.text();
     });
@@ -129,19 +138,22 @@ document.addEventListener("click", (event) => {
               ])
             : text.then((t) => navigator.clipboard.writeText(t));
     copied.then(
-        () => showCopied("Copied"),
-        () => showCopied("Copy failed"),
+        () => showCopyResult(attribute, label, "Copied"),
+        () => showCopyResult(attribute, label, "Copy failed"),
     );
-});
+}
 
-/** Shows the result on Copy .puml for a moment; polling may have swapped the button bar meanwhile. */
-function showCopied(message) {
-    const button = document.querySelector("[data-copy-puml]");
+/**
+ * Shows the result on the control for a moment; polling may have swapped the button bar meanwhile.
+ * room.client.js runs on this page too, so its function names must not be used here.
+ */
+function showCopyResult(attribute, label, message) {
+    const button = document.querySelector(`[${attribute}]`);
     if (!button) return;
     button.textContent = message;
     button.classList.add("copied");
     setTimeout(() => {
-        button.textContent = "Copy .puml";
+        button.textContent = label;
         button.classList.remove("copied");
     }, 1500);
 }
@@ -261,11 +273,12 @@ function run(name) {
     if (control && !control.disabled) control.click();
 }
 
-/** Whether the Room dialog is open: its keys and its focus are its own (room.client.js). */
-const inRoomDialog = () => document.getElementById("room-dialog")?.open === true;
+/** The Room dialog (room.client.js) and the Export dialog: while one is open, its keys and its focus are its own. */
+const DIALOGS = "#room-dialog, #export-dialog";
+const inDialog = () => document.querySelector(`:is(${DIALOGS})[open]`) !== null;
 
 document.addEventListener("keydown", (event) => {
-    if (inRoomDialog()) return;
+    if (inDialog()) return;
     const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     const plain = !event.shiftKey && !event.altKey;
     if (mod && plain && event.code === "KeyK") {
@@ -303,13 +316,15 @@ document.addEventListener("keydown", (event) => {
 
 // After every button and link the focus goes back to the field, so the next dictation lands there.
 // The palette's own button opens the palette instead.
-// The Room dialog keeps the focus while it is open, and gives it back to the field when it closes.
+// The Room dialog and the Export dialog keep the focus while they are open, and give it back to the
+// field when they close.
 document.addEventListener("click", (event) => {
     if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
-    else if (event.target.closest?.("#room-dialog, [data-open-room]")) return;
+    else if (event.target.closest?.("[data-open-export]")) document.getElementById("export-dialog")?.showModal();
+    else if (event.target.closest?.(`${DIALOGS}, [data-open-room]`)) return;
     else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
 });
-document.getElementById("room-dialog")?.addEventListener("close", () => field()?.focus());
+for (const dialog of document.querySelectorAll(DIALOGS)) dialog.addEventListener("close", () => field()?.focus());
 
 // The menu lists what can be done right now. Its entries come with the button
 // bar, so they follow the State, and each names the control it runs: choosing an entry clicks that
@@ -397,7 +412,7 @@ document.addEventListener("htmx:after:swap", () => palette()?.open && showEntrie
 // Polling swaps the button bar and the tabs every second while a Statement is queued. A keyboard
 // user on one of their controls stays on its replacement. When a swap removed the focused control
 // and it has none, e.g. Retry, the focus goes to the field.
-const SAME_CONTROL = ["data-shortcut", "id", "popovertarget", "hx-post"];
+const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post"];
 let focusedControl = null;
 document.addEventListener("htmx:before:swap", () => {
     const control = document.activeElement;
@@ -405,7 +420,7 @@ document.addEventListener("htmx:before:swap", () => {
     focusedControl = attribute && `[${attribute}="${CSS.escape(control.getAttribute(attribute))}"]`;
 });
 document.addEventListener("htmx:after:swap", () => {
-    if (inRoomDialog()) return;
+    if (inDialog()) return;
     if (document.activeElement && document.activeElement !== document.body) return;
     const control = focusedControl && document.querySelector(focusedControl);
     (control ?? field())?.focus();

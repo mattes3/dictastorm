@@ -12,7 +12,7 @@
 
 Dictate an event storming model and see it update immediately. Fast feedback for your fuzzy ideas.
 
-You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. The AI turns it into changes to an [EventStorming](https://www.eventstorming.com/book/) Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard.
+You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. The AI turns it into changes to an [EventStorming](https://www.eventstorming.com/book/) Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard, or export the Model as a Blueprint, a JSON file for a coding agent.
 
 ![Dictastorm with a pizza ordering Model in the Time-based View: the Statement field on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 
