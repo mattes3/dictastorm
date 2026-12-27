@@ -51,3 +51,14 @@ export function brokenOff(events: StreamEvent[]): Response {
     });
     return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
+
+/** A stand-in for Claude's HTTP API: it answers every request with the response `answer` makes, and keeps the requests' bodies. */
+export function recordingFetch(answer: () => Response) {
+    // biome-ignore lint/suspicious/noExplicitAny: the tests read the request as Claude would get it.
+    const bodies: any[] = [];
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return answer();
+    };
+    return { bodies, fetch: fetch as unknown as typeof globalThis.fetch };
+}

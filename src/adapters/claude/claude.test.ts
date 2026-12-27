@@ -4,7 +4,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ChangeProposer, ProposeInput } from "../../application/ports";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import { claudeChangeProposer } from "./claude";
-import { answerEvents, brokenOff, sse, streamed } from "./fake-stream";
+import { answerEvents, brokenOff, recordingFetch, sse, streamed } from "./fake-stream";
 
 const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
 
@@ -265,13 +265,8 @@ describe("sorting a failed call to Claude", () => {
 
 /** Claude answering every request with the response `answer` makes; it keeps the requests' bodies. */
 function answeringClaude(answer: () => Response) {
-    // biome-ignore lint/suspicious/noExplicitAny: the tests read the request as Claude would get it.
-    const bodies: any[] = [];
-    const fetch = async (_url: unknown, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body)));
-        return answer();
-    };
-    return { bodies, proposer: claudeChangeProposer({ fetch: fetch as unknown as typeof globalThis.fetch }) };
+    const { bodies, fetch } = recordingFetch(answer);
+    return { bodies, proposer: claudeChangeProposer({ fetch }) };
 }
 
 /** Claude answering with these changes. */
