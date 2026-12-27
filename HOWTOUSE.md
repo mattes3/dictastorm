@@ -84,18 +84,20 @@ An Outcome is a Domain Event (the result for other Systems), a Read Model (the r
 - **"Hot Spot: …"** records an open question.
 - **"aggregate"** means Component: "the Order aggregate handles Add Pizza to Cart".
 - **"replace the System under Design by a component"** turns a process-level Model into a design-level one in one step.
-- **"… carries …"** says which data a Command carries: "Add Pizza to Shopping Cart carries a pizza ID, a quantity and, optionally, special wishes". The sticky then counts these fields, e.g. "3 fields".
+- **"… carries …"** says which data a Command, a Domain Event or a Read Model carries: "Add Pizza to Shopping Cart carries a pizza ID, a quantity and, optionally, special wishes". The sticky then counts these fields, e.g. "3 fields".
 
 Keep each story short: one to three steps. If the AI gets a part wrong, correct just that part with the next Statement.
 
-### The data of a Command
+### The data of a Command, Domain Event or Read Model
 
 A field has a name and a type: text, whole number, decimal number, yes/no, date, time of day, date and time, amount of money, a choice, or an ID.
 
 - The AI infers a type only when the name makes it obvious, and says so in its summary. Every other field stays undecided, and the sticky counts it: "3 fields, 1 undecided".
 - To decide a type, dictate it: "the size is a choice of small, medium and large", "the pizza ID identifies a Pizza".
 - A field is required unless you say "may" or "optionally".
-- "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields.
+- A field can be a list, and it can be a group with fields of its own: "the Shopping Cart shows its lines, each with pizza name, quantity and price". The sticky counts the fields inside a group, not the group itself: "3 fields".
+- "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
+- "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
 
 ## Working alone
 
@@ -107,7 +109,7 @@ Go from rough to fine, just like on a paper wall.
 4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
 5. **Go to design level, if you want.** Bring in Components, i.e. Aggregates: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open View.
-7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command whose fields nobody has described, or a field without a type. The Blueprint has the Model as it is after the last finished Statement.
+7. **Hand it to a coding agent.** Press **Export…**, then **Download** or **Copy**, to get the Model as a Blueprint: one JSON file from which a coding agent builds an application. It contains your Hot Spots, but not your Statements or your names. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, or a field without a type. The Blueprint has the Model as it is after the last finished Statement.
 
 Tips:
 

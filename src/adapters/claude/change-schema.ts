@@ -24,6 +24,7 @@ const field = {
     type: oneOf(...FIELD_TYPES, UNDECIDED),
     allowedValues: { type: "array", items: str },
     identifies: str,
+    list: bool,
     optional: bool,
 };
 
@@ -51,9 +52,10 @@ export const CHANGE_VARIANTS = [
     variant("remove_link", { from: str, to: str, command: str }),
     variant("set_role", { id: str, role }),
     variant("set_title", { title: str }),
-    variant("add_field", { id: str, of: str, ...field }),
+    variant("add_field", { id: str, of: str, parent: str, ...field }),
     variant("change_field", { id: str, ...field }),
     variant("remove_field", { id: str }),
+    variant("copy_fields", { from: str, to: str }),
     variant("set_carries_no_data", { id: str, carriesNoData: bool }),
 ];
 
@@ -85,7 +87,7 @@ const NOTHING: Record<string, Record<string, string>> = {
     remove_link: { command: NO_TEXT },
     set_role: { role: NO_ROLE },
     set_title: { title: NO_TEXT },
-    add_field: { type: UNDECIDED, identifies: NO_TEXT },
+    add_field: { parent: NO_TEXT, type: UNDECIDED, identifies: NO_TEXT },
     change_field: { type: UNDECIDED, identifies: NO_TEXT },
 } satisfies Partial<Record<Change["op"], Record<string, string>>>;
 

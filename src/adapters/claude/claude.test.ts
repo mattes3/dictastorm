@@ -315,14 +315,16 @@ describe("proposing changes", () => {
         ]);
     });
 
-    test("turns an undecided type, and an ID that identifies nothing, into null", async () => {
-        const field = { name: "extras", allowedValues: [], optional: false };
+    test("turns an undecided type, an ID that identifies nothing, and no group around a field into null", async () => {
+        const field = { name: "extras", allowedValues: [], list: false, optional: false };
         const { proposer } = proposing([
-            { op: "add_field", id: "x", of: "a", ...field, type: "Undecided", identifies: "" },
+            { op: "add_field", id: "x", of: "a", parent: "", ...field, type: "Undecided", identifies: "" },
+            { op: "add_field", id: "y", of: "a", parent: "g", ...field, type: "group", identifies: "" },
             { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
         ]);
         expect((await proposer.propose(KEY, INPUT)).unwrap().changes).toEqual([
-            { op: "add_field", id: "x", of: "a", ...field, type: null, identifies: null },
+            { op: "add_field", id: "x", of: "a", parent: null, ...field, type: null, identifies: null },
+            { op: "add_field", id: "y", of: "a", parent: "g", ...field, type: "group", identifies: null },
             { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
         ]);
     });

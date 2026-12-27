@@ -64,7 +64,6 @@ const FIELDS = [
         ...field,
     }),
     variant("change_field", { id: str, ...field }),
-    variant("copy_fields", { from: str, to: str }),
 ];
 
 /** Entities, Value Objects, services and factories (#91, #94). */
