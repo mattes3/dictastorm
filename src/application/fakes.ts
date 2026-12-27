@@ -88,7 +88,18 @@ export function fakeDatabase() {
     /** Runs before each save, e.g. to let another write come first. */
     let beforeSave: ((ref: ModelRef) => void) | null = null;
 
+    /** The Models the open transaction holds, and the writes that wait until it ends. */
+    const held = new Set<string>();
+    const waiting: (() => void)[] = [];
+    const release = () => {
+        held.clear();
+        for (const write of waiting.splice(0)) write();
+    };
+
     const modelsOf = (d: Data): ModelRepository => ({
+        async hold(ref) {
+            held.add(key(ref));
+        },
         find: (ref) => found(d.models.get(key(ref))),
         onWall: (ref) =>
             Ok(
@@ -290,11 +301,17 @@ export function fakeDatabase() {
                 drawings: drawingsOf(draft),
                 apiKeys: apiKeysOf(draft),
                 eventBus,
-            }).map((value) => {
-                data = draft;
-                fired.push(...events);
-                return value;
-            });
+            })
+                .map((value) => {
+                    data = draft;
+                    fired.push(...events);
+                    release();
+                    return value;
+                })
+                .mapErr((error) => {
+                    release();
+                    return error;
+                });
         },
         read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data), drawings: drawingsOf(data) }),
     };
@@ -306,11 +323,18 @@ export function fakeDatabase() {
         beforeEachSave(hook: ((ref: ModelRef) => void) | null) {
             beforeSave = hook;
         },
-        /** Writes a State directly, as another process would, and raises the version. */
+        /**
+         * Writes a State directly, as another process would, and raises the version. While a transaction
+         * holds the Model, the write waits until that one ends.
+         */
         writeBehindTheBack(ref: ModelRef, change: (state: State) => State) {
-            const m = data.models.get(key(ref))!;
-            data = copy(data);
-            data.models.set(key(ref), { ...m, state: change(m.state), version: m.version + 1 });
+            const write = () => {
+                const m = data.models.get(key(ref))!;
+                data = copy(data);
+                data.models.set(key(ref), { ...m, state: change(m.state), version: m.version + 1 });
+            };
+            if (held.has(key(ref))) waiting.push(write);
+            else write();
         },
         model: (ref: ModelRef) => data.models.get(key(ref)),
         room: (id: string) => data.rooms.get(id),

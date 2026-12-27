@@ -20,6 +20,8 @@ The API Key keeps its own table, so reading a Room never reads the key. Only pas
 
 Every change to a Model is a write with `WHERE version = $seen` that raises `version`. If another write came first, the request reads again and decides again. No row lock is held, and the Claude call is never inside a transaction. The worker writes Claude's result only if the Statement is still `processing` and the version has not changed. A Statement dictated meanwhile is not a reason to drop the result, but an Undo or a Remove is.
 
+_The rule that no row lock is held is superseded for the "process Model" job by [ADR 0019](0019-the-process-model-job-holds-the-model-while-it-writes.md). The Claude call is still never inside a transaction._
+
 ## Processing through pg-boss
 
 Dictating, retrying and removing a Statement each publish a pg-boss event (`statementDictated`, `statementRetried`, `statementRemoved`) carrying the Room and the Model. Each is published inside the transaction that changes the Statements, with `singletonKey = <room>/<model>`. One queue, "process Model", subscribes to all three. It has policy `stately`, so each Model has at most one job waiting and one running. The job works through the Model's queue as `kick()` does today, using `nextToProcess`.
