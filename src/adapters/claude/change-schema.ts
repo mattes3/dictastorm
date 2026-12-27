@@ -4,17 +4,28 @@
 // that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
 // `change-schema.test.ts` guards the budget.
 
+import { FIELD_TYPES } from "../../domain/fields";
 import { type Change, ELEMENT_KINDS } from "../../domain/model";
 
 export const str = { type: "string" };
 export const bool = { type: "boolean" };
 export const oneOf = (...values: string[]) => ({ type: "string", enum: values });
 
-/** What Claude writes for no role, and for no ID and no text. */
+/** What Claude writes for no role, for no type, and for no ID and no text. */
 const NO_ROLE = "none";
+const UNDECIDED = "undecided";
 const NO_TEXT = "";
 
 const role = oneOf("trigger", "outcome", NO_ROLE);
+
+/** What a change says about a field. */
+const field = {
+    name: str,
+    type: oneOf(...FIELD_TYPES, UNDECIDED),
+    allowedValues: { type: "array", items: str },
+    identifies: str,
+    optional: bool,
+};
 
 /** One kind of change: its `op` and its fields, all required. */
 export const variant = (op: string, properties: Record<string, object>) => ({
@@ -40,6 +51,10 @@ export const CHANGE_VARIANTS = [
     variant("remove_link", { from: str, to: str, command: str }),
     variant("set_role", { id: str, role }),
     variant("set_title", { title: str }),
+    variant("add_field", { id: str, of: str, ...field }),
+    variant("change_field", { id: str, ...field }),
+    variant("remove_field", { id: str }),
+    variant("set_carries_no_data", { id: str, carriesNoData: bool }),
 ];
 
 /** The schema of an answer whose changes are of these kinds. */
@@ -70,6 +85,8 @@ const NOTHING: Record<string, Record<string, string>> = {
     remove_link: { command: NO_TEXT },
     set_role: { role: NO_ROLE },
     set_title: { title: NO_TEXT },
+    add_field: { type: UNDECIDED, identifies: NO_TEXT },
+    change_field: { type: UNDECIDED, identifies: NO_TEXT },
 } satisfies Partial<Record<Change["op"], Record<string, string>>>;
 
 /** The change with each field's value turned into another; `nothing` is what Claude writes there for `null`. */
@@ -84,7 +101,7 @@ function mapFields(change: object, turn: (field: string, value: unknown, nothing
 export const fromAnswer = (change: object): Change =>
     mapFields(change, (field, value, nothing) => {
         // Claude 5.5 and earlier don't guarantee the capitalization of a value from a fixed list.
-        const said = field === "role" ? String(value).toLowerCase() : value;
+        const said = field === "role" || field === "type" ? String(value).toLowerCase() : value;
         return said === nothing ? null : said;
     }) as Change;
 
@@ -98,12 +115,16 @@ export const asAnswered = (changes: object[]): string =>
 
 /**
  * Why the Model rejected the changes, with Claude's explicit values where the Model's own words say
- * `null`: in the change they quote, and in what they advise ("Set its role to null", "use command null").
+ * `null`: in the change they quote, and in what they advise ("Set its role to null", "use command null",
+ * "set its type to null").
  */
 export function errorAsAnswered(error: string, changes: object[]): string {
     const quoted = changes.reduce<string>(
         (text, change) => text.replaceAll(JSON.stringify(change), () => asAnswered([change]).slice(1, -1)),
         error,
     );
-    return quoted.replaceAll("role to null", `role to "${NO_ROLE}"`).replaceAll("command null", `command "${NO_TEXT}"`);
+    return quoted
+        .replaceAll("role to null", `role to "${NO_ROLE}"`)
+        .replaceAll("type to null", `type to "${UNDECIDED}"`)
+        .replaceAll("command null", `command "${NO_TEXT}"`);
 }
