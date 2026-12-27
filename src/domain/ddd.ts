@@ -6,7 +6,15 @@
 // checked once, by `dddProblems`, after a whole change list: a Statement may move things one by one.
 
 import { Err, Ok, type Result } from "ts-results-es";
-import { allFields, copyFields, type Field, type FieldDescription, isEmptyGroup } from "./fields";
+import {
+    allFields,
+    copyFields,
+    type Field,
+    type FieldDescription,
+    type Identifiable,
+    type IdReference,
+    isEmptyGroup,
+} from "./fields";
 import type { Element, ElementKind, Model } from "./model";
 
 export const DDD_KINDS = ["entity", "value_object"] as const;
@@ -37,13 +45,15 @@ export interface AggregateDetails {
 
 /**
  * What the DDD Layer says about one field. It stands here also for a field of a Command, Domain Event or Read
- * Model, because the Event Storming Layer never refers to the Layer below it (ADR 0013). Such a field has no
- * type of its own then.
+ * Model, because the Event Storming Layer never refers to the Layer below it (ADR 0013). A field that
+ * holds something has no type of its own.
  */
 export interface FieldDetails {
     field: string;
     /** The ID of the Entity or Value Object it holds. */
-    holds: string;
+    holds?: string;
+    /** ID only: the aggregate or Entity it refers to. `resolveReferences` adds what is known about one in another Model. */
+    refersTo?: IdReference;
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
@@ -71,6 +81,43 @@ export const aggregateDetails = (model: Model, component: string): AggregateDeta
 /** The ID of the computed aggregate of a Component. It stays when the Component is renamed. */
 export const aggregateId = (component: string): string => `${component}/aggregate`;
 
+/** The ID of the Component whose aggregate has this ID; any other ID stays as it is. */
+export const withoutAggregate = (id: string): string => id.replace(/\/aggregate$/, "");
+
+/** Everything in the Model that an ID can refer to: the aggregates, then the Entities. */
+export function identifiables(model: Model): Identifiable[] {
+    const components = model.elements.filter((e) => e.kind === "component");
+    return [
+        ...components
+            .filter((c) => !aggregateDetails(model, c.id)?.keepsNoData)
+            .map(({ id, label: name }) => ({
+                id: aggregateId(id),
+                kind: "aggregate" as const,
+                name,
+                component: { id, name },
+            })),
+        ...components.flatMap(({ id, label }) =>
+            dddElementsOf(model, id)
+                .filter((d) => d.kind === "entity")
+                .map((d) => ({ id: d.id, kind: "entity" as const, name: d.name, component: { id, name: label } })),
+        ),
+    ];
+}
+
+/** What an ID can refer to by this ID, which is that of the Component for an aggregate, as in a change, or its own. */
+export const identifiableIn = (its: Model | undefined, id: string): Identifiable | undefined =>
+    its && identifiables(its).find((i) => i.id === id || i.id === aggregateId(id));
+
+/** What the reference leads to in its Model, or that it is gone from there. */
+export function lookedUp({ model: number, element }: IdReference, its: Model | undefined): IdReference {
+    const target = its && identifiables(its).find((i) => i.id === element);
+    return {
+        ...(number !== undefined && { model: number, title: its?.title ?? null }),
+        element,
+        ...(target ? { target } : { removed: true as const }),
+    };
+}
+
 /** Something that has fields: an Element that carries data, the aggregate of a Component, or a DDD Element. */
 export interface FieldOwner {
     /** For an aggregate, the ID of its Component. */
@@ -92,7 +139,10 @@ export const fieldOwners = (model: Model): FieldOwner[] =>
 
 const labelOf = (model: Model, id: string): string => model.elements.find((e) => e.id === id)?.label ?? id;
 
-/** The fields with both Layers taken together: a field that holds a DDD Element says so in `held`. */
+/**
+ * The fields with both Layers taken together: a field that holds a DDD Element says so in `held`, and an ID that
+ * refers to an aggregate or Entity in `refersTo`.
+ */
 export const withHeld = (model: Model, fields: Field[]): Field[] => opened(model, fields, () => false);
 
 /**
@@ -112,6 +162,8 @@ export function shownFields(
 function opened(model: Model, fields: Field[], open: (id: string) => boolean): Field[] {
     return fields.map((field): Field => {
         const target = heldBy(model, field.id);
+        const refersTo = model.ddd?.fields?.find((f) => f.field === field.id)?.refersTo;
+        if (refersTo) return { ...field, refersTo: refersTo.model ? refersTo : lookedUp(refersTo, model) };
         if (!target) return field.fields ? { ...field, fields: opened(model, field.fields, open) } : field;
         const held = { id: target.id, name: target.name };
         if (!open(target.id)) return { ...field, held };
@@ -241,7 +293,7 @@ function without(model: Model, isGone: (d: DddElement) => boolean): DddLayer {
     return {
         ...model.ddd,
         elements: dddElements(model).filter((d) => !gone.has(d.id)),
-        fields: model.ddd?.fields?.filter((f) => !gone.has(f.holds)),
+        fields: model.ddd?.fields?.filter((f) => !f.holds || !gone.has(f.holds)),
     };
 }
 
@@ -259,17 +311,30 @@ const kindOf = (model: Model, id: string): ElementKind | undefined => model.elem
 export type AnyFieldDescription = Omit<FieldDescription, "type"> & {
     type?: FieldDescription["type"] | typeof DDD_ELEMENT;
     holds?: string | null;
+    /** For an ID: the ID of the Entity it refers to, or of the Component for its aggregate. */
+    refersTo?: string | null;
+    /** The number of the Model that is in; 0 or left out for this Model. */
+    refersToModel?: number | null;
 };
 
-/** The description without what only the DDD Layer knows, and the ID of what the field holds, if it holds something. */
+/** The description without what only the DDD Layer knows, and what that is: what the field holds or refers to. */
 export function splitDescription({
     type,
     holds,
+    refersTo,
+    refersToModel,
     ...rest
-}: AnyFieldDescription): Result<{ description: FieldDescription; holds: string | null }, InvalidDddElement> {
+}: AnyFieldDescription): Result<{ description: FieldDescription } & Omit<FieldDetails, "field">, InvalidDddElement> {
+    if (refersTo && type !== "id") {
+        return invalid(`only a field of type id refers to an aggregate or Entity, and "${rest.name}" is none`);
+    }
+    if (refersToModel && !refersTo) {
+        return invalid(`"${rest.name}" names Model ${refersToModel}, but no aggregate or Entity there, in refersTo`);
+    }
     if (type !== DDD_ELEMENT) {
-        if (!holds) return Ok({ description: { ...rest, type }, holds: null });
-        return invalid(`only a field of type ${DDD_ELEMENT} holds something, and "${rest.name}" is none`);
+        if (holds) return invalid(`only a field of type ${DDD_ELEMENT} holds something, and "${rest.name}" is none`);
+        const reference = refersTo && { ...(refersToModel && { model: refersToModel }), element: refersTo };
+        return Ok({ description: { ...rest, type }, ...(reference && { refersTo: reference }) });
     }
     if (holds) return Ok({ description: { ...rest, type: null }, holds });
     return invalid(`"${rest.name}" needs the ID of the Entity or Value Object it holds, in holds`);
@@ -283,7 +348,7 @@ export function checkSameLayer(
     model: Model,
     owner: FieldOwner,
     field: Field,
-    next: { type?: FieldDescription["type"]; holds: string | null },
+    next: { type?: FieldDescription["type"]; holds?: string },
 ): Result<void, InvalidDddElement> {
     if (owner.is !== "element") return Ok.EMPTY;
     const held = heldBy(model, field.id);
@@ -298,10 +363,13 @@ export function checkSameLayer(
     );
 }
 
-/** The layer in which the field with this ID holds this Entity or Value Object, or, with null, nothing. */
-export const withFieldHolding = (model: Model, field: string, holds: string | null): DddLayer => ({
+/** The layer with these details in the place of all others about the same field. */
+export const withFieldDetails = (model: Model, { field, holds, refersTo }: FieldDetails): DddLayer => ({
     ...model.ddd,
-    fields: [...(model.ddd?.fields ?? []).filter((f) => f.field !== field), ...(holds ? [{ field, holds }] : [])],
+    fields: [
+        ...(model.ddd?.fields ?? []).filter((f) => f.field !== field),
+        ...(holds || refersTo ? [{ field, ...(holds && { holds }), ...(refersTo && { refersTo }) }] : []),
+    ],
 });
 
 /** The layer with these fields in the aggregate of a Component or in a DDD Element. */
@@ -315,19 +383,24 @@ export function withFieldsOf(model: Model, owner: string, fields: Field[] | unde
 }
 
 /**
- * The fields `to`, followed by copies of the fields `from`, which say in `held` what they hold; and what the
- * copies hold.
+ * The fields `to`, followed by copies of the fields `from`, which say in `held` and `refersTo` what they hold and
+ * refer to; and the same about the copies, as the layer stores it.
  */
 export function copyHeldFields(
     from: Field[],
     to: Field[],
     newId: (id: string) => string,
-): { fields: Field[]; held: FieldDetails[] } {
+): { fields: Field[]; details: FieldDetails[] } {
     const copied = copyFields(from, to, newId);
-    const held = allFields(copied).flatMap((f) => (f.held ? [{ field: f.id, holds: f.held.id }] : []));
+    const details = allFields(copied).flatMap(({ id: field, held, refersTo }): FieldDetails[] => {
+        if (held) return [{ field, holds: held.id }];
+        if (!refersTo) return [];
+        const { model, element } = refersTo;
+        return [{ field, refersTo: { ...(model !== undefined && { model }), element } }];
+    });
     const plain = (fields: Field[]): Field[] =>
-        fields.map(({ held: _, ...f }) => ({ ...f, ...(f.fields && { fields: plain(f.fields) }) }));
-    return { fields: plain(copied), held };
+        fields.map(({ held: _, refersTo: __, ...f }) => ({ ...f, ...(f.fields && { fields: plain(f.fields) }) }));
+    return { fields: plain(copied), details };
 }
 
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
@@ -480,7 +553,7 @@ function circleProblems(model: Model): string[] {
     const inside = new Map(
         dddElements(model).map((d) => {
             const fields = new Set(allFields(d.fields ?? []).map((f) => f.id));
-            return [d.id, (model.ddd?.fields ?? []).filter((f) => fields.has(f.field)).map((f) => f.holds)];
+            return [d.id, (model.ddd?.fields ?? []).flatMap((f) => (f.holds && fields.has(f.field) ? [f.holds] : []))];
         }),
     );
     const reached = (from: string, seen = new Set<string>()): Set<string> => {

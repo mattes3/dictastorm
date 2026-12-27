@@ -53,7 +53,41 @@ export interface Field {
      * may be those of what it holds. Never stored: `withHeld` and `shownFields` in `ddd.ts` set it.
      */
     held?: Held;
+    /** ID only: the aggregate or Entity it refers to, as the DDD Layer says. Never stored here: `withHeld` sets it. */
+    refersTo?: IdReference;
 }
+
+/**
+ * What an ID refers to: an aggregate or an Entity, in the same Model or in another one of the Room (ADR 0015). Only
+ * `model` and `element` are stored.
+ */
+export interface IdReference {
+    /** The number of its Model in the Room; left out for the Model that has the field. */
+    model?: number;
+    /** The ID of the aggregate or Entity there. */
+    element: string;
+    /** What it is now; left out when it is gone, or nobody has looked it up. */
+    target?: Identifiable;
+    /** The Title of its Model, for a Model that is named. */
+    title?: string | null;
+    /** It is no longer in its Model. */
+    removed?: true;
+}
+
+/** Something that has an ID to refer to: the aggregate of a Component, or an Entity inside one. */
+export interface Identifiable {
+    id: string;
+    kind: "aggregate" | "entity";
+    name: string;
+    component: { id: string; name: string };
+}
+
+/**
+ * The part of a reference that Statements in the Model of the field can change. Whether something in another Model
+ * was removed is no part of it.
+ */
+export const ownPart = ({ model, element, removed }: IdReference) =>
+    model === undefined ? { element, removed } : { model, element };
 
 export interface Held {
     id: string;
@@ -234,6 +268,7 @@ function sameField(a: Field, b: Field): boolean {
         a.type === b.type &&
         a.identifies === b.identifies &&
         a.held?.id === b.held?.id &&
+        JSON.stringify(a.refersTo && ownPart(a.refersTo)) === JSON.stringify(b.refersTo && ownPart(b.refersTo)) &&
         !!a.list === !!b.list &&
         !!a.optional === !!b.optional &&
         sameFields(a.fields, b.fields) &&

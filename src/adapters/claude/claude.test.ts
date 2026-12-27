@@ -353,7 +353,10 @@ describe("proposing changes", () => {
 
     test("shows Claude the Room's other Models, and only if there are any", async () => {
         const elements = [{ id: "placed", kind: "domain_event" as const, name: "Order Placed" }];
-        const withOthers = await said({ ...INPUT, otherModels: [{ number: 4, title: "Order", elements }] });
+        const withOthers = await said({
+            ...INPUT,
+            otherModels: [{ number: 4, title: "Order", elements, identifiables: [] }],
+        });
         expect(withOthers).toContain("The Room's other Models:");
         expect(withOthers).toContain("Order Placed");
         expect(await said(INPUT)).not.toContain("other Models");

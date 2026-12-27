@@ -4,7 +4,7 @@
 // that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
 // `change-schema.test.ts` guards the budget.
 
-import { DDD_ELEMENT, DDD_KINDS, withHeld } from "../../domain/ddd";
+import { DDD_ELEMENT, DDD_KINDS, withHeld, withoutAggregate } from "../../domain/ddd";
 import { FIELD_TYPES, type Field } from "../../domain/fields";
 import { type Change, ELEMENT_KINDS, type Model } from "../../domain/model";
 
@@ -29,6 +29,10 @@ const field = {
     holds: str,
     allowedValues: { type: "array", items: str },
     identifies: str,
+    /** The Entity its ID refers to, or the Component for its aggregate. */
+    refersTo: str,
+    /** The Model that is in; 0 is this Model. */
+    refersToModel: modelNumber,
     list: bool,
     optional: bool,
 };
@@ -101,8 +105,8 @@ const NOTHING: Record<string, Record<string, string>> = {
     remove_link: { command: NO_TEXT },
     set_role: { role: NO_ROLE },
     set_title: { title: NO_TEXT },
-    add_field: { parent: NO_TEXT, type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT },
-    change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT },
+    add_field: { parent: NO_TEXT, type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT, refersTo: NO_TEXT },
+    change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT, refersTo: NO_TEXT },
 } satisfies Partial<Record<Change["op"], Record<string, string>>>;
 
 /** The change with each field's value turned into another; `nothing` is what Claude writes there for `null`. */
@@ -122,15 +126,16 @@ export const fromAnswer = (change: object): Change =>
     }) as Change;
 
 /**
- * The Model as Claude reads it. What a field holds stands at the field, written as in a change, and not in the
+ * The Model as Claude reads it. What a field holds or refers to stands at the field, written as in a change, and not in the
  * list where the Model stores it. Otherwise a change that repeats the field's description would lose it.
  */
 export function modelAsAnswered(model: Model): object {
     if (!model.ddd) return model;
     const asAnswered = (fields: Field[]): object[] =>
-        fields.map(({ held, ...field }) => ({
+        fields.map(({ held, refersTo, ...field }) => ({
             ...field,
             ...(held && { type: DDD_ELEMENT, holds: held.id }),
+            ...(refersTo && { refersTo: withoutAggregate(refersTo.element), refersToModel: refersTo.model ?? 0 }),
             ...(field.fields && { fields: asAnswered(field.fields) }),
         }));
     const described = <T extends { fields?: Field[] }>(owner: T) =>

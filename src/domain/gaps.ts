@@ -49,12 +49,18 @@ function ownGaps(model: Model, e: Element): Gap[] {
 /**
  * What is undecided about the data that something shows, given the fields it shows. Some of them may be a Gap of
  * another place, as inside a Value Object or at an original in another Model, but whoever shows them has to mark them.
+ * An ID is a Gap once the aggregate or Entity it refers to was removed.
  */
 export function gapsInFields(element: string, fields: Field[] | undefined): Gap[] {
     if (!fields) return [{ element, reason: "no fields described" }];
     return allFields(fields)
-        .filter(isUndecided)
-        .map((f) => ({ element, field: f.id, reason: lacksFields(f) ? "no fields described" : "type undecided" }));
+        .filter((f) => isUndecided(f) || f.refersTo?.removed)
+        .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
+}
+
+function reasonOf(field: Field): GapReason {
+    if (field.refersTo?.removed) return "original removed";
+    return lacksFields(field) ? "no fields described" : "type undecided";
 }
 
 /**

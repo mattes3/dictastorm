@@ -15,7 +15,11 @@ export interface Open {
 }
 
 /** The inside of the Element, stepped into from this View. */
-export const stepInside = (view: View, { id, kind }: Element): Open => ({ view, inside: id, kind });
+export const stepInside = (view: View, { id, kind }: Pick<Element, "id" | "kind">): Open => ({
+    view,
+    inside: id,
+    kind,
+});
 
 /**
  * What is open: from the request's own URL, else, for an HTMX request (a Statement, polling, Undo),

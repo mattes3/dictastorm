@@ -63,7 +63,6 @@ const FIELDS = [
         parent: str,
         ...field,
     }),
-    variant("change_field", { id: str, ...field }),
 ];
 
 /** Services and factories (#94), besides the Entities and Value Objects of today. */

@@ -24,7 +24,7 @@ const ABOUT = [
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
-    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name and fields here are those of the original. How it is produced or handled is described there only.",
+    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name and fields here are those of the original. How it is produced or handled is described there only. At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
@@ -52,6 +52,8 @@ export interface BlueprintField {
     /** The allowed values of a choice. */
     values?: string[];
     identifies?: string;
+    /** The ID of the aggregate or Entity that an ID refers to; it may be in another Model. */
+    refersTo?: string;
     list?: true;
     optional?: true;
     /** The ID of the Entity or Value Object it holds. */
@@ -193,6 +195,9 @@ function dataIn(modelId: string, model: Model) {
             ...(f.type && f.type !== "group" && { type: TYPE_NAMES[f.type] }),
             ...(f.allowedValues && { values: f.allowedValues }),
             ...(f.identifies && { identifies: f.identifies }),
+            ...(f.refersTo && {
+                refersTo: idIn(f.refersTo.model ? `m${f.refersTo.model}` : modelId)(f.refersTo.element),
+            }),
             ...(f.held && !owner.original && { holds: idIn(modelId)(f.held.id) }),
             ...(f.list && { list: true as const }),
             ...(f.optional && { optional: true as const }),

@@ -3,12 +3,12 @@
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
 import { type DddElement, shownFields, withHeld } from "./ddd";
-import { allFields, type Field, typeInWords } from "./fields";
+import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
 import { type Gap, gapsInFields, gapsShown } from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
 import { type Module, moduleOf, type ServiceOperation } from "./modules";
-import { modelName } from "./references";
+import { modelName, placeOf } from "./references";
 
 /** The kinds that a Modeler can step inside. */
 export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
@@ -212,6 +212,9 @@ export interface ModuleBox {
     says: Record<string, string>;
 }
 
+/** Leaves out what no Statement in this Model changes: what an ID refers to in another Model as it is now. */
+const ownParts = (key: string, value: unknown) => (key === "refersTo" ? ownPart(value as IdReference) : value);
+
 /** The boxes that `moduleLines` draws for the inside of the Element; a System has none. */
 export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     const module = moduleOf(model, element);
@@ -219,7 +222,7 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     const { application, domain } = module;
     const describedBox = (box: ModuleBox, { id, fields }: { id: string; fields?: Field[] }, title = ""): ModuleBox => ({
         ...box,
-        says: { ...box.says, [id]: `${title} ${JSON.stringify(withHeld(model, fields ?? []))}` },
+        says: { ...box.says, [id]: `${title} ${JSON.stringify(withHeld(model, fields ?? []), ownParts)}` },
     });
     const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): ModuleBox => ({
         id,
@@ -264,7 +267,7 @@ function fieldLines(fields: Field[], gaps: Gap[], indent = ""): string[] {
     return fields.flatMap((field) => {
         const gap = gaps.find((g) => g.field === field.id);
         const name = `${field.name}${field.optional ? " (optional)" : ""}:`;
-        const type = typeInWords(field, gap);
+        const type = `${typeInWords(field, gap)}${whereReferred(field)}`;
         const own = gap ? wrapped(name) : wrapped(`${name} ${type}`);
         if (gap) own[own.length - 1] += ` ${red(type)}`;
         return [
@@ -272,6 +275,13 @@ function fieldLines(fields: Field[], gaps: Gap[], indent = ""): string[] {
             ...fieldLines(field.fields ?? [], gaps, `${indent}${INDENT}`),
         ];
     });
+}
+
+/** Where the aggregate or Entity is that an ID refers to, if it is in another Model, or that it is gone. */
+function whereReferred({ refersTo }: Field): string {
+    if (!refersTo) return "";
+    if (refersTo.removed) return `, no longer in ${placeOf(refersTo)}`;
+    return refersTo.model ? ` ↗ ${placeOf(refersTo)}` : "";
 }
 
 const red = (text: string) => `<color:#B00020>${escaped(text)}</color>`;

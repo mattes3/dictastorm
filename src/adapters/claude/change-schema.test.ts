@@ -93,7 +93,7 @@ test("an explicit value for nothing counts only in the kinds of changes where it
     expect(asAnswered([{ op: "rename_field", title: null }])).toBe('[{"op":"rename_field","title":null}]');
 });
 
-describe("what a field holds", () => {
+describe("what a field holds or refers to", () => {
     const changes = [
         {
             op: "add_element",
@@ -124,9 +124,26 @@ describe("what a field holds", () => {
             holds: "line",
             allowedValues: [],
             identifies: "",
+            refersTo: "",
+            refersToModel: 0,
             list: true,
             optional: false,
         })),
+        {
+            op: "add_field",
+            id: "of",
+            of: "line",
+            parent: "",
+            name: "cart ID",
+            type: "id",
+            holds: "",
+            allowedValues: [],
+            identifies: "Cart",
+            refersTo: "cart",
+            refersToModel: 0,
+            list: false,
+            optional: false,
+        },
         { op: "set_keeps_data", id: "cart", keepsData: true },
     ];
     const model = applyChanges(emptyModel(), changes.map(fromAnswer));
@@ -147,7 +164,24 @@ describe("what a field holds", () => {
                 { id: "view", kind: "read_model", label: "Cart", role: null, fields: lines("view-lines") },
             ],
             ddd: {
-                elements: [{ id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" }],
+                elements: [
+                    {
+                        id: "line",
+                        kind: "value_object",
+                        name: "Line Item",
+                        belongsTo: "cart",
+                        fields: [
+                            {
+                                id: "of",
+                                name: "cart ID",
+                                type: "id",
+                                identifies: "Cart",
+                                refersTo: "cart",
+                                refersToModel: 0,
+                            },
+                        ],
+                    },
+                ],
                 aggregates: [{ component: "cart", fields: lines("cart-lines") }],
             },
         });

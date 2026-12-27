@@ -404,6 +404,16 @@ describe("the Blueprint's schema", () => {
         expect(problems(blueprintOf(3, PROCESS_LEVEL))).toEqual([]);
         expect(problems(blueprintOf(1, emptyModel()))).toEqual([]);
         expect(problems(referring(ORDERING))).toEqual([]);
+        const toAggregate: Change = {
+            op: "add_field",
+            id: "ref",
+            of: "c1",
+            name: "owner ID",
+            type: "id",
+            identifies: "Owner",
+            refersTo: ORDERING.elements.find((e) => e.kind === "component")!.id,
+        };
+        expect(problems(blueprintOf(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
         expect(problems(referring(emptyModel()))).toEqual([]);
     });
 
