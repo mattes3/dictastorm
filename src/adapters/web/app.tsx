@@ -17,6 +17,7 @@ import type { View } from "../../domain/views";
 import {
     type Answered,
     type At,
+    contentDisposition,
     Dictation,
     Fragment,
     Main,
@@ -340,10 +341,9 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             const file = await blueprints.exportModel(c.var.ref);
             if (file.isErr()) return notFoundFor(c, file.error);
             const { name, text } = file.value;
-            const inline = c.req.query("inline") !== undefined;
             return c.body(text, 200, {
                 "Content-Type": "application/json; charset=utf-8",
-                "Content-Disposition": inline ? "inline" : `attachment; filename="${name}"`,
+                ...contentDisposition(name, c.req.query("inline") !== undefined),
             });
         });
 
