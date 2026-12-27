@@ -366,6 +366,11 @@ function oneLine(text: string): string {
 
 /** File name for the download, from the Title and, for a view other than the Time-based View, the view (SPEC §6.7). */
 export function pumlFileName(title: string | null, view?: string): string {
+    return `${fileSlug(title)}${view ? `-${view}` : ""}.puml`;
+}
+
+/** The Title as the first part of a file name: lower case, only letters, digits and hyphens. */
+export function fileSlug(title: string | null): string {
     const slug = (title ?? "")
         .normalize("NFKD")
         .replace(/[̀-ͯ]/g, "")
@@ -373,5 +378,5 @@ export function pumlFileName(title: string | null, view?: string): string {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "");
-    return `${slug || "event-storming"}${view ? `-${view}` : ""}.puml`;
+    return slug || "event-storming";
 }

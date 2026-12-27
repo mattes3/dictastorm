@@ -1,0 +1,397 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://dictastorm.de/app/schemas/blueprint/1.json",
+    "title": "Dictastorm Blueprint",
+    "description": "An event storming Model as one JSON file from which a coding agent builds one application. An empty list means 'deliberately nothing'. Ignore properties that this schema doesn't describe.",
+    "type": "object",
+    "required": ["$schema", "schemaVersion", "about", "models"],
+    "properties": {
+        "$schema": {
+            "const": "https://dictastorm.de/app/schemas/blueprint/1.json",
+            "description": "The address of this schema, always the one at dictastorm.de."
+        },
+        "schemaVersion": {
+            "const": 1,
+            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties and new reasons for a gap keep it."
+        },
+        "about": {
+            "type": "string",
+            "description": "A fixed text that explains the Blueprint to a reader who can't open this schema."
+        },
+        "models": {
+            "type": "array",
+            "description": "The Models the Blueprint was made from.",
+            "items": {
+                "type": "object",
+                "description": "One event storming Model.",
+                "required": ["id", "title", "eventStorming"],
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "pattern": "^m[1-9][0-9]*$",
+                        "description": "The ID of the Model: 'm' and its number in its Room. It starts the ID of everything in the Model."
+                    },
+                    "title": {
+                        "type": ["string", "null"],
+                        "description": "The Title of the Model, in the language of the dictation. null: it has none yet."
+                    },
+                    "eventStorming": {
+                        "type": "object",
+                        "description": "What happens: the Elements of the Model by kind, each with its relations to others.",
+                        "required": [
+                            "actors",
+                            "commands",
+                            "domainEvents",
+                            "policies",
+                            "readModels",
+                            "components",
+                            "systems",
+                            "hotSpots"
+                        ],
+                        "properties": {
+                            "actors": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/actor"
+                                },
+                                "description": "The Actors."
+                            },
+                            "commands": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/command"
+                                },
+                                "description": "The Commands."
+                            },
+                            "domainEvents": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/domainEvent"
+                                },
+                                "description": "The Domain Events."
+                            },
+                            "policies": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/policy"
+                                },
+                                "description": "The Policies."
+                            },
+                            "readModels": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/readModel"
+                                },
+                                "description": "The Read Models."
+                            },
+                            "components": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/component"
+                                },
+                                "description": "The Components of the System under Design. Empty while the Model is process-level."
+                            },
+                            "systems": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/system"
+                                },
+                                "description": "The Systems: the System under Design, if the Model has one, and the others."
+                            },
+                            "hotSpots": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/hotSpot"
+                                },
+                                "description": "The Hot Spots."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "$defs": {
+        "id": {
+            "type": "string",
+            "pattern": "^m[1-9][0-9]*/.+$",
+            "description": "An ID, unique in the Blueprint: the ID of the Model, a slash, and the ID of the Element in that Model."
+        },
+        "mark": {
+            "type": "object",
+            "description": "Says that something is unknown at the place where the mark stands.",
+            "required": ["mark", "reason"],
+            "properties": {
+                "mark": {
+                    "enum": ["gap"],
+                    "description": "'gap': the structure is undecided here. Ask, don't invent."
+                },
+                "reason": {
+                    "enum": ["not assigned to a Component"],
+                    "description": "Why this is a gap. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it."
+                }
+            }
+        },
+        "actor": {
+            "type": "object",
+            "description": "A person or role who issues Commands.",
+            "required": ["id", "name", "issues", "sees"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Actor."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Actor, in the language of the dictation."
+                },
+                "role": {
+                    "enum": ["trigger"],
+                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this Actor issues."
+                },
+                "sees": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Read Models this Actor looks at."
+                }
+            }
+        },
+        "command": {
+            "type": "object",
+            "description": "A decision or intention to do something, always addressed to one System or Component.",
+            "required": ["id", "name", "issuedBy", "handledBy"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Command."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Command, in the language of the dictation."
+                },
+                "role": {
+                    "enum": ["trigger", "outcome"],
+                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                },
+                "issuedBy": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Actors and Policies that issue this Command."
+                },
+                "handledBy": {
+                    "$ref": "#/$defs/id",
+                    "description": "The one Component or System that handles this Command."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Command. Missing: nothing."
+                }
+            }
+        },
+        "domainEvent": {
+            "type": "object",
+            "description": "Something that happened in the domain that a domain expert cares about. A point in time being reached is a Domain Event too.",
+            "required": ["id", "name", "updates", "triggers"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Domain Event."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Domain Event, in the language of the dictation."
+                },
+                "role": {
+                    "enum": ["trigger", "outcome"],
+                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                },
+                "resultsFrom": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command this Domain Event results from. Missing: it comes from outside, is a point in time being reached, or nobody has said yet."
+                },
+                "updates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Read Models this Domain Event updates."
+                },
+                "triggers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Policies that react to this Domain Event."
+                }
+            }
+        },
+        "policy": {
+            "type": "object",
+            "description": "A reaction rule: whenever this Domain Event happens, issue this Command.",
+            "required": ["id", "name", "triggeredBy", "issues"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Policy."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Policy, in the language of the dictation."
+                },
+                "triggeredBy": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events this Policy reacts to."
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this Policy then issues."
+                }
+            }
+        },
+        "readModel": {
+            "type": "object",
+            "description": "The information an Actor needs to make a decision.",
+            "required": ["id", "name", "builtFrom", "seenBy"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Read Model."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Read Model, in the language of the dictation."
+                },
+                "role": {
+                    "enum": ["outcome"],
+                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                },
+                "builtFrom": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that update this Read Model."
+                },
+                "seenBy": {
+                    "type": "array",
+                    "description": "The Actors who look at this Read Model, once for each Command they issue based on it.",
+                    "items": {
+                        "type": "object",
+                        "required": ["actor"],
+                        "properties": {
+                            "actor": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Actor who looks at the Read Model."
+                            },
+                            "toIssue": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Command this Actor issues based on what they see. Missing: no Command was named."
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "component": {
+            "type": "object",
+            "description": "A part of the System under Design that accepts or rejects Commands and produces Domain Events.",
+            "required": ["id", "name", "handles", "produces"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Component."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Component, in the language of the dictation."
+                },
+                "handles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this Component accepts or rejects."
+                },
+                "produces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that result from those Commands."
+                }
+            }
+        },
+        "system": {
+            "type": "object",
+            "description": "A piece of software or an organisation that handles Commands and produces Domain Events.",
+            "required": ["id", "name", "handles", "produces"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this System."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this System, in the language of the dictation."
+                },
+                "systemUnderDesign": {
+                    "const": true,
+                    "description": "This System is the application to build. Missing: it is another System, outside the application."
+                },
+                "handles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this System handles."
+                },
+                "produces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that result from those Commands."
+                }
+            }
+        },
+        "hotSpot": {
+            "type": "object",
+            "description": "An open question, conflict or problem that the people who made the Model put there. Ask about it, don't invent an answer.",
+            "required": ["id", "text"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Hot Spot."
+                },
+                "text": {
+                    "type": "string",
+                    "description": "The question, in the language of the dictation."
+                },
+                "attachedTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Element the question is about. Missing: it is about the Model as a whole."
+                }
+            }
+        }
+    }
+}

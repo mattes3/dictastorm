@@ -1,0 +1,230 @@
+import { describe, expect, test } from "bun:test";
+import Ajv2020 from "ajv/dist/2020";
+import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
+import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import SCHEMA from "./schemas/blueprint/1.json";
+
+const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
+
+/** Every kind of Element and of Link, with a Trigger, Outcomes, a Hot Spot on a Command and one on its own. */
+const ORDERING = build(
+    { op: "set_title", title: "Order" },
+    { op: "add_element", id: "a1", kind: "actor", label: "Customer", role: "trigger" },
+    { op: "add_element", id: "c1", kind: "command", label: "Place Order", role: "trigger" },
+    { op: "add_element", id: "c2", kind: "command", label: "Bake Pizza" },
+    { op: "add_element", id: "e1", kind: "domain_event", label: "Order Placed" },
+    { op: "add_element", id: "e2", kind: "domain_event", label: "Pizza Baked", role: "outcome" },
+    { op: "add_element", id: "p1", kind: "policy", label: "Bake Every Ordered Pizza" },
+    { op: "add_element", id: "r1", kind: "read_model", label: "Menu" },
+    { op: "add_element", id: "r2", kind: "read_model", label: "Order Status", role: "outcome" },
+    { op: "add_element", id: "k1", kind: "component", label: "Order" },
+    { op: "add_element", id: "s1", kind: "system", label: "Kitchen" },
+    { op: "add_element", id: "h1", kind: "hot_spot", label: "What if it is sold out?", attachedTo: "c1" },
+    { op: "add_element", id: "h2", kind: "hot_spot", label: "Who pays?" },
+    { op: "add_link", from: "a1", to: "c1" },
+    { op: "add_link", from: "c1", to: "k1" },
+    { op: "add_link", from: "k1", to: "e1", command: "c1" },
+    { op: "add_link", from: "e1", to: "p1" },
+    { op: "add_link", from: "p1", to: "c2" },
+    { op: "add_link", from: "c2", to: "s1" },
+    { op: "add_link", from: "s1", to: "e2", command: "c2" },
+    { op: "add_link", from: "e1", to: "r2" },
+    { op: "add_link", from: "e2", to: "r2" },
+    { op: "add_link", from: "r1", to: "a1", command: "c1" },
+    { op: "add_link", from: "r2", to: "a1" },
+);
+
+/** A process-level Model: its Commands go to the System under Design. */
+const PROCESS_LEVEL = build(
+    { op: "add_element", id: "c1", kind: "command", label: "Place Order" },
+    { op: "add_element", id: "e1", kind: "domain_event", label: "Order Placed" },
+    { op: "add_element", id: "shop", kind: "system", label: "Pizza Shop", systemUnderDesign: true },
+    { op: "add_link", from: "shop", to: "e1", command: "c1" },
+);
+
+describe("the Blueprint of a Model", () => {
+    test("names its schema and version, and explains itself", () => {
+        const blueprint = blueprintOf(7, ORDERING);
+        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/1.json");
+        expect(blueprint.schemaVersion).toBe(1);
+        expect(blueprint.about).toContain("Ask, don't invent.");
+    });
+
+    test("has every Element by kind, with its relations written at both ends and the Model's number in every ID", () => {
+        expect(blueprintOf(7, ORDERING).models).toEqual([
+            {
+                id: "m7",
+                title: "Order",
+                eventStorming: {
+                    actors: [
+                        {
+                            id: "m7/a1",
+                            name: "Customer",
+                            role: "trigger",
+                            issues: ["m7/c1"],
+                            sees: ["m7/r1", "m7/r2"],
+                        },
+                    ],
+                    commands: [
+                        {
+                            id: "m7/c1",
+                            name: "Place Order",
+                            role: "trigger",
+                            issuedBy: ["m7/a1"],
+                            handledBy: "m7/k1",
+                        },
+                        { id: "m7/c2", name: "Bake Pizza", issuedBy: ["m7/p1"], handledBy: "m7/s1" },
+                    ],
+                    domainEvents: [
+                        {
+                            id: "m7/e1",
+                            name: "Order Placed",
+                            resultsFrom: "m7/c1",
+                            updates: ["m7/r2"],
+                            triggers: ["m7/p1"],
+                        },
+                        {
+                            id: "m7/e2",
+                            name: "Pizza Baked",
+                            role: "outcome",
+                            resultsFrom: "m7/c2",
+                            updates: ["m7/r2"],
+                            triggers: [],
+                        },
+                    ],
+                    policies: [
+                        {
+                            id: "m7/p1",
+                            name: "Bake Every Ordered Pizza",
+                            triggeredBy: ["m7/e1"],
+                            issues: ["m7/c2"],
+                        },
+                    ],
+                    readModels: [
+                        {
+                            id: "m7/r1",
+                            name: "Menu",
+                            builtFrom: [],
+                            seenBy: [{ actor: "m7/a1", toIssue: "m7/c1" }],
+                        },
+                        {
+                            id: "m7/r2",
+                            name: "Order Status",
+                            role: "outcome",
+                            builtFrom: ["m7/e1", "m7/e2"],
+                            seenBy: [{ actor: "m7/a1" }],
+                        },
+                    ],
+                    components: [{ id: "m7/k1", name: "Order", handles: ["m7/c1"], produces: ["m7/e1"] }],
+                    systems: [{ id: "m7/s1", name: "Kitchen", handles: ["m7/c2"], produces: ["m7/e2"] }],
+                    hotSpots: [
+                        { id: "m7/h1", text: "What if it is sold out?", attachedTo: "m7/c1" },
+                        { id: "m7/h2", text: "Who pays?" },
+                    ],
+                },
+            },
+        ]);
+    });
+
+    test("of a process-level Model marks its Commands as Gaps, and names the System under Design", () => {
+        const [model] = blueprintOf(3, PROCESS_LEVEL).models;
+        expect(model!.title).toBeNull();
+        expect(model!.eventStorming.commands).toEqual([
+            {
+                id: "m3/c1",
+                name: "Place Order",
+                issuedBy: [],
+                handledBy: "m3/shop",
+                marks: [{ mark: "gap", reason: "not assigned to a Component" }],
+            },
+        ]);
+        expect(model!.eventStorming.systems).toEqual([
+            { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
+        ]);
+    });
+});
+
+describe("the Blueprint as a file", () => {
+    test("is byte-identical for the same Model, in whatever order its Links were dictated", () => {
+        const reordered = { ...structuredClone(ORDERING), links: ORDERING.links.toReversed() };
+        expect(blueprintText(blueprintOf(7, reordered))).toBe(blueprintText(blueprintOf(7, ORDERING)));
+    });
+
+    test("is JSON, starting with the address of its schema and ending with a line break", () => {
+        const text = blueprintText(blueprintOf(7, ORDERING));
+        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/1.json",\n');
+        expect(text).toEndWith("}\n");
+        expect(JSON.parse(text).models[0].id).toBe("m7");
+    });
+
+    test("is called after the Model", () => {
+        expect(blueprintFileName("Order")).toBe("order.blueprint.json");
+        expect(blueprintFileName("Rückerstattung für Großkunden")).toBe(
+            "ruckerstattung-fur-grosskunden.blueprint.json",
+        );
+        expect(blueprintFileName(null)).toBe("event-storming.blueprint.json");
+    });
+});
+
+type Schema = Record<string, unknown>;
+
+/** Every schema inside `schema`, itself included. */
+function* schemasIn(schema: unknown): Generator<Schema> {
+    if (Array.isArray(schema)) for (const s of schema) yield* schemasIn(s);
+    else if (schema && typeof schema === "object") {
+        yield schema as Schema;
+        for (const s of Object.values(schema)) yield* schemasIn(s);
+    }
+}
+
+/** Every property the schema describes, by name. */
+const propertiesIn = (schema: unknown): [string, Schema][] =>
+    [...schemasIn(schema)].flatMap((s) => Object.entries((s.properties ?? {}) as Record<string, Schema>));
+
+/** The schema, but refusing the properties it doesn't describe, which readers would ignore. */
+function closed(): Schema {
+    const schema = structuredClone(SCHEMA) as Schema;
+    for (const s of [...schemasIn(schema)]) if (s.type === "object") s.additionalProperties = false;
+    return schema;
+}
+
+describe("the Blueprint's schema", () => {
+    const validate = new Ajv2020({ allErrors: true }).compile(closed());
+    /** What the schema says is wrong with the Blueprint, as its file is read. */
+    const problems = (blueprint: Blueprint) => (validate(JSON.parse(blueprintText(blueprint))) ? [] : validate.errors);
+
+    test("takes every Blueprint, and describes every property in it", () => {
+        expect(problems(blueprintOf(7, ORDERING))).toEqual([]);
+        expect(problems(blueprintOf(3, PROCESS_LEVEL))).toEqual([]);
+        expect(problems(blueprintOf(1, emptyModel()))).toEqual([]);
+    });
+
+    test("refuses a Command without its handler, and a reason it doesn't list", () => {
+        const { handledBy: _, ...unhandled } = blueprintOf(3, PROCESS_LEVEL).models[0]!.eventStorming.commands[0]!;
+        const withCommand = (command: object) => {
+            const blueprint = JSON.parse(blueprintText(blueprintOf(3, PROCESS_LEVEL)));
+            blueprint.models[0].eventStorming.commands = [command];
+            return blueprint;
+        };
+        expect(validate(withCommand(unhandled))).toBe(false);
+        expect(
+            validate(withCommand({ ...unhandled, handledBy: "m3/shop", marks: [{ mark: "gap", reason: "no idea" }] })),
+        ).toBe(false);
+    });
+
+    test("is found at the address a Blueprint names", () => {
+        expect(SCHEMA.$id).toBe(blueprintOf(1, emptyModel()).$schema);
+    });
+
+    test("explains every property", () => {
+        const properties = propertiesIn(SCHEMA);
+        expect(properties.length).toBeGreaterThan(30);
+        const unexplained = properties.filter(([, schema]) => !schema.description).map(([name]) => name);
+        expect(unexplained).toEqual([]);
+    });
+
+    test("lets readers ignore properties they don't know", () => {
+        const open = new Ajv2020().compile(SCHEMA);
+        expect(open({ ...blueprintOf(7, ORDERING), platforms: [] })).toBe(true);
+    });
+});

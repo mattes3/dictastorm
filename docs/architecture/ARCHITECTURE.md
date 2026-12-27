@@ -13,7 +13,7 @@ flowchart LR
     claude["<b>Claude API</b><br/>[External System]<br/>Proposes changes to the Model"]
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>Renders .puml as SVG"]
 
-    modeler -- "Statements, Undo, Download<br/>[HTTPS]" --> dictastorm
+    modeler -- "Statements, Undo, Download, Export<br/>[HTTPS]" --> dictastorm
     dictastorm -- "Model + Statements, Room's API Key<br/>[HTTPS]" --> claude
     dictastorm -- ".puml<br/>[HTTP]" --> plantuml
 
@@ -95,12 +95,12 @@ flowchart TB
     end
 
     subgraph application["Application"]
-        services["<b>ModelService, RoomService</b><br/>Application services"]
+        services["<b>ModelService, RoomService,<br/>BlueprintService</b><br/>Application services"]
         outPorts["<b>Outbound ports</b><br/>Transactions, EventBus,<br/>ChangeProposer, DiagramRenderer"]
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility</b>"]
+        rules["<b>model, state, failure, state-file, room,<br/>summary, generator, responsibility,<br/>gaps, blueprint</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
     end
 
@@ -145,12 +145,16 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `generator.ts`: Model → self-contained `.puml` for the Time-based View and the Responsibility-based View, and per View the aliases drawn for each Element ([ADR 0003](../adr/0003-outline-changed-elements-by-matching-plantuml-aliases-in-the-svg.md)).
 - `views.ts`: the two Views: each one's `.puml`, aliases, Elements and file name, and when a View has nothing to draw.
 - `responsibility.ts`: the Responsibility-based View's grouping by Component.
+- `gaps.ts`: the one function that finds the Gaps of a Model. So far a Gap is a Command that goes to the System under Design. Everything that shows or marks a Gap takes it from here.
+- `blueprint.ts`: a Model and its number → its Blueprint, with the relations written at both ends, and its file name. The same Model gives a byte-identical file ([ADR 0017](../adr/0017-the-blueprint-is-a-format-of-its-own.md)).
+- `schemas/blueprint/1.json`: the Blueprint's public JSON Schema, one file per version. It explains every property. A property added to `blueprint.ts` is added here too; `blueprint.test.ts` fails otherwise.
 - Repository ports: `ModelRepository` (a Model with its Statements and its `version`; `save(state, seenVersion)` reports a conflict; `onWall` gives the Models hanging on a Wall, each with its version and how many Statements it has, failed ones left out; `takenOff` gives the Models taken off a Wall; `findHanging` and `saveHanging` read and write where a Model hangs, and since when it is taken off; `stoppedInRoom` gives the Room's Models that a failed Statement stops), `RoomRepository` (the Room, its Walls, the numbers it hands out, and the marker for moving `state.json`; `createWall` and `renameWall` report a Wall name another Modeler took at the same moment), `ApiKeyRepository` (kept apart so reading a Room never reads the key; `markRefused` notes on the Room that Claude refused the key, until a key is set or removed), `DrawingRepository` (one SVG or error per Model and View, with the Model version it was drawn from; `save` keeps the newer version; `onWall` gives a Wall's drawings without their SVGs).
 
 ### Application: `src/application/`
 
 - `ModelService`: dictate, retry, remove, Undo, read for the page and Download, `processModel(room, model)` and `drawModel(room, model)`.
 - `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`, which counts tokens and costs nothing) and remove it, `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
+- `BlueprintService`: reads the Model an export needs and gives its Blueprint as a file. It never writes.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved` and `fireModelChanged`, published inside the open transaction.
@@ -174,6 +178,8 @@ A Statement that fails keeps the kind of its failure, and the message the status
     - Hono sub-routers for `/app/rooms/:room`, `/app/rooms/:room/walls/:wall` and `/app/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown.
     - Handlers read the Modeler's name from its cookie and call the application services.
     - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements and the open View; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`. `room-dialog.tsx` is the Room dialog both pages open, pure too.
+    - `export-dialog.tsx` is the Export dialog of the Model page, pure too. Its Download and Copy both use `GET …/models/:model/blueprint`, Copy with `?inline`.
+    - `GET /app/schemas/blueprint/1.json` serves the Blueprint's schema, without a Room.
     - `urls.ts` builds the URLs of Walls and Models for both pages and routes.
     - `plausible.tsx` puts Plausible's script into the `<head>` of every full page, when `main.ts` passes `PLAUSIBLE_SCRIPT_URL` to `webApp`. Fragments that polling brings never carry it.
     - `POST /app/rooms/:room/walls` adds a Wall.
