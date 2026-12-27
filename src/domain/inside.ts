@@ -156,6 +156,37 @@ function moduleLines({ from, name, application, domain }: Module): string[] {
     return [`package "${quoted(name)}" as module {`, ...boxes.map((line) => `  ${line}`), "}"];
 }
 
+/** A box of the module, as a change to it is found: by what it says, not by where it stands. */
+export interface ModuleBox {
+    /** Stays the same when anything is renamed. */
+    id: string;
+    alias: string;
+    /** What the box says, each part under the ID of the Element it comes from. */
+    says: Record<string, string>;
+}
+
+/** The boxes that `moduleLines` draws for the inside of the Element; a System has none. */
+export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
+    const module = moduleOf(model, element);
+    if (!module) return [];
+    const { application, domain } = module;
+    const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): ModuleBox => ({
+        id,
+        alias,
+        says: { [from.id]: name },
+    });
+    return [
+        named("module", module),
+        ...application.services.map((service) => {
+            const box = named("service", service);
+            for (const { input, name } of service.operations) box.says[input.id] = name;
+            return box;
+        }),
+        ...(domain.aggregate ? [named("aggregate", domain.aggregate)] : []),
+        ...(domain.repository ? [named("repository", domain.repository)] : []),
+    ];
+}
+
 const operationLines = (operation: ServiceOperation): string[] => [
     ...wrapped(operation.name).map((line) => `<b>${line}</b>`),
     gray("steps not described"),

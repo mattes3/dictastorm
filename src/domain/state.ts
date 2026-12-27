@@ -140,12 +140,16 @@ export function requeueInterrupted(state: State): State {
     };
 }
 
+/** The newest processed Statement, the one whose changes are outlined, or null before the first. */
+export const lastProcessed = (state: State): Statement | null =>
+    state.statements.findLast((s) => s.status === "done") ?? null;
+
 /**
  * The IDs of the Elements that the newest processed Statement changed, in Model order: those it
  * added, and those it changed. Removed Elements are not listed.
  */
 export function changedElements(state: State): string[] {
-    const last = state.statements.findLast((s) => s.status === "done");
+    const last = lastProcessed(state);
     if (!last) return [];
     const modelBefore = last.modelBefore ?? emptyModel();
     const before = new Map(modelBefore.elements.map((e) => [e.id, e]));
