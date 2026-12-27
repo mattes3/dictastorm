@@ -2,6 +2,7 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
 import { componentGroups } from "./responsibility";
@@ -232,14 +233,14 @@ export function generatePuml(model: Model, statements: string[]): string {
     const triggers = inArea("triggers");
     if (triggers.length > 0) {
         out.push('rectangle "Triggers" <<box>> as box_triggers {');
-        for (const n of triggers) out.push(`  ${nodeLine(n)}`);
+        for (const n of triggers) out.push(`  ${nodeLine(n, model.fieldsLanguage)}`);
         out.push("}");
     }
-    for (const n of inArea("process")) out.push(nodeLine(n));
+    for (const n of inArea("process")) out.push(nodeLine(n, model.fieldsLanguage));
     const outcomes = inArea("outcomes");
     if (outcomes.length > 0) {
         out.push('rectangle "Outcomes" <<box>> as box_outcomes {');
-        for (const n of outcomes) out.push(`  ${nodeLine(n)}`);
+        for (const n of outcomes) out.push(`  ${nodeLine(n, model.fieldsLanguage)}`);
         out.push("}");
     }
 
@@ -291,7 +292,8 @@ export function generatePuml(model: Model, statements: string[]): string {
  */
 export function generateResponsibilityPuml(model: Model, statements: string[]): string {
     const alias = aliasOfElement(model);
-    const node = (e: Element) => `rectangle "${shaped(e)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
+    const node = (e: Element) =>
+        `rectangle "${shaped(e, model.fieldsLanguage)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
 
     const out: string[] = ["@startuml"];
     for (const s of statements) out.push(`' ${oneLine(s)}`);
@@ -331,19 +333,39 @@ function areaOf(e: Element): Area {
     return "process";
 }
 
-function nodeLine(n: Node): string {
+function nodeLine(n: Node, language: string | undefined): string {
     const [stereotype] = KIND_COLORS[n.element.kind];
-    return `rectangle "${shaped(n.element)}" <<${stereotype}>> as ${n.alias}`;
+    return `rectangle "${shaped(n.element, language)}" <<${stereotype}>> as ${n.alias}`;
 }
 
-/** The label wrapped to its sticky's width and centered in its fixed number of lines. */
-function shaped(e: Element): string {
+/**
+ * The label wrapped to its sticky's width and centered in its fixed number of lines. The count of
+ * the fields, if there are any, takes the lowest of these lines.
+ */
+function shaped(e: Element, language: string | undefined): string {
     const { width, lines } = SHAPE[e.kind];
     const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
-    const blank = Math.max(0, lines - wrapped.length);
+    const count = fieldCount(e, language);
+    const blank = Math.max(0, lines - count.length - wrapped.length);
     const above = Math.floor(blank / 2);
-    return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill("")].join("\\n");
+    return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill(""), ...count].join("\\n");
+}
+
+/** The words of the count, per dictation language; any other language gets the English ones. */
+const FIELD_WORDS: Record<string, { field: string; fields: string; undecided: string }> = {
+    en: { field: "field", fields: "fields", undecided: "undecided" },
+    de: { field: "Feld", fields: "Felder", undecided: "offen" },
+};
+
+/** "5 fields, 2 undecided", in lines short enough for a sticky; no line for an Element without fields. */
+function fieldCount(e: Element, language: string | undefined): string[] {
+    const { all, undecided } = countFields(e.fields ?? []);
+    if (all === 0) return [];
+    const words = FIELD_WORDS[language ?? "en"] ?? FIELD_WORDS.en!;
+    const fields = `${all} ${all === 1 ? words.field : words.fields}`;
+    const lines = undecided === 0 ? [fields] : [`${fields},`, `${undecided} ${words.undecided}`];
+    return lines.map((line) => `<size:10>${line}</size>`);
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */
