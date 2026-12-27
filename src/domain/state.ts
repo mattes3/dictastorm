@@ -5,6 +5,7 @@ import { Err, Ok, type Result } from "ts-results-es";
 import { dddElementsOf, shownFields } from "./ddd";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
 import { sameFields } from "./fields";
+import { hasInside } from "./inside";
 import { type Element, emptyModel, type Model, sameLink } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
@@ -14,6 +15,11 @@ export interface Statement {
     text: string;
     /** The name of the Modeler who dictated it. */
     modeler: string;
+    /**
+     * The diagram that was open when it was submitted: the ID of the Component, Policy or System the
+     * Modeler was inside, or null for a View. It never changes, also when that Element is gone.
+     */
+    inside: string | null;
     status: StatementStatus;
     /** One-line summary from Claude, once processed. */
     summary: string | null;
@@ -49,14 +55,21 @@ export function emptyState(): State {
     return { model: emptyModel(), statements: [] };
 }
 
-/** Queues a dictated Statement; an empty one changes nothing. */
-export function submit(state: State, dictated: { id: string; text: string; modeler: string }): State {
+/**
+ * Queues a dictated Statement; an empty one changes nothing. `inside` comes from the page, which may be
+ * an old one: if the Model has no such Element to step inside, the Statement counts as dictated in a View.
+ */
+export function submit(
+    state: State,
+    dictated: { id: string; text: string; modeler: string; inside?: string | null },
+): State {
     const trimmed = dictated.text.trim();
     if (!trimmed) return state;
     const statement: Statement = {
         id: dictated.id,
         text: trimmed,
         modeler: dictated.modeler,
+        inside: placeIn(state.model, dictated.inside ?? null),
         status: "pending",
         summary: null,
         error: null,
@@ -65,6 +78,13 @@ export function submit(state: State, dictated: { id: string; text: string; model
     };
     return { ...state, statements: [...state.statements, statement] };
 }
+
+/** The Element's ID, as long as the Model has it and a Modeler can step inside it. */
+const placeIn = (model: Model, id: string | null): string | null =>
+    model.elements.some((e) => e.id === id && hasInside(e.kind)) ? id : null;
+
+/** Where the Statement was dictated, as a hint for Claude: a place that is gone by now counts no more. */
+export const insideAsHint = (model: Model, statement: Statement): string | null => placeIn(model, statement.inside);
 
 /** The next Statement to process, or null if one is being processed, one failed, or none waits. */
 export function nextToProcess(state: State): Statement | null {

@@ -166,14 +166,15 @@ export function modelService({
         model: Model,
         { number, models }: InRoom,
         earlierStatements: string[],
-        statement: string,
+        statement: S.Statement,
         rejected?: { changes: Change[]; error: string },
     ): AsyncResult<Proposal, Failure> {
         const input = {
             model: withCurrentNames(model, models),
             otherModels: otherModels(number, models),
             earlierStatements,
-            statement,
+            statement: statement.text,
+            inside: S.insideAsHint(model, statement),
             rejected,
         };
         return useApiKey(room).andThen((apiKey) =>
@@ -195,7 +196,7 @@ export function modelService({
         model: Model,
         inRoom: InRoom,
         earlierStatements: string[],
-        statement: string,
+        statement: S.Statement,
     ): AsyncResult<Proposal, StatementError> {
         const valid = (proposal: Proposal) => apply(model, proposal, inRoom).map((applied) => ({ proposal, applied }));
         return ask(room, model, inRoom, earlierStatements, statement)
@@ -213,7 +214,7 @@ export function modelService({
                     .render(
                         generatePuml(resolveReferences(applied.model, inRoom.models), [
                             ...earlierStatements,
-                            statement,
+                            statement.text,
                         ]),
                     )
                     .map(() => proposal),
@@ -259,13 +260,7 @@ export function modelService({
         return transactions
             .read(({ models }) => models.inRoom(ref.room))
             .andThen((models) =>
-                proposeAndDraw(
-                    ref.room,
-                    model,
-                    { number: ref.model, models },
-                    S.processedStatements(state),
-                    statement.text,
-                ),
+                proposeAndDraw(ref.room, model, { number: ref.model, models }, S.processedStatements(state), statement),
             )
             .map((proposal) => completeWith(ref, statement.id, model, proposal))
             .orElse((error): Result<Outcome, never> => {
@@ -373,11 +368,12 @@ export function modelService({
         /** The diagram's drawing as stored, if the Model has one yet. */
         drawing: readDrawing,
 
-        dictate(ref: ModelRef, text: string, modeler: string) {
+        /** `inside` is the ID of the Element whose inside was open, as the page says it; null for a View. */
+        dictate(ref: ModelRef, text: string, modeler: string, inside: string | null = null) {
             const id = newStatementId();
             return change(
                 ref,
-                (state) => S.submit(state, { id, text, modeler }),
+                (state) => S.submit(state, { id, text, modeler, inside }),
                 (bus) => bus.fireStatementDictated(ref),
             ).andThen(shown);
         },

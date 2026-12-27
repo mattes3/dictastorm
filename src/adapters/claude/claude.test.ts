@@ -53,7 +53,13 @@ describe("checking an API Key", () => {
 });
 
 /** A Statement to propose changes for; what it says does not matter to a failed call. */
-const INPUT = { model: emptyModel(), otherModels: [], earlierStatements: [], statement: "uhm" };
+const INPUT: ProposeInput = {
+    model: emptyModel(),
+    otherModels: [],
+    earlierStatements: [],
+    statement: "uhm",
+    inside: null,
+};
 
 /**
  * Claude answering every request with an error: `status`, the error's `type`, its `error_code` if
@@ -329,13 +335,23 @@ describe("proposing changes", () => {
         ]);
     });
 
+    /** What the user message says, below the instructions. */
+    const said = async (input: ProposeInput): Promise<string> => {
+        const { bodies, proposer } = proposing([]);
+        await proposer.propose(KEY, input);
+        return bodies[0].messages[0].content.map((block: { text: string }) => block.text).join("\n");
+    };
+
+    test("tells Claude which diagram was open when the Statement was dictated", async () => {
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+        ]);
+        const inside = await said({ ...INPUT, model, inside: "cart" });
+        expect(inside).toContain('Open diagram: the inside of the component "Shopping Cart" (ID "cart")');
+        expect(await said({ ...INPUT, model })).toContain("Open diagram: a View");
+    });
+
     test("shows Claude the Room's other Models, and only if there are any", async () => {
-        /** What the user message says, below the instructions. */
-        const said = async (input: ProposeInput): Promise<string> => {
-            const { bodies, proposer } = proposing([]);
-            await proposer.propose(KEY, input);
-            return bodies[0].messages[0].content.map((block: { text: string }) => block.text).join("\n");
-        };
         const elements = [{ id: "placed", kind: "domain_event" as const, name: "Order Placed" }];
         const withOthers = await said({ ...INPUT, otherModels: [{ number: 4, title: "Order", elements }] });
         expect(withOthers).toContain("The Room's other Models:");

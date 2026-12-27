@@ -59,6 +59,8 @@ export interface ProposeInput {
     otherModels: OtherModel[];
     earlierStatements: string[];
     statement: string;
+    /** The ID of the Component, Policy or System whose inside was open when it was dictated, or null for a View. */
+    inside: string | null;
     /** The rejected attempt and why, for the one retry after a validation error. */
     rejected?: { changes: Change[]; error: string };
 }

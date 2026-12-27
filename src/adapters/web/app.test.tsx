@@ -5,6 +5,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
+import { applyChanges } from "../../domain/model";
 import { fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
 
@@ -661,6 +662,56 @@ describe("dictating", () => {
         expect(html).toMatch(
             /<div id="dictation" hx-swap-oob="true">[\s\S]*you are: <span class="modeler">Ben<\/span>/,
         );
+    });
+
+    describe("inside a Component", () => {
+        const STATEMENTS = `${MODEL_URL}/statements`;
+        const PAGE = `http://localhost${MODEL_URL}`;
+        const INSIDE = { "HX-Current-URL": `${PAGE}?view=time&inside=cart&kind=component` };
+        const text = "it has a delivery address";
+
+        async function withComponent() {
+            const setup = await withRoom();
+            setup.db.writeBehindTheBack(REF, (s) => ({
+                ...s,
+                model: applyChanges(s.model, [
+                    { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+                    { op: "add_element", id: "order", kind: "component", label: "Order" },
+                ]),
+            }));
+            const places = () => setup.db.model(REF)?.state.statements.map((s) => s.inside);
+            return { ...setup, places };
+        }
+
+        test("the Statement remembers it; in a View, or with a field panel open there, it doesn't", async () => {
+            const { post, places } = await withComponent();
+            await post(STATEMENTS, { text }, { ...AS("Ann"), ...INSIDE });
+            const view = { "HX-Current-URL": `${PAGE}?view=responsibility` };
+            await post(STATEMENTS, { text }, { ...AS("Ann"), ...view });
+            await post(STATEMENTS, { text }, { ...AS("Ann"), ...view, "Open-Element": "cart" });
+            expect(places()).toEqual(["cart", null, null]);
+        });
+
+        test("the field asking for a name keeps the place, though the Modeler navigates on meanwhile", async () => {
+            const { post, places } = await withComponent();
+            const asked = await (await post(STATEMENTS, { text }, { ...HTMX, ...INSIDE })).text();
+            expect(asked).toContain('<input type="hidden" name="inside" value="cart"');
+
+            const elsewhere = { ...HTMX, "HX-Current-URL": `${PAGE}?view=time&inside=order` };
+            const refused = await (await post(STATEMENTS, { text, inside: "cart", modeler: " " }, elsewhere)).text();
+            expect(refused).toContain('<input type="hidden" name="inside" value="cart"');
+
+            await post(STATEMENTS, { text, inside: "cart", modeler: "Ben" }, elsewhere);
+            await post(STATEMENTS, { text, inside: "", modeler: "Ben" }, elsewhere);
+            expect(places()).toEqual(["cart", null]);
+        });
+
+        test("a place that the Model doesn't have counts as a View", async () => {
+            const { post, places } = await withComponent();
+            await post(STATEMENTS, { text, inside: "<script>", modeler: "Ben" });
+            await post(STATEMENTS, { text }, { ...AS("Ann"), "HX-Current-URL": `${PAGE}?view=time&inside=gone` });
+            expect(places()).toEqual([null, null]);
+        });
     });
 
     test("keeps a name of any letters in the cookie", async () => {

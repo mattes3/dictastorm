@@ -116,7 +116,9 @@ Dictastorm adds the module, the service, the aggregate and the repository by its
 
 - An **Entity** has an ID and may change, e.g. a Pizza on the Menu. A **Value Object** has no ID and is described only by its fields. The aggregate and an Entity may contain both, a Value Object only other Value Objects.
 - Their fields work like those of a Command: "Line Item also has a price".
-- Name the Component once. After that, "Line Item" is enough. If the AI can't tell which Component you mean, a Hot Spot asks, and your next Statement answers it.
+- Name the Component once. After that, "Line Item" is enough. Or step inside the Component first: "It has a delivery address", dictated inside _Shopping Cart_, goes to its aggregate. In a View, the same sentence means a Command, Domain Event or Read Model.
+- What you say comes first, so "the Value Object Line Item has a quantity" works from every diagram. The summary names the place that was changed.
+- If the AI can't tell which Component you mean, a Hot Spot asks, and your next Statement answers it.
 - Commands, Domain Events and Read Models can use the Value Objects of every Component: "the lines of the Cart View are a list of the Value Object Line Item". The sticky then counts the fields inside, and the field panel shows them. Other Components need Value Objects of their own, and refer to an Entity or another aggregate only by its ID.
 - If the lines already have fields of their own, those stay and a Hot Spot asks which description applies. Say "the lines are a list of the Value Object Line Item" or "keep the pizza name, quantity and price".
 - If you remove a Value Object, the fields that held it are undecided again, and the summary names them.

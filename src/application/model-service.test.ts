@@ -168,6 +168,43 @@ describe("processing a Model", () => {
         ]);
     });
 
+    describe("a Statement dictated inside a Component", () => {
+        const component: Change = { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" };
+
+        /** The Model has the Component, and a Statement dictated inside it waits; Claude answers with `answers`. */
+        async function dictatedInside(...answers: Result<Proposal, ProposeError>[]) {
+            const { proposer, calls } = fakeChangeProposer(answers);
+            const { db, models } = await setUp({ proposer });
+            db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [component]) }));
+            await models.dictate(REF, "it has a delivery address", "Ann", "cart");
+            return { db, models, hints: () => calls.map((c) => c.input.inside) };
+        }
+
+        test("tells Claude so, also when it asks again; one dictated in a View doesn't", async () => {
+            const bad = proposal("Linked nothing", { op: "add_link", from: "x", to: "y", command: null });
+            const { models, hints } = await dictatedInside(bad, proposal("no change"), proposal("no change"));
+            await models.dictate(REF, "a pizza gets ordered", "Ann");
+            await models.processModel(REF);
+            expect(hints()).toEqual(["cart", "cart", null]);
+        });
+
+        test("tells Claude the same after a Retry", async () => {
+            const { models, hints } = await dictatedInside(Err({ kind: "claudeBusy" }), proposal("no change"));
+            await models.processModel(REF);
+            await models.retry(REF, "s1");
+            await models.processModel(REF);
+            expect(hints()).toEqual(["cart", "cart"]);
+        });
+
+        test("doesn't tell Claude when the Component is gone by then", async () => {
+            const { db, models, hints } = await dictatedInside(proposal("no change"));
+            const remove: Change = { op: "remove_element", id: "cart" };
+            db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [remove]) }));
+            await models.processModel(REF);
+            expect(hints()).toEqual([null]);
+        });
+    });
+
     test("fires modelChanged for each processed Statement, and not for a failed one", async () => {
         const { proposer } = fakeChangeProposer([
             proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")),

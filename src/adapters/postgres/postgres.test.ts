@@ -46,7 +46,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(6);
+        expect(row.n).toBe(7);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -71,6 +71,8 @@ describe("the migrations", () => {
 
             await migrate(sql);
 
+            // Statements from before they remembered the open diagram count as dictated in a View.
+            expect(await sql`SELECT DISTINCT inside FROM statements`).toEqual([{ inside: null }]);
             expect(await sql`SELECT id, failure, error FROM statements ORDER BY position`).toEqual([
                 {
                     id: "main",
@@ -92,6 +94,19 @@ describe("the migrations", () => {
 });
 
 describe("a Model", () => {
+    test("comes back with the place each Statement was dictated in", async () => {
+        const ref = await aRoom();
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+        ]);
+        const inside = { id: "a", text: "it has a delivery address", modeler: "Ann", inside: "cart" };
+        const state = dictated(submit({ ...emptyState(), model }, inside), "b", "a pizza gets ordered");
+        (await modelRepository(sql).save(ref, state, 1)).unwrap();
+        // Written once more, as every later change does.
+        (await modelRepository(sql).save(ref, startProcessing(state, "a"), 2)).unwrap();
+        expect((await stored(ref)).state.statements.map((s) => s.inside)).toEqual(["cart", null]);
+    });
+
     test("comes back with its Statements in order, their Modelers and Undo snapshots", async () => {
         const ref = await aRoom();
         const models = modelRepository(sql);
