@@ -48,6 +48,18 @@ export interface Field {
     optional?: true;
     /** Group only: the fields inside it, at least one; left out while nobody has described them. */
     fields?: Field[];
+    /**
+     * The Entity or Value Object that the field holds, as the DDD Layer says; its type is null then, and `fields`
+     * may be those of what it holds. Never stored: `withHeld` and `shownFields` in `ddd.ts` set it.
+     */
+    held?: Held;
+}
+
+export interface Held {
+    id: string;
+    name: string;
+    /** It is shown with its fields here, but nobody has described them. */
+    noFields?: true;
 }
 
 /** A field as a change describes it. An empty list or text, and null, mean that nothing was said. */
@@ -186,12 +198,16 @@ function described(fields: Field[], id: string, description: FieldDescription): 
 /** Whether nobody has said yet what is in the group. */
 export const isEmptyGroup = (field: Field): boolean => field.type === "group" && !field.fields;
 
+/** Whether nobody has said yet what is in the group, or in the Entity or Value Object, that the field shows. */
+export const lacksFields = (field: Field): boolean => isEmptyGroup(field) || !!field.held?.noFields;
+
 /** Whether the field's own structure is unknown; a group with fields is decided, whatever they are. */
-export const isUndecided = (field: Field): boolean => field.type === null || isEmptyGroup(field);
+export const isUndecided = (field: Field): boolean => (field.type === null && !field.held) || lacksFields(field);
 
 /** The field's type in words, with what is still undecided about it, as its Gap says. */
 export function typeInWords(field: Field, gap: { reason: string } | undefined): string {
-    const { type, list } = field;
+    const { type, list, held } = field;
+    if (held) return `${list ? "list of " : ""}${held.name}${gap ? `, ${gap.reason}` : ""}`;
     if (type === null) return list ? "list, undecided" : "undecided";
     if (type === "group") return `${list ? "list of groups" : "group"}${gap ? `, ${gap.reason}` : ""}`;
     const detail =
@@ -199,7 +215,7 @@ export function typeInWords(field: Field, gap: { reason: string } | undefined): 
     return `${list ? "list of " : ""}${TYPE_NAMES[type]}${detail}`;
 }
 
-/** How many fields there are, and how many of them are undecided. A group doesn't count, only the fields inside it. */
+/** How many fields there are, and how many of them are undecided. A group or a Value Object doesn't count, only the fields inside it. */
 export function countFields(fields: Field[]): { all: number; undecided: number } {
     const counted = allFields(fields).filter((f) => !f.fields);
     return { all: counted.length, undecided: counted.filter(isUndecided).length };
@@ -217,6 +233,7 @@ function sameField(a: Field, b: Field): boolean {
         a.name === b.name &&
         a.type === b.type &&
         a.identifies === b.identifies &&
+        a.held?.id === b.held?.id &&
         !!a.list === !!b.list &&
         !!a.optional === !!b.optional &&
         sameFields(a.fields, b.fields) &&

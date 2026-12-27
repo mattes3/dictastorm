@@ -73,7 +73,7 @@ package "Shopping Cart" as module {
   }
   class "Shopping Cart" as aggregate <<Aggregate>> #FFE066;line.dashed {
   --
-  <color:#777777>nothing dictated yet</color>
+  <color:#B00020>nothing dictated yet</color>
   }
   class "Shopping Cart Repository" as repository <<Repository>> #EEEEEE;line.dashed
 }
@@ -91,7 +91,7 @@ e3 --> e4
         const model = build({ op: "add_element", id: "k", kind: "component", label: "Order" });
         const puml = inside(model, "k");
         expect(puml).toContain("<color:#777777>no operations yet</color>");
-        expect(puml).toContain("<color:#777777>nothing dictated yet</color>");
+        expect(puml).toContain("<color:#B00020>nothing dictated yet</color>");
     });
 
     test("stays the same when only something outside it changes", () => {

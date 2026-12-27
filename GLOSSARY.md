@@ -129,7 +129,7 @@ The one System the Model is about; every Command whose System is not named goes 
 _Avoid_: Our system, main system, the app
 
 **Component**:
-A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. This was formerly called an "Aggregate"; today, we're avoiding that term because the business people don't (need to) understand what it means.
+A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. On the DDD Layer it becomes a module, usually with an Aggregate inside.
 _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:
@@ -141,3 +141,15 @@ _Avoid_: Issue, problem, todo
 **Application Service**:
 The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events.
 _Avoid_: Controller, handler, use case
+
+**Aggregate**:
+The DDD Element inside a Component that holds its data and keeps its Business Rules. A Component has at most one, and none if it keeps no data. A Modeler who says that an Aggregate handles a Command means the Component that contains it.
+_Avoid_: Component (for this DDD Element)
+
+**Entity**:
+A DDD Element inside an Aggregate that has an ID and may change over time, e.g. a Pizza on the Menu. Other Components refer to it only by its ID.
+_Avoid_: Object, record, Component
+
+**Value Object**:
+A DDD Element without an ID that is described only by its fields and never changes; a new value replaces the old one, e.g. a Line Item. It may contain other Value Objects, but no Entities.
+_Avoid_: Data type, struct, DTO

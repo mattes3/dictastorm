@@ -2,6 +2,7 @@
 // here are pure: IDs come in as arguments.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { dddElementsOf, shownFields } from "./ddd";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
 import { sameFields } from "./fields";
 import { type Element, emptyModel, type Model, sameLink } from "./model";
@@ -153,17 +154,24 @@ export function changedElements(state: State): string[] {
     if (!last) return [];
     const modelBefore = last.modelBefore ?? emptyModel();
     const before = new Map(modelBefore.elements.map((e) => [e.id, e]));
+    const isSame = (e: Element) => {
+        const old = before.get(e.id);
+        return (
+            sameElement(old, e) &&
+            (!!e.reference || sameFields(ownFields(modelBefore, old!), ownFields(state.model, e)))
+        );
+    };
     const linked = new Set(
         state.model.links.filter((l) => !modelBefore.links.some((b) => sameLink(b, l))).flatMap((l) => [l.from, l.to]),
     );
-    return state.model.elements.filter((e) => linked.has(e.id) || !sameElement(before.get(e.id), e)).map((e) => e.id);
+    return state.model.elements.filter((e) => linked.has(e.id) || !isSame(e)).map((e) => e.id);
 }
 
 /**
- * Whether an Element is the same as before: its kind, label, role and fields, the Elements it hangs
+ * Whether an Element is the same as before, apart from its fields: its kind, label and role, the Elements it hangs
  * on, and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
- * once, when the backend adds that Hot Spot, and the generator does not draw it. The name and fields of an
- * original in another Model are left out too: no Statement in this Model changes them.
+ * once, when the backend adds that Hot Spot, and the generator does not draw it. The name of an
+ * original in another Model is left out too: no Statement in this Model changes them.
  */
 function sameElement(a: Element | undefined, b: Element): boolean {
     return (
@@ -171,7 +179,7 @@ function sameElement(a: Element | undefined, b: Element): boolean {
         a.kind === b.kind &&
         a.reference?.model === b.reference?.model &&
         a.reference?.element === b.reference?.element &&
-        (!!b.reference || (a.label === b.label && sameFields(a.fields, b.fields))) &&
+        (!!b.reference || a.label === b.label) &&
         a.role === b.role &&
         (a.handledBy ?? null) === (b.handledBy ?? null) &&
         (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
@@ -179,6 +187,13 @@ function sameElement(a: Element | undefined, b: Element): boolean {
         !!a.systemUnderDesign === !!b.systemUnderDesign
     );
 }
+
+/**
+ * The fields of the Element with what they hold. Those of its own Value Objects are inside, because no diagram
+ * draws them. A change to a Value Object of a Component shows inside that Component.
+ */
+const ownFields = (model: Model, e: Element) =>
+    shownFields(model, e, (id) => !dddElementsOf(model, e.id).some((d) => d.id === id));
 
 function update(state: State, id: string, patch: Partial<Statement>): State {
     return { ...state, statements: state.statements.map((s) => (s.id === id ? { ...s, ...patch } : s)) };

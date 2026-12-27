@@ -212,6 +212,6 @@ describe("the module of a Policy", () => {
             },
         ]);
         expect(policy.application.readModels).toEqual([]);
-        expect(policy.domain).toEqual({});
+        expect(policy.domain).toEqual({ entities: [], valueObjects: [] });
     });
 });

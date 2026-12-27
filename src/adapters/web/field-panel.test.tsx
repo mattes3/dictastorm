@@ -51,6 +51,18 @@ describe("the field panel", () => {
         expect(words(html)).toBe("");
     });
 
+    test("shows the fields of a Value Object below the field that holds it", () => {
+        const model = pizza([
+            { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" },
+            field("quantity", { of: "line", type: "whole_number" }),
+            field("extras", { of: "line" }),
+            field("lines", { type: "ddd_element", holds: "line", list: true }),
+        ]);
+        const html = panel(model, "add");
+        expect(words(html)).toContain("lines list of Line Item quantity whole number extras undecided");
+        expect(gaps(html)).toEqual(["undecided"]);
+    });
+
     test("names the Element and its kind, escaped", () => {
         const html = panel(pizza(), "view");
         expect(html).toContain('data-element="view"');

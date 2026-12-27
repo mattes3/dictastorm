@@ -3,6 +3,7 @@
 // here is added and explained there too. Every list follows the order of the Model's Elements, so the
 // same Model gives a byte-identical file.
 
+import { type DddElement, dddElementsOf, withHeld } from "./ddd";
 import { type Field, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import { type GapReason, gapsInFields, gapsOf } from "./gaps";
@@ -22,13 +23,15 @@ const ABOUT = [
     "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
-    "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group.",
+    "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
     "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name and fields here are those of the original. How it is produced or handled is described there only.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository. After the transaction it publishes the Domain Events that the aggregates handed to it. For a Policy, it issues the Commands instead.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
-    "An aggregate never gets a Command, only its fields. Which data an aggregate holds isn't in the Blueprint yet. Ask, don't invent.",
+    "An aggregate never gets a Command, only its fields.",
+    "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
+    "The fields of an aggregate or Entity say what it contains. Entities and aggregates never leave their module. Others know only their ID.",
 ].join("\n");
 
 export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not described" };
@@ -51,6 +54,8 @@ export interface BlueprintField {
     identifies?: string;
     list?: true;
     optional?: true;
+    /** The ID of the Entity or Value Object it holds. */
+    holds?: string;
     /** The fields inside a group; left out, with a mark, while nobody has described them. */
     fields?: BlueprintField[];
     marks?: Mark[];
@@ -90,6 +95,15 @@ interface Computed {
     name: string;
 }
 
+/** An Entity or a Value Object that Modelers dictated. */
+interface BlueprintDddElement {
+    id: string;
+    name: string;
+    /** Left out, with a mark, while nobody has described them. */
+    fields?: BlueprintField[];
+    marks?: Mark[];
+}
+
 interface BlueprintModule extends Computed {
     application: {
         applicationServices: (Computed & {
@@ -105,6 +119,9 @@ interface BlueprintModule extends Computed {
     };
     domain: {
         aggregate?: Computed & {
+            /** Left out, with a mark, while nobody has described them. */
+            fields?: BlueprintField[];
+            marks?: Mark[];
             operations: (Computed & {
                 /** Left out while the Command has the Gap "no fields described". */
                 inputs?: { field: string; from: string }[];
@@ -112,12 +129,16 @@ interface BlueprintModule extends Computed {
                 marks?: Mark[];
             })[];
         };
+        entities: BlueprintDddElement[];
+        valueObjects: BlueprintDddElement[];
         repository?: Computed & { operations: readonly string[] };
     };
 }
 
 export interface DddSection {
     modules: BlueprintModule[];
+    /** The Value Objects of a Read Model stand here, because a Read Model may be in no module. */
+    valueObjects: (BlueprintDddElement & { belongsTo: string })[];
 }
 
 export interface Blueprint {
@@ -147,13 +168,49 @@ export const blueprintFileName = (title: string | null): string => `${fileSlug(t
 /** An ID in the Blueprint: IDs are unique only within one Model. */
 const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
 
+/** Something that has fields and that Gaps name by its ID. */
+type Owner = Pick<Element, "id" | "fields" | "original">;
+
+/** How the fields and the marks of the Model are written, on every Layer. */
+function dataIn(modelId: string, model: Model) {
+    // The original's own Gaps are marked too, because its Model isn't in the Blueprint.
+    const originals = model.elements.filter((e) => e.original && !e.original.removed);
+    const gaps = [...gapsOf(model), ...originals.flatMap((e) => gapsInFields(e.id, e.fields))];
+
+    /** The marks of an owner, or of one of its fields. */
+    const marks = (owner: Owner, field?: Field): { marks?: Mark[] } => {
+        const found = gaps
+            .filter((g) => g.element === owner.id && g.field === field?.id)
+            .map(({ reason }): Mark => ({ mark: "gap", reason }));
+        return found.length > 0 ? { marks: found } : {};
+    };
+
+    /** A field, with the fields inside it if it is a group. What an original's field holds is in no module here, so it is written as a group. */
+    const fieldIn =
+        (owner: Owner) =>
+        (f: Field): BlueprintField => ({
+            name: f.name,
+            ...(f.type && f.type !== "group" && { type: TYPE_NAMES[f.type] }),
+            ...(f.allowedValues && { values: f.allowedValues }),
+            ...(f.identifies && { identifies: f.identifies }),
+            ...(f.held && !owner.original && { holds: idIn(modelId)(f.held.id) }),
+            ...(f.list && { list: true as const }),
+            ...(f.optional && { optional: true as const }),
+            ...(f.fields && { fields: f.fields.map(fieldIn(owner)) }),
+            ...marks(owner, f),
+        });
+
+    /** The data of an owner: an empty list for none, and no list, with a mark, while nobody has described it. */
+    return (owner: Owner): { fields?: BlueprintField[]; marks?: Mark[] } => {
+        const fields = owner.original ? owner.fields : owner.fields && withHeld(model, owner.fields);
+        return { ...(fields && { fields: fields.map(fieldIn(owner)) }), ...marks(owner) };
+    };
+}
+
 function eventStorming(modelId: string, model: Model): EventStormingSection {
     const { elements, links } = model;
-    // The original's own Gaps are marked too, because its Model isn't in the Blueprint.
-    const originals = elements.filter((e) => e.original && !e.original.removed);
-    const gaps = [...gapsOf(model), ...originals.flatMap(gapsInFields)];
-
     const idOf = idIn(modelId);
+    const data = dataIn(modelId, model);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
     const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
@@ -177,32 +234,6 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
         };
     };
 
-    /** The marks of an Element, or of one of its fields. */
-    const marks = (e: Element, field?: Field): { marks?: Mark[] } => {
-        const found = gaps
-            .filter((g) => g.element === e.id && g.field === field?.id)
-            .map(({ reason }): Mark => ({ mark: "gap", reason }));
-        return found.length > 0 ? { marks: found } : {};
-    };
-
-    /** The data an Element carries: an empty list for none, and no list while nobody has described it. */
-    const fields = (e: Element): { fields?: BlueprintField[] } =>
-        e.fields ? { fields: e.fields.map(fieldIn(e)) } : {};
-
-    /** A field of the Element, with the fields inside it if it is a group. */
-    const fieldIn =
-        (e: Element) =>
-        (f: Field): BlueprintField => ({
-            name: f.name,
-            ...(f.type && f.type !== "group" && { type: TYPE_NAMES[f.type] }),
-            ...(f.allowedValues && { values: f.allowedValues }),
-            ...(f.identifies && { identifies: f.identifies }),
-            ...(f.list && { list: true as const }),
-            ...(f.optional && { optional: true as const }),
-            ...(f.fields && { fields: f.fields.map(fieldIn(e)) }),
-            ...marks(e, f),
-        });
-
     /** The Actors who see the Read Model, once for each Command they issue based on it. */
     const seenBy = (readModel: Element) =>
         ofKind("actor").flatMap((actor) => {
@@ -225,16 +256,14 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             issuedBy: from(e, "actor", "policy"),
             // applyChanges sends every Command to one System or Component, unless its original is in another Model.
             ...(e.handledBy && { handledBy: idOf(e.handledBy) }),
-            ...fields(e),
-            ...marks(e),
+            ...data(e),
         })),
         domainEvents: ofKind("domain_event").map((e) => ({
             ...named(e),
             ...(e.resultsFrom && { resultsFrom: idOf(e.resultsFrom) }),
             updates: to(e, "read_model"),
             triggers: to(e, "policy"),
-            ...fields(e),
-            ...marks(e),
+            ...data(e),
         })),
         policies: ofKind("policy").map((e) => ({
             ...named(e),
@@ -245,8 +274,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             ...named(e),
             builtFrom: from(e, "domain_event"),
             seenBy: seenBy(e),
-            ...fields(e),
-            ...marks(e),
+            ...data(e),
         })),
         components: ofKind("component").map((e) => ({ ...named(e), ...handled(e) })),
         systems: ofKind("system").map((e) => ({
@@ -264,6 +292,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
 
 function ddd(modelId: string, model: Model): DddSection {
     const idOf = idIn(modelId);
+    const data = dataIn(modelId, model);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({
@@ -288,10 +317,17 @@ function ddd(modelId: string, model: Model): DddSection {
         handsOver: idsOf(o.handsOver),
         ...stepsNotDescribed,
     });
-    const domain = ({ aggregate, repository }: Module["domain"]) => ({
+    const dictated = (d: DddElement) => ({ id: idOf(d.id), name: d.name, ...data(d) });
+    const domain = ({ aggregate, repository, entities, valueObjects }: Module["domain"]) => ({
         ...(aggregate && {
-            aggregate: { ...computed(aggregate), operations: aggregate.operations.map(aggregateOperation) },
+            aggregate: {
+                ...computed(aggregate),
+                ...data(aggregate),
+                operations: aggregate.operations.map(aggregateOperation),
+            },
         }),
+        entities: entities.map(dictated),
+        valueObjects: valueObjects.map(dictated),
         ...(repository && { repository: { ...computed(repository), operations: repository.operations } }),
     });
 
@@ -307,5 +343,8 @@ function ddd(modelId: string, model: Model): DddSection {
             },
             domain: domain(m.domain),
         })),
+        valueObjects: model.elements
+            .filter((e) => e.kind === "read_model")
+            .flatMap((e) => dddElementsOf(model, e.id).map((d) => ({ ...dictated(d), belongsTo: idOf(e.id) }))),
     };
 }

@@ -1,5 +1,6 @@
 // The one-line summary of a change list: the check on Claude's words (SPEC §6.3), and what the backend
-// adds about references to other Models, because only it knows that for sure (ADR 0015).
+// adds, because only it knows that for sure: about references to other Models (ADR 0015) and about fields that
+// are undecided again.
 
 import type { Note } from "./model";
 
@@ -23,10 +24,15 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
             case "droppedForReference":
                 return `“${note.element}” is now described in “${note.model}”, so here it lost ${[
                     ...(note.fields.length > 0 ? [`its fields ${quoted(note.fields)}`] : []),
+                    ...(note.valueObjects ? [`its Value Objects ${quoted(note.valueObjects)}`] : []),
                     ...(note.links.length > 0 ? [`the Links to ${quoted(note.links)}`] : []),
                 ].join(" and ")}.`;
             case "stillReferredTo":
                 return `Still referring to “${note.element}”: ${quoted(note.models)}.`;
+            case "undecidedAgain":
+                return `Undecided again without “${note.element}”: ${note.fields
+                    .map(({ name, of }) => `“${name}” of “${of}”`)
+                    .join(", ")}.`;
         }
     },
     de: (note) => {
@@ -36,10 +42,15 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
             case "droppedForReference":
                 return `„${note.element}“ ist jetzt in „${note.model}“ beschrieben. Hier entfallen: ${german([
                     ...note.fields.map((name) => `Feld ${germanQuoted(name)}`),
+                    ...(note.valueObjects ?? []).map((name) => `Value Object ${germanQuoted(name)}`),
                     ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),
                 ])}.`;
             case "stillReferredTo":
                 return `Darauf verweisen noch („${note.element}“): ${german(note.models.map(germanQuoted))}.`;
+            case "undecidedAgain":
+                return `Ohne „${note.element}“ wieder offen: ${german(
+                    note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
+                )}.`;
         }
     },
 };

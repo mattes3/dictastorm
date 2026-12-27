@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
-import { ANSWER_SCHEMA, asAnswered, fromAnswer } from "./change-schema";
+import { applyChanges, emptyModel } from "../../domain/model";
+import { ANSWER_SCHEMA, asAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
 import { DRAFT_ANSWER_SCHEMA } from "./draft-change-schema";
 
 /**
@@ -90,4 +91,66 @@ test("an explicit value for nothing counts only in the kinds of changes where it
     const later = { op: "rename_field", title: "", command: "", role: "none" };
     expect(fromAnswer(later) as object).toEqual(later);
     expect(asAnswered([{ op: "rename_field", title: null }])).toBe('[{"op":"rename_field","title":null}]');
+});
+
+describe("what a field holds", () => {
+    const changes = [
+        {
+            op: "add_element",
+            id: "cart",
+            kind: "component",
+            label: "Cart",
+            role: "none",
+            attachedTo: "",
+            systemUnderDesign: false,
+        },
+        {
+            op: "add_element",
+            id: "view",
+            kind: "read_model",
+            label: "Cart",
+            role: "none",
+            attachedTo: "",
+            systemUnderDesign: false,
+        },
+        { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" },
+        ...["cart", "view"].map((of) => ({
+            op: "add_field",
+            id: `${of}-lines`,
+            of,
+            parent: "",
+            name: "lines",
+            type: "ddd_element",
+            holds: "line",
+            allowedValues: [],
+            identifies: "",
+            list: true,
+            optional: false,
+        })),
+        { op: "set_keeps_data", id: "cart", keepsData: true },
+    ];
+    const model = applyChanges(emptyModel(), changes.map(fromAnswer));
+
+    test("can be said in the change schema", () => {
+        const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+        validate({ language: "en", changes, summary: "Added Line Item" });
+        expect(validate.errors).toBeNull();
+    });
+
+    test("stands at the field when Claude reads the Model, as a change says it", () => {
+        const lines = (id: string) => [{ id, name: "lines", type: "ddd_element", holds: "line", list: true }];
+        expect(modelAsAnswered(model)).toEqual({
+            title: null,
+            links: [],
+            elements: [
+                { id: "cart", kind: "component", label: "Cart", role: null },
+                { id: "view", kind: "read_model", label: "Cart", role: null, fields: lines("view-lines") },
+            ],
+            ddd: {
+                elements: [{ id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" }],
+                aggregates: [{ component: "cart", fields: lines("cart-lines") }],
+            },
+        });
+        expect(modelAsAnswered(emptyModel())).toEqual(emptyModel());
+    });
 });

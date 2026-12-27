@@ -63,7 +63,7 @@ interface Props extends At {
 }
 
 const RESPONSIBILITY_EMPTY =
-    "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”.";
+    "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is a component”.";
 
 const MODEL_EMPTY = "The Model is empty. Dictate a first Statement.";
 

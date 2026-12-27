@@ -6,6 +6,7 @@
 // A reference holds no Room. Its number is only ever looked up among the Models of the same Room, which
 // the caller passes in, so it can't lead into another Room, whatever Claude returns.
 
+import { shownFields } from "./ddd";
 import type { Element, ElementKind, Model } from "./model";
 
 /** Where an original is: the number of its Model in the same Room, and its ID there. */
@@ -80,10 +81,11 @@ export function resolveReferences(model: Model, models: RoomModel[]): Model {
                 return { ...e, original: { ...last, title, removed: true } };
             }
             const { number, model: its } = found.model;
+            const fields = shownFields(its, found.element);
             return {
                 ...e,
                 label: found.element.label,
-                ...(found.element.fields && { fields: found.element.fields }),
+                ...(fields && { fields }),
                 original: { model: number, element: found.element.id, title: its.title },
             };
         }),

@@ -197,7 +197,7 @@ describe("the Blueprint of a Model", () => {
                                 ],
                                 readModels: [],
                             },
-                            domain: {},
+                            domain: { entities: [], valueObjects: [] },
                         },
                         {
                             id: "m7/k1/module",
@@ -229,6 +229,7 @@ describe("the Blueprint of a Model", () => {
                                     id: "m7/k1/aggregate",
                                     from: "m7/k1",
                                     name: "Order",
+                                    marks: [{ mark: "gap", reason: "no fields described" }],
                                     operations: [
                                         {
                                             id: "m7/k1/aggregate/c1",
@@ -244,6 +245,8 @@ describe("the Blueprint of a Model", () => {
                                         },
                                     ],
                                 },
+                                entities: [],
+                                valueObjects: [],
                                 repository: {
                                     id: "m7/k1/repository",
                                     from: "m7/k1",
@@ -253,6 +256,7 @@ describe("the Blueprint of a Model", () => {
                             },
                         },
                     ],
+                    valueObjects: [],
                 },
             },
         ]);
@@ -276,7 +280,7 @@ describe("the Blueprint of a Model", () => {
         expect(model!.eventStorming.systems).toEqual([
             { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
         ]);
-        expect(model!.ddd).toEqual({ modules: [] });
+        expect(model!.ddd).toEqual({ modules: [], valueObjects: [] });
     });
 });
 

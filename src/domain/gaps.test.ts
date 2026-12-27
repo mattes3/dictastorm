@@ -33,6 +33,7 @@ describe("the Gaps of a Model", () => {
         expect(gapsOf(model)).toEqual([
             { element: "add", field: "x", reason: "type undecided" },
             { element: "empty", reason: "no fields described" },
+            { element: "cart/aggregate", reason: "no fields described" },
         ]);
     });
 
@@ -67,6 +68,7 @@ describe("the Gaps of a Model", () => {
             { op: "add_link", from: "charge", to: "psp" },
             { op: "set_carries_no_data", id: "order", carriesNoData: true },
             { op: "set_carries_no_data", id: "charge", carriesNoData: true },
+            { op: "set_keeps_data", id: "cart", keepsData: false },
         ]);
         expect(gapsOf(model)).toEqual([]);
     });
