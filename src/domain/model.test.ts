@@ -611,6 +611,87 @@ describe("set title", () => {
     });
 });
 
+describe("fields", () => {
+    const CART = apply(emptyModel(), [
+        { op: "add_element", id: "add", kind: "command", label: "Add Pizza to Shopping Cart" },
+        { op: "add_field", id: "p", of: "add", name: "pizza ID", type: "id", identifies: "Pizza" },
+        { op: "add_field", id: "q", of: "add", name: "quantity", type: "whole_number" },
+        { op: "add_element", id: "order", kind: "command", label: "Place Order" },
+    ]);
+    const names = (m: Model, id = "add") => el(m, id)!.fields?.map((f) => f.name);
+
+    test("are added together with their Command, in the order dictated", () => {
+        expect(el(CART, "add")!.fields).toEqual([
+            { id: "p", name: "pizza ID", type: "id", identifies: "Pizza" },
+            { id: "q", name: "quantity", type: "whole_number" },
+        ]);
+        expect(el(CART, "order")!).not.toHaveProperty("fields");
+    });
+
+    test("are changed and removed by their ID", () => {
+        const m = apply(CART, [
+            { op: "change_field", id: "q", name: "amount", type: null },
+            { op: "remove_field", id: "p" },
+        ]);
+        expect(el(m, "add")!.fields).toEqual([{ id: "q", name: "amount", type: null }]);
+    });
+
+    test("belong to one Command each, so two Commands may have fields of the same name", () => {
+        const m = apply(CART, [{ op: "add_field", id: "q2", of: "order", name: "quantity" }]);
+        expect(names(m, "order")).toEqual(["quantity"]);
+        expect(() => apply(CART, [{ op: "add_field", id: "q2", of: "add", name: "Quantity" }])).toThrow(
+            /already is a field "quantity"/,
+        );
+    });
+
+    test("have IDs that are unique in the Model", () => {
+        expect(() => apply(CART, [{ op: "add_field", id: "q", of: "order", name: "tip" }])).toThrow(
+            /field with ID "q" already exists, in "add"/,
+        );
+        expect(() => apply(CART, [{ op: "add_field", id: " ", of: "order", name: "tip" }])).toThrow(/needs an ID/);
+        expect(() => apply(CART, [{ op: "remove_field", id: "x" }])).toThrow(/no field with ID "x"/);
+    });
+
+    test("are for Commands only", () => {
+        const m = apply(CART, [{ op: "add_element", id: "e", kind: "domain_event", label: "Pizza Added" }]);
+        const message = /a Domain Event cannot have fields; allowed: Command/;
+        expect(() => apply(m, [{ op: "add_field", id: "x", of: "e", name: "x" }])).toThrow(message);
+        expect(() => apply(m, [{ op: "set_carries_no_data", id: "e", carriesNoData: true }])).toThrow(message);
+    });
+
+    test("are gone with their Command", () => {
+        const m = apply(CART, [
+            { op: "remove_element", id: "add" },
+            { op: "add_field", id: "q", of: "order", name: "quantity" },
+        ]);
+        expect(names(m, "order")).toEqual(["quantity"]);
+    });
+
+    test("carrying no data differs from having no fields described", () => {
+        const none = apply(CART, [{ op: "set_carries_no_data", id: "add", carriesNoData: true }]);
+        expect(el(none, "add")!.fields).toEqual([]);
+        const unknown = apply(none, [{ op: "set_carries_no_data", id: "add", carriesNoData: false }]);
+        expect(el(unknown, "add")!).not.toHaveProperty("fields");
+        const removed = apply(CART, [
+            { op: "remove_field", id: "p" },
+            { op: "remove_field", id: "q" },
+        ]);
+        expect(el(removed, "add")!).not.toHaveProperty("fields");
+    });
+
+    test("that are described stay when the data is said to be unknown", () => {
+        const m = apply(CART, [{ op: "set_carries_no_data", id: "add", carriesNoData: false }]);
+        expect(names(m)).toEqual(["pizza ID", "quantity"]);
+    });
+
+    test("keep the dictation language they were last changed in", () => {
+        const renamed = apply(CART, [{ op: "rename_element", id: "order", label: "Bestellen" }], "de");
+        expect(renamed.fieldsLanguage).toBe("en");
+        expect(apply(renamed, [{ op: "remove_field", id: "q" }], "de").fieldsLanguage).toBe("de");
+        expect(apply(emptyModel(), [])).not.toHaveProperty("fieldsLanguage");
+    });
+});
+
 describe("applying changes", () => {
     test("never mutates the Model it was given, so it can serve as an Undo snapshot", () => {
         const before = bookingModel();

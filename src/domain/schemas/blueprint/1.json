@@ -127,8 +127,57 @@
                     "description": "'gap': the structure is undecided here. Ask, don't invent."
                 },
                 "reason": {
-                    "enum": ["not assigned to a Component"],
-                    "description": "Why this is a gap. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it."
+                    "enum": ["not assigned to a Component", "no fields described", "type undecided"],
+                    "description": "Why this is a gap. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command carries, or that it carries none. 'type undecided': the field has a name, but nobody has said yet what it holds."
+                }
+            }
+        },
+        "field": {
+            "type": "object",
+            "description": "One piece of data. It belongs to the Element it stands in and is shared with no other.",
+            "required": ["name"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "The name of this field, in the language of the dictation. Unique within its Element, ignoring case."
+                },
+                "type": {
+                    "enum": [
+                        "text",
+                        "whole number",
+                        "decimal number",
+                        "yes/no",
+                        "date",
+                        "time of day",
+                        "date and time",
+                        "amount of money",
+                        "choice",
+                        "ID"
+                    ],
+                    "description": "What this field holds. 'amount of money': with its currency. 'choice': one of 'values'. 'ID': the ID of what 'identifies' names. Missing, with the mark 'type undecided': unknown."
+                },
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The allowed values, in the language of the dictation. Only for a 'choice'."
+                },
+                "identifies": {
+                    "type": "string",
+                    "description": "What the ID identifies, in words, e.g. 'Pizza'. Only for an 'ID'."
+                },
+                "optional": {
+                    "const": true,
+                    "description": "The field may be left out. Missing: it is required."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this field. Missing: nothing."
                 }
             }
         },
@@ -192,6 +241,13 @@
                 "handledBy": {
                     "$ref": "#/$defs/id",
                     "description": "The one Component or System that handles this Command."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The data this Command carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown."
                 },
                 "marks": {
                     "type": "array",

@@ -82,6 +82,20 @@ A Read Model → Actor Link should say which decision the information is for: pu
 - When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
 - Use command "" only when the Statement doesn't say what the Actor does with the information yet. When a later Statement says it, add the Links naming the Commands; the backend then drops the Link naming none.
 
+# Fields
+
+A Command can carry data, described by fields. "Add Pizza to Shopping Cart carries a pizza ID and a quantity" adds two fields to that Command. A Statement may add a Command together with its fields.
+- Add fields only when the modeler says which data a Command carries. Never invent a field, and don't suggest missing ones in a Hot Spot.
+- Only Commands have fields so far. When the modeler describes the data of any other Element, add no field for it, and say in the summary that you left it out.
+- Field names follow the language of the dictation. No two fields of a Command share a name, ignoring case.
+- The types are: text, whole_number, decimal_number, yes_no, date, time_of_day, date_and_time, amount_of_money (with its currency), choice (one of a few allowed values), id (the ID of something) and undecided.
+- Use the type the modeler names. When they name none, infer it only if the name makes it obvious: "quantity" is a whole_number, "pizza ID" is an id that identifies "Pizza". Otherwise the type is undecided: "extras" could be anything. Never add a Hot Spot because a type is undecided; the backend shows it by itself.
+- Name every type you inferred in the summary, e.g. "Add Pizza to Shopping Cart carries pizza ID (ID, inferred) and quantity (whole number, inferred)".
+- A choice needs its allowed values in allowedValues, and an id needs what it identifies in identifies. While the modeler hasn't said the allowed values, the type is undecided.
+- A field is required. Set optional: true only when the modeler says so ("may", "optionally").
+- Something with fields of its own, or a list of things, has no type yet: add it as one field with type undecided, and say so in the summary.
+- "Place Order carries no data" is set_carries_no_data with carriesNoData: true. It differs from a Command whose fields nobody has described: never infer it. It removes the Command's fields, so name them in the summary if there were any. With carriesNoData: false, the data is unknown again.
+
 # Triggers and Outcomes
 
 Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
@@ -98,7 +112,7 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 # The change format
 
-Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, an empty string "" for attachedTo, command and title. Never write null. In the current Model, null means the same.
+Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title and identifies, an empty list [] for allowedValues. Never write null. In the current Model, null means the same.
 
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
@@ -110,9 +124,13 @@ Return JSON with:
   - remove_link {from, to, command}: command is "", except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or "none".
   - set_title {title}: "" removes the Title.
+  - add_field {id, of, name, type, allowedValues, identifies, optional}: adds a field after the others of the Command whose ID is in of. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "".
+  - change_field {id, name, type, allowedValues, identifies, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Command's.
+  - remove_field {id}: id is the field's ID. remove_element removes a Command's fields with it.
+  - set_carries_no_data {id, carriesNoData}: id is the Command's ID.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
+In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). A Command's "fields" are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. A field without "optional" is required. "fieldsLanguage" is the backend's own note.
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 

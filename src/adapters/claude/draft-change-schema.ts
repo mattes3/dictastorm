@@ -53,6 +53,7 @@ const dddKind = oneOf(
     "factory",
 );
 
+/** Those of `change-schema.ts` that are complete there are left out here. */
 const FIELDS = [
     variant("add_field", {
         id: str,
@@ -63,9 +64,7 @@ const FIELDS = [
         ...field,
     }),
     variant("change_field", { id: str, ...field }),
-    variant("remove_field", { id: str }),
     variant("copy_fields", { from: str, to: str }),
-    variant("set_carries_no_data", { id: str, carriesNoData: bool }),
 ];
 
 /** Entities, Value Objects, services and factories (#91, #94). */
@@ -125,8 +124,11 @@ const REFERENCES = [
     variant("end_reference", { id: str }),
 ];
 
+/** The changes that the draft still extends: they take the place of today's. */
+const EXTENDED = new Set(FIELDS.map((v) => v.properties.op.const));
+
 export const DRAFT_ANSWER_SCHEMA = answerSchema([
-    ...CHANGE_VARIANTS,
+    ...CHANGE_VARIANTS.filter((v) => !EXTENDED.has(v.properties.op.const)),
     ...FIELDS,
     ...DDD_ELEMENTS,
     ...RULES,

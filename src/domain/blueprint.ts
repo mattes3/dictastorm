@@ -3,6 +3,7 @@
 // here is added and explained there too. Every list follows the order of the Model's Elements, so the
 // same Model gives a byte-identical file.
 
+import type { Field, FieldType } from "./fields";
 import { fileSlug } from "./file-name";
 import { type GapReason, gapsOf } from "./gaps";
 import type { Element, ElementKind, Model, Role } from "./model";
@@ -20,6 +21,7 @@ const ABOUT = [
     "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error.",
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. An empty list means 'deliberately nothing'.",
+    "'fields' is the data that a Command carries. A field is required unless it says 'optional'.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
 ].join("\n");
@@ -36,6 +38,31 @@ interface Named {
     role?: NonNullable<Role>;
 }
 
+export interface BlueprintField {
+    name: string;
+    /** Left out, with a mark, while it is undecided. */
+    type?: string;
+    /** The allowed values of a choice. */
+    values?: string[];
+    identifies?: string;
+    optional?: true;
+    marks?: Mark[];
+}
+
+/** The field types as the Blueprint names them. */
+const TYPE_NAMES: Record<FieldType, string> = {
+    text: "text",
+    whole_number: "whole number",
+    decimal_number: "decimal number",
+    yes_no: "yes/no",
+    date: "date",
+    time_of_day: "time of day",
+    date_and_time: "date and time",
+    amount_of_money: "amount of money",
+    choice: "choice",
+    id: "ID",
+};
+
 interface Handler extends Named {
     handles: string[];
     produces: string[];
@@ -43,7 +70,7 @@ interface Handler extends Named {
 
 export interface EventStormingSection {
     actors: (Named & { issues: string[]; sees: string[] })[];
-    commands: (Named & { issuedBy: string[]; handledBy: string; marks?: Mark[] })[];
+    commands: (Named & { issuedBy: string[]; handledBy: string; fields?: BlueprintField[]; marks?: Mark[] })[];
     domainEvents: (Named & { resultsFrom?: string; updates: string[]; triggers: string[] })[];
     policies: (Named & { triggeredBy: string[]; issues: string[] })[];
     readModels: (Named & { builtFrom: string[]; seenBy: { actor: string; toIssue?: string }[] })[];
@@ -104,10 +131,28 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
         };
     };
 
-    const marks = (e: Element): { marks?: Mark[] } => {
-        const found = gaps.filter((g) => g.element === e.id).map(({ reason }): Mark => ({ mark: "gap", reason }));
+    /** The marks of an Element, or of one of its fields. */
+    const marks = (e: Element, field?: Field): { marks?: Mark[] } => {
+        const found = gaps
+            .filter((g) => g.element === e.id && g.field === field?.id)
+            .map(({ reason }): Mark => ({ mark: "gap", reason }));
         return found.length > 0 ? { marks: found } : {};
     };
+
+    /** The data an Element carries: an empty list for none, and no list while nobody has described it. */
+    const fields = (e: Element): { fields?: BlueprintField[] } =>
+        e.fields
+            ? {
+                  fields: e.fields.map((f) => ({
+                      name: f.name,
+                      ...(f.type && { type: TYPE_NAMES[f.type] }),
+                      ...(f.allowedValues && { values: f.allowedValues }),
+                      ...(f.identifies && { identifies: f.identifies }),
+                      ...(f.optional && { optional: true as const }),
+                      ...marks(e, f),
+                  })),
+              }
+            : {};
 
     /** The Actors who see the Read Model, once for each Command they issue based on it. */
     const seenBy = (readModel: Element) =>
@@ -131,6 +176,7 @@ function eventStorming(modelId: string, model: Model): EventStormingSection {
             issuedBy: from(e, "actor", "policy"),
             // applyChanges sends every Command to one System or Component.
             handledBy: idOf(e.handledBy!),
+            ...fields(e),
             ...marks(e),
         })),
         domainEvents: ofKind("domain_event").map((e) => ({

@@ -461,6 +461,59 @@ describe("generator", () => {
         });
     });
 
+    describe("the count of the fields on a sticky", () => {
+        const command = (label: string, language: string, ...changes: Change[]) =>
+            applyChanges(
+                emptyModel(),
+                [
+                    { op: "add_element", id: "c", kind: "command", label },
+                    { op: "add_element", id: "k", kind: "component", label: "Cart" },
+                    { op: "add_link", from: "c", to: "k" },
+                    ...changes,
+                ],
+                { language },
+            );
+        const field = (name: string, type: "text" | null): Change => ({
+            op: "add_field",
+            id: name,
+            of: "c",
+            name,
+            type,
+        });
+        const shown = (model: Model) => shownLabels(generatePuml(model, []), "command")[0]!.split("\\n");
+
+        test("takes the lowest lines, says how many are undecided, and leaves the sticky as high", () => {
+            const model = command("Pay", "en", field("a", "text"), field("b", null), field("c", null));
+            const lines = ["", "Pay", "", "", "<size:10>3 fields,</size>", "<size:10>2 undecided</size>"];
+            expect(shown(model)).toEqual(lines);
+            expect(shownLabels(generateResponsibilityPuml(model, []), "command")).toEqual([lines.join("\\n")]);
+        });
+
+        test("leaves out undecided when there is none", () => {
+            expect(shown(command("Pay", "en", field("a", "text"))).at(-1)).toBe("<size:10>1 field</size>");
+        });
+
+        test("follows the dictation language, and is English where Dictastorm doesn't know the words", () => {
+            const fields = [field("a", "text"), field("b", null)];
+            const last = (language: string) => shown(command("Pay", language, ...fields)).slice(-2);
+            expect(last("de")).toEqual(["<size:10>2 Felder,</size>", "<size:10>1 offen</size>"]);
+            expect(last("fr")).toEqual(["<size:10>2 fields,</size>", "<size:10>1 undecided</size>"]);
+        });
+
+        test("is missing without fields, also for a Command that carries no data", () => {
+            const without = generatePuml(command("Pay", "en"), []);
+            const noData: Change = { op: "set_carries_no_data", id: "c", carriesNoData: true };
+            expect(without).not.toContain("<size:10>");
+            expect(generatePuml(command("Pay", "en", noData), [])).toBe(without);
+        });
+
+        test("makes a sticky taller whose label fills it", () => {
+            const label = "Send the Booking Confirmation and the Invoice to the Customer by Mail";
+            const plain = shown(command(label, "en"));
+            expect(shown(command(label, "en", field("a", "text")))).toEqual([...plain, "<size:10>1 field</size>"]);
+        });
+    });
+
     test("escapes quotes and line breaks in labels", () => {
         const puml = generate(
             build([{ op: "add_element", id: "e", kind: "domain_event", label: 'Order "Placed"\nnow' }]),

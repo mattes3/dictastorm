@@ -315,6 +315,18 @@ describe("proposing changes", () => {
         ]);
     });
 
+    test("turns an undecided type, and an ID that identifies nothing, into null", async () => {
+        const field = { name: "extras", allowedValues: [], optional: false };
+        const { proposer } = proposing([
+            { op: "add_field", id: "x", of: "a", ...field, type: "Undecided", identifies: "" },
+            { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
+        ]);
+        expect((await proposer.propose(KEY, INPUT)).unwrap().changes).toEqual([
+            { op: "add_field", id: "x", of: "a", ...field, type: null, identifies: null },
+            { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
+        ]);
+    });
+
     test("keeps every other value, an empty label included", async () => {
         const changes = [
             { op: "rename_element", id: "a", label: "" },
@@ -403,6 +415,14 @@ describe("proposing changes", () => {
                 "a change that says nothing in a field",
                 [{ op: "add_link", from: "x", to: "y", command: null }],
                 'change 1 ({"op":"add_link","from":"x","to":"y","command":""}): there is no Element',
+            ],
+            [
+                "a choice without its allowed values",
+                [
+                    { op: "add_element", id: "c", kind: "command", label: "Order", role: null },
+                    { op: "add_field", id: "s", of: "c", name: "size", type: "choice", identifies: null },
+                ],
+                'set its type to "undecided"',
             ],
         ])("%s", async (_what, changes, words) => {
             const told = await toldAbout(changes);
