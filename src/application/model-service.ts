@@ -78,18 +78,22 @@ export function modelService({
      * to 3 times. A change that may touch the Model itself, and not only its Statements, says so with
      * `inTurn`: then both functions get the Room's Models, and no other such change in the Room happens
      * meanwhile. Otherwise two Models could refer to each other's Elements without either knowing it, and
-     * a Model that just referred to this one could keep its old drawing.
+     * a Model that just referred to this one could keep its old drawing. A change of the "process Model"
+     * job says `holding`: the Model is held while it is decided and saved, so it has no conflict, and
+     * Claude's answer, which was paid for, is never lost to one (ADR 0019). The Room's turn comes first,
+     * then the Model, everywhere: otherwise two transactions could wait for each other.
      */
     function change(
         ref: ModelRef,
         decide: (state: S.State, models: RoomModel[]) => S.State,
         fire: (bus: EventBus, next: S.State, models: RoomModel[]) => Promise<void>,
-        { inTurn = false, attempt = 1 } = {},
+        { inTurn = false, holding = false, attempt = 1 } = {},
     ): AsyncResult<StoredModel, ModelError> {
         return transactions
             .run(({ models, rooms, eventBus }) =>
                 Ok.EMPTY.toAsyncResult()
                     .map(() => (inTurn ? rooms.takeTurn(ref.room) : undefined))
+                    .map(() => (holding ? models.hold(ref) : undefined))
                     .andThen(() => (inTurn ? models.inRoom(ref.room) : Ok<RoomModel[]>([])))
                     .andThen((inRoom) =>
                         models
@@ -107,7 +111,7 @@ export function modelService({
             )
             .orElse((error) =>
                 error.kind === "versionConflict" && attempt < ATTEMPTS
-                    ? change(ref, decide, fire, { inTurn, attempt: attempt + 1 })
+                    ? change(ref, decide, fire, { inTurn, holding, attempt: attempt + 1 })
                     : Err(error),
             );
     }
@@ -271,6 +275,7 @@ export function modelService({
             .andThen((outcome) =>
                 change(ref, settle(statement.id, model, outcome), firedOnDone(ref, statement.id, model), {
                     inTurn: true,
+                    holding: true,
                 }),
             )
             .andThen(() => processNext(ref));
@@ -285,6 +290,7 @@ export function modelService({
                 return next ? S.startProcessing(state, next.id) : state;
             },
             fireNothing,
+            { holding: true },
         ).andThen((started) => processClaimed(ref, started.state));
     }
 
@@ -426,7 +432,7 @@ export function modelService({
          * may be going on at a time, so a Statement left `processing` is queued again first.
          */
         processModel(ref: ModelRef): AsyncResult<void, ModelError> {
-            return change(ref, S.requeueInterrupted, fireNothing).andThen(() => processNext(ref));
+            return change(ref, S.requeueInterrupted, fireNothing, { holding: true }).andThen(() => processNext(ref));
         },
     };
 }

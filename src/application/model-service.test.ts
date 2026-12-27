@@ -399,6 +399,40 @@ describe("processing a Model", () => {
         expect(state(db).model.elements.map((e) => e.label)).toEqual(["Pizza Ordered"]);
     });
 
+    test("asks Claude once for each Statement, however many are dictated while its answer is saved", async () => {
+        const texts = ["Statement 1", "Statement 2", "Statement 3", "Statement 4", "Statement 5", "Statement 6"];
+        const { proposer, calls } = fakeChangeProposer(
+            // Twice as many answers as needed: a Statement asked again shows in the calls.
+            [...texts, ...texts].map((text, i) => proposal(`Added ${text}`, event(`e${i}`, text))),
+        );
+        const { db, models } = await setUp({
+            proposer: {
+                ...proposer,
+                propose(key, input) {
+                    // From the first answer on, another Statement is dictated right before each save.
+                    db.beforeEachSave((ref) => {
+                        const text = late.shift();
+                        if (text) db.writeBehindTheBack(ref, (s) => submit(s, { id: text, text, modeler: "Bea" }));
+                    });
+                    return proposer.propose(key, input);
+                },
+            },
+        });
+        const late = texts.slice(1);
+        await models.dictate(REF, texts[0]!, "Ann");
+        // The second run is the next job, which the Statements dictated meanwhile sent.
+        const runs = [await models.processModel(REF), await models.processModel(REF)];
+        expect(calls.map((c) => c.input.statement)).toEqual(texts);
+        expect(runs.every((run) => run.isOk())).toBe(true);
+        expect(statuses(state(db))).toEqual(texts.map((text) => [text, "done"]));
+        expect(state(db).model.elements.map((e) => e.label)).toEqual(texts);
+    });
+
+    test("of an unknown Model is not found", async () => {
+        const { models } = await setUp();
+        expect((await models.processModel({ room: ROOM, model: 9 })).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
     test("drops Claude's result when the Statement is no longer being processed", async () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         const proposer: ChangeProposer = {

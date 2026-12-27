@@ -134,6 +134,13 @@ export function modelRepository(sql: SQL): ModelRepository {
             return first(rows, load);
         },
 
+        async hold(ref) {
+            // A statement of its own: only the next one sees what the transaction it waited for wrote.
+            await sql`
+                SELECT 1 FROM models WHERE room = ${ref.room} AND number = ${ref.model}
+                FOR NO KEY UPDATE`;
+        },
+
         onWall(ref) {
             // The Wall shows nothing about failed Statements, so they are not counted.
             const rows: Promise<StoredModelOnWall[]> = sql`

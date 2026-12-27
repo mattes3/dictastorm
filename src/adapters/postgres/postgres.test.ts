@@ -810,4 +810,59 @@ describe("the Models of a Room", () => {
         await Promise.all([first, second]);
         expect(order).toEqual(["first begins", "dictated", "first ends", "second begins", "second ends"]);
     });
+
+    test("wait while one is held: the write that waited is the one with the conflict", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        const isHeld = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const holding = transactions.run(({ models }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .map(async () => {
+                    isHeld.resolve();
+                    await go.promise;
+                })
+                .andThen(() => models.save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1)),
+        );
+        await isHeld.promise;
+        let isAnswered = false;
+        const other = modelRepository(sql)
+            .save(ref, dictated(emptyState(), "b", "a pizza gets baked"), 1)
+            .promise.then((saved) => {
+                isAnswered = true;
+                return saved;
+            });
+        await Bun.sleep(50);
+        expect(isAnswered).toBe(false);
+        go.resolve();
+        expect((await holding).unwrap().version).toBe(2);
+        expect((await other).unwrapErr()).toEqual({ kind: "versionConflict" });
+    });
+
+    test("are read as last written after waiting to hold one, its Statements too", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        const isWritten = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const writing = transactions.run(({ models }) =>
+            models.save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1).map(async () => {
+                isWritten.resolve();
+                await go.promise;
+            }),
+        );
+        await isWritten.promise;
+        const holding = transactions.run(({ models }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .andThen(() => models.find(ref)),
+        );
+        const found = holding.promise;
+        await Bun.sleep(50);
+        go.resolve();
+        (await writing).unwrap();
+        const stored = (await found).unwrap().unwrap();
+        expect(stored.version).toBe(2);
+        expect(stored.state.statements.map((s) => s.text)).toEqual(["a pizza gets ordered"]);
+    });
 });

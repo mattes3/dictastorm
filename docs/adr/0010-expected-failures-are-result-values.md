@@ -24,7 +24,7 @@ Errors are plain objects in discriminated unions on `kind`, such as `{ kind: "ve
 
 ## Transactions
 
-The callback of `Transactions.run` returns a `Result`. An `Err` rolls the transaction back, its events included. `Bun.sql` rolls back only when the callback throws, so the Postgres adapter throws the `Err` as a private exception inside the transaction and turns it back into the same `Err` outside. A version conflict is such an `Err`, and the service reruns up to 3 times.
+The callback of `Transactions.run` returns a `Result`. An `Err` rolls the transaction back, its events included. `Bun.sql` rolls back only when the callback throws, so the Postgres adapter throws the `Err` as a private exception inside the transaction and turns it back into the same `Err` outside. A version conflict is such an `Err`, and the service reruns up to 3 times. The "process Model" job has no such conflicts ([ADR 0019](0019-the-process-model-job-holds-the-model-while-it-writes.md)).
 
 ## Considered Options
 

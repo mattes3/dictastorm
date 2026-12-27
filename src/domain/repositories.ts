@@ -60,6 +60,12 @@ export interface ModelTakenOff {
 
 export interface ModelRepository {
     find(ref: ModelRef): AsyncResult<Option<StoredModel>, never>;
+    /**
+     * Waits until no other transaction that writes the Model is open, and lets none write it until this one
+     * ends: what is read after this can be saved without a conflict. A transaction that also takes a turn
+     * in the Room does that first, so that two never wait for each other (ADR 0019).
+     */
+    hold(ref: ModelRef): Promise<void>;
     /** The Models hanging on the Wall, in the order they were made. */
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** The Models taken off the Wall, newest first. */
