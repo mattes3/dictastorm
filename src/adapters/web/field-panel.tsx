@@ -63,9 +63,9 @@ export const FieldPanel = ({
         data-element={element ?? undefined}
         hx-get={`${base}/field-panel`}
         hx-trigger="openFieldPanel"
-        hx-swap="outerHTML"
+        hx-swap="outerMorph"
         hx-sync="this:replace"
-        hx-swap-oob={oob ? "true" : undefined}
+        hx-swap-oob={oob ? "outerMorph" : undefined}
         hidden={element === null}
     >
         {element !== null && <Content base={base} model={model} open={open} element={element} />}

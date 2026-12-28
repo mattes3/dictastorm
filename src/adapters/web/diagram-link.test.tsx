@@ -207,7 +207,7 @@ describe("the Model page inside an Element", () => {
                 answers="polling"
             />,
         );
-        expect(html).toMatch(/<nav id="inside-bar"[^>]*hx-swap-oob="true"/);
+        expect(html).toMatch(/<nav id="inside-bar"[^>]*hx-swap-oob="outerMorph"/);
         const key = html.match(/data-diagram-key="([^"]*)"/)?.[1] ?? "";
         expect(key).not.toBe("");
         expect(new Headers({ "Diagram-Key": key }).get("Diagram-Key")).toBe(key);

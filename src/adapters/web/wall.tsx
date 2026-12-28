@@ -166,7 +166,7 @@ export const WallPage = ({
                     hx-post={wallOrderUrl(wallRef(room, wall))}
                     hx-trigger="change"
                     hx-target="#models-on-wall"
-                    hx-swap="outerHTML"
+                    hx-swap="outerMorph"
                 >
                     <label for="wall-order">Order</label>
                     <OrderSelect wall={wall} />
@@ -305,7 +305,7 @@ export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], t
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
         hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
         hx-trigger={`${modelsOnWall.some((m) => !m.counts) ? "load, " : ""}every 5s [document.visibilityState === 'visible'], roomChanged from:body`}
-        hx-swap="outerHTML"
+        hx-swap="outerMorph"
     >
         {tookOff && (
             <p class="took-off" role="status">
@@ -353,7 +353,7 @@ const HangBack = ({ room, model, children }: { room: Room; model: number; childr
     <button
         hx-post={hangBackUrl({ room: room.id, model })}
         hx-target="#models-on-wall"
-        hx-swap="outerHTML"
+        hx-swap="outerMorph"
         type="button"
     >
         {children}
@@ -367,7 +367,8 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
     const count = modelOnWall.statementCount;
     const line = countsLine(modelOnWall);
     return (
-        <li class="model-on-wall">
+        // With the ID, htmx's morphing moves a Model on the Wall instead of rewriting another one's.
+        <li id={`model-${modelOnWall.number}`} class="model-on-wall">
             <a class={title ? "title" : "title untitled"} href={url}>
                 {title ?? "Untitled"}
             </a>
@@ -384,7 +385,7 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
                 class="take-off"
                 hx-post={takeOffUrl({ room: room.id, model: modelOnWall.number })}
                 hx-target="#models-on-wall"
-                hx-swap="outerHTML"
+                hx-swap="outerMorph"
                 type="button"
             >
                 Take off
