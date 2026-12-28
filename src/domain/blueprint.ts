@@ -46,7 +46,7 @@ const ABOUT = [
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. The code goes on there and is marked.",
     "An empty list means 'deliberately nothing'. A list that is missing without a mark means that nobody has said anything about it. That is no gap: add nothing.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
-    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, and the fields of the original stand here. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
+    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
@@ -141,6 +141,8 @@ export interface EventStormingSection {
         /** Left out for one with its original in another Model: only the original has these Links. */
         builtFrom?: string[];
         seenBy: { actor: string; toIssue?: string }[];
+        /** Only for one with its original in a Model that isn't in the Blueprint. */
+        lookup?: BlueprintLookup;
         fields?: BlueprintField[];
         marks?: Mark[];
     })[];
@@ -423,7 +425,14 @@ function dataIn({ number, model }: RoomModel, application: Application) {
             ...marks(owner),
         };
     };
-    return { data, called, fieldIn };
+
+    /** How a Read Model is found. */
+    const lookup = (e: Element): BlueprintLookup => {
+        const { onlyOne, inputs } = shownLookup(model, e) ?? {};
+        const { fields, marks } = data({ id: lookupId(e.id), fields: inputs, original: e.original });
+        return { ...(onlyOne && { onlyOne }), ...(fields && { inputs: fields }), ...(marks && { marks }) };
+    };
+    return { data, called, fieldIn, lookup };
 }
 
 const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRule => ({
@@ -438,7 +447,7 @@ const eventOrigin = (said: EventOrigin | undefined) =>
 function eventStorming({ number, model }: RoomModel, application: Application): EventStormingSection {
     const { elements, links } = model;
     const idOf = idIn(`m${number}`);
-    const { data } = dataIn({ number, model }, application);
+    const { data, lookup } = dataIn({ number, model }, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
     const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
@@ -516,6 +525,7 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
             ...named(e),
             ...(!e.reference && { builtFrom: from(e, "domain_event") }),
             seenBy: seenBy(e),
+            ...(e.original && !e.original.removed && !application.has(e.original.model) && { lookup: lookup(e) }),
             ...data(e),
         })),
         components: ofKind("component").map((e) => ({ ...named(e), ...handled(e) })),
@@ -534,7 +544,7 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
 
 function ddd({ number, model }: RoomModel, application: Application): DddSection {
     const idOf = idIn(`m${number}`);
-    const { data, called, fieldIn } = dataIn({ number, model }, application);
+    const { data, called, fieldIn, lookup } = dataIn({ number, model }, application);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({
@@ -619,11 +629,9 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
         ...(fromField && { fromField: fromField.name }),
     });
     const readModel = (e: Element): BlueprintReadModel => {
-        const lookup = shownLookup(model, e);
-        const { fields: inputs, marks } = data({ id: lookupId(e.id), fields: lookup?.inputs });
         return {
             from: idOf(e.id),
-            lookup: { ...(lookup?.onlyOne && { onlyOne: true }), ...(inputs && { inputs }), ...(marks && { marks }) },
+            lookup: lookup(e),
             projections: projectionsOf(model, e).map(({ id, event, reads, origins, steps }) => ({
                 id: idOf(id),
                 domainEvent: idOf(event.id),

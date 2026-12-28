@@ -21,6 +21,7 @@ import {
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { allFields, type Field, type Identifiable, type IdReference } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
+import { fieldsFromNowhere } from "./read-models";
 
 /** Where an original is: the number of its Model in the same Room, and its ID there. */
 export interface Reference {
@@ -42,6 +43,8 @@ export interface Original extends Reference {
     removed?: true;
     /** Read Model only: how it is found; left out while nobody has said it there. */
     lookup?: ShownLookup;
+    /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
+    fromNowhere?: string[];
 }
 
 /** The kinds of Elements that can refer to an original in another Model. */
@@ -129,6 +132,26 @@ export function idReferenceProblem(
  * what pages, diagrams, Gaps and the Blueprint are made from. It is never stored. `own` is the Model's number.
  */
 export function resolveReferences(model: Model, models: RoomModel[], own: number): Model {
+    const shown = withOriginals(model, models, own);
+    // Where a field comes from depends on what the original's Model shows of others, but not on what is unknown there.
+    const theirs = new Map<number, Model>();
+    const modelWith = (number: number) => {
+        const its = theirs.get(number) ?? withOriginals(modelOf(number, models)!, models, number);
+        theirs.set(number, its);
+        return its;
+    };
+    const elements = shown.elements.map((e) => {
+        if (!e.original || e.original.removed) return e;
+        const { model: number, element: id } = e.original;
+        const its = modelWith(number);
+        const unknown = fieldsFromNowhere(its, its.elements.find((x) => x.id === id)!);
+        return unknown.length > 0 ? { ...e, original: { ...e.original, fromNowhere: unknown.map((f) => f.id) } } : e;
+    });
+    return elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown;
+}
+
+/** The same without `fromNowhere`. */
+function withOriginals(model: Model, models: RoomModel[], own: number): Model {
     if (!hasReferences(model)) return model;
     const elsewhere = new Set<FieldDetails>(idsElsewhere(model));
     // An ID of an original may lead back into this Model, and then it names no Model, like this Model's own IDs.

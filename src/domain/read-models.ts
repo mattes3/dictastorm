@@ -7,7 +7,7 @@ import { dictatedOn, eventsAt, type Step } from "./business-rules";
 import { componentShowing, shownFields } from "./ddd";
 import type { Field } from "./fields";
 import type { Element, Model } from "./model";
-import { dictatedOrigin, isCarried, isUndescribed, type KnownOrigin, readsAt } from "./origins";
+import { dictatedOrigin, isCarried, isUndescribed, type KnownOrigin, originsOf, readsAt } from "./origins";
 
 export interface Projection {
     /** Made from the IDs of the Read Model and the Domain Event, so it stays when they are renamed. */
@@ -46,7 +46,7 @@ export function projectionsOf(model: Model, readModel: Element): Projection[] {
  * read, by name and type, and nobody has said it. While the fields of one of its Domain Events aren't described, that
  * is the Gap, and nothing can be compared with them.
  */
-export function unknownInReadModel(model: Model, readModel: Element): Field[] {
+function unknownInReadModel(model: Model, readModel: Element): Field[] {
     if (readModel.kind !== "read_model" || readModel.reference) return [];
     const projections = projectionsOf(model, readModel);
     const ofEvents = projections.map(({ event }) => shownFields(model, event));
@@ -57,6 +57,14 @@ export function unknownInReadModel(model: Model, readModel: Element): Field[] {
     return (shownFields(model, readModel) ?? []).filter(
         (f) => !isUndescribed(f) && !isDictated(f) && !isCarried(model, f, given),
     );
+}
+
+/** The fields of a Domain Event that one of our Components produces, or of a Read Model, that come from nowhere. */
+export function fieldsFromNowhere(model: Model, e: Element): Field[] {
+    if (e.kind === "read_model") return unknownInReadModel(model, e);
+    const command = e.kind === "domain_event" && model.elements.find((c) => c.id === e.resultsFrom);
+    const unknown = (command && originsOf(model, command)?.unknownInEvents) || [];
+    return unknown.filter(({ event }) => event.id === e.id).map(({ field }) => field);
 }
 
 /**

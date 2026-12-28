@@ -2,10 +2,10 @@
 // `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
 
 import { dictatedOn } from "./business-rules";
-import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, lookupOf } from "./ddd";
+import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, shownLookup } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import type { Field } from "./fields";
-import { type Gap, type GapReason, gapsInFields, gapsOf, lookupId } from "./gaps";
+import { type Gap, type GapReason, gapsInPanel, gapsOf, lookupId } from "./gaps";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { modelName } from "./references";
@@ -16,13 +16,14 @@ export interface Undecided {
 }
 
 /**
- * The Gaps and Hot Spots of a Model whose references are resolved. What is undecided in the fields of an original counts
- * too, because the Model shows them, unless the original's Model `isChosen` for the same export: then it counts there.
+ * The Gaps and Hot Spots of a Model whose references are resolved. What is undecided about the fields and the lookup of
+ * an original counts too, because the Model shows them, unless the original's Model `isChosen` for the same export: then
+ * it counts there.
  */
 export function undecidedIn(model: Model, isChosen: (model: number) => boolean = () => false): Undecided {
     const originals = model.elements.filter((e) => e.original && !e.original.removed && !isChosen(e.original.model));
     return {
-        gaps: [...gapsOf(model), ...originals.flatMap((e) => gapsInFields(e.id, e.fields))],
+        gaps: [...gapsOf(model), ...originals.flatMap((e) => gapsInPanel(model, e))],
         hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
     };
 }
@@ -55,6 +56,9 @@ export const undecidedPlaces = (model: Model, { gaps, hotSpots }: Undecided): Un
 
 const quoted = (name: string) => `“${name}”`;
 const inWords = (e: Element) => `${KIND_NAMES[e.kind]} ${quoted(e.label)}`;
+/** The same with the Model of its original, if that is another one. */
+const named = (e: Element) =>
+    `${inWords(e)}${e.original ? ` from ${quoted(modelName(e.original.model, e.original.title))}` : ""}`;
 
 /** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
 export function placeOfGap(model: Model, gap: Gap): string {
@@ -68,15 +72,14 @@ export function placeOfGap(model: Model, gap: Gap): string {
 function ownerOf(model: Model, id: string): { name: string; fields?: Field[]; rulesOf?: string } {
     for (const e of model.elements) {
         if (e.id === id) {
-            const from = e.original && ` from ${quoted(modelName(e.original.model, e.original.title))}`;
-            return { name: `${inWords(e)}${from ?? ""}`, fields: e.fields };
+            return { name: named(e), fields: e.fields };
         }
         if (e.kind === "component" && aggregateId(e.id) === id) {
             const { fields } = aggregateDetails(model, e.id) ?? {};
             return { name: `Aggregate ${quoted(e.label)}`, fields, rulesOf: e.id };
         }
         if (e.kind === "read_model" && lookupId(e.id) === id) {
-            return { name: `Lookup of ${inWords(e)}`, fields: lookupOf(model, e.id)?.inputs };
+            return { name: `Lookup of ${named(e)}`, fields: shownLookup(model, e)?.inputs };
         }
         // What a Command creates: the fields are those of the aggregate.
         if (e.kind === "command" && `${e.id}/operation` === id) {

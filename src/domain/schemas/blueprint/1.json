@@ -582,7 +582,7 @@
                 },
                 "refersTo": {
                     "$ref": "#/$defs/id",
-                    "description": "The ID of the original of this Read Model, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is updated is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                    "description": "The ID of the original of this Read Model, which is in another Model. The name here is that of the original. The fields and the 'lookup' stand here only with 'outsideThisExport'. How it is updated is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
                 },
                 "outsideThisExport": {
                     "const": true,
@@ -620,6 +620,10 @@
                             }
                         }
                     }
+                },
+                "lookup": {
+                    "$ref": "#/$defs/lookup",
+                    "description": "How the original of this Read Model is found. Only with 'outsideThisExport'. Missing: the DDD Layer of the original's Model says it, or the original was removed."
                 },
                 "fields": {
                     "type": "array",
@@ -809,6 +813,31 @@
                 }
             }
         },
+        "lookup": {
+            "type": "object",
+            "description": "How the Read Model is found. It has either 'onlyOne', or 'inputs', or the mark 'lookup undecided'.",
+            "properties": {
+                "onlyOne": {
+                    "const": true,
+                    "description": "There is only one, so nothing is needed to find it. It exists from the start, with empty lists and without other values. Missing: there are many, or it is unknown."
+                },
+                "inputs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "What it is found by, such as an ID, in the order of the dictation. A Projection and an operation take them from their Domain Event or Command, by the same name and type; if that doesn't have them, that is a gap: ask. They are stored with the Read Model, also if they aren't among its fields. If there is none for these inputs, that is 'not found', but a Projection makes it. Missing: there is only one, or it is unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "The gap 'lookup undecided' while nobody has said how the Read Model is found. Missing: nothing is unknown."
+                }
+            }
+        },
         "shownReadModel": {
             "type": "object",
             "description": "How a Read Model is found and updated.",
@@ -819,29 +848,8 @@
                     "description": "The Read Model, which has the name, the fields and the Domain Events."
                 },
                 "lookup": {
-                    "type": "object",
-                    "description": "How the Read Model is found. It has either 'onlyOne', or 'inputs', or the mark 'lookup undecided'.",
-                    "properties": {
-                        "onlyOne": {
-                            "const": true,
-                            "description": "There is only one, so nothing is needed to find it. It exists from the start, with empty lists and without other values. Missing: there are many, or it is unknown."
-                        },
-                        "inputs": {
-                            "type": "array",
-                            "minItems": 1,
-                            "items": {
-                                "$ref": "#/$defs/field"
-                            },
-                            "description": "What it is found by, such as an ID, in the order of the dictation. A Projection and an operation take them from their Domain Event or Command, by the same name and type; if that doesn't have them, that is a gap: ask. They are stored with the Read Model, also if they aren't among its fields. If there is none for these inputs, that is 'not found', but a Projection makes it. Missing: there is only one, or it is unknown."
-                        },
-                        "marks": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/$defs/mark"
-                            },
-                            "description": "The gap 'lookup undecided' while nobody has said how the Read Model is found. Missing: nothing is unknown."
-                        }
-                    }
+                    "$ref": "#/$defs/lookup",
+                    "description": "How the Read Model is found. It has either 'onlyOne', or 'inputs', or the mark 'lookup undecided'."
                 },
                 "projections": {
                     "type": "array",

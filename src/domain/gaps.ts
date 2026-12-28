@@ -19,7 +19,7 @@ import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { carriesData, type Element, type Model } from "./model";
 import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
-import { unknownInReadModel } from "./read-models";
+import { fieldsFromNowhere } from "./read-models";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -172,14 +172,7 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
         const unknown = originsOf(model, e)?.unknown ?? [];
         return unknown.map((f) => ({ element: commandOperationId(e.id), field: f.id, reason }));
     }
-    if (e.kind === "read_model") {
-        return unknownInReadModel(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
-    }
-    const command = e.kind === "domain_event" && model.elements.find((c) => c.id === e.resultsFrom);
-    const unknown = (command && originsOf(model, command)?.unknownInEvents) || [];
-    return unknown
-        .filter(({ event }) => event.id === e.id)
-        .map(({ field }) => ({ element: e.id, field: field.id, reason }));
+    return fieldsFromNowhere(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
 }
 
 /** What is undecided about the Invariants of an aggregate or an Entity. */
@@ -198,6 +191,11 @@ export function gapsShown(model: Model, e: Element, fields = shownFields(model, 
         ...(e.reference ? [] : ownGaps(model, e)),
         ...gapsInFields(e.id, fields),
         ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
+        ...(e.original?.fromNowhere ?? []).map((field) => ({
+            element: e.id,
+            field,
+            reason: "origin unknown" as const,
+        })),
     ];
 }
 
