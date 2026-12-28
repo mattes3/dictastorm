@@ -142,6 +142,10 @@ _Avoid_: Issue, problem, todo
 
 ### DDD Layer
 
+**Module**:
+What a Component or a Policy becomes on this Layer. It has an application part and a domain part, and other modules reach it only through its Application Services.
+_Avoid_: Package, bounded context, Component (for this Layer)
+
 **Application Service**:
 The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
@@ -161,6 +165,26 @@ _Avoid_: Object, record, Component
 **Value Object**:
 A DDD Element without an ID that is described only by its fields and never changes; a new value replaces the old one, e.g. a Line Item. It may contain other Value Objects, but no Entities.
 _Avoid_: Data type, struct, DTO
+
+**Factory**:
+A dictated DDD Element that creates an Aggregate or an Entity when that needs more than the operation of a Command, e.g. "Order Factory".
+_Avoid_: Builder, constructor
+
+**Repository**:
+The computed DDD Element that stores the Aggregates of one Component and finds them by their ID or with a Finder.
+_Avoid_: DAO, store, table
+
+**Creation**:
+What the operation of a Command does with its Aggregate: make a new one, change an existing one, or make it if it is missing.
+_Avoid_: Constructor, insert
+
+**Origin**:
+Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time.
+_Avoid_: Original (that is an Element in another Model), mapping
+
+**Lookup**:
+How a Read Model is found: by its inputs, such as a customer ID, or there is only one.
+_Avoid_: Key, index, filter, Finder (that returns Aggregates)
 
 **Finder**:
 A dictated operation of a repository that returns Aggregates, e.g. "Find Customers with High Revenue".
