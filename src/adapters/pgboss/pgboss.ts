@@ -11,6 +11,7 @@ import type { ModelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef } from "../../domain/repositories";
+import { DAILY_JOBS_HOUR } from "../../domain/room";
 import type { EventBusFor } from "../postgres/transactions";
 
 export const PROCESS_MODEL = "process-model";
@@ -18,8 +19,8 @@ export const DRAW_MODEL = "draw-model";
 export const DELETE_UNUSED_API_KEYS = "delete-unused-api-keys";
 export const ERASE_CLOSED_ROOMS = "erase-closed-rooms";
 
-/** Every day at 03:00 UTC. */
-const DAILY = "0 3 * * *";
+/** Every day at the same hour. pg-boss reads it as UTC. */
+const DAILY = `0 ${DAILY_JOBS_HOUR} * * *`;
 
 /** The events that put a Model's queue to work. */
 const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved", "roomReopened"] as const;

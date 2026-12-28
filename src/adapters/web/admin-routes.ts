@@ -8,7 +8,7 @@ import type { AdminService, WrongTitle } from "../../application/admin-service";
 import { isLoggedIn, isSecret, LOGIN_HOURS, newLogin } from "../../domain/admin-login";
 import type { OnItsWall } from "../../domain/erasing-models";
 import type { NotFound } from "../../domain/repositories";
-import type { NotErasable } from "../../domain/room";
+import { ERASED_AFTER_DAYS, type NotErasable } from "../../domain/room";
 import type { ActivityOrder } from "../../domain/room-overview";
 import {
     AdminCloseRoomPage,
@@ -102,6 +102,14 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
     const noApiKeyInClosedRoom = (c: Context) =>
         c.html(AdminErrorPage({ message: "This Room is closed, so it has no API Key." }), 409);
 
+    const tooLate = (c: Context) =>
+        c.html(
+            AdminErrorPage({
+                message: `This Room was closed for ${ERASED_AFTER_DAYS} days, so it can't be reopened any more.`,
+            }),
+            409,
+        );
+
     return (
         new Hono()
             .use(async (c, next) => {
@@ -133,7 +141,7 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 const search = c.req.query("search")?.trim() ?? "";
                 const rooms = (await service.rooms({ order, search })).unwrap();
                 const failedAndStuck = (await service.failedAndStuck(now())).unwrap();
-                return c.html(AdminRoomsPage({ rooms, order, search, failedAndStuck }));
+                return c.html(AdminRoomsPage({ rooms, order, search, failedAndStuck, now: now() }));
             })
             .get("/failed-and-stuck", async (c) => {
                 const failedAndStuck = (await service.failedAndStuck(now())).unwrap();
@@ -141,7 +149,7 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
             })
             .get("/rooms/:number", async (c) => {
                 const found = await service.room(number(c.req.param("number")) ?? 0);
-                if (found.isOk()) return c.html(AdminRoomPage(found.value));
+                if (found.isOk()) return c.html(AdminRoomPage({ ...found.value, now: now() }));
                 switch (found.error.kind) {
                     case "notFound":
                         return notFound(c);
@@ -187,8 +195,8 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
             })
             .post("/rooms/:number/reopen", async (c) => {
                 const room = roomIn(c);
-                const reopened = await service.reopenRoom(room);
-                if (reopened.isErr()) return notFound(c);
+                const reopened = await service.reopenRoom(room, now());
+                if (reopened.isErr()) return reopened.error.kind === "tooLateToReopen" ? tooLate(c) : notFound(c);
                 if (reopened.value) console.log(`The Admin reopened Room ${room}`);
                 return c.redirect(adminRoomUrl(room), 303);
             })

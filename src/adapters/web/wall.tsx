@@ -6,7 +6,9 @@ import type { Option } from "ts-results-es";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
+    dueAt,
     erasedAt,
+    isDue,
     ROOM_NAME_MAX,
     type Room,
     type RoomNameError,
@@ -111,13 +113,19 @@ export const ErrorPage = ({ message, plausibleScriptUrl }: { message: string } &
 
 const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
-/** What every link of a closed Room shows, without the Room's name (#115). */
-export const ClosedRoomPage = ({ closedAt, plausibleScriptUrl }: { closedAt: Date } & Tracked) => (
+const MINUTE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" });
+
+/** What every link of a closed Room shows at `now`, without the Room's name (#115). */
+export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt: Date; now: Date } & Tracked) => (
     <Shell title="Closed Room – Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>This Room is closed</h1>
-            <p>{`The Admin closed this Room on ${DAY.format(closedAt)}. It will be erased on ${DAY.format(erasedAt(closedAt))}.`}</p>
-            <p>Until then, the Admin can reopen it.</p>
+            <p>{`The Admin closed this Room on ${DAY.format(closedAt)}. It will be erased on ${DAY.format(erasedAt(closedAt, now))}.`}</p>
+            <p>
+                {isDue(closedAt, now)
+                    ? "It can't be reopened any more."
+                    : `The Admin can reopen it until ${MINUTE.format(dueAt(closedAt))} UTC.`}
+            </p>
         </main>
     </Shell>
 );

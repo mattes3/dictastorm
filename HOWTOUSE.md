@@ -168,7 +168,7 @@ Dictastorm never shows the API Key again, only its beginning and its end. An API
 
 ### If the Room is closed
 
-The Admin, who runs the installation, can close a Room. Nobody can enter it then, and its API Key is deleted. Every link into the Room says that the Admin closed it, when, and when it will be erased, and a page that is still open says so at its next action or refresh. For 30 days, the Admin can reopen the Room, and all its Walls and Models are back. Paste an API Key again to go on. If nobody reopens it, the Room is erased with everything in it, and its links say "Not found". Only the Admin can close, reopen or erase a Room.
+The Admin, who runs the installation, can close a Room. Nobody can enter it then, and its API Key is deleted. Every link into the Room says that the Admin closed it, when, until when they can reopen it, and on which day it will be erased, and a page that is still open says so at its next action or refresh. For 30 days, the Admin can reopen the Room, and all its Walls and Models are back. Paste an API Key again to go on. After that they can't, and within a day the Room is erased with everything in it, and its links say "Not found". Only the Admin can close, reopen or erase a Room.
 
 ## When a Statement fails
 

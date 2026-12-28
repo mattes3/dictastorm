@@ -226,11 +226,36 @@ export const ERASED_AFTER_DAYS = 30;
 
 const ERASED_AFTER_MS = ERASED_AFTER_DAYS * 24 * 60 * 60 * 1000;
 
-/** From when a Room closed at `closedAt` is due for erasing. The daily job erases it on its next run. */
-export const erasedAt = (closedAt: Date): Date => new Date(closedAt.getTime() + ERASED_AFTER_MS);
+/** From when a Room closed at `closedAt` is due for erasing, and can't be reopened any more. */
+export const dueAt = (closedAt: Date): Date => new Date(closedAt.getTime() + ERASED_AFTER_MS);
+
+/** The hour, in UTC, at which the daily jobs run. One of them erases the Rooms that are due. */
+export const DAILY_JOBS_HOUR = 3;
+
+/**
+ * When a Room closed at `closedAt` will be erased: when the daily job runs next, once the Room is due. The
+ * job may have missed a Room that is due at `now` already, e.g. while Dictastorm was down.
+ */
+export function erasedAt(closedAt: Date, now: Date): Date {
+    const from = new Date(Math.max(dueAt(closedAt).getTime(), now.getTime()));
+    const run = new Date(from);
+    run.setUTCHours(DAILY_JOBS_HOUR, 0, 0, 0);
+    if (run < from) run.setUTCDate(run.getUTCDate() + 1);
+    return run;
+}
 
 /** The Rooms closed at this time or earlier are due for erasing at `now`. */
 export const dueIfClosedBy = (now: Date): Date => new Date(now.getTime() - ERASED_AFTER_MS);
+
+/** Whether a Room closed at `closedAt` is due for erasing at `now`. */
+export const isDue = (closedAt: Date, now: Date): boolean => closedAt <= dueIfClosedBy(now);
+
+/** The Room was closed for 30 days: it is due for erasing. */
+export type TooLateToReopen = { kind: "tooLateToReopen" };
+
+/** Whether the Admin may reopen the Room at `now`. One that is open stays so. */
+export const mayReopen = (room: Room, now: Date): Result<Room, TooLateToReopen> =>
+    room.closedAt && isDue(room.closedAt, now) ? Err({ kind: "tooLateToReopen" }) : Ok(room);
 
 export type NotErasable = { kind: "roomNotClosed" } | { kind: "wrongName" };
 

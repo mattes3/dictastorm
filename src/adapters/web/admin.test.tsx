@@ -24,6 +24,9 @@ const PIZZA: RoomOverview = {
     hasApiKey: true,
 };
 
+const NOW = new Date(Date.UTC(2026, 11, 21));
+/** From when CLOSED can't be reopened any more. */
+const DUE = new Date(Date.UTC(2027, 0, 8, 10));
 const CLOSED = { ...PIZZA, closedAt: new Date(Date.UTC(2026, 11, 9, 10)), hasApiKey: false };
 
 /** What a reader sees of the page's body: its text without tags, with single spaces. */
@@ -43,6 +46,7 @@ const rooms = (
             order={more.order ?? "longestWithout"}
             search={more.search ?? ""}
             failedAndStuck={more.failedAndStuck ?? []}
+            now={NOW}
         />,
     );
 
@@ -154,6 +158,7 @@ describe("a Room's page for the Admin", () => {
     test("shows its numbers and its Models by Title, saying which are taken off, without links into it", () => {
         const html = String(
             <AdminRoomPage
+                now={NOW}
                 room={PIZZA}
                 models={[
                     { number: 2, title: "Bake <it>", takenOff: true },
@@ -172,6 +177,7 @@ describe("a Room's page for the Admin", () => {
     test("offers Erase Model only for a Model that is taken off", () => {
         const html = String(
             <AdminRoomPage
+                now={NOW}
                 room={PIZZA}
                 models={[
                     { number: 2, title: "Bake", takenOff: true },
@@ -184,13 +190,15 @@ describe("a Room's page for the Admin", () => {
     });
 
     test("offers Remove API Key only if it has one", () => {
-        const page = (room: RoomOverview) => String(<AdminRoomPage room={room} models={[]} />);
+        const page = (room: RoomOverview) => String(<AdminRoomPage room={room} models={[]} now={NOW} />);
         expect(page(PIZZA)).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4\/api-key\/remove"[^>]*>Remove API Key…<\/a>/);
         expect(page({ ...PIZZA, hasApiKey: false })).not.toContain("Remove API Key");
     });
 
     test("says when it has no Model", () => {
-        expect(String(<AdminRoomPage room={{ ...PIZZA, modelCount: 0 }} models={[]} />)).toContain("No Models");
+        expect(String(<AdminRoomPage room={{ ...PIZZA, modelCount: 0 }} models={[]} now={NOW} />)).toContain(
+            "No Models",
+        );
     });
 });
 
@@ -251,7 +259,7 @@ describe("closed Rooms in the Admin's list", () => {
     test("have a section of their own at the foot, each with the date it will be erased, the next one first", () => {
         const later = { ...CLOSED, number: 5, name: "Cinema", closedAt: new Date(Date.UTC(2026, 11, 20)) };
         const text = textOf(rooms([later, CLOSED, { ...PIZZA, number: 6, name: "Theatre" }]));
-        expect(text).toMatch(/Theatre.*Closed Rooms.*Pizza.*will be erased on Jan 8, 2027.*Cinema.*on Jan 19, 2027/);
+        expect(text).toMatch(/Theatre.*Closed Rooms.*Pizza.*will be erased on Jan 9, 2027.*Cinema.*on Jan 19, 2027/);
     });
 
     test("don't have a section while there is none, and it says so when no Room is open", () => {
@@ -262,7 +270,7 @@ describe("closed Rooms in the Admin's list", () => {
 });
 
 describe("closing, reopening and erasing on a Room's page", () => {
-    const page = (room: RoomOverview) => String(<AdminRoomPage room={room} models={[]} />);
+    const page = (room: RoomOverview) => String(<AdminRoomPage room={room} models={[]} now={NOW} />);
 
     test("an open Room offers only Close Room", () => {
         expect(page(PIZZA)).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4\/close"[^>]*>Close Room…<\/a>/);
@@ -272,10 +280,20 @@ describe("closing, reopening and erasing on a Room's page", () => {
 
     test("a closed Room says since when and until when, and offers Reopen and Erase now", () => {
         const html = page(CLOSED);
-        expect(textOf(html)).toContain("Closed Dec 9, 2026 · will be erased on Jan 8, 2027");
+        expect(textOf(html)).toContain("Closed Dec 9, 2026 · will be erased on Jan 9, 2027");
+        expect(textOf(html)).toContain("Can be reopened until Jan 8, 2027, 10:00 AM UTC");
         expect(html).toMatch(/<form method="post" action="\/app\/admin\/rooms\/4\/reopen"/);
         expect(html).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4\/erase"[^>]*>Erase now…<\/a>/);
         expect(html).not.toContain("Close Room");
+    });
+
+    test("a Room closed for 30 days offers only Erase now, and says why", () => {
+        const html = String(<AdminRoomPage room={CLOSED} models={[]} now={DUE} />);
+        expect(textOf(html)).toContain("will be erased on Jan 9, 2027");
+        expect(html).toContain("be reopened any more");
+        expect(html).not.toContain("Can be reopened");
+        expect(html).not.toContain(">Reopen</button>");
+        expect(html).toContain("Erase now…");
     });
 
     test("closing asks a simple question that names the Room", () => {

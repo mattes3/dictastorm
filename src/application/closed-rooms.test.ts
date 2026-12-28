@@ -109,7 +109,7 @@ describe("closing a Room", () => {
         expect(statements()).toEqual(expected as never);
         expect(db.model(ref)!.state.model).toEqual(emptyModel());
         expect(db.model(ref)!.state.statements[0]!.since).toEqual(CLOSED_AT);
-        (await admin.reopenRoom(1)).unwrap();
+        (await admin.reopenRoom(1, at(40))).unwrap();
         expect(statements()).toEqual(expected as never);
     });
 
@@ -118,7 +118,7 @@ describe("closing a Room", () => {
         await dictate("a pizza gets ordered");
         during.claude = async () => {
             await close();
-            (await admin.reopenRoom(1)).unwrap();
+            (await admin.reopenRoom(1, at(40))).unwrap();
         };
         (await models.processModel(ref)).unwrap();
         expect(statements()).toEqual([["a pizza gets ordered", "failed", "roomClosed"]]);
@@ -142,7 +142,7 @@ describe("closing a Room", () => {
     test("that doesn't exist is not found", async () => {
         const { admin } = await setUp();
         expect((await admin.closeRoom(7, CLOSED_AT)).unwrapErr()).toEqual({ kind: "notFound" });
-        expect((await admin.reopenRoom(7)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await admin.reopenRoom(7, at(40))).unwrapErr()).toEqual({ kind: "notFound" });
     });
 });
 
@@ -155,7 +155,7 @@ describe("reopening a Room", () => {
         const walls = (await rooms.walls(ref.room)).unwrap();
         const models = [db.model(ref), db.model(other)];
         await close();
-        expect((await admin.reopenRoom(1)).unwrap()).toBe(true);
+        expect((await admin.reopenRoom(1, at(40))).unwrap()).toBe(true);
         expect((await rooms.wall(wall)).unwrap().room.apiKey).toEqual({ hint: null, deletedAt: null, refused: false });
         expect((await rooms.walls(ref.room)).unwrap()).toEqual(walls);
         expect([db.model(ref), db.model(other)]).toEqual(models);
@@ -167,7 +167,7 @@ describe("reopening a Room", () => {
         await rooms.takeOff(other);
         await close();
         db.fired.length = 0;
-        (await admin.reopenRoom(1)).unwrap();
+        (await admin.reopenRoom(1, at(40))).unwrap();
         expect(db.fired).toEqual([
             { name: "fireRoomReopened", ref },
             { name: "fireRoomReopened", ref: other },
@@ -178,7 +178,7 @@ describe("reopening a Room", () => {
         const { rooms, models, admin, ref, dictate, close, statements } = await setUp();
         await dictate("a pizza gets ordered");
         await close();
-        (await admin.reopenRoom(1)).unwrap();
+        (await admin.reopenRoom(1, at(40))).unwrap();
         (await models.processModel(ref)).unwrap();
         expect(statements()).toEqual([["a pizza gets ordered", "failed", "noApiKey"]]);
         (await rooms.setApiKey(ref.room, KEY)).unwrap();
@@ -192,7 +192,7 @@ describe("reopening a Room", () => {
         during.claude = close;
         await models.processModel(ref);
         during.claude = async () => {};
-        (await admin.reopenRoom(1)).unwrap();
+        (await admin.reopenRoom(1, at(40))).unwrap();
         (await rooms.setApiKey(ref.room, KEY)).unwrap();
         expect(statements()).toEqual([["a pizza gets ordered", "failed", "roomClosed"]]);
         (await models.retry(ref, "s2")).unwrap();
@@ -200,10 +200,20 @@ describe("reopening a Room", () => {
         expect(statements()).toEqual([["a pizza gets ordered", "done", null]]);
     });
 
+    test("works until it is due for erasing, and not from then on", async () => {
+        const { db, admin, ref, close } = await setUp();
+        await close();
+        db.fired.length = 0;
+        expect((await admin.reopenRoom(1, DUE)).unwrapErr()).toEqual({ kind: "tooLateToReopen" });
+        expect(db.room(ref.room)?.closedAt).toEqual(CLOSED_AT);
+        expect(db.fired).toEqual([]);
+        expect((await admin.reopenRoom(1, moment(-1))).unwrap()).toBe(true);
+    });
+
     test("that is open changes nothing", async () => {
         const { db, admin } = await setUp();
         db.fired.length = 0;
-        expect((await admin.reopenRoom(1)).unwrap()).toBe(false);
+        expect((await admin.reopenRoom(1, at(40))).unwrap()).toBe(false);
         expect(db.fired).toEqual([]);
     });
 });
@@ -273,7 +283,7 @@ describe("the Admin's other actions on a closed Room", () => {
         (await rooms.takeOff(ref)).unwrap();
         await close();
         (await admin.eraseModel(1, ref.model, "Untitled")).unwrap();
-        (await admin.reopenRoom(1)).unwrap();
+        (await admin.reopenRoom(1, at(40))).unwrap();
         expect((await models.read(ref)).unwrapErr()).toEqual({ kind: "notFound" });
         expect((await models.read(other)).isOk()).toBe(true);
     });

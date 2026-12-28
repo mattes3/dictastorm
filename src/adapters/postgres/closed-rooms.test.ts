@@ -162,7 +162,7 @@ describe("a closed Room", () => {
         (await admin().closeRoom(number, CLOSED_AT)).unwrap();
         expect(await modelsWithWork(sql)).not.toContainEqual(ref);
         expect(await modelsWithoutDrawings(sql)).not.toContainEqual(ref);
-        (await admin().reopenRoom(number)).unwrap();
+        (await admin().reopenRoom(number, CLOSED_AT)).unwrap();
         expect(await modelsWithWork(sql)).toContainEqual(ref);
         expect(await modelsWithoutDrawings(sql)).toContainEqual(ref);
     });

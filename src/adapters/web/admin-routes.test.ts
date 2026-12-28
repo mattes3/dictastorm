@@ -15,7 +15,7 @@ const NOW = new Date(Date.UTC(2026, 11, 8, 10));
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
 
 /** A server with one Room, its API Key and one Statement; without `admin`, `ADMIN_SECRET` is unset. */
-async function setUp({ admin = true, isHttps = false, dictatedAt = NOW } = {}) {
+async function setUp({ time = { now: NOW }, admin = true, isHttps = false, dictatedAt = NOW } = {}) {
     const { transactions } = fakeDatabase(() => NOW);
     const changeProposer = fakeChangeProposer([Err({ kind: "statement", reason: "no calzone here" })]).proposer;
     const now = () => NOW;
@@ -35,7 +35,9 @@ async function setUp({ admin = true, isHttps = false, dictatedAt = NOW } = {}) {
         rooms,
         blueprints: blueprintService({ transactions }),
         plausibleScriptUrl: "https://plausible.example/js/x.js",
-        admin: admin ? { service: adminService({ transactions }), secret: SECRET, isHttps, now } : undefined,
+        admin: admin
+            ? { service: adminService({ transactions }), secret: SECRET, isHttps, now: () => time.now }
+            : undefined,
     });
     const get = (path: string, login = newLogin(SECRET, NOW)) =>
         app.request(path, { headers: { Cookie: `admin=${login}` } });
@@ -45,7 +47,7 @@ async function setUp({ admin = true, isHttps = false, dictatedAt = NOW } = {}) {
         app.request(path, {
             method: "POST",
             body: new URLSearchParams(form),
-            headers: { Cookie: `admin=${newLogin(SECRET, NOW)}` },
+            headers: { Cookie: `admin=${newLogin(SECRET, time.now)}` },
         });
     return { app, get, post, logIn, rooms, models, ref, processModel: () => models.processModel(ref) };
 }
@@ -308,6 +310,19 @@ describe("Close Room, Reopen and Erase now", () => {
         await post(`${PAGE}/reopen`);
         expect((await app.request(LINK)).status).toBe(200);
         expect(logged.mock.calls).toEqual([["The Admin closed Room 1"], ["The Admin reopened Room 1"]]);
+    });
+
+    test("refuses to reopen a Room that was closed for 30 days, also by a request made by hand", async () => {
+        const time = { now: NOW };
+        const { app, post } = await setUp({ time });
+        await post(`${PAGE}/close`);
+        logged.mockClear();
+        time.now = new Date(NOW.getTime() + 30 * 24 * 3_600_000);
+        const res = await post(`${PAGE}/reopen`);
+        expect(res.status).toBe(409);
+        expect(await res.text()).toContain("closed for 30 days");
+        expect((await app.request(LINK)).status).toBe(403);
+        expect(logged.mock.calls).toEqual([]);
     });
 
     test("erases a closed Room once its name is typed, and its link is not found", async () => {

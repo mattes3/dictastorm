@@ -7,7 +7,7 @@ import { raw } from "hono/html";
 import type { ErasingAsked } from "../../application/admin-service";
 import { titleToType } from "../../domain/erasing-models";
 import type { FailedOrStuck } from "../../domain/failed-and-stuck";
-import { ERASED_AFTER_DAYS, erasedAt } from "../../domain/room";
+import { dueAt, ERASED_AFTER_DAYS, erasedAt, isDue } from "../../domain/room";
 import { type ActivityOrder, closedRooms, type ModelOverview, type RoomOverview } from "../../domain/room-overview";
 import {
     adminCloseRoomUrl,
@@ -95,6 +95,12 @@ export const AdminErrorPage = ({ message }: { message: string }) => (
 const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const MINUTE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
+/** A day, as text and for a machine. */
+const Day = ({ at }: { at: Date }) => <time datetime={at.toISOString()}>{DAY.format(at)}</time>;
+
+/** A day and its time, in UTC, as text and for a machine. */
+const Minute = ({ at }: { at: Date }) => <time datetime={at.toISOString()}>{MINUTE.format(at)} UTC</time>;
+
 const amount = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
 
 /** When something last happened in the Room, or why nobody can say. */
@@ -102,22 +108,18 @@ const LastActivity = ({ room }: { room: RoomOverview }) => {
     if (room.lastActivity)
         return (
             <>
-                Last activity{" "}
-                <time datetime={room.lastActivity.toISOString()}>{MINUTE.format(room.lastActivity)} UTC</time>
+                Last activity <Minute at={room.lastActivity} />
             </>
         );
     return <>{room.statementCount === 0 ? "no Statements yet" : "no activity since before this version"}</>;
 };
 
-/** A day, as text and for a machine. */
-const Day = ({ at }: { at: Date }) => <time datetime={at.toISOString()}>{DAY.format(at)}</time>;
-
 /** A Room's numbers and dates, the same in the list and on its page. */
-const RoomNumbers = ({ room }: { room: RoomOverview }) => (
+const RoomNumbers = ({ room, now }: { room: RoomOverview; now: Date }) => (
     <>
         {room.closedAt && (
             <p class="closed">
-                Closed <Day at={room.closedAt} /> · will be erased on <Day at={erasedAt(room.closedAt)} />
+                Closed <Day at={room.closedAt} /> · will be erased on <Day at={erasedAt(room.closedAt, now)} />
             </p>
         )}
         <p>
@@ -154,7 +156,7 @@ const FailedAndStuckLine = ({ failedAndStuck }: { failedAndStuck: FailedOrStuck[
 };
 
 /** Rooms with their numbers, or `none` when there is none to list. */
-const RoomList = ({ rooms, none }: { rooms: RoomOverview[]; none?: string }) =>
+const RoomList = ({ rooms, none, now }: { rooms: RoomOverview[]; none?: string; now: Date }) =>
     rooms.length === 0 ? (
         <p>{none}</p>
     ) : (
@@ -164,7 +166,7 @@ const RoomList = ({ rooms, none }: { rooms: RoomOverview[]; none?: string }) =>
                     <h2>
                         <a href={adminRoomUrl(room.number)}>{room.name}</a>
                     </h2>
-                    <RoomNumbers room={room} />
+                    <RoomNumbers room={room} now={now} />
                 </li>
             ))}
         </ul>
@@ -182,11 +184,13 @@ export const AdminRoomsPage = ({
     order,
     search,
     failedAndStuck,
+    now,
 }: {
     rooms: RoomOverview[];
     order: ActivityOrder;
     search: string;
     failedAndStuck: FailedOrStuck[];
+    now: Date;
 }) => (
     <AdminShell title="Rooms">
         <FailedAndStuckLine failedAndStuck={failedAndStuck} />
@@ -206,28 +210,51 @@ export const AdminRoomsPage = ({
                 </a>
             ))}
         </nav>
-        <RoomList rooms={rooms.filter((r) => !r.closedAt)} none={noOpenRoom(rooms, search)} />
+        <RoomList rooms={rooms.filter((r) => !r.closedAt)} none={noOpenRoom(rooms, search)} now={now} />
         {closedRooms(rooms).length > 0 && (
             <>
                 <h2>Closed Rooms</h2>
-                <RoomList rooms={closedRooms(rooms)} />
+                <RoomList rooms={closedRooms(rooms)} now={now} />
             </>
         )}
     </AdminShell>
 );
 
-/** One Room: its numbers, its Models by Title, and what the Admin can do. */
-export const AdminRoomPage = ({ room, models }: { room: RoomOverview; models: ModelOverview[] }) => (
-    <AdminShell title={room.name}>
-        <h1>{room.name}</h1>
-        <RoomNumbers room={room} />
-        {room.closedAt ? (
-            <form method="post" action={adminReopenRoomUrl(room.number)} class="actions">
-                <button type="submit">Reopen</button>
+/** What the Admin can do with a closed Room: erase it, and reopen it until it is due for erasing. */
+const ClosedRoomActions = ({ room, closedAt, now }: { room: RoomOverview; closedAt: Date; now: Date }) => {
+    const canReopen = !isDue(closedAt, now);
+    return (
+        <>
+            <p>
+                {canReopen ? (
+                    <>
+                        Can be reopened until <Minute at={dueAt(closedAt)} />
+                    </>
+                ) : (
+                    `Can't be reopened any more, because it was closed for ${ERASED_AFTER_DAYS} days`
+                )}
+            </p>
+            <div class="actions">
+                {canReopen && (
+                    <form method="post" action={adminReopenRoomUrl(room.number)}>
+                        <button type="submit">Reopen</button>
+                    </form>
+                )}
                 <a href={adminEraseRoomUrl(room.number)} class="action">
                     Erase now…
                 </a>
-            </form>
+            </div>
+        </>
+    );
+};
+
+/** One Room: its numbers, its Models by Title, and what the Admin can do at `now`. */
+export const AdminRoomPage = ({ room, models, now }: { room: RoomOverview; models: ModelOverview[]; now: Date }) => (
+    <AdminShell title={room.name}>
+        <h1>{room.name}</h1>
+        <RoomNumbers room={room} now={now} />
+        {room.closedAt ? (
+            <ClosedRoomActions room={room} closedAt={room.closedAt} now={now} />
         ) : (
             <p>
                 <a href={adminCloseRoomUrl(room.number)} class="action">
@@ -353,7 +380,7 @@ export const AdminCloseRoomPage = ({ room }: { room: RoomOverview }) => (
         <h1>Close Room</h1>
         <p>
             Close “{room.name}”? Nobody can enter it any more, and its API Key is deleted. You can reopen it for{" "}
-            {ERASED_AFTER_DAYS} days. Then it is erased.
+            {ERASED_AFTER_DAYS} days. After that, it is erased within a day.
         </p>
         <Confirm action={adminCloseRoomUrl(room.number)} button="Close Room" room={room} />
     </AdminShell>
@@ -406,12 +433,7 @@ export const AdminFailedAndStuckPage = ({ failedAndStuck }: { failedAndStuck: Fa
                         </h2>
                         <p class={title ? undefined : "untitled"}>{title ?? "Untitled"}</p>
                         <p>
-                            {WHY[why]} · since{" "}
-                            {since ? (
-                                <time datetime={since.toISOString()}>{MINUTE.format(since)} UTC</time>
-                            ) : (
-                                "before this version"
-                            )}
+                            {WHY[why]} · since {since ? <Minute at={since} /> : "before this version"}
                         </p>
                     </li>
                 ))}

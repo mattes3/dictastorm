@@ -31,7 +31,7 @@ Puts a Model that was taken off back on its Wall, where it hung before. The "Tak
 _Avoid_: Restore, undelete, unarchive, put back
 
 **Closed**:
-Said of a Room that the Admin has shut. Nobody can enter it, its API Key is gone, and it is erased after 30 days unless the Admin reopens it. Its link says so.
+Said of a Room that the Admin has shut. Nobody can enter it, and its API Key is gone. The Admin can reopen it for 30 days; after that, it is erased within a day. Its link says so.
 _Avoid_: Deleted, archived, locked, suspended
 
 **Erase**:

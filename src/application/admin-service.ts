@@ -7,7 +7,15 @@ import { type AsyncResult, Err, Ok, type Result } from "ts-results-es";
 import { isTitleTyped, type ModelToErase, modelToErase, type OnItsWall } from "../domain/erasing-models";
 import { type FailedOrStuck, failedAndStuck } from "../domain/failed-and-stuck";
 import { NOT_FOUND, type NotFound, type RoomRepository } from "../domain/repositories";
-import { dueIfClosedBy, mayErase, type NotErasable, type Room } from "../domain/room";
+import {
+    dueIfClosedBy,
+    isDue,
+    mayErase,
+    mayReopen,
+    type NotErasable,
+    type Room,
+    type TooLateToReopen,
+} from "../domain/room";
 import {
     type ActivityOrder,
     inActivityOrder,
@@ -172,18 +180,22 @@ export function adminService({ transactions }: AdminServiceDeps) {
 
         /**
          * Reopens a closed Room, without an API Key, and puts its Models to work again: their Statements that
-         * wait, and their drawings. Gives whether the Room was closed.
+         * wait, and their drawings. Gives whether the Room was closed. One that is due for erasing at `now`
+         * stays closed.
          */
-        reopenRoom(number: number): AsyncResult<boolean, NotFound> {
+        reopenRoom(number: number, now: Date): AsyncResult<boolean, NotFound | TooLateToReopen> {
             return transactions.run(({ rooms, models, eventBus }) =>
-                heldRoom(rooms, number).andThen(({ id, closedAt }) => {
-                    if (!closedAt) return Ok(false).toAsyncResult();
-                    return models.inRoom(id).map(async (inRoom) => {
-                        await rooms.setClosedAt(id, null);
-                        for (const model of inRoom) await eventBus.fireRoomReopened({ room: id, model: model.number });
-                        return true;
-                    });
-                }),
+                heldRoom(rooms, number)
+                    .andThen((room) => mayReopen(room, now))
+                    .andThen(({ id, closedAt }) => {
+                        if (!closedAt) return Ok(false).toAsyncResult();
+                        return models.inRoom(id).map(async (inRoom) => {
+                            await rooms.setClosedAt(id, null);
+                            for (const { number } of inRoom)
+                                await eventBus.fireRoomReopened({ room: id, model: number });
+                            return true;
+                        });
+                    }),
             );
         },
 
@@ -197,15 +209,14 @@ export function adminService({ transactions }: AdminServiceDeps) {
          * and gives their numbers. One that the Admin reopens or erases at that moment is left out.
          */
         eraseDueRooms(now: Date): AsyncResult<number[], never> {
-            const isDue = (room: Room) =>
-                room.closedAt && room.closedAt <= dueIfClosedBy(now) ? Ok(room) : Err(NOT_FOUND);
+            const stillDue = (room: Room) => (room.closedAt && isDue(room.closedAt, now) ? Ok(room) : Err(NOT_FOUND));
             return transactions
                 .run(({ rooms }) => rooms.closedBy(dueIfClosedBy(now)))
                 .andThen((due) =>
                     due.reduce(
                         (erased: AsyncResult<number[], never>, number) =>
                             erased.andThen((numbers) =>
-                                erase(number, isDue)
+                                erase(number, stillDue)
                                     .map(() => [...numbers, number])
                                     .orElse(() => Ok(numbers)),
                             ),

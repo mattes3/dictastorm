@@ -52,6 +52,8 @@ export interface WebDeps {
     admin?: AdminDeps;
     /** Plausible's script for every full page but the admin pages; without it, no page tracks anything. */
     plausibleScriptUrl?: string;
+    /** The time at which a closed Room's page says when it will be erased. */
+    now?: () => Date;
 }
 
 /**
@@ -135,7 +137,7 @@ const SVG_FILES = new Map<string, View>([
     ["responsibility.svg", "responsibility"],
 ]);
 
-export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }: WebDeps) {
+export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, now = () => new Date() }: WebDeps) {
     /**
      * Answers a request that got into no Room, Wall or Model: the 404, or that the Admin closed the Room. A
      * request from an open page has that page load again, and then it says so. A switch, so that a new kind
@@ -147,7 +149,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
                 return notFound(c);
             case "roomClosed":
                 return c.html(
-                    <ClosedRoomPage closedAt={error.closedAt} plausibleScriptUrl={plausibleScriptUrl} />,
+                    <ClosedRoomPage closedAt={error.closedAt} now={now()} plausibleScriptUrl={plausibleScriptUrl} />,
                     403,
                     c.req.header("HX-Request") ? { "HX-Refresh": "true" } : {},
                 );

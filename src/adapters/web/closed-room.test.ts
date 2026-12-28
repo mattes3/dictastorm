@@ -33,7 +33,8 @@ async function setUp() {
     (await models.dictate(ref, "the customer orders a calzone", "Ann")).unwrap();
     (await models.processModel(ref)).unwrap();
     (await models.drawModel(ref, { lastAttempt: true })).unwrap();
-    const app = webApp({ models, rooms, blueprints: blueprintService({ transactions }) });
+    const time = { now: CLOSED_AT };
+    const app = webApp({ models, rooms, blueprints: blueprintService({ transactions }), now: () => time.now });
     const close = async () => (await admin.closeRoom(1, CLOSED_AT)).unwrap();
     /** Every URL and method inside the Room, so that a new one is tested too. */
     const inRoom = app.routes
@@ -55,7 +56,7 @@ async function setUp() {
                     ? new URLSearchParams({ text: "x", name: "Cinema", order: "newestFirst", apiKey: KEY })
                     : undefined,
         });
-    return { app, db, admin, ref, close, inRoom, request };
+    return { app, time, db, admin, ref, close, inRoom, request };
 }
 
 describe("every URL of a closed Room", () => {
@@ -69,7 +70,8 @@ describe("every URL of a closed Room", () => {
             expect([url, res.status]).toEqual([url, 403]);
             const html = await res.text();
             expect(html).toContain("The Admin closed this Room on December 8, 2026.");
-            expect(html).toContain("It will be erased on January 7, 2027.");
+            expect(html).toContain("It will be erased on January 8, 2027.");
+            expect(html).toContain("The Admin can reopen it until January 7, 2027 at 10:00 AM UTC.");
             for (const secret of ["Pizza Shop", "alzone", "sk-ant", "<svg"]) expect(html).not.toContain(secret);
         }
         expect([db.room(ROOM), db.model(ref), db.apiKey(ROOM)]).toEqual(before);
@@ -92,10 +94,20 @@ describe("every URL of a closed Room", () => {
         }
     });
 
+    test("doesn't say that it can be reopened once that is over", async () => {
+        const { app, time, close } = await setUp();
+        await close();
+        time.now = new Date(Date.UTC(2027, 0, 7, 10));
+        const html = await (await app.request(`/app/rooms/${ROOM}`)).text();
+        expect(html).toContain("It will be erased on January 8, 2027.");
+        expect(html).toContain("be reopened any more.");
+        expect(html).not.toContain("The Admin can reopen it");
+    });
+
     test("works again after a Reopen", async () => {
         const { app, admin, close } = await setUp();
         await close();
-        (await admin.reopenRoom(1)).unwrap();
+        (await admin.reopenRoom(1, CLOSED_AT)).unwrap();
         expect(await (await app.request(`/app/rooms/${ROOM}/walls/1`)).text()).toContain("Order a Calzone");
     });
 });
