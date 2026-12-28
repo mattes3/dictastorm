@@ -14,16 +14,16 @@ import { modelName, type RoomModel, resolveReferences } from "./references";
 
 /**
  * A place where something enters or leaves a module. Apart from `crossing` and `topic`, the properties are written into
- * the Blueprint as they are. All IDs are those of the Blueprint. An Element that refers to an original in the export
+ * the Blueprint as they are. `calls` is a list everywhere, so that a reader needn't know how many there can be. All IDs are those of the Blueprint. An Element that refers to an original in the export
  * has the ID of the original.
  */
 export type Crossing =
     /** Once for each Actor. Actors with the same name in several Models are one. */
-    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string; answersWith: string[] }
+    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string[]; answersWith: string[] }
     /** Policies in Models outside the export issue it. */
-    | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string }
+    | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string[] }
     | { crossing: "Actor sees Read Model"; actor: string; shows: string }
-    | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string }
+    | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string[] }
     | { crossing: "Domain Event updates Read Model"; runs: string }
     | { crossing: "Component publishes Domain Event"; domainEvent: string }
     | ({
@@ -342,7 +342,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     crossing: "Actor issues Command",
                     actor: idOf(actor),
                     parses: c.id,
-                    calls: operationOf(c, handlerOf(c)!),
+                    calls: [operationOf(c, handlerOf(c)!)],
                     answersWith: answersFor(c, actor.element),
                 }),
             ),
@@ -350,7 +350,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         ...commands.filter(isHandledHere).flatMap((c): Crossing[] => {
             const comesFrom = issuersOutside(c);
             if (comesFrom.length === 0) return [];
-            const calls = operationOf(c, handlerOf(c)!);
+            const calls = [operationOf(c, handlerOf(c)!)];
             return [{ crossing: "outside Model issues Command", comesFrom, parses: c.id, calls }];
         }),
         ...readModels
@@ -367,7 +367,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     (operation): Crossing => ({
                         crossing: "Domain Event triggers Policy",
                         domainEvent: id,
-                        calls: operation,
+                        calls: [operation],
                     }),
                 ),
             ),

@@ -1622,8 +1622,12 @@
                     "description": "The Command."
                 },
                 "calls": {
-                    "$ref": "#/$defs/id",
-                    "description": "The operation of the Application Service that it calls."
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The operation of the Application Service that it calls. It is always exactly one."
                 },
                 "answersWith": {
                     "type": "array",
@@ -1675,8 +1679,12 @@
                     "description": "The Domain Event, or its original if that is in another Model of this Blueprint."
                 },
                 "calls": {
-                    "$ref": "#/$defs/id",
-                    "description": "The operation of the Policy's Application Service that it calls."
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The operation of the Policy's Application Service that it calls. It is always exactly one."
                 },
                 "finishedBeforeProgramEnds": {
                     "const": true,
