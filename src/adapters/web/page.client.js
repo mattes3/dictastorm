@@ -118,6 +118,17 @@ document.addEventListener(
     { passive: false },
 );
 
+/**
+ * Fetches from the Room as htmx does. If the Admin closed the Room, the answer asks for the page to load again,
+ * which then says so. The promise never settles then, so that no error is shown meanwhile.
+ */
+async function fetchFromRoom(url) {
+    const response = await fetch(url, { headers: { "HX-Request": "true" } });
+    if (response.headers.get("HX-Refresh") !== "true") return response;
+    location.reload();
+    return new Promise(() => {});
+}
+
 // Copy .puml fetches the open diagram's .puml from the download route, and Copy in the Export dialog the
 // Blueprint from its own route. Both are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
@@ -133,7 +144,7 @@ document.addEventListener("click", (event) => {
     if (!link) return;
     event.preventDefault();
     sayExportFailed(false);
-    fetch(link.href)
+    fetchFromRoom(link.href)
         .then(async (r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const name = /filename="([^"]*)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
@@ -171,7 +182,7 @@ function saveAs(blob, name) {
 function copyOnClick(event, attribute, label) {
     const url = event.target.closest?.(`[${attribute}]`)?.getAttribute(attribute);
     if (!url) return;
-    const text = fetch(url).then((r) => {
+    const text = fetchFromRoom(url).then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.text();
     });
@@ -368,7 +379,7 @@ let askedFor = 0;
 
 async function openSentences(url, x, y) {
     const asked = ++askedFor;
-    const response = await fetch(url).catch(() => null);
+    const response = await fetchFromRoom(url).catch(() => null);
     const text = response?.ok ? await response.text() : "<p>The example sentences can't be loaded right now.</p>";
     const box = sentencesBox();
     if (!box || asked !== askedFor) return;

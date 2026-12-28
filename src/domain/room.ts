@@ -1,6 +1,7 @@
 // Rooms and their Walls (#18). All functions here are pure: the Room ID comes in as an argument.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { isTyped } from "./words";
 
 export interface Room {
     /** 22 base64url characters, from 128 random bits: whoever has the link may enter. */
@@ -11,6 +12,8 @@ export interface Room {
     /** The number the next new Model gets. */
     nextModel: number;
     apiKey: RoomApiKey;
+    /** Since when the Room is closed, or null while Modelers may enter it. */
+    closedAt: Date | null;
 }
 
 /** What a Room shows of its API Key: never the key itself (ADR 0004). */
@@ -84,6 +87,7 @@ export function newRoom(id: string, name: string): { room: Room; walls: [Wall] }
             nextWall: FIRST_WALL + 1,
             nextModel: 1,
             apiKey: NO_API_KEY,
+            closedAt: null,
         },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
     };
@@ -127,6 +131,15 @@ export function wallOrder(raw: string): Result<WallOrder, InvalidWallOrder> {
 /** Compares Titles by the locale's rules, ignoring case. */
 const titles = new Intl.Collator(undefined, { sensitivity: "accent" });
 
+/** Compares two Models by Title. Those without one come last, and equal Titles stand oldest first. */
+export function byTitle(a: { number: number; title: string | null }, b: typeof a): number {
+    const oldestFirst = a.number - b.number;
+    if (a.title === null && b.title === null) return oldestFirst;
+    if (a.title === null) return 1;
+    if (b.title === null) return -1;
+    return titles.compare(a.title, b.title) || oldestFirst;
+}
+
 /**
  * The Models on a Wall in the Wall's order. A Model's number tells how old it is. Alphabetic
  * orders them by Title. Models without a Title come last, and equal Titles stand oldest first.
@@ -142,13 +155,9 @@ export function inWallOrder<M extends { number: number; model: { title: string |
         case "newestFirst":
             return models.toSorted((a, b) => b.number - a.number);
         case "alphabetic":
-            return models.toSorted((a, b) => {
-                const [x, y] = [a.model.title, b.model.title];
-                if (x === null && y === null) return oldestFirst(a, b);
-                if (x === null) return 1;
-                if (y === null) return -1;
-                return titles.compare(x, y) || oldestFirst(a, b);
-            });
+            return models.toSorted((a, b) =>
+                byTitle({ number: a.number, title: a.model.title }, { number: b.number, title: b.model.title }),
+            );
         default:
             return order satisfies never;
     }
@@ -156,8 +165,8 @@ export function inWallOrder<M extends { number: number; model: { title: string |
 
 /**
  * Where a Model hangs: its Wall, its position there, and since when it is taken off, if it is.
- * A Model taken off keeps its Wall and its position, so that it can be hung back there. Nothing
- * is ever deleted (#18).
+ * A Model taken off keeps its Wall and its position, so that it can be hung back there. Modelers
+ * never erase it (#18), but the Admin can (#116).
  */
 export interface Hanging {
     wall: number;
@@ -203,4 +212,55 @@ export const API_KEY_UNUSED_DAYS = 30;
 /** The time before which an API Key's last use makes it unused for 30 days, at `now`. */
 export function apiKeyUnusedSince(now: Date): Date {
     return new Date(now.getTime() - API_KEY_UNUSED_DAYS * 24 * 60 * 60 * 1000);
+}
+
+/** The Admin closed the Room at `closedAt`: nobody may enter it. */
+export type RoomClosed = { kind: "roomClosed"; closedAt: Date };
+
+/** The Room, if Modelers may enter it. */
+export const opened = (room: Room): Result<Room, RoomClosed> =>
+    room.closedAt ? Err({ kind: "roomClosed", closedAt: room.closedAt }) : Ok(room);
+
+/** A closed Room is erased after this many days, unless the Admin reopens it (#113). Fixed, with no setting. */
+export const ERASED_AFTER_DAYS = 30;
+
+const ERASED_AFTER_MS = ERASED_AFTER_DAYS * 24 * 60 * 60 * 1000;
+
+/** From when a Room closed at `closedAt` is due for erasing, and can't be reopened any more. */
+export const dueAt = (closedAt: Date): Date => new Date(closedAt.getTime() + ERASED_AFTER_MS);
+
+/** The hour, in UTC, at which the daily jobs run. One of them erases the Rooms that are due. */
+export const DAILY_JOBS_HOUR = 3;
+
+/**
+ * When a Room closed at `closedAt` will be erased: when the daily job runs next, once the Room is due. The
+ * job may have missed a Room that is due at `now` already, e.g. while Dictastorm was down.
+ */
+export function erasedAt(closedAt: Date, now: Date): Date {
+    const from = new Date(Math.max(dueAt(closedAt).getTime(), now.getTime()));
+    const run = new Date(from);
+    run.setUTCHours(DAILY_JOBS_HOUR, 0, 0, 0);
+    if (run < from) run.setUTCDate(run.getUTCDate() + 1);
+    return run;
+}
+
+/** The Rooms closed at this time or earlier are due for erasing at `now`. */
+export const dueIfClosedBy = (now: Date): Date => new Date(now.getTime() - ERASED_AFTER_MS);
+
+/** Whether a Room closed at `closedAt` is due for erasing at `now`. */
+export const isDue = (closedAt: Date, now: Date): boolean => closedAt <= dueIfClosedBy(now);
+
+/** The Room was closed for 30 days: it is due for erasing. */
+export type TooLateToReopen = { kind: "tooLateToReopen" };
+
+/** Whether the Admin may reopen the Room at `now`. One that is open stays so. */
+export const mayReopen = (room: Room, now: Date): Result<Room, TooLateToReopen> =>
+    room.closedAt && isDue(room.closedAt, now) ? Err({ kind: "tooLateToReopen" }) : Ok(room);
+
+export type NotErasable = { kind: "roomNotClosed" } | { kind: "wrongName" };
+
+/** Whether the Admin may erase the Room now: it is closed, and they typed its name. */
+export function mayErase(room: Room, typedName: string): Result<Room, NotErasable> {
+    if (!room.closedAt) return Err({ kind: "roomNotClosed" });
+    return isTyped(typedName, room.name) ? Ok(room) : Err({ kind: "wrongName" });
 }

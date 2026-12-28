@@ -23,24 +23,44 @@ A named place in a Room where some of its Models hang side by side, like paintin
 _Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
 
 **Taken off**:
-A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Nothing is ever deleted.
+A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase anything; only the Admin can.
 _Avoid_: Deleted, removed, archived, hidden, trashed; fold (for the "Taken off" list)
 
 **Hang back**:
 Puts a Model that was taken off back on its Wall, where it hung before. The "Taken off" list offers it for each Model, and Undo after Take off does the same.
 _Avoid_: Restore, undelete, unarchive, put back
 
+**Closed**:
+Said of a Room that the Admin has shut. Nobody can enter it, and its API Key is gone. The Admin can reopen it for 30 days; after that, it is erased within a day. Its link says so.
+_Avoid_: Deleted, archived, locked, suspended
+
+**Erase**:
+Removes a Room, or a Model that was taken off, for good. Only the Admin can do it.
+_Avoid_: Delete, purge, destroy
+
+**Reopen**:
+Lets Modelers enter a closed Room again, with every Wall and Model as it was. A Modeler then pastes an API Key again. Only the Admin can do it, and only for 30 days after the Room was closed.
+_Avoid_: Restore, unlock, reactivate, recover
+
 **API Key**:
 The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it. Pages show only its hint, as the Claude Console does. Unused for 30 days, it is deleted.
 _Avoid_: Token, credential, secret, host key
 
 **Failure**:
-Why a Statement failed: the Room has no API Key, Claude refused the API Key, the organization behind the API Key can't pay, Claude is busy, or the Statement's own reason. A failed Statement stops its Model's queue until a Modeler retries or removes it. Pasting an API Key retries the first three by itself.
+Why a Statement failed: the Room has no API Key, Claude refused the API Key, the organization behind the API Key can't pay, Claude is busy, the Admin closed the Room while Claude was working on the Statement, or the Statement's own reason. A failed Statement stops its Model's queue until a Modeler retries or removes it. Pasting an API Key retries the first three by itself.
 _Avoid_: Problem, issue, crash
+
+**Stuck**:
+Said of a Statement that has been waiting or processing for more than 10 minutes although nothing in its Model's queue failed. Only the Admin sees which Statements are stuck.
+_Avoid_: Hanging, blocked, stalled
 
 **Modeler**:
 A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
 _Avoid_: User, participant, member (Actor is an Element kind)
+
+**Admin**:
+The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, and remove API Keys. An Admin is not a Modeler, though one person may be both.
+_Avoid_: Host, operator, owner, superuser
 
 **Title**:
 The Model's name, set by Claude from the Statements and changeable by dictation.

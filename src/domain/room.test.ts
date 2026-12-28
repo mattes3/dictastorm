@@ -3,11 +3,17 @@ import {
     API_KEY_UNUSED_DAYS,
     apiKeyHint,
     apiKeyUnusedSince,
+    dueAt,
+    erasedAt,
     hangBack,
     inWallOrder,
+    isDue,
     isRoomId,
+    mayErase,
+    mayReopen,
     newRoom,
     newWall,
+    opened,
     pastedApiKey,
     roomName,
     takeOff,
@@ -64,6 +70,7 @@ describe("a new Room", () => {
             nextWall: 2,
             nextModel: 1,
             apiKey: { hint: null, deletedAt: null, refused: false },
+            closedAt: null,
         });
     });
 });
@@ -216,5 +223,58 @@ describe("an API Key unused for 30 days", () => {
         const now = new Date("2026-12-31T12:00:00Z");
         expect(API_KEY_UNUSED_DAYS).toBe(30);
         expect(apiKeyUnusedSince(now)).toEqual(new Date("2026-12-01T12:00:00Z"));
+    });
+});
+
+describe("a closed Room", () => {
+    const CLOSED_AT = new Date(Date.UTC(2026, 11, 8, 10));
+    const { room } = newRoom("AbCdEfGhIjKlMnOpQr-_09", "Pizza  Shop");
+
+    test("lets nobody in, and says when it was closed", () => {
+        expect(opened(room).unwrap()).toBe(room);
+        expect(opened({ ...room, closedAt: CLOSED_AT }).unwrapErr()).toEqual({
+            kind: "roomClosed",
+            closedAt: CLOSED_AT,
+        });
+    });
+
+    test("is due for erasing 30 days after it was closed, and not a moment earlier", () => {
+        const due = Date.UTC(2027, 0, 7, 10);
+        expect(dueAt(CLOSED_AT)).toEqual(new Date(due));
+        expect(isDue(CLOSED_AT, new Date(due - 1))).toBe(false);
+        expect(isDue(CLOSED_AT, new Date(due))).toBe(true);
+        expect(isDue(CLOSED_AT, new Date(due + 1))).toBe(true);
+    });
+
+    test("is erased by the first daily run after it is due, which starts at 03:00 UTC", () => {
+        const erased = (closedAt: string) => erasedAt(new Date(closedAt), new Date(closedAt)).toISOString();
+        expect(erased("2026-12-08T02:59:59Z")).toBe("2027-01-07T03:00:00.000Z");
+        expect(erased("2026-12-08T03:00:00Z")).toBe("2027-01-07T03:00:00.000Z");
+        expect(erased("2026-12-08T03:00:01Z")).toBe("2027-01-08T03:00:00.000Z");
+        expect(erased("2026-12-01T10:00:00Z")).toBe("2027-01-01T03:00:00.000Z");
+    });
+
+    test("that a daily run missed is erased by the next one, not in the past", () => {
+        const now = new Date("2027-02-01T10:00:00Z");
+        expect(erasedAt(CLOSED_AT, now)).toEqual(new Date("2027-02-02T03:00:00Z"));
+    });
+
+    test("can be reopened until it is due, and not from then on", () => {
+        const closed = { ...room, closedAt: CLOSED_AT };
+        const due = Date.UTC(2027, 0, 7, 10);
+        expect(mayReopen(room, new Date(due)).isOk()).toBe(true);
+        expect(mayReopen(closed, new Date(due - 1)).isOk()).toBe(true);
+        expect(mayReopen(closed, new Date(due)).unwrapErr()).toEqual({ kind: "tooLateToReopen" });
+    });
+
+    test("can be erased by typing its name, ignoring case and extra spaces", () => {
+        const closed = { ...room, closedAt: CLOSED_AT };
+        expect(mayErase(closed, " pizza Shop ").isOk()).toBe(true);
+        expect(mayErase(closed, "Pizza").unwrapErr()).toEqual({ kind: "wrongName" });
+        expect(mayErase(closed, "").unwrapErr()).toEqual({ kind: "wrongName" });
+    });
+
+    test("only: one that isn't closed can't be erased", () => {
+        expect(mayErase(room, "Pizza Shop").unwrapErr()).toEqual({ kind: "roomNotClosed" });
     });
 });

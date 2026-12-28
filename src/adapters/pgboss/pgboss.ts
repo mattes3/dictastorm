@@ -1,27 +1,33 @@
 // pg-boss decides which process works on which Model (ADR 0006). The EventBus publishes inside
 // the open transaction, so a rollback leaves no job. Two queues, "process Model" and "draw Model"
 // (ADR 0009), each with policy `stately`, hold at most one waiting and one running job per Model,
-// keyed `<room>/<model>`. A daily schedule deletes the API Keys unused for 30 days.
+// keyed `<room>/<model>`. Daily schedules delete the API Keys unused for 30 days, and erase the Rooms closed
+// for 30 days.
 
 import type { SQL } from "bun";
 import { fromBunSql, PgBoss } from "pg-boss";
+import type { AdminService } from "../../application/admin-service";
 import type { ModelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef } from "../../domain/repositories";
+import { DAILY_JOBS_HOUR } from "../../domain/room";
+import { forLog } from "../for-log";
 import type { EventBusFor } from "../postgres/transactions";
 
 export const PROCESS_MODEL = "process-model";
 export const DRAW_MODEL = "draw-model";
 export const DELETE_UNUSED_API_KEYS = "delete-unused-api-keys";
+export const ERASE_CLOSED_ROOMS = "erase-closed-rooms";
 
-/** Every day at 03:00 UTC. */
-const DAILY = "0 3 * * *";
+/** Every day at the same hour. pg-boss reads it as UTC. */
+const DAILY = `0 ${DAILY_JOBS_HOUR} * * *`;
 
 /** The events that put a Model's queue to work. */
-const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved"] as const;
-/** The events that have a Model's diagrams drawn again: it changed itself, or a Model it refers to did (ADR 0015). */
-const DRAW_EVENTS = ["modelChanged", "originalChanged"] as const;
+const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved", "roomReopened"] as const;
+/** The events that have a Model's diagrams drawn again: it changed itself, a Model it refers to did
+ * (ADR 0015), or its Room is open again, because nothing is drawn in a closed one. */
+const DRAW_EVENTS = ["modelChanged", "originalChanged", "roomReopened"] as const;
 type Event = (typeof PROCESS_EVENTS)[number] | (typeof DRAW_EVENTS)[number];
 
 export const singletonKey = (ref: ModelRef) => `${ref.room}/${ref.model}`;
@@ -32,7 +38,7 @@ export const singletonKey = (ref: ModelRef) => `${ref.room}/${ref.model}`;
  */
 export async function startPgBoss(sql: SQL): Promise<PgBoss> {
     const boss = new PgBoss({ db: fromBunSql(sql), useListenNotify: true });
-    boss.on("error", (e) => console.error("pg-boss:", e));
+    boss.on("error", (e) => console.error("pg-boss:", forLog(e)));
     await boss.start();
     await boss.createQueue(PROCESS_MODEL, {
         policy: "stately",
@@ -71,8 +77,29 @@ export function pgBossEventBus(boss: PgBoss): EventBusFor {
             fireStatementRemoved: publish("statementRemoved"),
             fireModelChanged: publish("modelChanged"),
             fireOriginalChanged: publish("originalChanged"),
+            fireRoomReopened: publish("roomReopened"),
+            forgetRoom: (room) => deleteJobsOf(boss, room, db),
         } satisfies EventBus;
     };
+}
+
+/**
+ * Deletes every job of the Room, waiting, running or done: pg-boss keeps a done job for days, and it holds
+ * the Room's ID. A worker that still runs one finds no Model and ends.
+ */
+async function deleteJobsOf(boss: PgBoss, room: string, db: ReturnType<typeof fromBunSql>): Promise<void> {
+    for (const queue of [PROCESS_MODEL, DRAW_MODEL]) {
+        // One page at a time, until none is left.
+        for (;;) {
+            const jobs = await boss.findJobs(queue, { data: { room }, db });
+            if (jobs.length === 0) break;
+            await boss.deleteJob(
+                queue,
+                jobs.map((j) => j.id),
+                { db },
+            );
+        }
+    }
 }
 
 type ProcessModel = ModelService["processModel"];
@@ -82,17 +109,22 @@ type ProcessModel = ModelService["processModel"];
  * is not a failed job. pg-boss retries a job only when it throws or its process dies (ADR 0006,
  * ADR 0010).
  */
-async function processModelJob(processModel: ProcessModel, ref: ModelRef): Promise<void> {
+export async function processModelJob(processModel: ProcessModel, ref: ModelRef): Promise<void> {
     const processed = await processModel(ref);
     if (processed.isOk()) return;
-    const key = singletonKey(ref);
+    // No line here names the Room: its ID is its link.
     switch (processed.error.kind) {
         case "notFound":
-            console.warn(`Processing ${key} stopped: the Model is gone`);
+            // The Admin may have erased the Model (#116).
+            console.warn("Processing a Model stopped: it is gone");
+            return;
+        case "roomClosed":
+            // What waits goes on when the Admin reopens the Room.
+            console.warn("Processing a Model stopped: the Admin closed its Room");
             return;
         case "versionConflict":
             // The Statements stay queued: the next event picks them up again.
-            console.warn(`Processing ${key} stopped: the Model kept changing at the same moment`);
+            console.warn("Processing a Model stopped: it kept changing at the same moment");
             return;
         default:
             return processed.error satisfies never;
@@ -141,10 +173,13 @@ export async function drawModelJob(drawModel: DrawModel, job: DrawJob): Promise<
     if (drawn.isOk()) return;
     switch (drawn.error.kind) {
         case "notFound":
-            console.warn(`Drawing ${singletonKey(ref)} stopped: the Model is gone`);
+            console.warn("Drawing a Model stopped: it is gone");
+            return;
+        case "roomClosed":
+            console.warn("Drawing a Model stopped: the Admin closed its Room");
             return;
         case "renderFailed":
-            throw new Error(`Drawing ${singletonKey(ref)} failed: ${drawn.error.message}`);
+            throw new Error(`Drawing a Model failed: ${drawn.error.message}`);
         default:
             return drawn.error satisfies never;
     }
@@ -178,5 +213,20 @@ export async function deleteUnusedApiKeysDaily(boss: PgBoss, deleteUnusedApiKeys
     await boss.work(DELETE_UNUSED_API_KEYS, { notifyPollingIntervalSeconds: 60 }, async () => {
         const deleted = (await deleteUnusedApiKeys(new Date())).unwrap();
         if (deleted.length > 0) console.log(`Deleted the API Keys of ${deleted.length} Rooms, unused for 30 days`);
+    });
+}
+
+type EraseDueRooms = AdminService["eraseDueRooms"];
+
+/**
+ * Erases the Rooms closed for 30 days, once a day (#115), as `deleteUnusedApiKeysDaily` deletes API Keys.
+ * The log names a Room by its number on the admin pages: its ID and its name are gone too.
+ */
+export async function eraseClosedRoomsDaily(boss: PgBoss, eraseDueRooms: EraseDueRooms): Promise<void> {
+    await boss.createQueue(ERASE_CLOSED_ROOMS, { policy: "singleton", notify: true });
+    await boss.schedule(ERASE_CLOSED_ROOMS, DAILY);
+    await boss.work(ERASE_CLOSED_ROOMS, { notifyPollingIntervalSeconds: 60 }, async () => {
+        const erased = (await eraseDueRooms(new Date())).unwrap();
+        for (const number of erased) console.log(`Erased Room ${number}, closed for 30 days`);
     });
 }

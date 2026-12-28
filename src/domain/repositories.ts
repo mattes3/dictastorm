@@ -2,9 +2,11 @@
 // one and never publish.
 
 import type { AsyncResult, Option } from "ts-results-es";
+import type { UnfinishedStatement } from "./failed-and-stuck";
 import type { Model } from "./model";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
+import type { ModelOverview, RoomOverview } from "./room-overview";
 import type { State } from "./state";
 import type { Diagram, View } from "./views";
 
@@ -66,6 +68,11 @@ export interface ModelRepository {
      * in the Room does that first, so that two never wait for each other (ADR 0019).
      */
     hold(ref: ModelRef): Promise<void>;
+    /**
+     * Lets nobody erase the Model until this transaction ends, but lets others write it. NotFound if it is
+     * erased already. A transaction that stores drawings of the Model does this first (#116).
+     */
+    keepFromErasing(ref: ModelRef): AsyncResult<void, NotFound>;
     /** The Models hanging on the Wall, in the order they were made. */
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** The Models taken off the Wall, newest first. */
@@ -76,6 +83,8 @@ export interface ModelRepository {
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
     stoppedInRoom(room: string): AsyncResult<StoredModel[], never>;
+    /** The Room's Models, on a Wall or taken off, of which a Statement is being processed. */
+    processingInRoom(room: string): AsyncResult<StoredModel[], never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
     saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
@@ -85,6 +94,8 @@ export interface ModelRepository {
      * Another write that came first is a conflict.
      */
     save(ref: ModelRef, state: State, seenVersion: number): AsyncResult<StoredModel, VersionConflict>;
+    /** Erases the Model for good, with its Statements and drawings. Its number is not handed out again. */
+    erase(ref: ModelRef): Promise<void>;
 }
 
 /** A Wall as its Room lists it: with how many Models hang on it. */
@@ -94,16 +105,36 @@ export interface WallInRoom extends Wall {
 
 export interface RoomRepository {
     find(id: string): AsyncResult<Option<Room>, never>;
+    /** The ID of the Room that the admin pages know by this number. No admin page shows it (ADR 0020). */
+    idOf(adminNumber: number): AsyncResult<Option<string>, never>;
     findWall(ref: WallRef): AsyncResult<Option<Wall>, never>;
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
     rename(room: string, name: string): Promise<void>;
     /**
+     * The Room, which nobody can close, reopen or erase until this transaction ends. Any number of
+     * transactions may be in the Room at once, also while another has its turn. One that changes the Room
+     * itself takes a turn instead: doing both could wait for one that holds the Room.
+     */
+    enter(id: string): AsyncResult<Option<Room>, never>;
+    /**
      * Waits until no other transaction that took a turn in the Room is open. Models of a Room refer to each
-     * other, so changes to them are decided one after the other, each knowing the one before.
+     * other, so changes to them are decided one after the other, each knowing the one before. Like `enter`,
+     * it keeps the Room from being closed, reopened or erased.
      */
     takeTurn(room: string): Promise<void>;
+    /**
+     * Waits until no other transaction that entered the Room or took a turn is open, and lets none in until
+     * this one ends: for closing, reopening and erasing it.
+     */
+    hold(room: string): Promise<void>;
+    /** Closes the Room at `closedAt`, or reopens it with null. */
+    setClosedAt(room: string, closedAt: Date | null): Promise<void>;
+    /** The numbers, on the admin pages, of the Rooms closed at `by` or earlier, the one closed first coming first. */
+    closedBy(by: Date): AsyncResult<number[], never>;
+    /** Erases the Room for good, with everything in it: its Walls, Models, Statements, drawings and API Key. */
+    erase(room: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */
@@ -120,12 +151,23 @@ export interface RoomRepository {
     renameWall(ref: WallRef, name: string): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
     /**
-     * The Room `state.json` was moved into, if it was. Until its transaction ends, another
-     * transaction that asks waits, so that only one moves it.
+     * Whether `state.json` was moved, and into which Room: null once that Room is erased. Until its
+     * transaction ends, another transaction that asks waits, so that only one moves it.
      */
-    stateFileMovedTo(): AsyncResult<Option<string>, never>;
-    /** Marks `state.json` as moved into the Room, so that it is never moved again. */
+    stateFileMovedTo(): AsyncResult<Option<{ room: string | null }>, never>;
+    /** Marks `state.json` as moved into the Room, so that it is never moved again, also after that Room is erased. */
     markStateFileMoved(room: string): Promise<void>;
+}
+
+/** What the Admin sees of the Rooms. It knows a Room by its number, and gives no ID (ADR 0020). */
+export interface RoomOverviewRepository {
+    /** Every Room, in no particular order. */
+    rooms(): AsyncResult<RoomOverview[], never>;
+    room(number: number): AsyncResult<Option<RoomOverview>, never>;
+    /** The Models of the Room, on a Wall or taken off, in the order of their numbers. */
+    models(number: number): AsyncResult<ModelOverview[], never>;
+    /** The Statements of every Room that are not done, in no particular order. */
+    unfinishedStatements(): AsyncResult<UnfinishedStatement[], never>;
 }
 
 /**

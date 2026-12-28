@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { AsyncResult, Err, Ok } from "ts-results-es";
 import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
@@ -1165,6 +1165,23 @@ describe("when Dictastorm is broken", () => {
         expect(res.headers.get("HX-Retarget")).toBe("#status-line");
         expect(res.headers.get("HX-Reswap")).toBe("innerHTML");
         expect(await res.text()).toContain("Dictastorm can&#39;t reach its database right now.");
+    });
+
+    test("the log says which route failed, without the Room's ID", async () => {
+        const logged = spyOn(console, "error").mockImplementation(() => {});
+        try {
+            const { app, post } = await broken();
+            await app.request(MODEL_URL);
+            await post(`${MODEL_URL}/undo`);
+            expect(logged.mock.calls.map(([line]) => line)).toEqual([
+                "GET /app/rooms/:room/models/:model failed:",
+                "POST /app/rooms/:room/models/:model/undo failed:",
+            ]);
+            expect(Bun.inspect(logged.mock.calls)).toContain("connection refused");
+            expect(Bun.inspect(logged.mock.calls)).not.toContain(ROOM);
+        } finally {
+            logged.mockRestore();
+        }
     });
 
     test("a full page load gets a plain error page with the same text", async () => {

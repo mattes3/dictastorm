@@ -6,6 +6,9 @@ import type { Option } from "ts-results-es";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
+    dueAt,
+    erasedAt,
+    isDue,
     ROOM_NAME_MAX,
     type Room,
     type RoomNameError,
@@ -44,14 +47,16 @@ import {
 const Shell = ({
     title,
     htmx = false,
+    fitsPhone = false,
     plausibleScriptUrl,
     children,
-}: { title: string; htmx?: boolean; children: unknown } & Tracked) => (
+}: { title: string; htmx?: boolean; fitsPhone?: boolean; children: unknown } & Tracked) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
             <head>
                 <meta charset="utf-8" />
+                {fitsPhone && <meta name="viewport" content="width=device-width, initial-scale=1" />}
                 <title>{title}</title>
                 {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
                 {htmx && <script src={scriptUrl("wall.js")} defer></script>}
@@ -104,6 +109,25 @@ export const ErrorPage = ({ message, plausibleScriptUrl }: { message: string } &
         <main class="narrow">
             <h1>Dictastorm</h1>
             <p class="error">{message}</p>
+        </main>
+    </Shell>
+);
+
+const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+
+const MINUTE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" });
+
+/** What every link of a closed Room shows at `now`, without the Room's name (#115). */
+export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt: Date; now: Date } & Tracked) => (
+    <Shell title="Closed Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
+        <main class="narrow">
+            <h1>This Room is closed</h1>
+            <p>{`The Admin closed this Room on ${DAY.format(closedAt)}. It will be erased on ${DAY.format(erasedAt(closedAt, now))}.`}</p>
+            <p>
+                {isDue(closedAt, now)
+                    ? "It can't be reopened any more."
+                    : `The Admin can reopen it until ${MINUTE.format(dueAt(closedAt))} UTC.`}
+            </p>
         </main>
     </Shell>
 );

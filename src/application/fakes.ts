@@ -2,17 +2,21 @@
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
-import type {
-    ApiKeyRepository,
-    Drawing,
-    DrawingRepository,
-    ModelRef,
-    ModelRepository,
-    RoomRepository,
-    StoredModel,
-    WallRef,
+import type { UnfinishedStatement } from "../domain/failed-and-stuck";
+import {
+    type ApiKeyRepository,
+    type Drawing,
+    type DrawingRepository,
+    type ModelRef,
+    type ModelRepository,
+    NOT_FOUND,
+    type RoomOverviewRepository,
+    type RoomRepository,
+    type StoredModel,
+    type WallRef,
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
+import type { RoomOverview } from "../domain/room-overview";
 import type { State } from "../domain/state";
 import { type Diagram, VIEWS } from "../domain/views";
 import type {
@@ -28,13 +32,17 @@ import type {
 
 interface Data {
     rooms: Map<string, Room>;
+    /** What only the Admin sees of a Room: its number and when it was created. */
+    created: Map<string, Pick<RoomOverview, "number" | "createdAt">>;
     walls: Map<string, Wall>;
     models: Map<string, StoredModel & Hanging>;
     drawings: Map<string, Drawing>;
     /** Each Room's API Key, kept apart from the Room, as in Postgres. */
     apiKeys: Map<string, StoredApiKey>;
-    /** The Room `state.json` was moved into, if it was. */
-    stateFileMovedTo: string | null;
+    /** The Room `state.json` was moved into, if it was: null once that is erased. */
+    stateFileMovedTo: { room: string | null } | null;
+    /** The number the next Room gets on the admin pages. An erased Room's number is never given again. */
+    nextRoomNumber: number;
 }
 
 /** A Room's API Key and when it was last used. */
@@ -43,17 +51,19 @@ export interface StoredApiKey {
     lastUsedAt: Date;
 }
 
-export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
+export type FiredEvent = { name: Exclude<keyof EventBus, "forgetRoom">; ref: ModelRef };
 
 const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
 const drawingKey = (ref: ModelRef, diagram: Diagram) => `${key(ref)}/${diagram}`;
 const copy = (data: Data): Data => ({
     rooms: new Map(data.rooms),
+    created: new Map(data.created),
     walls: new Map(data.walls),
     models: new Map(data.models),
     drawings: new Map(data.drawings),
     apiKeys: new Map(data.apiKeys),
     stateFileMovedTo: data.stateFileMovedTo,
+    nextRoomNumber: data.nextRoomNumber,
 });
 
 /** The Models hanging on the Wall, in the order they were made. */
@@ -74,14 +84,17 @@ const nameTaken = (d: Data, ref: WallRef, name: string) => {
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
 
-export function fakeDatabase() {
+/** `now`: the time a Room is created, for which Postgres has its own clock. */
+export function fakeDatabase(now: () => Date = () => new Date()) {
     let data: Data = {
         rooms: new Map(),
+        created: new Map(),
         walls: new Map(),
         models: new Map(),
         drawings: new Map(),
         apiKeys: new Map(),
         stateFileMovedTo: null,
+        nextRoomNumber: 1,
     };
     /** Events published by committed transactions, in order. */
     const fired: FiredEvent[] = [];
@@ -100,6 +113,7 @@ export function fakeDatabase() {
         async hold(ref) {
             held.add(key(ref));
         },
+        keepFromErasing: (ref) => (data.models.has(key(ref)) ? Ok.EMPTY : Err(NOT_FOUND)).toAsyncResult(),
         find: (ref) => found(d.models.get(key(ref))),
         onWall: (ref) =>
             Ok(
@@ -121,6 +135,12 @@ export function fakeDatabase() {
             Ok(
                 [...d.models.values()]
                     .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "failed"))
+                    .sort((a, b) => a.model - b.model),
+            ).toAsyncResult(),
+        processingInRoom: (room) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "processing"))
                     .sort((a, b) => a.model - b.model),
             ).toAsyncResult(),
         inRoom: (room) =>
@@ -156,10 +176,17 @@ export function fakeDatabase() {
             d.models.set(key(ref), saved);
             return Ok(saved).toAsyncResult();
         },
+        async erase(ref) {
+            d.models.delete(key(ref));
+            for (const drawing of [...d.drawings.keys()]) {
+                if (drawing.startsWith(`${key(ref)}/`)) d.drawings.delete(drawing);
+            }
+        },
     });
 
     const roomsOf = (d: Data): RoomRepository => ({
         find: (id) => found(d.rooms.get(id)),
+        idOf: (adminNumber) => found([...d.created].find(([, c]) => c.number === adminNumber)?.[0]),
         findWall: (ref) => found(d.walls.get(`${ref.room}/${ref.wall}`)),
         walls: (room) =>
             Ok(
@@ -170,10 +197,32 @@ export function fakeDatabase() {
             ).toAsyncResult(),
         async create(room, walls) {
             d.rooms.set(room.id, room);
+            d.created.set(room.id, { number: d.nextRoomNumber++, createdAt: now() });
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
         },
         // One transaction at a time runs here, so there is nothing to wait for.
         async takeTurn() {},
+        async hold() {},
+        enter: (id) => found(d.rooms.get(id)),
+        async setClosedAt(id, closedAt) {
+            d.rooms.set(id, { ...d.rooms.get(id)!, closedAt });
+        },
+        closedBy: (by) =>
+            Ok(
+                [...d.rooms.values()]
+                    .flatMap(({ id, closedAt }) => (closedAt && closedAt <= by ? [{ id, closedAt }] : []))
+                    .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime())
+                    .map(({ id }) => d.created.get(id)!.number),
+            ).toAsyncResult(),
+        async erase(id) {
+            d.rooms.delete(id);
+            d.created.delete(id);
+            d.apiKeys.delete(id);
+            for (const kept of [d.walls, d.models, d.drawings] as Map<string, unknown>[]) {
+                for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
+            }
+            if (d.stateFileMovedTo?.room === id) d.stateFileMovedTo = { room: null };
+        },
         async takeModelNumber(id) {
             const room = d.rooms.get(id)!;
             d.rooms.set(id, { ...room, nextModel: room.nextModel + 1 });
@@ -206,9 +255,64 @@ export function fakeDatabase() {
         // One transaction at a time runs here, so there is nothing to wait for.
         stateFileMovedTo: () => found(d.stateFileMovedTo ?? undefined),
         async markStateFileMoved(room) {
-            d.stateFileMovedTo = room;
+            d.stateFileMovedTo = { room };
         },
     });
+
+    const overviewsOf = (d: Data): RoomOverviewRepository => {
+        const modelsIn = (room: string) => [...d.models.values()].filter((m) => m.room === room);
+        const all = () =>
+            [...d.rooms.values()].map((room): RoomOverview => {
+                const models = modelsIn(room.id);
+                const statements = models.flatMap((m) => m.state.statements);
+                const times = statements.flatMap((s) => (s.since ? [s.since.getTime()] : []));
+                return {
+                    ...d.created.get(room.id)!,
+                    name: room.name,
+                    closedAt: room.closedAt,
+                    wallCount: [...d.walls.keys()].filter((k) => k.startsWith(`${room.id}/`)).length,
+                    lastActivity: times.length > 0 ? new Date(Math.max(...times)) : null,
+                    modelCount: models.length,
+                    statementCount: statements.length,
+                    hasApiKey: room.apiKey.hint !== null,
+                };
+            });
+        return {
+            rooms: () => Ok(all()).toAsyncResult(),
+            room: (number) => found(all().find((r) => r.number === number)),
+            models: (number) => {
+                const id = [...d.created].find(([, c]) => c.number === number)?.[0] ?? "";
+                return Ok(
+                    modelsIn(id)
+                        .sort((a, b) => a.model - b.model)
+                        .map((m) => ({
+                            number: m.model,
+                            title: m.state.model.title,
+                            takenOff: m.takenOffAt !== null,
+                        })),
+                ).toAsyncResult();
+            },
+            unfinishedStatements: () =>
+                Ok(
+                    [...d.models.values()].flatMap((m) =>
+                        m.state.statements.flatMap(({ status, failure, since }): UnfinishedStatement[] =>
+                            status === "done"
+                                ? []
+                                : [
+                                      {
+                                          room: d.created.get(m.room)!.number,
+                                          model: m.model,
+                                          title: m.state.model.title,
+                                          status,
+                                          failure,
+                                          since,
+                                      },
+                                  ],
+                        ),
+                    ),
+                ).toAsyncResult(),
+        };
+    };
 
     const drawingsOf = (d: Data): DrawingRepository => ({
         find: (ref, diagram) => found(d.drawings.get(drawingKey(ref, diagram))),
@@ -282,8 +386,9 @@ export function fakeDatabase() {
         run(work) {
             const draft = copy(data);
             const events: FiredEvent[] = [];
+            const forgotten: string[] = [];
             const record =
-                (name: keyof EventBus) =>
+                (name: FiredEvent["name"]) =>
                 async (ref: ModelRef): Promise<void> => {
                     events.push({ name, ref });
                 };
@@ -293,6 +398,10 @@ export function fakeDatabase() {
                 fireStatementRemoved: record("fireStatementRemoved"),
                 fireModelChanged: record("fireModelChanged"),
                 fireOriginalChanged: record("fireOriginalChanged"),
+                fireRoomReopened: record("fireRoomReopened"),
+                async forgetRoom(room) {
+                    forgotten.push(room);
+                },
             };
             // Only an `Ok` commits: the draft replaces the data and the events are published.
             return work({
@@ -305,6 +414,7 @@ export function fakeDatabase() {
                 .map((value) => {
                     data = draft;
                     fired.push(...events);
+                    fired.splice(0, fired.length, ...fired.filter((e) => !forgotten.includes(e.ref.room)));
                     release();
                     return value;
                 })
@@ -313,7 +423,13 @@ export function fakeDatabase() {
                     return error;
                 });
         },
-        read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data), drawings: drawingsOf(data) }),
+        read: (work) =>
+            work({
+                models: modelsOf(data),
+                rooms: roomsOf(data),
+                drawings: drawingsOf(data),
+                overviews: overviewsOf(data),
+            }),
     };
 
     return {

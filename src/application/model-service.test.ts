@@ -49,6 +49,21 @@ async function setUp(options: { proposer?: ChangeProposer; renderer?: DiagramRen
 const state = (db: ReturnType<typeof fakeDatabase>) => db.model(REF)!.state;
 const statuses = (s: State) => s.statements.map((x) => [x.text, x.status]);
 
+describe("since when a Statement has its status", () => {
+    test("is recorded when it is dictated, and when it fails", async () => {
+        const { db, models } = await setUp({
+            proposer: fakeChangeProposer([Err({ kind: "claudeBusy" })]).proposer,
+        });
+        await models.dictate(REF, "the customer orders a pizza", "Ann");
+        const dictated = state(db).statements[0]?.since;
+        expect(dictated).toBeInstanceOf(Date);
+        await models.processModel(REF);
+        const [failed] = state(db).statements;
+        expect(failed?.status).toBe("failed");
+        expect(failed!.since!.getTime()).toBeGreaterThan(dictated!.getTime());
+    });
+});
+
 describe("dictating", () => {
     test("queues the Statement with its Modeler and fires statementDictated", async () => {
         const { db, models } = await setUp();

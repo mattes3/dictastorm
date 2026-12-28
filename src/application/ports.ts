@@ -9,6 +9,7 @@ import type {
     DrawingRepository,
     ModelRef,
     ModelRepository,
+    RoomOverviewRepository,
     RoomRepository,
 } from "../domain/repositories";
 
@@ -24,8 +25,9 @@ export interface InTransaction {
 /** Repositories for reading only, with no transaction. */
 export interface ForReading {
     models: Pick<ModelRepository, "find" | "onWall" | "takenOff" | "inRoom">;
-    rooms: Pick<RoomRepository, "find" | "findWall" | "walls">;
+    rooms: Pick<RoomRepository, "find" | "findWall" | "walls" | "idOf">;
     drawings: Pick<DrawingRepository, "find" | "onWall">;
+    overviews: RoomOverviewRepository;
 }
 
 export interface Transactions {
@@ -43,6 +45,10 @@ export interface EventBus {
     fireModelChanged(ref: ModelRef): Promise<void>;
     /** Another Model that this one refers to changed. This one stays as it is, but may look different. */
     fireOriginalChanged(ref: ModelRef): Promise<void>;
+    /** The Admin reopened the Model's Room: what waited or was not drawn while it was closed goes on. */
+    fireRoomReopened(ref: ModelRef): Promise<void>;
+    /** Forgets every event fired for the Room's Models, delivered or not: the Room is erased. */
+    forgetRoom(room: string): Promise<void>;
 }
 
 /** What Claude proposes for one Statement. */
@@ -67,10 +73,12 @@ export interface ProposeInput {
 
 /**
  * Why a call to Claude failed, sorted by what the Modeler or the Room can do about it (#31): a
- * Failure, less `noApiKey`, which only the Room knows of. A refused key carries no hint: the
+ * Failure, less `noApiKey` and `roomClosed`, which only the Room knows of. A refused key carries no hint: the
  * service names the key. Claude's own words go to the server log only.
  */
-export type ProposeError = Exclude<Failure, { kind: "noApiKey" | "apiKeyRefused" }> | { kind: "apiKeyRefused" };
+export type ProposeError =
+    | Exclude<Failure, { kind: "noApiKey" | "apiKeyRefused" | "roomClosed" }>
+    | { kind: "apiKeyRefused" };
 
 export interface ChangeProposer {
     propose(apiKey: string, input: ProposeInput): AsyncResult<Proposal, ProposeError>;

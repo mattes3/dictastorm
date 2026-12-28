@@ -38,6 +38,12 @@ describe("what the status line says about a failure", () => {
         expect(failureMessage({ kind: "claudeBusy" })).toBe("Claude is busy. Try again in a minute.");
     });
 
+    test("the Room closed meanwhile", () => {
+        expect(failureMessage({ kind: "roomClosed" })).toBe(
+            "The Admin closed this Room while Claude was working on it. Retry or remove it.",
+        );
+    });
+
     test("the Statement's own failure gives its reason", () => {
         expect(failureMessage({ kind: "statement", reason: "Claude's answer was cut off" })).toBe(
             "Claude's answer was cut off",
@@ -52,7 +58,8 @@ describe("a failure a new API Key may cure", () => {
         expect(isKeyFailure("outOfCredit")).toBe(true);
     });
 
-    test("is not Claude being busy or the Statement's own", () => {
+    test("is not Claude being busy, the Room closed meanwhile or the Statement's own", () => {
+        expect(isKeyFailure("roomClosed")).toBe(false);
         expect(isKeyFailure("claudeBusy")).toBe(false);
         expect(isKeyFailure("statement")).toBe(false);
     });

@@ -7,12 +7,15 @@ import {
     complete,
     emptyState,
     fail,
+    failInterrupted,
     firstFailed,
     insideAsHint,
     modelerName,
     nextToProcess,
     processedStatements,
+    recordTimes,
     remove,
+    requeueInterrupted,
     retry,
     retryKeyFailure,
     type State,
@@ -51,6 +54,59 @@ describe("submitting", () => {
     test("keeps the given ID and the Modeler who dictated it", () => {
         const s = submit(emptyState(), { id: "abc", text: " the customer books a ticket ", modeler: "Bea" });
         expect(s.statements[0]).toMatchObject({ id: "abc", text: "the customer books a ticket", modeler: "Bea" });
+    });
+});
+
+describe("since when a Statement has its status", () => {
+    const minute = (m: number) => new Date(Date.UTC(2026, 11, 8, 10, m));
+    const sinceOf = (state: State) => state.statements.map((s) => s.since);
+
+    test("is recorded for a new Statement, and again whenever its status changes", () => {
+        const empty = emptyState();
+        const waiting = recordTimes(empty, submit(empty, { id: "a", text: "first", modeler: "Ann" }), minute(1));
+        expect(sinceOf(waiting)).toEqual([minute(1)]);
+        const processing = recordTimes(waiting, startProcessing(waiting, "a"), minute(2));
+        const failed = recordTimes(processing, fail(processing, "a", { kind: "claudeBusy" }), minute(3));
+        expect(sinceOf(failed)).toEqual([minute(3)]);
+        const retried = recordTimes(failed, retry(failed, "a"), minute(4));
+        expect(sinceOf(retried)).toEqual([minute(4)]);
+    });
+
+    test("goes on from the dictation while it waits and is processed, also when it is interrupted and queued again", () => {
+        const empty = emptyState();
+        const waiting = recordTimes(empty, submit(empty, { id: "a", text: "first", modeler: "Ann" }), minute(1));
+        const processing = recordTimes(waiting, startProcessing(waiting, "a"), minute(2));
+        expect(sinceOf(processing)).toEqual([minute(1)]);
+        const again = recordTimes(processing, requeueInterrupted(processing), minute(3));
+        expect(sinceOf(again)).toEqual([minute(1)]);
+    });
+
+    test("stays while only another Statement changes, also when it was never recorded", () => {
+        const old = submit(emptyState(), { id: "old", text: "first", modeler: "Ann" });
+        const next = recordTimes(old, submit(old, { id: "new", text: "second", modeler: "Ann" }), minute(1));
+        expect(sinceOf(next)).toEqual([null, minute(1)]);
+    });
+
+    test("starts again for those that waited behind a failed Statement, once that is retried or removed", () => {
+        const empty = emptyState();
+        const queued = ["a", "b"].reduce((s, id) => submit(s, { id, text: id, modeler: "Ann" }), empty);
+        const waiting = recordTimes(empty, queued, minute(1));
+        const failed = recordTimes(waiting, fail(waiting, "a", { kind: "claudeBusy" }), minute(2));
+        expect(sinceOf(failed)).toEqual([minute(2), minute(1)]);
+        const another = submit(failed, { id: "c", text: "c", modeler: "Ann" });
+        const longer = recordTimes(failed, another, minute(3));
+        expect(sinceOf(longer)).toEqual([minute(2), minute(1), minute(3)]);
+        expect(sinceOf(recordTimes(longer, retry(longer, "a"), minute(30)))).toEqual([
+            minute(30),
+            minute(30),
+            minute(30),
+        ]);
+        expect(sinceOf(recordTimes(longer, remove(longer, "a"), minute(30)))).toEqual([minute(30), minute(30)]);
+    });
+
+    test("leaves a State that didn't change as it is", () => {
+        const state = withStatements("first");
+        expect(recordTimes(state, state, minute(1))).toBe(state);
     });
 });
 
@@ -340,5 +396,23 @@ describe("a Modeler's name", () => {
 
     test("is not empty", () => {
         expect(modelerName("   ").unwrapErr()).toEqual({ kind: "invalidModelerName", reason: "empty" });
+    });
+});
+
+describe("failing what is being processed", () => {
+    test("fails that Statement with its text, and leaves those that wait and the Model as they are", () => {
+        const waiting = withStatements("first", "second");
+        const state = startProcessing(waiting, waiting.statements[0]!.id);
+        const failed = failInterrupted(state, { kind: "roomClosed" });
+        expect(failed.statements.map((s) => [s.text, s.status, s.failure])).toEqual([
+            ["first", "failed", "roomClosed"],
+            ["second", "pending", null],
+        ]);
+        expect(failed.model).toBe(state.model);
+    });
+
+    test("changes nothing when no Statement is being processed", () => {
+        const state = withStatements("first");
+        expect(failInterrupted(state, { kind: "roomClosed" })).toBe(state);
     });
 });

@@ -5,8 +5,9 @@ import { blueprintFileName, blueprintOf, blueprintText } from "../domain/bluepri
 import { applicationOf, type Choice, canChoose, choices, choose } from "../domain/chosen-models";
 import type { Archetype } from "../domain/platform";
 import { modelName } from "../domain/references";
-import { type ModelInRoom, type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
+import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
 import { type UndecidedPlace, undecidedIn, undecidedPlaces } from "../domain/undecided";
+import { type NotOpen, openRoom } from "./open-room";
 import type { Transactions } from "./ports";
 
 /** What a Modeler chose in the Export dialog. It is never stored. */
@@ -50,9 +51,9 @@ export type BlueprintService = ReturnType<typeof blueprintService>;
 
 export function blueprintService({ transactions }: { transactions: Pick<Transactions, "read"> }) {
     /** The Room's Models as they are after the last finished Statement, if this one is among them. */
-    const roomOf = (open: ModelRef): AsyncResult<ModelInRoom[], NotFound> =>
+    const roomOf = (open: ModelRef): AsyncResult<ModelInRoom[], NotOpen> =>
         transactions
-            .read(({ models }) => models.inRoom(open.room))
+            .read(({ rooms, models }) => openRoom(rooms, open.room).andThen(() => models.inRoom(open.room)))
             .andThen((room) => (room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND)));
 
     const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] => {
@@ -72,7 +73,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
          * What the Export dialog shows that was opened in this Model. A ticked Model that it doesn't list any more, for
          * example because it was taken off meanwhile, isn't ticked any more either.
          */
-        options(open: ModelRef, { models, archetypes, strict }: ExportChoice): AsyncResult<ExportOptions, NotFound> {
+        options(open: ModelRef, { models, archetypes, strict }: ExportChoice): AsyncResult<ExportOptions, NotOpen> {
             return roomOf(open).map((room) => {
                 const ticked = models.filter((n) => canChoose([n], open.model, room));
                 return {
@@ -95,7 +96,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
         exportModels(
             open: ModelRef,
             { models, archetypes, strict }: ExportChoice,
-        ): AsyncResult<BlueprintFile, NotFound | NotDecided> {
+        ): AsyncResult<BlueprintFile, NotOpen | NotDecided> {
             return roomOf(open)
                 .andThen((room) =>
                     models.length > 0 && archetypes.length > 0 && canChoose(models, open.model, room)

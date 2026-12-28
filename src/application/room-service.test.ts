@@ -119,6 +119,7 @@ describe("finding a Wall", () => {
                 nextWall: 2,
                 nextModel: 1,
                 apiKey: { hint: null, deletedAt: null, refused: false },
+                closedAt: null,
             },
             wall: { number: 1, name: "default", position: 1, order: "alphabetic" },
         });
@@ -564,6 +565,9 @@ describe("setting the API Key", () => {
                 ["failed", "pending"],
                 ["failed", "pending"],
             ]);
+            const [retried, waiting] = db.model({ room: ROOM_ID, model: 1 })!.state.statements;
+            expect(retried?.since).toBeInstanceOf(Date);
+            expect(waiting?.since).toEqual(retried!.since);
             expect(db.fired).toEqual(
                 [1, 2, 3].map((model) => ({ name: "fireStatementRetried", ref: { room: ROOM_ID, model } })),
             );

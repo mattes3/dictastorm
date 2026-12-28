@@ -35,6 +35,7 @@ const ROOM: Room = {
     id: "AbCdEfGhIjKlMnOpQr-_09",
     name: "Pizza <Shop>",
     nextWall: 3,
+    closedAt: null,
     nextModel: 4,
     apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
