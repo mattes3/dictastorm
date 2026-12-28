@@ -8,7 +8,8 @@ import {
     pumlFileName,
     responsibilityPumlAliases,
 } from "./generator";
-import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { applyChanges, type Change, type Element, emptyModel, type Model } from "./model";
+import type { Original } from "./references";
 
 const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -461,6 +462,76 @@ describe("generator", () => {
         });
     });
 
+    describe("the count of the fields on a sticky", () => {
+        const command = (label: string, language: string, ...changes: Change[]) =>
+            applyChanges(
+                emptyModel(),
+                [
+                    { op: "add_element", id: "c", kind: "command", label },
+                    { op: "add_element", id: "k", kind: "component", label: "Cart" },
+                    { op: "add_link", from: "c", to: "k" },
+                    ...changes,
+                ],
+                { language },
+            );
+        const field = (name: string, type: "text" | null): Change => ({
+            op: "add_field",
+            id: name,
+            of: "c",
+            name,
+            type,
+        });
+        const shown = (model: Model) => shownLabels(generatePuml(model, []), "command")[0]!.split("\\n");
+
+        test("takes the lowest lines, says how many are undecided, and leaves the sticky as high", () => {
+            const model = command("Pay", "en", field("a", "text"), field("b", null), field("c", null));
+            const lines = ["", "Pay", "", "", "<size:10>3 fields,</size>", "<size:10>2 undecided</size>"];
+            expect(shown(model)).toEqual(lines);
+            expect(shownLabels(generateResponsibilityPuml(model, []), "command")).toEqual([lines.join("\\n")]);
+        });
+
+        test("leaves out undecided when there is none", () => {
+            expect(shown(command("Pay", "en", field("a", "text"))).at(-1)).toBe("<size:10>1 field</size>");
+        });
+
+        test("follows the dictation language, and is English where Dictastorm doesn't know the words", () => {
+            const fields = [field("a", "text"), field("b", null)];
+            const last = (language: string) => shown(command("Pay", language, ...fields)).slice(-2);
+            expect(last("de")).toEqual(["<size:10>2 Felder,</size>", "<size:10>1 offen</size>"]);
+            expect(last("fr")).toEqual(["<size:10>2 fields,</size>", "<size:10>1 undecided</size>"]);
+        });
+
+        test("is missing without fields, also for a Command that carries no data", () => {
+            const without = generatePuml(command("Pay", "en"), []);
+            const noData: Change = { op: "set_carries_no_data", id: "c", carriesNoData: true };
+            expect(without).not.toContain("<size:10>");
+            expect(generatePuml(command("Pay", "en", noData), [])).toBe(without);
+        });
+
+        test("is on Domain Events and Read Models too, and counts what is inside a group instead of the group", () => {
+            const model = command(
+                "Pay",
+                "en",
+                { op: "add_element", id: "e", kind: "domain_event", label: "Paid" },
+                { op: "add_field", id: "sum", of: "e", name: "sum", type: "amount_of_money" },
+                { op: "add_element", id: "r", kind: "read_model", label: "Shopping Cart" },
+                { op: "add_field", id: "l", of: "r", name: "lines", type: "group", list: true },
+                { op: "add_field", id: "n", of: "r", parent: "l", name: "pizza name", type: "text" },
+                { op: "add_field", id: "x", of: "r", parent: "l", name: "extras" },
+            );
+            const counts = (stereotype: string) =>
+                shownLabels(generatePuml(model, []), stereotype)[0]!.match(/<size:10>[^<]*/g);
+            expect(counts("event")).toEqual(["<size:10>1 field"]);
+            expect(counts("readmodel")).toEqual(["<size:10>2 fields,", "<size:10>1 undecided"]);
+        });
+
+        test("makes a sticky taller whose label fills it", () => {
+            const label = "Send the Booking Confirmation and the Invoice to the Customer by Mail";
+            const plain = shown(command(label, "en"));
+            expect(shown(command(label, "en", field("a", "text")))).toEqual([...plain, "<size:10>1 field</size>"]);
+        });
+    });
+
     test("escapes quotes and line breaks in labels", () => {
         const puml = generate(
             build([{ op: "add_element", id: "e", kind: "domain_event", label: 'Order "Placed"\nnow' }]),
@@ -556,5 +627,35 @@ describe("download file name", () => {
     test("is event-storming.puml without a Title", () => {
         expect(pumlFileName(null)).toBe("event-storming.puml");
         expect(pumlFileName("!!!")).toBe("event-storming.puml");
+    });
+});
+
+describe("an Element with its original in another Model", () => {
+    const shown = (original: Original, fieldsLanguage?: string) => {
+        const element: Element = { id: "e", kind: "domain_event", label: "Paid", role: null, original };
+        const puml = generatePuml({ title: null, elements: [element], links: [], fieldsLanguage }, []);
+        return puml.match(/rectangle "([^"]*)" <<event>>/)![1]!.split("\\n");
+    };
+
+    test("says below its name where the original is", () => {
+        expect(shown({ model: 1, element: "x", title: "Order" })).toEqual([
+            "",
+            "",
+            "Paid",
+            "<size:10>↗ Order</size>",
+            "",
+            "",
+        ]);
+        expect(shown({ model: 4, element: "x", title: null })).toContain("<size:10>↗ Model 4</size>");
+    });
+
+    test("says in red that the original was removed, in the dictation language", () => {
+        const gone = { model: 1, element: "x", title: "Order", removed: true } as const;
+        expect(shown(gone).filter(Boolean)).toEqual([
+            "Paid",
+            "<size:10><color:#B00020>no longer in</color></size>",
+            "<size:10><color:#B00020>Order</color></size>",
+        ]);
+        expect(shown(gone, "de").join(" ")).toContain("nicht mehr in");
     });
 });

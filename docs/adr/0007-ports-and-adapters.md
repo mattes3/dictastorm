@@ -4,7 +4,7 @@ Dictastorm's code is laid out by Domain-Driven Design and hexagonal architecture
 
 ## Layers
 
-- `src/domain/`: `model`, `state`, `room`, `summary`, `generator`, `responsibility`, all pure, and the ports `ModelRepository`, `RoomRepository` and `ApiKeyRepository`. IDs and the time come in as arguments: the domain calls neither `crypto` nor `Date.now()`.
+- `src/domain/`: `model`, `state`, `room`, `summary`, `generator`, `responsibility`, all pure, and the ports `ModelRepository`, `RoomRepository` and `ApiKeyRepository`. IDs and the time come in as arguments: the domain makes no random IDs and never calls `Date.now()`. It may compute a hash with `node:crypto`, because the same input always gives the same hash.
 - `src/application/`: `ModelService` and `RoomService`, and the outbound ports `Transactions`, `EventBus`, `ChangeProposer` and `DiagramRenderer`.
 - `src/adapters/`: `postgres/`, `pgboss/`, `claude/`, `plantuml/`, `web/`. Pages (`page.tsx`, `wall.tsx`) are part of the web adapter. They stay pure and unit-tested.
 - `src/main.ts`: the composition root. Every process runs the migrations, starts pg-boss, registers the "process Model" handler and the daily schedule, and serves HTTP. Nothing starts on import.

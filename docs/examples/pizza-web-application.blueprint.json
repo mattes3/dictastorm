@@ -1,0 +1,1327 @@
+{
+  "$schema": "https://dictastorm.de/app/schemas/blueprint/1.json",
+  "schemaVersion": 1,
+  "about": "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result. 'ddd' says which modules and objects do it. 'platforms' says how calls enter and leave the modules.\nEach fact stands in one place. Other places refer to it by ID. 'from' names what something was computed from. Names and sentences are in the language of the people who made the Model.\nA Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.\nMarks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder. 'mapping rule needed': the technology that 'topic' names is open on purpose. Follow the developer's mapping rules.\nA Hot Spot is an open question of the people who made the Model. Ask, don't invent. The code goes on there and is marked.\nAn empty list means 'deliberately nothing'. A list that is missing without a mark means that nobody has said anything about it. That is no gap: add nothing.\n'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.\n'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.\nAt a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.\n'role' says where the process starts ('trigger') and where it ends ('outcome').\nThe System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.\nAn operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository and runs the Projections of their Domain Events. If another call has changed one of these aggregates in between, that change must not be lost. After the transaction it publishes the Domain Events that the aggregates handed to it. All this is the same for every such operation. So one that calls the operation of the aggregate that was computed from the same Command has neither 'steps' nor the mark 'steps not described': see that one.\nFor a Policy, the operation issues the Commands in 'issues' instead. A Command that a Component in this Blueprint handles is then a direct call of that Component's Application Service. Every other one goes through a Gateway. The Command takes the fields with the same name and type from the Domain Event, also from inside a group, or from what the operation reads. 'origins' lists what these names don't tell. What is still open there has the gap 'origin unknown'. It stands once, at the operation for the first Domain Event that triggers the Policy. If only another Domain Event of the Policy has a required field, ask. An optional field without a source is left out.\nSomething without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its module. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.\nBusiness Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.\nRejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, a Rejection or 'not found' is only logged.\nCreation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, or 'creates if missing'. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. If an operation changes an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is exactly one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it.\nOrigins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its module as an object: another module gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. If 'from' there is the operation itself, that operation works the value out: it belongs to a Policy, or to a Component that keeps no data, so it has no aggregate. The gap 'origin unknown' means that nobody has said where a field comes from.\nRead Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type, also from inside a group. One that isn't there is listed in its 'origins', with the Read Model in 'of' and the gap 'origin unknown': ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or one of its Projections reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.\nProjections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. It runs in the same transaction that stores the aggregate. For a Domain Event that no Component publishes, the adapter that names the Projection in 'runs' runs it, in a transaction of its own and before it calls anything. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.\nA Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached. One with 'refersTo' says it at its original.\nPlatform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.\nThe answer to a Command contains the 'result' of its operation, if it has one, and the Read Models in 'answersWith' as they are after the transaction. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.\nOn the archetype 'CLI', everything that something outside starts is a call of its own: a Command, a Read Model on request, a Domain Event from outside, a point in time. A 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' reads the inputs of the 'lookup' from stdin in the same way, or nothing with 'onlyOne', and writes its Read Model to stdout. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.\nThe whole application has one event bus. 'eventBus' lists what is published on it, and an 'event subscription adapter' takes a Domain Event from there and calls the operation of a Policy. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.\nA 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed.\nLeft to the mapping rules, without a mark: the paths of a web application and the names of the calls of a CLI, the names in JSON and in messages, the names in the database, the format of an ID, the interfaces for transactions and for storing Read Models, where the code goes that several modules share (such as the type of an ID, or a Gateway), sign-in and permissions, and what happens when publishing fails.\nAdding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.\nAn aggregate never gets a Command, only its fields.\nAn aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.\nThe fields of an aggregate or Entity say what it contains. Entities and aggregates never leave their module. Others know only their ID.",
+  "models": [
+    {
+      "id": "m4",
+      "title": "Menu",
+      "eventStorming": {
+        "actors": [
+          {
+            "id": "m4/a1",
+            "name": "Pizza Baker",
+            "issues": [
+              "m4/c1"
+            ],
+            "sees": []
+          }
+        ],
+        "commands": [
+          {
+            "id": "m4/c1",
+            "name": "Put Pizza on Menu",
+            "issuedBy": [
+              "m4/a1"
+            ],
+            "handledBy": "m4/k1",
+            "fields": [
+              {
+                "name": "name",
+                "type": "text"
+              },
+              {
+                "name": "price",
+                "type": "amount of money"
+              },
+              {
+                "name": "size",
+                "type": "choice",
+                "values": [
+                  "small",
+                  "medium",
+                  "large"
+                ]
+              }
+            ]
+          }
+        ],
+        "domainEvents": [
+          {
+            "id": "m4/e1",
+            "name": "Pizza Put on Menu",
+            "resultsFrom": "m4/c1",
+            "updates": [
+              "m4/r1"
+            ],
+            "triggers": [],
+            "fields": [
+              {
+                "name": "pizza ID",
+                "type": "ID",
+                "identifies": "Pizza",
+                "refersTo": "m4/pizza"
+              },
+              {
+                "name": "name",
+                "type": "text"
+              },
+              {
+                "name": "price",
+                "type": "amount of money"
+              },
+              {
+                "name": "size",
+                "type": "choice",
+                "values": [
+                  "small",
+                  "medium",
+                  "large"
+                ]
+              }
+            ]
+          }
+        ],
+        "policies": [],
+        "readModels": [
+          {
+            "id": "m4/r1",
+            "name": "Menu",
+            "builtFrom": [
+              "m4/e1"
+            ],
+            "seenBy": [],
+            "fields": [
+              {
+                "name": "pizzas",
+                "list": true,
+                "fields": [
+                  {
+                    "name": "pizza ID",
+                    "type": "ID",
+                    "identifies": "Pizza",
+                    "refersTo": "m4/pizza"
+                  },
+                  {
+                    "name": "name",
+                    "type": "text"
+                  },
+                  {
+                    "name": "price",
+                    "type": "amount of money"
+                  },
+                  {
+                    "name": "size",
+                    "type": "choice",
+                    "values": [
+                      "small",
+                      "medium",
+                      "large"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "id": "m4/k1",
+            "name": "Menu",
+            "handles": [
+              "m4/c1"
+            ],
+            "produces": [
+              "m4/e1"
+            ]
+          }
+        ],
+        "systems": [],
+        "hotSpots": []
+      },
+      "ddd": {
+        "modules": [
+          {
+            "id": "m4/k1/module",
+            "from": "m4/k1",
+            "name": "Menu",
+            "application": {
+              "applicationServices": [
+                {
+                  "id": "m4/k1/service",
+                  "from": "m4/k1",
+                  "name": "Menu Service",
+                  "operations": [
+                    {
+                      "id": "m4/c1/operation",
+                      "from": "m4/c1",
+                      "name": "Put Pizza on Menu",
+                      "input": "m4/c1",
+                      "onAggregate": "creates if missing",
+                      "reads": [],
+                      "calls": [
+                        "m4/k1/aggregate/c1"
+                      ],
+                      "publishes": [
+                        "m4/e1"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "readModels": [
+                {
+                  "from": "m4/r1",
+                  "lookup": {
+                    "onlyOne": true
+                  },
+                  "projections": [
+                    {
+                      "id": "m4/r1/on-e1",
+                      "domainEvent": "m4/e1",
+                      "reads": [],
+                      "steps": [
+                        "Add the pizza to the pizzas."
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "domain": {
+              "aggregate": {
+                "id": "m4/k1/aggregate",
+                "from": "m4/k1",
+                "name": "Menu",
+                "onlyOne": true,
+                "fields": [
+                  {
+                    "name": "pizzas",
+                    "holds": "m4/pizza",
+                    "list": true
+                  }
+                ],
+                "rules": [
+                  {
+                    "rule": "No two pizzas have the same name and size.",
+                    "rejection": "Pizza Already on Menu"
+                  }
+                ],
+                "operations": [
+                  {
+                    "id": "m4/k1/aggregate/c1",
+                    "from": "m4/c1",
+                    "name": "Put Pizza on Menu",
+                    "inputs": [
+                      {
+                        "field": "name",
+                        "from": "m4/c1"
+                      },
+                      {
+                        "field": "price",
+                        "from": "m4/c1"
+                      },
+                      {
+                        "field": "size",
+                        "from": "m4/c1"
+                      }
+                    ],
+                    "handsOver": [
+                      "m4/e1"
+                    ],
+                    "marks": [
+                      {
+                        "mark": "steps not described"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "entities": [
+                {
+                  "id": "m4/pizza",
+                  "name": "Pizza",
+                  "fields": [
+                    {
+                      "name": "pizza ID",
+                      "type": "ID",
+                      "identifies": "Pizza"
+                    },
+                    {
+                      "name": "name",
+                      "type": "text"
+                    },
+                    {
+                      "name": "price",
+                      "type": "amount of money"
+                    },
+                    {
+                      "name": "size",
+                      "type": "choice",
+                      "values": [
+                        "small",
+                        "medium",
+                        "large"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "valueObjects": [],
+              "domainServices": [],
+              "factories": [],
+              "repository": {
+                "id": "m4/k1/repository",
+                "from": "m4/k1",
+                "name": "Menu Repository",
+                "operations": [
+                  "Find by ID",
+                  "Add",
+                  "Remove"
+                ],
+                "finders": []
+              }
+            }
+          }
+        ],
+        "valueObjects": [],
+        "readModels": []
+      }
+    },
+    {
+      "id": "m7",
+      "title": "Order a Pizza",
+      "eventStorming": {
+        "actors": [
+          {
+            "id": "m7/a1",
+            "name": "Customer",
+            "issues": [
+              "m7/c1",
+              "m7/c2"
+            ],
+            "sees": [
+              "m7/r1",
+              "m7/r2",
+              "m7/r3"
+            ]
+          }
+        ],
+        "commands": [
+          {
+            "id": "m7/c1",
+            "name": "Add Pizza to Shopping Cart",
+            "issuedBy": [
+              "m7/a1"
+            ],
+            "handledBy": "m7/k1",
+            "fields": [
+              {
+                "name": "shopping cart ID",
+                "type": "ID",
+                "identifies": "Shopping Cart",
+                "refersTo": "m7/k1/aggregate"
+              },
+              {
+                "name": "pizza ID",
+                "type": "ID",
+                "identifies": "Pizza",
+                "refersTo": "m4/pizza"
+              },
+              {
+                "name": "quantity",
+                "type": "whole number"
+              },
+              {
+                "name": "special wishes",
+                "optional": true,
+                "marks": [
+                  {
+                    "mark": "gap",
+                    "reason": "type undecided"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "m7/c2",
+            "name": "Place Order",
+            "issuedBy": [
+              "m7/a1"
+            ],
+            "handledBy": "m7/k2",
+            "referredToBy": [
+              {
+                "model": "Delivery",
+                "outsideThisExport": true
+              }
+            ],
+            "fields": [
+              {
+                "name": "shopping cart ID",
+                "type": "ID",
+                "identifies": "Shopping Cart",
+                "refersTo": "m7/k1/aggregate"
+              },
+              {
+                "name": "delivery address",
+                "fields": [
+                  {
+                    "name": "street",
+                    "type": "text"
+                  },
+                  {
+                    "name": "postal code",
+                    "type": "text"
+                  },
+                  {
+                    "name": "city",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "m7/c3",
+            "name": "Bake Pizza",
+            "issuedBy": [
+              "m7/p1"
+            ],
+            "handledBy": "m7/s1",
+            "fields": [
+              {
+                "name": "order ID",
+                "type": "ID",
+                "identifies": "Order",
+                "refersTo": "m7/k2/aggregate"
+              },
+              {
+                "name": "pizza ID",
+                "type": "ID",
+                "identifies": "Pizza",
+                "refersTo": "m4/pizza"
+              },
+              {
+                "name": "quantity",
+                "type": "whole number"
+              }
+            ]
+          },
+          {
+            "id": "m7/c4",
+            "name": "Record Baked Pizza",
+            "issuedBy": [
+              "m7/p2"
+            ],
+            "handledBy": "m7/k2",
+            "fields": [
+              {
+                "name": "order ID",
+                "type": "ID",
+                "identifies": "Order",
+                "refersTo": "m7/k2/aggregate"
+              },
+              {
+                "name": "pizza ID",
+                "type": "ID",
+                "identifies": "Pizza",
+                "refersTo": "m4/pizza"
+              }
+            ]
+          }
+        ],
+        "domainEvents": [
+          {
+            "id": "m7/e1",
+            "name": "Pizza Added",
+            "resultsFrom": "m7/c1",
+            "updates": [
+              "m7/r2"
+            ],
+            "triggers": [],
+            "fields": [
+              {
+                "name": "shopping cart ID",
+                "type": "ID",
+                "identifies": "Shopping Cart",
+                "refersTo": "m7/k1/aggregate"
+              },
+              {
+                "name": "pizza ID",
+                "type": "ID",
+                "identifies": "Pizza",
+                "refersTo": "m4/pizza"
+              },
+              {
+                "name": "quantity",
+                "type": "whole number"
+              }
+            ]
+          },
+          {
+            "id": "m7/e2",
+            "name": "Order Placed",
+            "resultsFrom": "m7/c2",
+            "updates": [
+              "m7/r3"
+            ],
+            "triggers": [
+              "m7/p1"
+            ],
+            "referredToBy": [
+              {
+                "model": "Delivery",
+                "outsideThisExport": true
+              }
+            ],
+            "fields": [
+              {
+                "name": "order ID",
+                "type": "ID",
+                "identifies": "Order",
+                "refersTo": "m7/k2/aggregate"
+              },
+              {
+                "name": "lines",
+                "list": true,
+                "fields": [
+                  {
+                    "name": "pizza ID",
+                    "type": "ID",
+                    "identifies": "Pizza",
+                    "refersTo": "m4/pizza"
+                  },
+                  {
+                    "name": "quantity",
+                    "type": "whole number"
+                  }
+                ]
+              },
+              {
+                "name": "delivery address",
+                "fields": [
+                  {
+                    "name": "street",
+                    "type": "text"
+                  },
+                  {
+                    "name": "postal code",
+                    "type": "text"
+                  },
+                  {
+                    "name": "city",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "m7/e3",
+            "name": "Pizza Baked",
+            "resultsFrom": "m7/c3",
+            "updates": [],
+            "triggers": [
+              "m7/p2"
+            ],
+            "fields": [
+              {
+                "name": "order ID",
+                "type": "ID",
+                "identifies": "Order",
+                "refersTo": "m7/k2/aggregate"
+              },
+              {
+                "name": "pizza ID",
+                "type": "ID",
+                "identifies": "Pizza",
+                "refersTo": "m4/pizza"
+              }
+            ]
+          },
+          {
+            "id": "m7/e4",
+            "name": "Order Baked",
+            "resultsFrom": "m7/c4",
+            "updates": [
+              "m7/r3"
+            ],
+            "triggers": [],
+            "fields": [
+              {
+                "name": "order ID",
+                "type": "ID",
+                "identifies": "Order",
+                "refersTo": "m7/k2/aggregate"
+              }
+            ]
+          }
+        ],
+        "policies": [
+          {
+            "id": "m7/p1",
+            "name": "Bake Every Ordered Pizza",
+            "triggeredBy": [
+              "m7/e2"
+            ],
+            "issues": [
+              "m7/c3"
+            ]
+          },
+          {
+            "id": "m7/p2",
+            "name": "Record Every Baked Pizza",
+            "triggeredBy": [
+              "m7/e3"
+            ],
+            "issues": [
+              "m7/c4"
+            ]
+          }
+        ],
+        "readModels": [
+          {
+            "id": "m7/r1",
+            "name": "Menu",
+            "refersTo": "m4/r1",
+            "seenBy": [
+              {
+                "actor": "m7/a1",
+                "toIssue": "m7/c1"
+              }
+            ]
+          },
+          {
+            "id": "m7/r2",
+            "name": "Shopping Cart",
+            "builtFrom": [
+              "m7/e1"
+            ],
+            "seenBy": [
+              {
+                "actor": "m7/a1",
+                "toIssue": "m7/c2"
+              }
+            ],
+            "fields": [
+              {
+                "name": "lines",
+                "holds": "m7/line-item",
+                "list": true
+              },
+              {
+                "name": "total",
+                "type": "amount of money"
+              }
+            ]
+          },
+          {
+            "id": "m7/r3",
+            "name": "Order Status",
+            "builtFrom": [
+              "m7/e2",
+              "m7/e4"
+            ],
+            "seenBy": [
+              {
+                "actor": "m7/a1"
+              }
+            ],
+            "fields": [
+              {
+                "name": "order ID",
+                "type": "ID",
+                "identifies": "Order",
+                "refersTo": "m7/k2/aggregate"
+              },
+              {
+                "name": "status",
+                "type": "choice",
+                "values": [
+                  "placed",
+                  "baked"
+                ]
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "id": "m7/k1",
+            "name": "Shopping Cart",
+            "handles": [
+              "m7/c1"
+            ],
+            "produces": [
+              "m7/e1"
+            ]
+          },
+          {
+            "id": "m7/k2",
+            "name": "Order",
+            "handles": [
+              "m7/c2",
+              "m7/c4"
+            ],
+            "produces": [
+              "m7/e2",
+              "m7/e4"
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "id": "m7/s1",
+            "name": "Kitchen",
+            "handles": [
+              "m7/c3"
+            ],
+            "produces": [
+              "m7/e3"
+            ]
+          }
+        ],
+        "hotSpots": [
+          {
+            "id": "m7/h1",
+            "text": "May a Customer still add pizzas to a Shopping Cart that was already ordered?",
+            "attachedTo": "m7/c1"
+          }
+        ]
+      },
+      "ddd": {
+        "modules": [
+          {
+            "id": "m7/k1/module",
+            "from": "m7/k1",
+            "name": "Shopping Cart",
+            "application": {
+              "applicationServices": [
+                {
+                  "id": "m7/k1/service",
+                  "from": "m7/k1",
+                  "name": "Shopping Cart Service",
+                  "operations": [
+                    {
+                      "id": "m7/c1/operation",
+                      "from": "m7/c1",
+                      "name": "Add Pizza to Shopping Cart",
+                      "input": "m7/c1",
+                      "onAggregate": "creates if missing",
+                      "reads": [],
+                      "calls": [
+                        "m7/k1/aggregate/c1"
+                      ],
+                      "publishes": [
+                        "m7/e1"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "readModels": [
+                {
+                  "from": "m7/r2",
+                  "lookup": {
+                    "inputs": [
+                      {
+                        "name": "shopping cart ID",
+                        "type": "ID",
+                        "identifies": "Shopping Cart",
+                        "refersTo": "m7/k1/aggregate"
+                      }
+                    ]
+                  },
+                  "projections": [
+                    {
+                      "id": "m7/r2/on-e1",
+                      "domainEvent": "m7/e1",
+                      "reads": [
+                        "m4/r1"
+                      ],
+                      "origins": [
+                        {
+                          "field": "total",
+                          "from": "m4/r1"
+                        }
+                      ],
+                      "steps": [
+                        "Raise the quantity of the line for this pizza, or add a new line.",
+                        "The total is the sum of price times quantity, with the price from the Menu."
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "domain": {
+              "aggregate": {
+                "id": "m7/k1/aggregate",
+                "from": "m7/k1",
+                "name": "Shopping Cart",
+                "fields": [
+                  {
+                    "name": "shopping cart ID",
+                    "type": "ID",
+                    "identifies": "Shopping Cart"
+                  },
+                  {
+                    "name": "line items",
+                    "holds": "m7/line-item",
+                    "list": true
+                  }
+                ],
+                "rules": [
+                  {
+                    "rule": "Each pizza has at most one Line Item.",
+                    "cannotBeBroken": true
+                  },
+                  {
+                    "rule": "A Shopping Cart holds at most 20 pizzas in total, all Line Items taken together.",
+                    "rejection": "Cart Full"
+                  }
+                ],
+                "operations": [
+                  {
+                    "id": "m7/k1/aggregate/c1",
+                    "from": "m7/c1",
+                    "name": "Add Pizza to Shopping Cart",
+                    "inputs": [
+                      {
+                        "field": "pizza ID",
+                        "from": "m7/c1"
+                      },
+                      {
+                        "field": "quantity",
+                        "from": "m7/c1"
+                      },
+                      {
+                        "field": "special wishes",
+                        "from": "m7/c1"
+                      }
+                    ],
+                    "handsOver": [
+                      "m7/e1"
+                    ],
+                    "steps": [
+                      "Find the Line Item for this pizza.",
+                      "If there is one, replace it by one with the increased quantity.",
+                      "Otherwise add a new Line Item."
+                    ]
+                  }
+                ]
+              },
+              "entities": [],
+              "valueObjects": [
+                {
+                  "id": "m7/line-item",
+                  "name": "Line Item",
+                  "fields": [
+                    {
+                      "name": "pizza ID",
+                      "type": "ID",
+                      "identifies": "Pizza",
+                      "refersTo": "m4/pizza"
+                    },
+                    {
+                      "name": "quantity",
+                      "type": "whole number"
+                    }
+                  ],
+                  "rules": [
+                    {
+                      "rule": "The quantity is at least 1."
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "id": "m7/increase",
+                      "name": "Increase Quantity",
+                      "inputs": [
+                        {
+                          "name": "by",
+                          "type": "whole number"
+                        }
+                      ],
+                      "result": {
+                        "name": "Line Item",
+                        "holds": "m7/line-item"
+                      },
+                      "marks": [
+                        {
+                          "mark": "steps not described"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "domainServices": [],
+              "factories": [],
+              "repository": {
+                "id": "m7/k1/repository",
+                "from": "m7/k1",
+                "name": "Shopping Cart Repository",
+                "operations": [
+                  "Find by ID",
+                  "Add",
+                  "Remove"
+                ],
+                "finders": []
+              }
+            }
+          },
+          {
+            "id": "m7/k2/module",
+            "from": "m7/k2",
+            "name": "Order",
+            "application": {
+              "applicationServices": [
+                {
+                  "id": "m7/k2/service",
+                  "from": "m7/k2",
+                  "name": "Order Service",
+                  "operations": [
+                    {
+                      "id": "m7/c2/operation",
+                      "from": "m7/c2",
+                      "name": "Place Order",
+                      "input": "m7/c2",
+                      "onAggregate": "creates",
+                      "reads": [
+                        "m7/r2"
+                      ],
+                      "result": {
+                        "name": "order ID",
+                        "type": "ID",
+                        "identifies": "Order"
+                      },
+                      "calls": [
+                        "m7/k2/aggregate/c2"
+                      ],
+                      "publishes": [
+                        "m7/e2"
+                      ]
+                    },
+                    {
+                      "id": "m7/c4/operation",
+                      "from": "m7/c4",
+                      "name": "Record Baked Pizza",
+                      "input": "m7/c4",
+                      "onAggregate": "changes",
+                      "reads": [],
+                      "calls": [
+                        "m7/k2/aggregate/c4"
+                      ],
+                      "publishes": [
+                        "m7/e4"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "readModels": [
+                {
+                  "from": "m7/r3",
+                  "lookup": {
+                    "inputs": [
+                      {
+                        "name": "order ID",
+                        "type": "ID",
+                        "identifies": "Order",
+                        "refersTo": "m7/k2/aggregate"
+                      }
+                    ]
+                  },
+                  "projections": [
+                    {
+                      "id": "m7/r3/on-e2",
+                      "domainEvent": "m7/e2",
+                      "reads": [],
+                      "origins": [
+                        {
+                          "field": "status",
+                          "from": "m7/r3"
+                        }
+                      ],
+                      "steps": [
+                        "Set the status to placed."
+                      ]
+                    },
+                    {
+                      "id": "m7/r3/on-e4",
+                      "domainEvent": "m7/e4",
+                      "reads": [],
+                      "steps": [
+                        "Set the status to baked."
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "domain": {
+              "aggregate": {
+                "id": "m7/k2/aggregate",
+                "from": "m7/k2",
+                "name": "Order",
+                "fields": [
+                  {
+                    "name": "order ID",
+                    "type": "ID",
+                    "identifies": "Order"
+                  },
+                  {
+                    "name": "lines",
+                    "holds": "m7/order-line",
+                    "list": true
+                  },
+                  {
+                    "name": "delivery address",
+                    "fields": [
+                      {
+                        "name": "street",
+                        "type": "text"
+                      },
+                      {
+                        "name": "postal code",
+                        "type": "text"
+                      },
+                      {
+                        "name": "city",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ],
+                "rules": [
+                  {
+                    "rule": "An Order has at least one Order Line.",
+                    "marks": [
+                      {
+                        "mark": "gap",
+                        "reason": "rejection not named"
+                      }
+                    ]
+                  }
+                ],
+                "operations": [
+                  {
+                    "id": "m7/k2/aggregate/c2",
+                    "from": "m7/c2",
+                    "name": "Place Order",
+                    "inputs": [
+                      {
+                        "field": "lines",
+                        "from": "m7/r2"
+                      },
+                      {
+                        "field": "delivery address",
+                        "from": "m7/c2"
+                      }
+                    ],
+                    "handsOver": [
+                      "m7/e2"
+                    ],
+                    "steps": [
+                      "Take over the lines. None of them is baked yet."
+                    ]
+                  },
+                  {
+                    "id": "m7/k2/aggregate/c4",
+                    "from": "m7/c4",
+                    "name": "Record Baked Pizza",
+                    "inputs": [
+                      {
+                        "field": "pizza ID",
+                        "from": "m7/c4"
+                      }
+                    ],
+                    "handsOver": [
+                      "m7/e4"
+                    ],
+                    "steps": [
+                      "Mark the Order Line for this pizza as baked.",
+                      "Hand over Order Baked only if all Order Lines are baked."
+                    ]
+                  }
+                ]
+              },
+              "entities": [],
+              "valueObjects": [
+                {
+                  "id": "m7/order-line",
+                  "name": "Order Line",
+                  "fields": [
+                    {
+                      "name": "pizza ID",
+                      "type": "ID",
+                      "identifies": "Pizza",
+                      "refersTo": "m4/pizza"
+                    },
+                    {
+                      "name": "quantity",
+                      "type": "whole number"
+                    },
+                    {
+                      "name": "baked",
+                      "type": "yes/no"
+                    }
+                  ]
+                }
+              ],
+              "domainServices": [],
+              "factories": [],
+              "repository": {
+                "id": "m7/k2/repository",
+                "from": "m7/k2",
+                "name": "Order Repository",
+                "operations": [
+                  "Find by ID",
+                  "Add",
+                  "Remove"
+                ],
+                "finders": []
+              }
+            }
+          },
+          {
+            "id": "m7/p1/module",
+            "from": "m7/p1",
+            "name": "Bake Every Ordered Pizza",
+            "application": {
+              "applicationServices": [
+                {
+                  "id": "m7/p1/service",
+                  "from": "m7/p1",
+                  "name": "Bake Every Ordered Pizza Service",
+                  "operations": [
+                    {
+                      "id": "m7/p1/on-e2",
+                      "from": "m7/p1",
+                      "name": "On Order Placed",
+                      "input": "m7/e2",
+                      "issues": [
+                        "m7/c3"
+                      ],
+                      "steps": [
+                        "Issue one Bake Pizza for each line of the Order."
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "readModels": []
+            },
+            "domain": {
+              "entities": [],
+              "valueObjects": [],
+              "domainServices": [],
+              "factories": []
+            }
+          },
+          {
+            "id": "m7/p2/module",
+            "from": "m7/p2",
+            "name": "Record Every Baked Pizza",
+            "application": {
+              "applicationServices": [
+                {
+                  "id": "m7/p2/service",
+                  "from": "m7/p2",
+                  "name": "Record Every Baked Pizza Service",
+                  "operations": [
+                    {
+                      "id": "m7/p2/on-e3",
+                      "from": "m7/p2",
+                      "name": "On Pizza Baked",
+                      "input": "m7/e3",
+                      "issues": [
+                        "m7/c4"
+                      ],
+                      "steps": [
+                        "Issue Record Baked Pizza for the same Order and pizza."
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "readModels": []
+            },
+            "domain": {
+              "entities": [],
+              "valueObjects": [],
+              "domainServices": [],
+              "factories": []
+            }
+          }
+        ],
+        "valueObjects": [],
+        "readModels": []
+      }
+    }
+  ],
+  "platforms": [
+    {
+      "archetype": "web application",
+      "adapters": [
+        {
+          "kind": "HTTP adapter",
+          "actor": "m4/a1",
+          "parses": "m4/c1",
+          "calls": [
+            "m4/c1/operation"
+          ],
+          "answersWith": []
+        },
+        {
+          "kind": "HTTP adapter",
+          "actor": "m7/a1",
+          "parses": "m7/c1",
+          "calls": [
+            "m7/c1/operation"
+          ],
+          "answersWith": [
+            "m7/r2"
+          ]
+        },
+        {
+          "kind": "HTTP adapter",
+          "actor": "m7/a1",
+          "parses": "m7/c2",
+          "calls": [
+            "m7/c2/operation"
+          ],
+          "answersWith": [
+            "m7/r3"
+          ]
+        },
+        {
+          "kind": "HTTP adapter",
+          "comesFrom": [
+            {
+              "model": "Delivery",
+              "outsideThisExport": true
+            }
+          ],
+          "parses": "m7/c2",
+          "calls": [
+            "m7/c2/operation"
+          ]
+        },
+        {
+          "kind": "HTTP answer",
+          "actor": "m7/a1",
+          "shows": "m4/r1"
+        },
+        {
+          "kind": "HTTP answer",
+          "actor": "m7/a1",
+          "shows": "m7/r2"
+        },
+        {
+          "kind": "HTTP answer",
+          "actor": "m7/a1",
+          "shows": "m7/r3"
+        },
+        {
+          "kind": "event subscription adapter",
+          "domainEvent": "m7/e2",
+          "calls": [
+            "m7/p1/on-e2"
+          ]
+        },
+        {
+          "kind": "Inbound Event Adapter",
+          "as": "HTTP endpoint",
+          "domainEvent": "m7/e3",
+          "sentBy": "m7/s1",
+          "calls": [
+            "m7/p2/on-e3"
+          ]
+        },
+        {
+          "kind": "Outbound Event Adapter",
+          "domainEvent": "m7/e2",
+          "goesTo": [
+            {
+              "model": "Delivery",
+              "outsideThisExport": true
+            }
+          ],
+          "marks": [
+            {
+              "mark": "mapping rule needed",
+              "topic": "messaging"
+            }
+          ]
+        },
+        {
+          "kind": "Gateway",
+          "system": "m7/s1",
+          "operations": [
+            "m7/c3"
+          ],
+          "marks": [
+            {
+              "mark": "mapping rule needed",
+              "topic": "Kitchen"
+            }
+          ]
+        },
+        {
+          "kind": "repository adapter",
+          "implements": "m4/k1/repository",
+          "marks": [
+            {
+              "mark": "mapping rule needed",
+              "topic": "database"
+            }
+          ]
+        },
+        {
+          "kind": "repository adapter",
+          "implements": "m7/k1/repository",
+          "marks": [
+            {
+              "mark": "mapping rule needed",
+              "topic": "database"
+            }
+          ]
+        },
+        {
+          "kind": "repository adapter",
+          "implements": "m7/k2/repository",
+          "marks": [
+            {
+              "mark": "mapping rule needed",
+              "topic": "database"
+            }
+          ]
+        }
+      ],
+      "eventBus": {
+        "publishes": [
+          "m4/e1",
+          "m7/e1",
+          "m7/e2",
+          "m7/e4"
+        ]
+      },
+      "projections": [
+        "m4/r1/on-e1",
+        "m7/r2/on-e1",
+        "m7/r3/on-e2",
+        "m7/r3/on-e4"
+      ],
+      "errors": {
+        "invalid data": "400",
+        "not found": "404",
+        "rejection": "409 with its name",
+        "technical error": "500 without details"
+      }
+    }
+  ]
+}

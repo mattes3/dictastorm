@@ -2,8 +2,11 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { shownFields } from "./ddd";
+import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
+import { modelName } from "./references";
 import { componentGroups } from "./responsibility";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
@@ -232,14 +235,14 @@ export function generatePuml(model: Model, statements: string[]): string {
     const triggers = inArea("triggers");
     if (triggers.length > 0) {
         out.push('rectangle "Triggers" <<box>> as box_triggers {');
-        for (const n of triggers) out.push(`  ${nodeLine(n)}`);
+        for (const n of triggers) out.push(`  ${nodeLine(n, model)}`);
         out.push("}");
     }
-    for (const n of inArea("process")) out.push(nodeLine(n));
+    for (const n of inArea("process")) out.push(nodeLine(n, model));
     const outcomes = inArea("outcomes");
     if (outcomes.length > 0) {
         out.push('rectangle "Outcomes" <<box>> as box_outcomes {');
-        for (const n of outcomes) out.push(`  ${nodeLine(n)}`);
+        for (const n of outcomes) out.push(`  ${nodeLine(n, model)}`);
         out.push("}");
     }
 
@@ -291,7 +294,7 @@ export function generatePuml(model: Model, statements: string[]): string {
  */
 export function generateResponsibilityPuml(model: Model, statements: string[]): string {
     const alias = aliasOfElement(model);
-    const node = (e: Element) => `rectangle "${shaped(e)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
+    const node = (e: Element) => `rectangle "${shaped(e, model)}" <<${KIND_COLORS[e.kind][0]}>> as ${alias(e)}`;
 
     const out: string[] = ["@startuml"];
     for (const s of statements) out.push(`' ${oneLine(s)}`);
@@ -302,7 +305,7 @@ export function generateResponsibilityPuml(model: Model, statements: string[]): 
     const groups = componentGroups(model);
     if (groups.length === 0)
         out.push(
-            'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”."',
+            'label "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is a component”."',
         );
     const arrows: string[] = [];
     // With left to right direction, PlantUML stacks what is declared later higher up, so
@@ -331,23 +334,67 @@ function areaOf(e: Element): Area {
     return "process";
 }
 
-function nodeLine(n: Node): string {
+function nodeLine(n: Node, model: Model): string {
     const [stereotype] = KIND_COLORS[n.element.kind];
-    return `rectangle "${shaped(n.element)}" <<${stereotype}>> as ${n.alias}`;
+    return `rectangle "${shaped(n.element, model)}" <<${stereotype}>> as ${n.alias}`;
 }
 
-/** The label wrapped to its sticky's width and centered in its fixed number of lines. */
-function shaped(e: Element): string {
+/**
+ * The label wrapped to its sticky's width and centered in its fixed number of lines. Where its original is,
+ * if that is in another Model, stands right below it. The count of the fields, if there are any, takes the lowest
+ * of these lines.
+ */
+function shaped(e: Element, model: Model): string {
     const { width, lines } = SHAPE[e.kind];
     const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
-    const blank = Math.max(0, lines - wrapped.length);
+    wrapped.push(...originLines(e, model.fieldsLanguage));
+    const count = fieldCount(e, model);
+    const blank = Math.max(0, lines - count.length - wrapped.length);
     const above = Math.floor(blank / 2);
-    return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill("")].join("\\n");
+    return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill(""), ...count].join("\\n");
+}
+
+/** The words below a label, per dictation language; any other language gets the English ones. */
+const WORDS: Record<string, { field: string; fields: string; undecided: string; noLongerIn: string }> = {
+    en: { field: "field", fields: "fields", undecided: "undecided", noLongerIn: "no longer in" },
+    de: { field: "Feld", fields: "Felder", undecided: "offen", noLongerIn: "nicht mehr in" },
+};
+const wordsIn = (language: string | undefined) => WORDS[language ?? "en"] ?? WORDS.en!;
+
+/** What is undecided or gone. */
+export const RED = "#B00020";
+
+/** The font size of what a sticky says below its label. */
+const SMALL = 10;
+const small = (line: string) => `<size:${SMALL}>${line}</size>`;
+
+/**
+ * "↗ Order", for an Element with its original in the Model "Order"; "no longer in Order", in red, if it was
+ * removed there. No line for an Element without a reference.
+ */
+function originLines({ kind, original }: Element, language: string | undefined): string[] {
+    if (!original) return [];
+    const model = label(modelName(original.model, original.title));
+    const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
+    if (!original.removed) return wrap(`↗ ${model}`, perLine).map(small);
+    return wrap(`${wordsIn(language).noLongerIn} ${model}`, perLine).map((line) =>
+        small(`<color:${RED}>${line}</color>`),
+    );
+}
+
+/** "5 fields, 2 undecided", with both Layers taken together, in lines short enough for a sticky; no line for an Element without fields. */
+function fieldCount(e: Element, model: Model): string[] {
+    const { all, undecided } = countFields(shownFields(model, e) ?? []);
+    if (all === 0) return [];
+    const words = wordsIn(model.fieldsLanguage);
+    const fields = `${all} ${all === 1 ? words.field : words.fields}`;
+    const lines = undecided === 0 ? [fields] : [`${fields},`, `${undecided} ${words.undecided}`];
+    return lines.map(small);
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */
-function wrap(text: string, perLine: number): string[] {
+export function wrap(text: string, perLine: number): string[] {
     const lines: string[] = [];
     for (const word of text.split(" ")) {
         const last = lines.length - 1;
@@ -361,7 +408,7 @@ function label(text: string): string {
     return oneLine(text).replace(/"/g, "'");
 }
 
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
     return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
 }
 

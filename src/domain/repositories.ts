@@ -3,14 +3,20 @@
 
 import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
+import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { State } from "./state";
-import type { View } from "./views";
+import type { Diagram, View } from "./views";
 
 /** Where a Model is: its Room and its number in that Room. */
 export interface ModelRef {
     room: string;
     model: number;
+}
+
+/** A Model of a Room, and whether it is taken off its Wall. */
+export interface ModelInRoom extends RoomModel {
+    takenOff: boolean;
 }
 
 /** Where a Wall is: its Room and its number in that Room. */
@@ -54,10 +60,18 @@ export interface ModelTakenOff {
 
 export interface ModelRepository {
     find(ref: ModelRef): AsyncResult<Option<StoredModel>, never>;
+    /**
+     * Waits until no other transaction that writes the Model is open, and lets none write it until this one
+     * ends: what is read after this can be saved without a conflict. A transaction that also takes a turn
+     * in the Room does that first, so that two never wait for each other (ADR 0019).
+     */
+    hold(ref: ModelRef): Promise<void>;
     /** The Models hanging on the Wall, in the order they were made. */
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** The Models taken off the Wall, newest first. */
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
+    /** Every Model of the Room, on a Wall or taken off, in the order of their numbers: what a Model can refer to, or be exported with. */
+    inRoom(room: string): AsyncResult<ModelInRoom[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
@@ -85,6 +99,11 @@ export interface RoomRepository {
     walls(room: string): AsyncResult<WallInRoom[], never>;
     create(room: Room, walls: Wall[]): Promise<void>;
     rename(room: string, name: string): Promise<void>;
+    /**
+     * Waits until no other transaction that took a turn in the Room is open. Models of a Room refer to each
+     * other, so changes to them are decided one after the other, each knowing the one before.
+     */
+    takeTurn(room: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */
@@ -138,19 +157,21 @@ export interface ApiKeyRepository {
 }
 
 /**
- * One View of a Model as drawn from the Model at `version` (ADR 0009). `svg` is null when the View
- * had nothing to draw. After a failed drawing, `error` says why and `svg` is the last good one.
+ * One diagram of a Model as it is at `version` (ADR 0009). `hash` is that of the `.puml` that `svg`
+ * was drawn from, so the same hash means the same picture. Both are null when there was nothing to
+ * draw. After a failed drawing, `error` says why, and `svg` and `hash` are those of the last good one.
  */
 export interface Drawing {
     version: number;
+    hash: string | null;
     svg: string | null;
     error: string | null;
 }
 
-/** A drawing as the Wall needs it: without its SVG, which the browser fetches by the version. */
+/** A drawing as the Wall needs it: without its SVG, which the browser fetches by the hash. */
 export interface DrawingOnWall {
-    version: number;
-    hasSvg: boolean;
+    /** Null without an SVG. */
+    hash: string | null;
     error: string | null;
 }
 
@@ -161,16 +182,24 @@ export interface StoredDrawingOnWall {
     drawing: DrawingOnWall;
 }
 
-/** What drawing one View gave: its SVG, null when it had nothing to draw, or why it failed. */
-export type Drawn = { svg: string | null } | { error: string };
+/**
+ * What drawing one diagram gave: its SVG and the hash of its `.puml`, both null when it had nothing to
+ * draw, or why it failed.
+ */
+export type Drawn = { svg: string; hash: string } | { svg: null; hash: null } | { error: string };
 
 export interface DrawingRepository {
-    find(ref: ModelRef, view: View): AsyncResult<Option<Drawing>, never>;
-    /** The drawings of the Models hanging on the Wall, each with its Model and View. */
+    find(ref: ModelRef, diagram: Diagram): AsyncResult<Option<Drawing>, never>;
+    /** The drawings of the Views of the Models hanging on the Wall, each with its Model and View. */
     onWall(ref: WallRef): AsyncResult<StoredDrawingOnWall[], never>;
     /**
-     * Stores what drawing the View of the Model at `version` gave, unless a drawing of the same or
-     * a newer version is stored already. A failure keeps the last good SVG.
+     * Stores what drawing the diagram of the Model at `version` gave, unless a drawing of a newer
+     * version is stored already. A failure keeps the last good SVG and its hash.
      */
-    save(ref: ModelRef, view: View, version: number, drawn: Drawn): Promise<void>;
+    save(ref: ModelRef, diagram: Diagram, version: number, drawn: Drawn): Promise<void>;
+    /**
+     * Deletes the drawings of all other diagrams than these, which are those the Model has at
+     * `version`. A drawing of a newer version stays: its diagram came later.
+     */
+    keepOnly(ref: ModelRef, diagrams: Diagram[], version: number): Promise<void>;
 }

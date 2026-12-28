@@ -14,7 +14,7 @@ import type {
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
 import type { State } from "../domain/state";
-import { VIEWS, type View } from "../domain/views";
+import { type Diagram, VIEWS } from "../domain/views";
 import type {
     ChangeProposer,
     DiagramRenderer,
@@ -46,7 +46,7 @@ export interface StoredApiKey {
 export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
 
 const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
-const drawingKey = (ref: ModelRef, view: View) => `${key(ref)}/${view}`;
+const drawingKey = (ref: ModelRef, diagram: Diagram) => `${key(ref)}/${diagram}`;
 const copy = (data: Data): Data => ({
     rooms: new Map(data.rooms),
     walls: new Map(data.walls),
@@ -88,7 +88,18 @@ export function fakeDatabase() {
     /** Runs before each save, e.g. to let another write come first. */
     let beforeSave: ((ref: ModelRef) => void) | null = null;
 
+    /** The Models the open transaction holds, and the writes that wait until it ends. */
+    const held = new Set<string>();
+    const waiting: (() => void)[] = [];
+    const release = () => {
+        held.clear();
+        for (const write of waiting.splice(0)) write();
+    };
+
     const modelsOf = (d: Data): ModelRepository => ({
+        async hold(ref) {
+            held.add(key(ref));
+        },
         find: (ref) => found(d.models.get(key(ref))),
         onWall: (ref) =>
             Ok(
@@ -111,6 +122,13 @@ export function fakeDatabase() {
                 [...d.models.values()]
                     .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "failed"))
                     .sort((a, b) => a.model - b.model),
+            ).toAsyncResult(),
+        inRoom: (room) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room)
+                    .sort((a, b) => a.model - b.model)
+                    .map((m) => ({ number: m.model, model: m.state.model, takenOff: m.takenOffAt !== null })),
             ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));
@@ -154,6 +172,8 @@ export function fakeDatabase() {
             d.rooms.set(room.id, room);
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
         },
+        // One transaction at a time runs here, so there is nothing to wait for.
+        async takeTurn() {},
         async takeModelNumber(id) {
             const room = d.rooms.get(id)!;
             d.rooms.set(id, { ...room, nextModel: room.nextModel + 1 });
@@ -191,27 +211,34 @@ export function fakeDatabase() {
     });
 
     const drawingsOf = (d: Data): DrawingRepository => ({
-        find: (ref, view) => found(d.drawings.get(drawingKey(ref, view))),
+        find: (ref, diagram) => found(d.drawings.get(drawingKey(ref, diagram))),
         onWall: (ref) =>
             Ok(
                 hangingOn(d, ref).flatMap((m) =>
                     VIEWS.flatMap((view) => {
                         const drawing = d.drawings.get(drawingKey(m, view));
                         if (!drawing) return [];
-                        const { version, svg, error } = drawing;
-                        return [{ model: m.model, view, drawing: { version, hasSvg: svg !== null, error } }];
+                        const { hash, error } = drawing;
+                        return [{ model: m.model, view, drawing: { hash, error } }];
                     }),
                 ),
             ).toAsyncResult(),
-        async save(ref, view, version, drawn) {
-            const stored = d.drawings.get(drawingKey(ref, view));
-            if (stored && stored.version >= version) return;
+        async save(ref, diagram, version, drawn) {
+            const stored = d.drawings.get(drawingKey(ref, diagram));
+            if (stored && stored.version > version) return;
             d.drawings.set(
-                drawingKey(ref, view),
+                drawingKey(ref, diagram),
                 "error" in drawn
-                    ? { version, svg: stored?.svg ?? null, error: drawn.error }
-                    : { version, svg: drawn.svg, error: null },
+                    ? { version, hash: stored?.hash ?? null, svg: stored?.svg ?? null, error: drawn.error }
+                    : { version, ...drawn, error: null },
             );
+        },
+        async keepOnly(ref, diagrams, version) {
+            const kept = new Set(diagrams.map((diagram) => drawingKey(ref, diagram)));
+            for (const [stored, drawing] of [...d.drawings]) {
+                const gone = stored.startsWith(`${key(ref)}/`) && !kept.has(stored) && drawing.version <= version;
+                if (gone) d.drawings.delete(stored);
+            }
         },
     });
 
@@ -265,6 +292,7 @@ export function fakeDatabase() {
                 fireStatementRetried: record("fireStatementRetried"),
                 fireStatementRemoved: record("fireStatementRemoved"),
                 fireModelChanged: record("fireModelChanged"),
+                fireOriginalChanged: record("fireOriginalChanged"),
             };
             // Only an `Ok` commits: the draft replaces the data and the events are published.
             return work({
@@ -273,11 +301,17 @@ export function fakeDatabase() {
                 drawings: drawingsOf(draft),
                 apiKeys: apiKeysOf(draft),
                 eventBus,
-            }).map((value) => {
-                data = draft;
-                fired.push(...events);
-                return value;
-            });
+            })
+                .map((value) => {
+                    data = draft;
+                    fired.push(...events);
+                    release();
+                    return value;
+                })
+                .mapErr((error) => {
+                    release();
+                    return error;
+                });
         },
         read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data), drawings: drawingsOf(data) }),
     };
@@ -289,11 +323,18 @@ export function fakeDatabase() {
         beforeEachSave(hook: ((ref: ModelRef) => void) | null) {
             beforeSave = hook;
         },
-        /** Writes a State directly, as another process would, and raises the version. */
+        /**
+         * Writes a State directly, as another process would, and raises the version. While a transaction
+         * holds the Model, the write waits until that one ends.
+         */
         writeBehindTheBack(ref: ModelRef, change: (state: State) => State) {
-            const m = data.models.get(key(ref))!;
-            data = copy(data);
-            data.models.set(key(ref), { ...m, state: change(m.state), version: m.version + 1 });
+            const write = () => {
+                const m = data.models.get(key(ref))!;
+                data = copy(data);
+                data.models.set(key(ref), { ...m, state: change(m.state), version: m.version + 1 });
+            };
+            if (held.has(key(ref))) waiting.push(write);
+            else write();
         },
         model: (ref: ModelRef) => data.models.get(key(ref)),
         room: (id: string) => data.rooms.get(id),

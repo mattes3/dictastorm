@@ -20,9 +20,9 @@ const DAILY = "0 3 * * *";
 
 /** The events that put a Model's queue to work. */
 const PROCESS_EVENTS = ["statementDictated", "statementRetried", "statementRemoved"] as const;
-/** The event that has a Model's Views drawn again. */
-const MODEL_CHANGED = "modelChanged";
-type Event = (typeof PROCESS_EVENTS)[number] | typeof MODEL_CHANGED;
+/** The events that have a Model's diagrams drawn again: it changed itself, or a Model it refers to did (ADR 0015). */
+const DRAW_EVENTS = ["modelChanged", "originalChanged"] as const;
+type Event = (typeof PROCESS_EVENTS)[number] | (typeof DRAW_EVENTS)[number];
 
 export const singletonKey = (ref: ModelRef) => `${ref.room}/${ref.model}`;
 
@@ -51,7 +51,7 @@ export async function startPgBoss(sql: SQL): Promise<PgBoss> {
         expireInSeconds: 300,
         notify: true,
     });
-    await boss.subscribe(MODEL_CHANGED, DRAW_MODEL);
+    for (const event of DRAW_EVENTS) await boss.subscribe(event, DRAW_MODEL);
     return boss;
 }
 
@@ -69,7 +69,8 @@ export function pgBossEventBus(boss: PgBoss): EventBusFor {
             fireStatementDictated: publish("statementDictated"),
             fireStatementRetried: publish("statementRetried"),
             fireStatementRemoved: publish("statementRemoved"),
-            fireModelChanged: publish(MODEL_CHANGED),
+            fireModelChanged: publish("modelChanged"),
+            fireOriginalChanged: publish("originalChanged"),
         } satisfies EventBus;
     };
 }

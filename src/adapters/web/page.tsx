@@ -3,30 +3,46 @@
 // request the page sends goes to the Model's own URL, `base`.
 
 import { raw } from "hono/html";
+import type { Child } from "hono/jsx";
 import type { Option } from "ts-results-es";
 import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
+import { boxesWithOffers } from "../../domain/offered-sentences";
+import { outlineOf } from "../../domain/outline";
 import type { Drawing } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
 import {
     canUndo,
-    changedElements,
     firstFailed,
     hasWork,
+    lastProcessed,
     MODELER_NAME_MAX,
     type ModelerNameError,
     type State,
     type Statement,
 } from "../../domain/state";
-import { drawnElements, drawsNothing, type View, viewAliases, viewFileName, viewPuml } from "../../domain/views";
+import {
+    type Diagram,
+    diagramAliases,
+    diagramFileName,
+    diagramPuml,
+    drawingSource,
+    drawnElements,
+    drawsNothing,
+    elementsWithInside,
+    hasDiagram,
+    VIEW_NAMES,
+    type View,
+} from "../../domain/views";
+import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
 import { DIALOG_STYLE } from "./dialog";
 import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
+import { FIELD_PANEL_STYLE, FieldPanel, Openers } from "./field-panel";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
+import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
 import { scriptUrl } from "./urls";
-
-export type { View } from "../../domain/views";
 
 /** Where the page is: the Model's URL, and where New posts (the Model's own Wall). */
 export interface At {
@@ -41,35 +57,34 @@ export interface Where {
     room: Room;
 }
 
-/** What the page and the main area are drawn from: the Model at `version`, and the open View's drawing. */
+/** What the page and the main area are drawn from: the Model at `version`, the open diagram and its drawing. */
 interface Props extends At {
     state: State;
     version: number;
-    view: View;
+    open: Open;
     drawing: Option<Drawing>;
 }
 
-/**
- * The View shown: from the request's own URL, else, for an HTMX request (a Statement,
- * polling, Undo), from the URL of the page it was sent from, so that the open tab stays open.
- */
-export function viewOf(requestUrl: string, currentUrl: string | null): View {
-    for (const url of [requestUrl, currentUrl]) {
-        const view = url ? URL.parse(url, "http://localhost")?.searchParams.get("view") : null;
-        if (view === "time" || view === "responsibility") return view;
-    }
-    return "time";
-}
-
 const RESPONSIBILITY_EMPTY =
-    "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is an aggregate”.";
+    "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is a component”.";
 
 const MODEL_EMPTY = "The Model is empty. Dictate a first Statement.";
 
-/** The hint the diagram area shows instead of a diagram, or null when there is a diagram to show. */
-export function diagramHint(model: Model, view: View): string | null {
-    if (!drawsNothing(model, view)) return null;
-    return view === "responsibility" ? RESPONSIBILITY_EMPTY : MODEL_EMPTY;
+const SYSTEM_EMPTY = "No Command goes to this System yet.";
+
+/** An old link may not say which kind of Element it leads into. */
+const goneHint = (kind?: ElementKind) =>
+    `This ${KEY_ENTRIES.find(([k]) => k === kind)?.[1] ?? "Element"} is no longer in the Model.`;
+
+/**
+ * The hint the diagram area shows instead of a diagram, or null when there is a diagram to show. `kind`
+ * is the kind of the Element whose inside is open, for when the Model doesn't have it any more.
+ */
+export function diagramHint(model: Model, diagram: Diagram, kind?: ElementKind): string | null {
+    if (!drawsNothing(model, diagram)) return null;
+    if (diagram === "time") return MODEL_EMPTY;
+    if (diagram === "responsibility") return RESPONSIBILITY_EMPTY;
+    return hasDiagram(model, diagram) ? SYSTEM_EMPTY : goneHint(kind);
 }
 
 /**
@@ -90,7 +105,7 @@ export const Page = ({
     walls,
     state,
     version,
-    view,
+    open,
     drawing,
     modeler,
     plausibleScriptUrl,
@@ -104,7 +119,16 @@ export const Page = ({
                 <script src={scriptUrl("htmx.min.js")}></script>
                 <script src={scriptUrl("page.js")} defer></script>
                 <script src={scriptUrl("room.js")} defer></script>
-                <style>{raw(STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE + EXPORT_DIALOG_STYLE)}</style>
+                <style>
+                    {raw(
+                        STYLE +
+                            FIELD_PANEL_STYLE +
+                            SENTENCES_STYLE +
+                            DIALOG_STYLE +
+                            ROOM_DIALOG_STYLE +
+                            EXPORT_DIALOG_STYLE,
+                    )}
+                </style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>
@@ -112,13 +136,23 @@ export const Page = ({
                     <WhereLine wall={wall} room={room} />
                     <RoomDialog room={room} walls={walls} />
                     <Dictation base={base} modeler={modeler} />
+                    <ReplacedText />
                     <StatusLine base={base} room={room.id} state={state} />
-                    <Toolbar base={base} newModel={newModel} state={state} view={view} />
+                    <Toolbar base={base} newModel={newModel} state={state} open={open} />
                     <KeyPopover />
+                    <SentencesBox gapsUrl={`${base}/gaps`} />
                     <Palette />
-                    <ExportDialog base={base} />
+                    <ExportDialog />
                 </header>
-                <Main base={base} newModel={newModel} state={state} version={version} view={view} drawing={drawing} />
+                <Main
+                    base={base}
+                    newModel={newModel}
+                    state={state}
+                    version={version}
+                    open={open}
+                    drawing={drawing}
+                    outlineOver
+                />
             </body>
         </html>
     </>
@@ -135,30 +169,38 @@ const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
 );
 
 /**
- * The main area: tabs, diagram and Statements, as the page loads and as switching Views
- * replaces it (which starts the diagram at its top-left corner). With `withToolbar`, the
- * button bar follows out of band, so that Download gives the open View.
+ * The main area: tabs, diagram and Statements, as the page loads and as opening another diagram
+ * replaces it (which starts the diagram at its top-left corner). Inside an Element, the bar stands
+ * above the diagram. With `withToolbar`, the button bar follows out of band, so that Download gives
+ * the open diagram. `openElement` is the Element whose field panel is open; it stays open. The last
+ * Statement's changes are outlined in the diagram opened, unless a newer one was submitted since, or
+ * with `outlineOver`.
  */
 export const Main = ({
     base,
     newModel,
     state,
     version,
-    view,
+    open,
     drawing,
+    openElement = null,
     withToolbar = false,
-}: Props & { withToolbar?: boolean }) => (
+    outlineOver = state.statements.at(-1)?.status !== "done",
+}: Props & { openElement?: string | null; withToolbar?: boolean; outlineOver?: boolean }) => (
     <>
         <main id="main">
-            <Tabs base={base} state={state} view={view} />
+            <Tabs base={base} state={state} open={open} />
+            {open.inside && <InsideBar base={base} model={state.model} open={open} />}
             <div id="workspace">
                 <div id="diagram">
-                    <Picture state={state} version={version} view={view} drawing={drawing} />
+                    <Picture base={base} state={state} open={open} drawing={drawing} />
                 </div>
-                <SidePanel base={base} state={state} />
+                <SidePanel base={base} state={state} open={open} openElement={openElement} />
             </div>
+            <DiagramOpeners base={base} state={state} open={open} drawing={drawing} />
+            <Outline state={state} version={version} open={open} drawing={drawing} over={outlineOver} />
         </main>
-        {withToolbar && <Toolbar base={base} newModel={newModel} state={state} view={view} oob />}
+        {withToolbar && <Toolbar base={base} newModel={newModel} state={state} open={open} oob />}
     </>
 );
 
@@ -203,17 +245,20 @@ const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
 
 /**
  * The field asking for the Modeler's name, in place of the field for Statements: before the first
- * Statement, which it keeps and sends along, or to change the name, which it offers to edit. The
+ * Statement, which it keeps and sends along with the place it was dictated in (`inside`, as in
+ * `Open`), because the Modeler may navigate on; or to change the name, which it offers to edit. The
  * name comes back as the answer's cookie, together with the Statements.
  */
 export const NameField = ({
     base,
     text,
+    inside,
     name,
     reason,
 }: {
     base: string;
     text: string;
+    inside: string | null;
     name: string;
     reason: ModelerNameError["reason"] | null;
 }) => (
@@ -231,6 +276,7 @@ export const NameField = ({
             placeholder="Your name, then Enter"
         />
         <input type="hidden" name="text" value={text} />
+        <input type="hidden" name="inside" value={inside ?? ""} />
         {reason && <p class="error">{NAME_REFUSED[reason]}</p>}
     </form>
 );
@@ -239,16 +285,18 @@ export const NameField = ({
 export type Answered = "statement" | "polling" | "retry" | "remove" | "undo";
 
 /**
- * The requests whose new diagram outlines what the last Statement changed. Undo brings an older
- * Model back. A submitted Statement clears the outline: a Statement that finished meanwhile shows
- * its outline only until the modeler dictates the next one.
+ * The requests after which the last Statement's changes are old news. Undo brings an older Model back.
+ * A submitted Statement clears the outline: a Statement that finished meanwhile shows its outline only
+ * until the modeler dictates the next one.
  */
-const OUTLINING: ReadonlySet<Answered> = new Set(["polling", "retry", "remove"]);
+const ENDS_OUTLINE: ReadonlySet<Answered> = new Set(["statement", "undo"]);
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the line above the field, the status line, the button bar and, only if the page shows another diagram than `sentKey`,
- * the diagram. The diagram area itself stays, and with it its scroll position.
+ * the line above the field, the status line, the button bar, the bar inside an Element, the field
+ * panel if it is open, what to outline and,
+ * only if the page shows another diagram than `sentKey`, the diagram. The diagram area itself
+ * stays, and with it its scroll position.
  */
 export const Fragment = ({
     base,
@@ -257,44 +305,105 @@ export const Fragment = ({
     room,
     state,
     version,
-    view,
+    open,
     sentKey,
     drawing,
+    openElement = null,
     answers,
-}: Props & Where & { sentKey: string | null; answers: Answered }) => (
+}: Props & Where & { sentKey: string | null; openElement?: string | null; answers: Answered }) => (
     <>
         <Statements base={base} state={state} />
         <WhereLine wall={wall} room={room} oob />
         <StatusLine base={base} room={room.id} state={state} oob />
-        <Toolbar base={base} newModel={newModel} state={state} view={view} oob />
-        <Tabs base={base} state={state} view={view} oob />
-        {diagramKey(state, view, drawing) !== sentKey && (
-            <Picture
-                state={state}
-                version={version}
-                view={view}
-                drawing={drawing}
-                outline={OUTLINING.has(answers)}
-                oob
-            />
+        <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
+        <Tabs base={base} state={state} open={open} oob />
+        {open.inside && <InsideBar base={base} model={state.model} open={open} oob />}
+        {openElement !== null && <FieldPanel base={base} model={state.model} open={open} element={openElement} oob />}
+        <DiagramOpeners base={base} state={state} open={open} drawing={drawing} oob />
+        <Outline state={state} version={version} open={open} drawing={drawing} over={ENDS_OUTLINE.has(answers)} oob />
+        {diagramKey(state, diagramOf(open), drawing) !== sentKey && (
+            <Picture base={base} state={state} open={open} drawing={drawing} oob />
         )}
     </>
 );
 
-/** The aliases drawn in the View for the Elements the last Statement changed, every copy included. */
-function outlineAliases(state: State, view: View): string[] {
-    const aliases = viewAliases(state.model, view);
-    return changedElements(state).flatMap((id) => aliases[id] ?? []);
-}
+/**
+ * What a click in the diagram's drawing opens, if it was drawn from the Model as it is now. An older
+ * drawing keeps what the page knows about it, because its aliases may have moved on. In a View, a
+ * Component, Policy or System has a link that steps inside, which names all its aliases; the page
+ * script clicks it. Inside a Component or Policy, a box about which something can be said gets a "+".
+ */
+const DiagramOpeners = ({
+    base,
+    state: { model },
+    open,
+    drawing,
+    oob,
+}: Pick<Props, "base" | "state" | "open" | "drawing"> & { oob?: boolean }) => {
+    const diagram = diagramOf(open);
+    const hash = drawing.unwrapOr(null)?.hash ?? undefined;
+    const current = hash !== undefined && drawingSource(model, diagram).hash === hash;
+    if (!current) return oob ? null : <Openers model={model} aliases={{}} hash={undefined} />;
+    const aliases = diagramAliases(model, diagram);
+    const inside = elementsWithInside(model).find((e) => e.id === open.inside);
+    return (
+        <Openers model={model} aliases={aliases} boxes={inside && boxesWithOffers(model, inside)} hash={hash} oob={oob}>
+            {!open.inside &&
+                elementsWithInside(model).map((element) => (
+                    <DiagramLink
+                        base={base}
+                        open={stepInside(open.view, element)}
+                        data-opened-by={(aliases[element.id] ?? []).join(" ")}
+                    />
+                ))}
+        </Openers>
+    );
+};
 
 /**
- * The `.puml` of the open View as the download route serves it: a file to save, or, for Copy .puml,
+ * Tells the page script what the last processed Statement changed: the aliases to outline in the open
+ * diagram, and the Elements to mark in the bar. It stands apart from the diagram, because a change may
+ * leave the drawing as it is, e.g. a field's new name in a View. The aliases count only for the drawing
+ * with this hash, and come only once that is a drawing of the Model as it is now. With `over`, the script
+ * outlines this Statement's changes no more, whatever polling brings later.
+ */
+const Outline = ({
+    state,
+    version,
+    open,
+    drawing,
+    over,
+    oob,
+}: Omit<Props, keyof At> & { over: boolean; oob?: boolean }) => {
+    const { aliases, insides } = outlineOf(state, diagramOf(open));
+    const shown = drawing.unwrapOr(null);
+    const current = shown?.svg && !shown.error && shown.version === version;
+    return (
+        <div
+            id="outline"
+            hidden
+            data-statement={lastProcessed(state)?.id}
+            data-over={over ? "" : undefined}
+            data-hash={current ? (shown.hash ?? undefined) : undefined}
+            data-aliases={!over && current ? aliases.join(" ") : ""}
+            data-insides={JSON.stringify(over ? [] : insides)}
+            hx-swap-oob={oob ? "true" : undefined}
+        />
+    );
+};
+
+/**
+ * The `.puml` of the open diagram as the download route serves it: a file to save, or, for Copy .puml,
  * the same text inline, so that Download and Copy .puml share one source.
  */
-export function pumlFile(state: State, view: View, inline: boolean): { text: string; headers: Record<string, string> } {
-    const fileName = viewFileName(state.model.title, view);
+export function pumlFile(
+    state: State,
+    diagram: Diagram,
+    inline: boolean,
+): { text: string; headers: Record<string, string> } {
+    const fileName = diagramFileName(state.model, diagram);
     return {
-        text: viewPuml(state, view),
+        text: diagramPuml(state, diagram),
         headers: contentDisposition(fileName, inline),
     };
 }
@@ -305,48 +414,53 @@ export const contentDisposition = (fileName: string, inline: boolean) => ({
 });
 
 /**
- * What the diagram area shows, as a short key: the hint, the View's drawing by its version, or
- * “Drawing…”. A stored drawing never changes, so the same key means the same picture, and a
- * response carries the diagram only when the page shows another key.
+ * What the diagram area shows, as a short key: the hint, the diagram's drawing by its hash and its
+ * error, or “Drawing…”. The same key means the same picture, whatever the drawing's version, and a
+ * response carries the diagram only when the page shows another key. It is sent back as a header, so
+ * an Element's ID is encoded in it.
  */
-export function diagramKey(state: State, view: View, drawing: Option<Drawing>): string {
-    const hint = diagramHint(state.model, view);
+export function diagramKey(state: State, diagram: Diagram, drawing: Option<Drawing>): string {
+    const hint = diagramHint(state.model, diagram);
     if (hint) return `hint-${Bun.hash(hint).toString(36)}`;
-    return drawing.map((d) => `${view}-${d.version}`).unwrapOr("drawing");
+    const { hash, error } = drawing.unwrapOr({ hash: null, error: null });
+    if (!hash && !error) return "drawing";
+    return `${encodeURIComponent(diagram)}-${hash}${error ? `-failed-${Bun.hash(error).toString(36)}` : ""}`;
 }
 
 const isEmpty = (state: State) => state.model.elements.length === 0 && !state.model.title;
 
 /**
  * The diagram with its diagram key: the hint in its place, “Drawing…” while there is no drawing,
- * and a drawing's error in full above the last good SVG. With `outline`, it names the aliases the
- * page script outlines, but only in a drawing of the Model as it is now, and the Statement that
- * changed them: the script outlines each Statement's changes only once.
+ * and a drawing's error in full above the last good SVG. An Element that is gone leaves a link back to
+ * the View.
  */
 const Picture = ({
+    base,
     state,
-    version,
-    view,
+    open,
     drawing,
-    outline = false,
     oob = false,
-}: Omit<Props, keyof At> & { outline?: boolean; oob?: boolean }) => {
-    const hint = diagramHint(state.model, view);
+}: Pick<Props, "base" | "state" | "open" | "drawing"> & { oob?: boolean }) => {
+    const diagram = diagramOf(open);
+    const hint = diagramHint(state.model, diagram, open.kind);
     const shown = drawing.unwrapOr(null);
-    const current = !hint && shown?.svg && !shown.error && shown.version === version;
-    const outlined = outline && current ? outlineAliases(state, view) : [];
-    const lastDone = state.statements.findLast((s) => s.status === "done");
     return (
         <div
             id="picture"
-            data-diagram-key={diagramKey(state, view, drawing)}
-            data-outline={outlined.length ? outlined.join(" ") : undefined}
-            data-outline-for={outlined.length ? lastDone?.id : undefined}
+            data-diagram-key={diagramKey(state, diagram, drawing)}
+            data-hash={hint ? undefined : (shown?.hash ?? undefined)}
             hx-swap-oob={oob ? "true" : undefined}
         >
             {hint ? (
                 <>
                     <p class="hint">{hint}</p>
+                    {!hasDiagram(state.model, diagram) && (
+                        <p class="hint">
+                            <DiagramLink base={base} open={{ view: open.view }}>
+                                ← {VIEW_NAMES[open.view]}
+                            </DiagramLink>
+                        </p>
+                    )}
                     {isEmpty(state) && <Key id="key-empty" kinds={ALL_KINDS} />}
                 </>
             ) : (
@@ -378,15 +492,27 @@ const Statements = ({ base, state }: { base: string; state: State }) => (
 );
 
 /**
- * The history of Statements next to the diagram. The page script collapses and expands it,
- * remembers the choice in this browser, and starts it collapsed on a narrow window.
+ * The history of Statements next to the diagram, or the field panel in its place. The page script
+ * collapses and expands the Statements, remembers the choice in this browser, and starts them
+ * collapsed on a narrow window.
  */
-const SidePanel = ({ base, state }: { base: string; state: State }) => (
+const SidePanel = ({
+    base,
+    state,
+    open,
+    openElement,
+}: {
+    base: string;
+    state: State;
+    open: Open;
+    openElement: string | null;
+}) => (
     <aside id="side-panel" aria-label="Statements">
         <button type="button" id="side-panel-toggle" aria-controls="side-panel" aria-expanded="true">
             Statements
         </button>
         <Statements base={base} state={state} />
+        <FieldPanel base={base} model={state.model} open={open} element={openElement} />
     </aside>
 );
 
@@ -506,17 +632,29 @@ const StatusIcon = ({ status }: { status: Statement["status"] }) => (
 );
 
 /**
- * The button bar, with the key of the kinds in the open View; Download gives the `.puml` of the
- * open View. New stands apart: it opens a new, empty Model on the same Wall.
+ * The button bar, with the key of the kinds in the open diagram; Download gives the `.puml` of the
+ * open diagram, and is switched off while its Element is gone. New stands apart: it opens a new, empty
+ * Model on the same Wall.
  */
-const Toolbar = ({ base, newModel, state, view, oob = false }: At & { state: State; view: View; oob?: boolean }) => (
+const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: State; open: Open; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "true" : undefined}>
-        <a href={`${base}/download?view=${view}`} download {...shortcut("download", "ctrl", "S")}>
-            Download
-            <Keys mod="ctrl" keyName="S" />
-        </a>
-        <OpensExport />
-        <button type="button" data-copy-puml={`${base}/download?view=${view}&inline`}>
+        {hasDiagram(state.model, diagramOf(open)) ? (
+            <a href={`${base}/download?${openQuery(open)}`} download {...shortcut("download", "ctrl", "S")}>
+                Download
+                <Keys mod="ctrl" keyName="S" />
+            </a>
+        ) : (
+            <button type="button" disabled {...shortcut("download", "ctrl", "S")}>
+                Download
+                <Keys mod="ctrl" keyName="S" />
+            </button>
+        )}
+        <OpensExport base={base} />
+        <button
+            type="button"
+            data-copy-puml={`${base}/download?${openQuery(open)}&inline`}
+            disabled={!hasDiagram(state.model, diagramOf(open))}
+        >
             Copy .puml
         </button>
         <button
@@ -535,8 +673,8 @@ const Toolbar = ({ base, newModel, state, view, oob = false }: At & { state: Sta
             Menu
             <Keys mod="ctrl" keyName="K" />
         </button>
-        <PaletteEntries base={base} state={state} />
-        <Key id="key" kinds={kindsIn(state, view)} />
+        <PaletteEntries base={base} state={state} open={open} />
+        <Key id="key" kinds={kindsIn(state, diagramOf(open))} />
         <button type="button" popovertarget="key-all">
             Key
         </button>
@@ -609,25 +747,27 @@ const Palette = () => (
  * follows the same link. They travel with the button bar, so they follow the State; an action
  * whose button is disabled is left out.
  */
-const PaletteEntries = ({ base, state }: { base: string; state: State }) => (
+const PaletteEntries = ({ base, state, open }: { base: string; state: State; open: Open }) => (
     <ul id="palette-entries" hidden>
-        {paletteEntries(base, state).map(([label, runs]) => (
+        {paletteEntries(base, state, open).map(([label, runs]) => (
             <li data-runs={runs}>{label}</li>
         ))}
     </ul>
 );
 
-function paletteEntries(base: string, state: State): [label: string, runs: string][] {
+function paletteEntries(base: string, state: State, open: Open): [label: string, runs: string][] {
+    const drawable = hasDiagram(state.model, diagramOf(open));
     const failed = firstFailed(state);
     const statementAction = (action: string) => `#status-line [hx-post="${base}/statements/${failed?.id}/${action}"]`;
     return [
-        ["Download", '[data-shortcut="download"]'],
+        ...(drawable ? [["Download", '[data-shortcut="download"]'] as [string, string]] : []),
         ["Export…", "[data-open-export]"],
-        ["Copy .puml", "[data-copy-puml]"],
+        ...(drawable ? [["Copy .puml", "[data-copy-puml]"] as [string, string]] : []),
         ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
         ["New", "[data-new-model]"],
-        ["Time-based View", '[data-shortcut="time"]'],
-        ["Responsibility-based View", '[data-shortcut="responsibility"]'],
+        [VIEW_NAMES.time, '[data-shortcut="time"]'],
+        [VIEW_NAMES.responsibility, '[data-shortcut="responsibility"]'],
+        ["What can I say?", "#what-can-i-say"],
         ["Fit", '[data-zoom="fit"]'],
         ["100%", '[data-zoom="1"]'],
         ["Show or hide the side panel", "#side-panel-toggle"],
@@ -640,23 +780,23 @@ function paletteEntries(base: string, state: State): [label: string, runs: strin
     ];
 }
 
-/** The two Views; the Responsibility-based View's tab counts the Components and is dimmed while there are none. */
-const Tabs = ({ base, state, view, oob = false }: { base: string; state: State; view: View; oob?: boolean }) => {
+/**
+ * The two Views; the Responsibility-based View's tab counts the Components and is dimmed while there are none. At the
+ * right end, in every diagram, the button for what can be said about the open one.
+ */
+const Tabs = ({ base, state, open, oob = false }: { base: string; state: State; open: Open; oob?: boolean }) => {
     const components = state.model.elements.filter((e) => e.kind === "component").length;
-    const Tab = ({ value, children, empty = false }: { value: View; children: unknown; empty?: boolean }) => (
-        <a
-            href={`${base}?view=${value}`}
+    const Tab = ({ value, children, empty = false }: { value: View; children: Child; empty?: boolean }) => (
+        <DiagramLink
+            base={base}
+            open={{ view: value }}
             {...shortcut(value, "alt", value === "time" ? "1" : "2")}
-            hx-get={`${base}/main?view=${value}`}
-            hx-target="#main"
-            hx-swap="outerHTML"
-            hx-push-url={`${base}?view=${value}`}
-            aria-current={value === view ? "page" : undefined}
+            aria-current={value === open.view ? "page" : undefined}
             class={empty ? "empty" : undefined}
         >
             {children}
             <Keys mod="alt" keyName={value === "time" ? "1" : "2"} />
-        </a>
+        </DiagramLink>
     );
     return (
         <nav id="tabs" hx-swap-oob={oob ? "true" : undefined}>
@@ -667,9 +807,38 @@ const Tabs = ({ base, state, view, oob = false }: { base: string; state: State; 
                     {components}
                 </span>
             </Tab>
+            <button type="button" id="what-can-i-say" data-offers={`${base}/sentences?${openQuery(open)}`}>
+                + What can I say?
+            </button>
         </nav>
     );
 };
+
+/**
+ * The bar above the diagram while a Modeler is inside an Element: back to the View whose tab is open,
+ * which Esc does too, and to every Component, Policy and System, with the one that is open marked. The
+ * page script marks those that the last Statement changed (`Outline`).
+ */
+const InsideBar = ({ base, model, open, oob = false }: { base: string; model: Model; open: Open; oob?: boolean }) => (
+    <nav id="inside-bar" aria-label="Step inside" hx-swap-oob={oob ? "true" : undefined}>
+        <DiagramLink base={base} open={{ view: open.view }} data-shortcut="back" aria-keyshortcuts="Escape">
+            ← {VIEW_NAMES[open.view]}
+            <kbd>Esc</kbd>
+        </DiagramLink>
+        {elementsWithInside(model).map((element) => (
+            <DiagramLink
+                base={base}
+                open={stepInside(open.view, element)}
+                class="inside"
+                data-inside={element.id}
+                style={`border-left-color:${KIND_COLORS[element.kind][1]}`}
+                aria-current={element.id === open.inside ? "page" : undefined}
+            >
+                {element.label}
+            </DiagramLink>
+        ))}
+    </nav>
+);
 
 /** What each Element kind looks like in the diagram, in the order of the Link grammar. */
 const KEY_ENTRIES: [ElementKind, string][] = [
@@ -685,9 +854,12 @@ const KEY_ENTRIES: [ElementKind, string][] = [
 
 const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
 
-/** The Element kinds drawn in the View: all of the Model's in the Time-based View, those of the Components' groups in the Responsibility-based View. */
-function kindsIn(state: State, view: View): ElementKind[] {
-    const kinds = new Set(drawnElements(state.model, view).map((e) => e.kind));
+/**
+ * The Element kinds drawn in the diagram: all of the Model's in the Time-based View, those of the
+ * Components' groups in the Responsibility-based View, and those around the module inside an Element.
+ */
+function kindsIn(state: State, diagram: Diagram): ElementKind[] {
+    const kinds = new Set(drawnElements(state.model, diagram).map((e) => e.kind));
     return ALL_KINDS.filter((kind) => kinds.has(kind));
 }
 
@@ -784,6 +956,8 @@ form.asking-name .error { margin: 0; font-size: .875rem; color: var(--danger); }
 #statement { width: 100%; font: inherit; font-size: 1.25rem; padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
 #statement:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 #toolbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+/* One line in every diagram, however long its key is, so that the tabs below stay where they are. */
+#toolbar button { white-space: nowrap; }
 button, #toolbar a { font: inherit; font-size: .875rem; padding: 3px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); text-decoration: none; cursor: pointer; }
 button:hover:not(:disabled), #toolbar a:hover { border-color: var(--line); }
 button:disabled { color: var(--muted); opacity: .6; cursor: default; }
@@ -823,11 +997,19 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); text-decoration: none; font-size: .875rem; margin-bottom: -1px; }
 #tabs a[aria-current] { border-color: var(--line); background: var(--surface); color: var(--text); font-weight: 600; }
 #tabs a.empty { opacity: .55; }
+#what-can-i-say { align-self: center; margin-left: auto; color: var(--accent); }
+#inside-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 16px; padding: 6px 8px; border: 1px solid var(--line); border-top: none; font-size: .875rem; }
+#inside-bar a { color: var(--accent); text-decoration: none; padding: 2px 8px; border: 1px solid transparent; border-radius: 4px; }
+#inside-bar a.inside { color: var(--text); border-color: var(--line); border-left-width: 6px; }
+#inside-bar a.inside:hover, #inside-bar a[aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+#inside-bar a[aria-current] { font-weight: 600; }
+#inside-bar a.outlined { box-shadow: 0 0 6px 1px var(--accent); }
 #tabs .count { font-size: .75rem; font-weight: normal; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
 #diagram { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; }
 #diagram svg { display: block; max-width: none; }
-#diagram g.outlined { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
+#diagram g.outlined, #diagram g.open { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 8px var(--accent)); }
 #diagram .hint, #diagram .error, #diagram .drawing { padding: 24px 24px 0; color: var(--muted); }
+#diagram .hint a { color: var(--accent); }
 #diagram .error { color: var(--danger); }
 #key-empty { padding: 16px 24px 24px; }
 #side-panel { flex: none; width: min(360px, 40%); display: flex; flex-direction: column; min-height: 0; }

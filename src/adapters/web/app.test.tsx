@@ -5,6 +5,8 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
+import { gapId } from "../../domain/gaps";
+import { applyChanges, type Change } from "../../domain/model";
 import { fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
 
@@ -98,11 +100,13 @@ describe("every URL the server puts in a page", () => {
         const { app, post } = await withRoom();
         await post(`${MODEL_URL}/statements`, { text: "Pizza ordered" }, AS("Ann"));
         const pages = await Promise.all(
-            ["/app", WALL_URL, MODEL_URL, `${MODEL_URL}/main`, `/app/rooms/${ROOM}/dialog`].map(async (url) => {
-                const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
-                expect(res.status).toBe(200);
-                return res.text();
-            }),
+            ["/app", WALL_URL, MODEL_URL, `${MODEL_URL}/main`, `${MODEL_URL}/export`, `/app/rooms/${ROOM}/dialog`].map(
+                async (url) => {
+                    const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
+                    expect(res.status).toBe(200);
+                    return res.text();
+                },
+            ),
         );
         const urls = pages.flatMap((html) =>
             [
@@ -185,7 +189,7 @@ describe("a Wall", () => {
     });
 
     test("polling brings a processed Statement onto its Model, and never calls PlantUML", async () => {
-        const { app, db, models, forbidRendering } = await withRoom();
+        const { app, models, forbidRendering } = await withRoom();
         const before = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
         expect(before).toStartWith('<div id="models-on-wall"');
         expect(before).toContain("0 Statements");
@@ -199,7 +203,7 @@ describe("a Wall", () => {
         expect(res.status).toBe(200);
         const after = await res.text();
         expect(after).toContain("1 Statement<");
-        expect(after).toContain(`<img src="${MODEL_URL}/views/time.svg?v=${db.model(REF)!.version}"`);
+        expect(after).toContain(`<img src="${MODEL_URL}/views/time.svg?v=${await hashOf(models)}"`);
         expect(fingerprintOf(after)).not.toBe(fingerprintOf(before));
     });
 
@@ -214,6 +218,59 @@ describe("a Wall", () => {
 
         expect(res.status).toBe(204);
         expect(await res.text()).toBe("");
+    });
+
+    describe("shows how many Components, Gaps and Hot Spots each Model has", () => {
+        /**
+         * Models 1 and 2 on the Wall, 2 with a Command that refers to the one of 1. Its field without a type is a
+         * Gap in both. In 1 the Command has no Component, and a Hot Spot asks what the System under Design is called.
+         */
+        async function withReference() {
+            const setup = await withRoom();
+            await setup.post(`${WALL_URL}/models`, {}, {});
+            const command = { op: "add_element", id: "c", kind: "command", label: "Order Pizza" } as const;
+            const change = (model: number, ...changes: Change[]) =>
+                setup.db.writeBehindTheBack({ room: ROOM, model }, (s) => ({
+                    ...s,
+                    model: applyChanges(s.model, changes, {
+                        room: { number: model, models: [{ number: 1, model: setup.db.model(REF)!.state.model }] },
+                    }),
+                }));
+            change(1, command, { op: "add_field", id: "f", of: "c", name: "size" });
+            change(2, command, { op: "set_reference", id: "c", model: 1, original: "c" });
+            change(2, { op: "add_element", id: "h", kind: "hot_spot", label: "Who pays?" });
+            const poll = (shown: string) =>
+                setup.app.request(`${WALL_URL}/models?fingerprint=${fingerprintOf(shown)}`, { headers: HTMX });
+            return { ...setup, change, poll };
+        }
+        const linesOf = (html: string) => [...html.matchAll(/<p class="counts">(.*?)<\/p>/g)].map((m) => m[1]);
+
+        test("not at once, but with the first poll; after that a poll answers 204 until something changes", async () => {
+            const { app, poll } = await withReference();
+            const page = await (await app.request(WALL_URL)).text();
+            expect(linesOf(page)).toEqual([]);
+
+            const first = await (await poll(page)).text();
+            expect(linesOf(first)).toEqual(["2 Gaps · 1 Hot Spot", "1 Gap · 1 Hot Spot"]);
+            expect((await poll(first)).status).toBe(204);
+        });
+
+        test("also for a Model that refers to an original, when that one changes", async () => {
+            const { app, change, poll } = await withReference();
+            const shown = await (await app.request(`${WALL_URL}/models`, { headers: HTMX })).text();
+            change(1, { op: "add_field", id: "g", of: "c", name: "special wishes" });
+            const res = await poll(shown);
+            expect(res.status).toBe(200);
+            expect(linesOf(await res.text())).toEqual(["3 Gaps · 1 Hot Spot", "2 Gaps · 1 Hot Spot"]);
+        });
+
+        test("in every answer that brings the Models, so that no line goes away", async () => {
+            const { post } = await withReference();
+            const both = ["2 Gaps · 1 Hot Spot", "1 Gap · 1 Hot Spot"];
+            expect(linesOf(await (await post(`${WALL_URL}/order`, { order: "oldestFirst" })).text())).toEqual(both);
+            expect(linesOf(await (await post(`${MODEL_URL}/take-off`)).text())).toEqual(["1 Gap · 1 Hot Spot"]);
+            expect(linesOf(await (await post(`${MODEL_URL}/hang-back`)).text())).toEqual(both);
+        });
     });
 });
 
@@ -432,6 +489,9 @@ describe("the Model page", () => {
     });
 });
 
+/** The hash of the Time-based View's stored drawing. */
+const hashOf = async (models: ModelService) => (await models.drawing(REF, "time")).unwrap().unwrap().hash;
+
 /** A Model with one processed Statement and its drawing. */
 async function withDrawing() {
     const setup = await withRoom();
@@ -443,15 +503,15 @@ async function withDrawing() {
 
 describe("the diagram", () => {
     test("comes from the stored drawing: no page request calls PlantUML", async () => {
-        const { app, db, post, forbidRendering } = await withDrawing();
+        const { app, models, post, forbidRendering } = await withDrawing();
         forbidRendering();
-        const version = db.model(REF)!.version;
+        const hash = await hashOf(models);
         const responses = [
             await app.request(MODEL_URL),
             await app.request(`${MODEL_URL}?view=responsibility`),
             await app.request(`${MODEL_URL}/main?view=time`, { headers: HTMX }),
             await app.request(`${MODEL_URL}/statements`, { headers: { ...HTMX, "Diagram-Key": "stale" } }),
-            await app.request(`${MODEL_URL}/views/time.svg?v=${version}`),
+            await app.request(`${MODEL_URL}/views/time.svg?v=${hash}`),
             await app.request(`${MODEL_URL}/download?view=time`),
             await post(`${MODEL_URL}/statements`, { text: "it gets baked" }, AS("Ann")),
             await post(`${MODEL_URL}/undo`),
@@ -483,17 +543,103 @@ describe("the diagram", () => {
     });
 });
 
+describe("the example sentences of a Gap", () => {
+    test("come for the ID that a red text in the drawing links to, and say so once the Gap is closed", async () => {
+        const { app } = await withDrawing();
+        const gap = gapId({ element: "ordered", reason: "no fields described" });
+        const res = await app.request(`${MODEL_URL}/gaps/${gap}`);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain('data-sentence="The domain event Pizza Ordered carries no data."');
+        const closed = await app.request(`${MODEL_URL}/gaps/gap-000000000000`);
+        expect(closed.status).toBe(200);
+        expect(await closed.text()).toBe("<p>This is decided by now.</p>");
+    });
+
+    test("have a box on the page that knows where to fetch them", async () => {
+        const { app } = await withDrawing();
+        const html = await (await app.request(MODEL_URL)).text();
+        expect(html).toMatch(new RegExp(`<div id="sentences-box" popover="auto"[^>]* data-gaps="${MODEL_URL}/gaps">`));
+        expect(html).toMatch(/<p id="replaced-text" hidden/);
+    });
+});
+
+describe("what can be said", () => {
+    const words = async (res: Response) => (await res.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+    test("is about the diagram in the URL that the button at the tabs has", async () => {
+        const { app } = await withDrawing();
+        const url = (html: string) =>
+            html.match(/id="what-can-i-say" data-offers="([^"]*)"/)![1]!.replace("&amp;", "&");
+        const inView = await (await app.request(MODEL_URL)).text();
+        expect(url(inView)).toBe(`${MODEL_URL}/sentences?view=time`);
+        const res = await app.request(url(inView));
+        expect(res.status).toBe(200);
+        expect(await words(res)).toContain("You can say, for example: Policy Whenever the domain event Pizza Ordered");
+    });
+
+    test("says so when the Element or the box is gone", async () => {
+        const { app } = await withDrawing();
+        for (const query of ["view=time&inside=gone", "view=time&inside=gone&box=gone/service"]) {
+            const res = await app.request(`${MODEL_URL}/sentences?${query}`);
+            expect(res.status).toBe(200);
+            expect(await res.text()).toBe("<p>This is no longer in the Model.</p>");
+        }
+    });
+});
+
+describe("the field panel", () => {
+    const OPEN = (id: string) => ({ ...HTMX, "Open-Element": encodeURIComponent(id) });
+
+    test("shows the Element named in the header", async () => {
+        const { app } = await withDrawing();
+        const res = await app.request(`${MODEL_URL}/field-panel`, { headers: OPEN("ordered") });
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toStartWith('<section id="field-panel"');
+        expect(html).toContain("Pizza Ordered");
+        expect(html).toContain("No fields described");
+    });
+
+    test("comes along with polling, a Statement and the other View while it is open", async () => {
+        const { app, post } = await withDrawing();
+        const headers = { ...AS("Ann"), ...OPEN("ordered") };
+        const responses = [
+            await app.request(`${MODEL_URL}/statements`, { headers }),
+            await app.request(`${MODEL_URL}/main?view=responsibility`, { headers }),
+            await post(`${MODEL_URL}/statements`, { text: "it gets baked" }, headers),
+        ];
+        for (const res of responses) expect(await res.text()).toContain('data-element="ordered"');
+    });
+
+    test("says that the Element was removed once Undo took it away", async () => {
+        const { post } = await withDrawing();
+        const html = await (await post(`${MODEL_URL}/undo`, {}, OPEN("ordered"))).text();
+        expect(html).toContain("This Element was removed from the Model.");
+    });
+
+    test("takes an ID with any characters, and a header that is no valid encoding", async () => {
+        const { app } = await withDrawing();
+        const panel = async (header: string) => {
+            const headers = { ...HTMX, "Open-Element": header };
+            const res = await app.request(`${MODEL_URL}/field-panel`, { headers });
+            expect(res.status).toBe(200);
+            return res.text();
+        };
+        expect(await panel(encodeURIComponent("größe & 1+1"))).toContain('data-element="größe &amp; 1+1"');
+        expect(await panel("%E0%A4%A")).toContain("This Element was removed from the Model.");
+    });
+});
+
 describe("a View as SVG", () => {
-    test("is the stored drawing, cached for good under its version", async () => {
-        const { app, db } = await withDrawing();
-        const version = db.model(REF)!.version;
-        const res = await app.request(`${MODEL_URL}/views/time.svg?v=${version}`);
+    test("is the stored drawing, cached for good under its hash", async () => {
+        const { app, models } = await withDrawing();
+        const res = await app.request(`${MODEL_URL}/views/time.svg?v=${await hashOf(models)}`);
         expect(res.headers.get("Content-Type")).toStartWith("image/svg+xml");
         expect(res.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
         expect(await res.text()).toStartWith("<svg>");
     });
 
-    test("is not cached under another version than the drawing's", async () => {
+    test("is not cached under another hash than the drawing's", async () => {
         const { app } = await withDrawing();
         const res = await app.request(`${MODEL_URL}/views/time.svg?v=1`);
         expect(res.status).toBe(200);
@@ -616,6 +762,56 @@ describe("dictating", () => {
         expect(html).toMatch(
             /<div id="dictation" hx-swap-oob="true">[\s\S]*you are: <span class="modeler">Ben<\/span>/,
         );
+    });
+
+    describe("inside a Component", () => {
+        const STATEMENTS = `${MODEL_URL}/statements`;
+        const PAGE = `http://localhost${MODEL_URL}`;
+        const INSIDE = { "HX-Current-URL": `${PAGE}?view=time&inside=cart&kind=component` };
+        const text = "it has a delivery address";
+
+        async function withComponent() {
+            const setup = await withRoom();
+            setup.db.writeBehindTheBack(REF, (s) => ({
+                ...s,
+                model: applyChanges(s.model, [
+                    { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+                    { op: "add_element", id: "order", kind: "component", label: "Order" },
+                ]),
+            }));
+            const places = () => setup.db.model(REF)?.state.statements.map((s) => s.inside);
+            return { ...setup, places };
+        }
+
+        test("the Statement remembers it; in a View, or with a field panel open there, it doesn't", async () => {
+            const { post, places } = await withComponent();
+            await post(STATEMENTS, { text }, { ...AS("Ann"), ...INSIDE });
+            const view = { "HX-Current-URL": `${PAGE}?view=responsibility` };
+            await post(STATEMENTS, { text }, { ...AS("Ann"), ...view });
+            await post(STATEMENTS, { text }, { ...AS("Ann"), ...view, "Open-Element": "cart" });
+            expect(places()).toEqual(["cart", null, null]);
+        });
+
+        test("the field asking for a name keeps the place, though the Modeler navigates on meanwhile", async () => {
+            const { post, places } = await withComponent();
+            const asked = await (await post(STATEMENTS, { text }, { ...HTMX, ...INSIDE })).text();
+            expect(asked).toContain('<input type="hidden" name="inside" value="cart"');
+
+            const elsewhere = { ...HTMX, "HX-Current-URL": `${PAGE}?view=time&inside=order` };
+            const refused = await (await post(STATEMENTS, { text, inside: "cart", modeler: " " }, elsewhere)).text();
+            expect(refused).toContain('<input type="hidden" name="inside" value="cart"');
+
+            await post(STATEMENTS, { text, inside: "cart", modeler: "Ben" }, elsewhere);
+            await post(STATEMENTS, { text, inside: "", modeler: "Ben" }, elsewhere);
+            expect(places()).toEqual(["cart", null]);
+        });
+
+        test("a place that the Model doesn't have counts as a View", async () => {
+            const { post, places } = await withComponent();
+            await post(STATEMENTS, { text, inside: "<script>", modeler: "Ben" });
+            await post(STATEMENTS, { text }, { ...AS("Ann"), "HX-Current-URL": `${PAGE}?view=time&inside=gone` });
+            expect(places()).toEqual([null, null]);
+        });
     });
 
     test("keeps a name of any letters in the cookie", async () => {
@@ -769,6 +965,59 @@ describe("exporting a Model as a Blueprint", () => {
     test("of an unknown Model is a 404", async () => {
         const { app } = await withRoom();
         expect((await app.request(`/app/rooms/${ROOM}/models/9/blueprint`)).status).toBe(404);
+    });
+
+    test("of several Models is one file, whatever the order in the query, and only of this Room", async () => {
+        const { app, post } = await withRoom();
+        await post(`${WALL_URL}/models`, {}, {});
+        const text = async (query: string) => (await app.request(`${MODEL_URL}/blueprint?${query}`)).text();
+        expect(JSON.parse(await text("model=2&model=1")).models.map((m: { id: string }) => m.id)).toEqual(["m1", "m2"]);
+        expect(await text("model=2&model=1")).toBe(await text("model=1&model=2"));
+        for (const other of ["3", "x", "-1", "", "ZbCdEfGhIjKlMnOpQr-_09%2F1", "..%2F1"]) {
+            expect((await app.request(`${MODEL_URL}/blueprint?model=1&model=${other}`)).status).toBe(404);
+        }
+    });
+
+    test("has the Platform Layers that the query names, and the one for a web application if it names none", async () => {
+        const { app } = await withRoom();
+        const archetypes = async (query: string) => {
+            const { platforms } = await (await app.request(`${MODEL_URL}/blueprint${query}`)).json();
+            return platforms.map((p: { archetype: string }) => p.archetype);
+        };
+        expect(await archetypes("")).toEqual(["web application"]);
+        expect(await archetypes("?archetype=CLI")).toEqual(["CLI"]);
+        // As a form sends it.
+        expect(await archetypes("?archetype=CLI&archetype=web+application")).toEqual(["web application", "CLI"]);
+        for (const unknown of ["?archetype=", "?archetype=cli", "?archetype=CLI&archetype=mainframe"]) {
+            expect((await app.request(`${MODEL_URL}/blueprint${unknown}`)).status).toBe(404);
+        }
+    });
+
+    test("that is strict is refused with the reasons", async () => {
+        const { app, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        const res = await app.request(`${MODEL_URL}/blueprint?model=1&strict=on`);
+        expect(res.status).toBe(409);
+        expect(await res.text()).toContain("Model 1: Domain Event “Pizza Ordered”: origin undecided");
+    });
+
+    test("starts in the dialog with the open Model ticked and strict off, and shows what is ticked then", async () => {
+        const { app, post } = await withRoom();
+        await post(`${WALL_URL}/models`, {}, {});
+        const dialog = async (query = "") => (await app.request(`${MODEL_URL}/export${query}`)).text();
+        const opened = await dialog();
+        expect(opened).toMatch(/name="model" value="1" checked/);
+        expect(opened).not.toMatch(/name="model" value="2" checked/);
+        expect(opened).not.toMatch(/name="strict" checked/);
+        expect(opened).toContain(`href="${MODEL_URL}/blueprint?model=1&amp;archetype=web%20application"`);
+        expect(await dialog("?chosen=yes&model=2&model=1&archetype=CLI&strict=on")).toContain(
+            `href="${MODEL_URL}/blueprint?model=1&amp;model=2&amp;archetype=CLI&amp;strict=on"`,
+        );
+        const nothing = await dialog("?chosen=yes");
+        expect(nothing).toContain("Tick at least one Model.");
+        expect(nothing).toContain("Tick at least one archetype.");
+        expect((await app.request(`/app/rooms/${ROOM}/models/9/export`)).status).toBe(404);
     });
 
     test("its schema is served without a Room, at the path every Blueprint names", async () => {

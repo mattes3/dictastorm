@@ -2,10 +2,15 @@
 // It is checked by hand in the browser.
 
 // Every HTMX request sends the diagram key of the diagram shown, so that the server sends the
-// diagram back only when it would look different.
+// diagram back only when it would look different, and the Element whose field panel is open, so that
+// the server sends the panel as it is now.
 document.addEventListener("htmx:config:request", (event) => {
     const key = document.getElementById("picture")?.dataset.diagramKey ?? "";
-    event.detail.ctx.request.headers["Diagram-Key"] = key;
+    const { headers } = event.detail.ctx.request;
+    headers["Diagram-Key"] = key;
+    const element = openElement();
+    // Encoded, because a header holds no umlauts.
+    if (element !== undefined) headers["Open-Element"] = encodeURIComponent(element);
 });
 
 // Zoom, in the browser only: the diagram is scaled with CSS between Fit and 200%, in steps.
@@ -113,16 +118,55 @@ document.addEventListener(
     { passive: false },
 );
 
-// Copy .puml fetches the open View's .puml from the download route, and Copy in the Export dialog the
+// Copy .puml fetches the open diagram's .puml from the download route, and Copy in the Export dialog the
 // Blueprint from its own route. Both are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
-    copyOnClick(event, "data-copy-puml", "Copy .puml");
-    copyOnClick(event, "data-copy-blueprint", "Copy");
+    copyOnClick(event, "data-copy-puml", "Copy .puml")?.catch(() => {});
+    copyOnClick(event, "data-copy-blueprint", "Copy")?.catch(showExportAgain);
 });
+
+// Download in the Export dialog fetches the Blueprint first. A Model may have been taken off, or a Gap may be new, since
+// the dialog was drawn. Then there is no file, and the dialog says why, instead of a download that fails.
+document.addEventListener("click", (event) => {
+    if (event.target.closest?.("[data-open-export]")) sayExportFailed(false);
+    const link = event.target.closest?.("[data-blueprint-file]");
+    if (!link) return;
+    event.preventDefault();
+    sayExportFailed(false);
+    fetch(link.href)
+        .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const name = /filename="([^"]*)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
+            saveAs(await r.blob(), name ?? "blueprint.json");
+        })
+        .catch(showExportAgain);
+});
+document.addEventListener("change", (event) => {
+    if (event.isTrusted && event.target.closest?.("#export-dialog")) sayExportFailed(false);
+});
+
+function sayExportFailed(failed) {
+    const message = document.getElementById("export-failed");
+    if (message) message.hidden = !failed;
+}
+
+/** Fetches the dialog's body again for the same choice, which says what is no longer there and what is undecided. */
+function showExportAgain() {
+    sayExportFailed(true);
+    document.getElementById("export-dialog-body")?.dispatchEvent(new Event("change"));
+}
+
+function saveAs(blob, name) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
 
 /**
  * Copies the text at the URL in the clicked control's `attribute`. The ClipboardItem takes the
- * pending text, so that Safari still counts the click.
+ * pending text, so that Safari still counts the click. The promise fails if there is no text at the URL.
  */
 function copyOnClick(event, attribute, label) {
     const url = event.target.closest?.(`[${attribute}]`)?.getAttribute(attribute);
@@ -141,6 +185,7 @@ function copyOnClick(event, attribute, label) {
         () => showCopyResult(attribute, label, "Copied"),
         () => showCopyResult(attribute, label, "Copy failed"),
     );
+    return text;
 }
 
 /**
@@ -170,56 +215,300 @@ document.addEventListener("htmx:after:swap", () => {
     scrolled = null;
 });
 
-// Polling replaces the Statements every few seconds; they keep their scroll position.
-let statementsTop = null;
+// Polling replaces the Statements and the open field panel every few seconds; they keep their scroll
+// position.
+const SCROLLING = ["statements", "field-panel-body"];
+let scrollTops = [];
 document.addEventListener("htmx:before:swap", () => {
-    statementsTop = document.getElementById("statements")?.scrollTop ?? null;
+    scrollTops = SCROLLING.map((id) => [id, document.getElementById(id)?.scrollTop]);
 });
 document.addEventListener("htmx:after:swap", () => {
-    const list = document.getElementById("statements");
-    if (list && statementsTop !== null) list.scrollTop = statementsTop;
-    statementsTop = null;
+    for (const [id, top] of scrollTops) {
+        const list = document.getElementById(id);
+        if (list && top !== undefined) list.scrollTop = top;
+    }
+    scrollTops = [];
 });
 
-// The Elements the last Statement changed are outlined. The diagram area names their aliases when a
-// processed Statement brought a new diagram. PlantUML marks each Element's group with
-// `data-qualified-name`, inside a box qualified with the box's alias (`box_triggers.e1`), so
-// only the last part counts. The outline is CSS only; the SVG's shapes stay as they are.
-// Each Statement's changes are outlined once at most, and never those of a Statement that was
-// done when the page loaded: after an Undo, polling brings back the diagram of the Statement
-// before, whose changes are old news.
-const outlinedOnce = new Set(
-    [...document.querySelectorAll("#statements li.done[data-statement-id]")].map((li) => li.dataset.statementId),
-);
-function outlineChanged() {
+// What the last processed Statement changed is outlined in the diagram, and marked in the bar inside an
+// Element. #outline names it, for the drawing with its hash only, and comes with every answer, so an
+// outline needs no new diagram. PlantUML marks each box's group with `data-qualified-name`, inside a
+// package or box qualified with its alias (`box_triggers.e1`), so only the last part counts. The outline
+// is CSS only; the SVG's shapes stay as they are.
+// A Statement's outline is over once a newer Statement is processed, the Modeler here submits one, or
+// the server says so, e.g. after an Undo. It never comes back, whatever polling brings. Statements that
+// were done when the page loaded are over from the start.
+const aliasOf = (group) => group.getAttribute("data-qualified-name").split(".").pop();
+const doneStatements = () =>
+    [...document.querySelectorAll("#statements li.done[data-statement-id]")].map((li) => li.dataset.statementId);
+const outlineOver = new Set(doneStatements());
+
+function showOutline() {
+    const outline = document.getElementById("outline");
     const picture = document.getElementById("picture");
-    const aliases = picture?.dataset.outline;
     // While htmx settles the swap, it puts back the groups' own attributes, which would drop the outline.
-    if (!aliases || picture.classList.contains("htmx-settling")) return;
-    const statement = picture.dataset.outlineFor;
-    delete picture.dataset.outline;
-    if (outlinedOnce.has(statement)) return;
-    outlinedOnce.add(statement);
-    const wanted = new Set(aliases.split(" "));
+    if (!outline || !picture || picture.classList.contains("htmx-settling")) return;
+    const { statement, over, hash, aliases, insides } = outline.dataset;
+    if (statement && over !== undefined) outlineOver.add(statement);
+    for (const id of doneStatements().slice(0, -1)) outlineOver.add(id);
+    const shows = statement !== undefined && !outlineOver.has(statement);
+    const wanted = new Set(shows && hash === picture.dataset.hash ? aliases.split(" ") : []);
     for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
-        if (wanted.has(group.getAttribute("data-qualified-name").split(".").pop())) group.classList.add("outlined");
+        mark(group, "outlined", wanted.has(aliasOf(group)));
+    }
+    const changed = new Set(shows ? JSON.parse(insides) : []);
+    for (const link of document.querySelectorAll("#inside-bar [data-inside]")) {
+        mark(link, "outlined", changed.has(link.dataset.inside));
     }
 }
-// Watches the page rather than an htmx event, so that it also catches the diagram swapped in out
-// of band, and the end of settling, when htmx takes away its class.
-new MutationObserver(outlineChanged).observe(document.body, {
+// Watches the page rather than an htmx event, so that it also catches what is swapped in out of band,
+// and the end of settling, when htmx takes away its class.
+new MutationObserver(showOutline).observe(document.body, {
     childList: true,
     subtree: true,
     attributeFilter: ["class"],
 });
-outlineChanged();
+showOutline();
 
-// Submitting the next Statement clears the outline.
+// A click on any copy of an Element opens it: a Component, Policy or System has a link in #openers,
+// which steps inside it, and any other Element opens the field panel. #openers says which alias opens
+// which Element, for the drawing with its hash only: a drawing of an older Model may have another
+// Element under that alias.
+//
+// The field panel shows the fields of one Command, Domain Event or Read Model in place of the
+// Statements. The panel itself names the open Element, and only this script opens and closes it.
+const fieldPanel = () => document.getElementById("field-panel");
+const openElement = () => fieldPanel()?.dataset.element;
+
+/** #openers, while it belongs to the diagram shown. */
+function currentOpeners() {
+    const openers = document.getElementById("openers");
+    const hash = document.getElementById("picture")?.dataset.hash;
+    return openers && openers.dataset.hash === hash ? openers : null;
+}
+
+/** The Element whose field panel each alias in the diagram shown opens. */
+const elementsByAlias = () => JSON.parse(currentOpeners()?.dataset.elements ?? "{}");
+
+/** The link that steps inside the Element with this alias, if it has an inside. */
+const linkInside = (alias) => currentOpeners()?.querySelector(`[data-opened-by~="${CSS.escape(alias)}"]`);
+
+function openFieldPanel(element) {
+    const panel = fieldPanel();
+    if (!panel) return;
+    // Another Element's fields start at the top.
+    const body = document.getElementById("field-panel-body");
+    if (body && element !== openElement()) body.scrollTop = 0;
+    panel.dataset.element = element;
+    showOpenElement();
+    htmx.trigger(panel, "openFieldPanel");
+}
+
+function closeFieldPanel() {
+    const panel = fieldPanel();
+    if (!panel) return;
+    delete panel.dataset.element;
+    panel.hidden = true;
+    panel.replaceChildren();
+    showOpenElement();
+}
+
+/** Marks what can be opened, and outlines every copy of the open Element. */
+function showOpenElement() {
+    const picture = document.getElementById("picture");
+    // While htmx settles the swap, it puts back the groups' own attributes.
+    if (!picture || picture.classList.contains("htmx-settling")) return;
+    const elements = elementsByAlias();
+    const open = openElement();
+    for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
+        const element = elements[aliasOf(group)];
+        mark(group, "opens", element !== undefined || Boolean(linkInside(aliasOf(group))));
+        mark(group, "open", element !== undefined && element === open);
+    }
+}
+
+/** Changes the class only if needed, because the observers watch for changed classes. */
+function mark(group, name, on) {
+    if (group.classList.contains(name) !== on) group.classList.toggle(name, on);
+}
+
+new MutationObserver(showOpenElement).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["class"],
+});
+showOpenElement();
+
+document.addEventListener("click", (event) => {
+    if (event.target.closest?.("#close-field-panel")) {
+        closeFieldPanel();
+        return;
+    }
+    // A red text or a "+" stands on the box of its Element, and opens example sentences instead.
+    if (event.target.closest?.(`${GAP_LINK}, ${PLUS}`)) return;
+    const group = event.target.closest?.("#picture g[data-qualified-name]");
+    if (!group) return;
+    const inside = linkInside(aliasOf(group));
+    const element = elementsByAlias()[aliasOf(group)];
+    if (!inside && element === undefined) return;
+    if (inside) inside.click();
+    else openFieldPanel(element);
+    setTimeout(() => field()?.focus());
+});
+
+// The example sentences. A click on a red text inside an Element opens a box with those of its Gap: the
+// text is a link to `#gap-…`, the ID that the server knows the Gap by. "+ What can I say?" opens the same
+// box with what can be said about the open diagram, and a "+" on a box in it, about that box.
+// `openSentences` shows any fragment of sentences there.
+const GAP_LINK = '#picture a[href^="#gap-"]';
+const PLUS = "#picture a.plus";
+const sentencesBox = () => document.getElementById("sentences-box");
+/** The last box asked for: an answer that comes later than a newer click is dropped. */
+let askedFor = 0;
+
+async function openSentences(url, x, y) {
+    const asked = ++askedFor;
+    const response = await fetch(url).catch(() => null);
+    const text = response?.ok ? await response.text() : "<p>The example sentences can't be loaded right now.</p>";
+    const box = sentencesBox();
+    if (!box || asked !== askedFor) return;
+    box.innerHTML = text;
+    box.showPopover();
+    box.style.left = `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`;
+    box.style.top = `${Math.max(8, Math.min(y + 10, innerHeight - box.offsetHeight - 8))}px`;
+}
+
+document.addEventListener("click", (event) => {
+    const link = event.target.closest?.(GAP_LINK);
+    if (!link) return;
+    event.preventDefault();
+    openSentences(`${sentencesBox().dataset.gaps}/${link.getAttribute("href").slice(1)}`, event.clientX, event.clientY);
+});
+
+const whatCanISay = () => document.getElementById("what-can-i-say");
+
+document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("#what-can-i-say")) return;
+    // The menu and the keyboard click it too, so the box opens below the button, not at the mouse.
+    const { right, bottom } = whatCanISay().getBoundingClientRect();
+    openSentences(whatCanISay().dataset.offers, right - 400, bottom);
+});
+
+document.addEventListener("click", (event) => {
+    const plus = event.target.closest?.(PLUS);
+    if (!plus) return;
+    event.preventDefault();
+    const { right, bottom } = plus.getBoundingClientRect();
+    openSentences(`${whatCanISay().dataset.offers}&box=${encodeURIComponent(plus.dataset.box)}`, right, bottom);
+});
+
+/** Puts a "+" on the corner of each box that #openers names, for the drawing with its hash only. */
+function showPluses() {
+    const picture = document.getElementById("picture");
+    if (!picture) return;
+    const boxes = JSON.parse(currentOpeners()?.dataset.boxes ?? "{}");
+    for (const group of picture.querySelectorAll("g[data-qualified-name]")) {
+        const box = boxes[aliasOf(group)];
+        const old = group.querySelector(":scope > a.plus");
+        // Changes nothing that is right already, because this runs again after each change.
+        if (old?.dataset.box === box) continue;
+        old?.remove();
+        if (box !== undefined) group.append(plusFor(group, box));
+    }
+}
+
+function plusFor(group, box) {
+    const { x, y, width } = group.getBBox();
+    const plus = document.createElementNS("http://www.w3.org/2000/svg", "a");
+    plus.setAttribute("class", "plus");
+    plus.setAttribute("href", "#what-can-i-say");
+    plus.setAttribute("aria-label", "What can I say about this?");
+    plus.setAttribute("transform", `translate(${x + width - 2},${y + 2})`);
+    plus.dataset.box = box;
+    plus.innerHTML = '<circle r="9"/><text y="5">+</text>';
+    return plus;
+}
+
+new MutationObserver(showPluses).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["class", "data-hash", "data-boxes"],
+});
+showPluses();
+
+// A click on a sentence, wherever it is offered, puts it into the field with its first part to replace
+// selected. It is typed in as an edit, so that Ctrl/⌘+Z brings back what was there; a line below the
+// field shows that text too. A sentence that nobody changed isn't worth keeping.
+let lastSentence = null;
+
+function putIntoField(sentence, from, to) {
+    const input = field();
+    if (!input) return;
+    const before = input.value;
+    input.focus();
+    input.select();
+    if (!document.execCommand("insertText", false, sentence)) input.value = sentence;
+    input.setSelectionRange(from, to);
+    if (before.trim() && before !== lastSentence && before !== sentence) showReplacedText(before);
+    lastSentence = null;
+}
+
+/** Shows the text that a sentence took the place of; with null, there is none any more. */
+function showReplacedText(text) {
+    const line = document.getElementById("replaced-text");
+    if (!line) return;
+    line.hidden = text === null;
+    line.querySelector("q").textContent = text ?? "";
+}
+
+document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-sentence]");
+    if (button) {
+        const { sentence } = button.dataset;
+        const part = button.querySelector("mark");
+        let from = 0;
+        for (let node = part?.previousSibling; node; node = node.previousSibling) from += node.textContent.length;
+        // Closed first, because closing gives the focus back to where it was.
+        if (sentencesBox()?.matches(":popover-open")) sentencesBox().hidePopover();
+        putIntoField(sentence, part ? from : sentence.length, part ? from + part.textContent.length : sentence.length);
+        lastSentence = sentence;
+    } else if (event.target.closest?.("[data-put-back]")) {
+        const text = document.querySelector("#replaced-text q").textContent;
+        showReplacedText(null);
+        putIntoField(text, text.length, text.length);
+    }
+});
+
+// What a Modeler unfolded in the field panel stays unfolded when polling brings the panel again.
+let unfolded = [];
+document.addEventListener("htmx:before:swap", () => {
+    unfolded = [...document.querySelectorAll("#field-panel details[open]")].map((details) => details.id);
+});
+document.addEventListener("htmx:after:swap", () => {
+    for (const id of unfolded) {
+        const details = document.getElementById(id);
+        if (details) details.open = true;
+    }
+});
+
+// A response that was on its way while the Modeler opened or closed the panel brings the panel as it
+// was before. The page keeps its own then.
+document.addEventListener("htmx:before:swap", (event) => {
+    for (const { fragment } of event.detail.tasks) {
+        const brought = fragment?.querySelector?.("#field-panel");
+        if (brought && brought.dataset.element !== openElement()) brought.replaceWith(fieldPanel().cloneNode(true));
+    }
+});
+
+// Submitting the next Statement clears the outline, and the text that a sentence replaced.
 document.addEventListener(
     "submit",
     (event) => {
         if (!event.target.querySelector?.("#statement")) return;
-        for (const group of document.querySelectorAll("#picture .outlined")) group.classList.remove("outlined");
+        for (const id of doneStatements()) outlineOver.add(id);
+        showOutline();
+        showReplacedText(null);
+        lastSentence = null;
     },
     true,
 );
@@ -304,8 +593,18 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         run(view);
     } else if (event.code === "Escape") {
-        // Closes the key, also when the focus is already back in the field.
-        document.getElementById("key-all")?.hidePopover?.();
+        // Closes the key or the example sentences, also when the focus is already back in the field, or
+        // else the field panel, or else goes back from the inside of an Element.
+        const popover = document.querySelector(":popover-open");
+        if (popover) popover.hidePopover();
+        else if (openElement() !== undefined) {
+            // The browser's own Esc would stop a request that is just on its way.
+            event.preventDefault();
+            closeFieldPanel();
+        } else if (document.querySelector('[data-shortcut="back"]')) {
+            event.preventDefault();
+            run("back");
+        }
         field()?.focus();
         return;
     } else {
@@ -322,7 +621,7 @@ document.addEventListener("click", (event) => {
     if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
     else if (event.target.closest?.("[data-open-export]")) document.getElementById("export-dialog")?.showModal();
     else if (event.target.closest?.(`${DIALOGS}, [data-open-room]`)) return;
-    else if (event.target.closest?.("button, a")) setTimeout(() => field()?.focus());
+    else if (event.target.closest?.("button, a, summary")) setTimeout(() => field()?.focus());
 });
 for (const dialog of document.querySelectorAll(DIALOGS)) dialog.addEventListener("close", () => field()?.focus());
 
@@ -412,7 +711,7 @@ document.addEventListener("htmx:after:swap", () => palette()?.open && showEntrie
 // Polling swaps the button bar and the tabs every second while a Statement is queued. A keyboard
 // user on one of their controls stays on its replacement. When a swap removed the focused control
 // and it has none, e.g. Retry, the focus goes to the field.
-const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post"];
+const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post", "hx-get"];
 let focusedControl = null;
 document.addEventListener("htmx:before:swap", () => {
     const control = document.activeElement;

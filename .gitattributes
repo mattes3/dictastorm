@@ -1,0 +1,2 @@
+# Golden files: a test compares them byte for byte, so Git never changes their line ends.
+docs/examples/*.json -text

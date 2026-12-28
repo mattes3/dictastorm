@@ -1,0 +1,612 @@
+// The inside of a Component, Policy or System as a self-contained PlantUML class diagram (#67): its
+// module from the DDD Layer, with its Commands on the left and its Domain Events on the right. The
+// output depends only on the Model and the Statements, so the same input always gives the same text.
+
+import type { BusinessRule, Dictated } from "./business-rules";
+import { commandOperationId, isLinked, shownFields, shownLookup, withHeld } from "./ddd";
+import { eventOriginInWords } from "./event-origins";
+import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
+import {
+    type Gap,
+    gapId,
+    gapsInFields,
+    gapsInLookup,
+    gapsInMissing,
+    gapsInOperation,
+    gapsInRules,
+    gapsShown,
+} from "./gaps";
+import { KIND_COLORS, oneLine, RED, wrap } from "./generator";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
+import type { Element, ElementKind, Model } from "./model";
+import {
+    type Aggregate,
+    type ApplicationService,
+    type DictatedElement,
+    type Module,
+    moduleOf,
+    type OtherService,
+    type OwnAggregateOperation,
+    type OwnOperation,
+    type ServiceOperation,
+} from "./modules";
+import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads } from "./origins";
+import { projectionsOf } from "./read-models";
+import { modelName, placeOf } from "./references";
+import { kindName } from "./words";
+
+/** The kinds that a Modeler can step inside. */
+export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
+export const hasInside = (kind: ElementKind) => KINDS_WITH_INSIDE.includes(kind);
+
+/** What the inside of an Element shows. */
+interface Inside {
+    /** The Event Storming Elements around the module, from left to right. */
+    around: Element[];
+    /** A System has none: nobody designs its inside here. */
+    module?: Module;
+    /** From and to: an Element, or an Application Service of the module. */
+    arrows: [from: Element | ApplicationService, to: Element | ApplicationService][];
+}
+
+function insideOf(model: Model, element: Element): Inside {
+    const module = moduleOf(model, element);
+    if (!module) return insideOfSystem(model, element);
+    const { services } = module.application;
+    // A Policy's Commands are read from the Model, because it may issue them before it reacts to anything.
+    const issued = model.elements.filter(
+        (e) => element.kind === "policy" && e.kind === "command" && isLinked(model, element.id, e.id),
+    );
+    const served = services.map((service, i) => ({
+        service,
+        inputs: service.operations.map((o) => o.input),
+        results: [
+            ...service.operations.flatMap((o) => o.publishes ?? []),
+            // The first one reacts to the Domain Events, or is the only one there is before that.
+            ...(i === 0 ? issued : []),
+        ],
+    }));
+    const inputs = served.flatMap((s) => s.inputs);
+    const results = served.flatMap((s) => s.results);
+    const { readModels } = module.application;
+    return {
+        around: [...inputs, ...results, ...readModels],
+        module,
+        arrows: [
+            ...served.flatMap((s) => s.inputs.map((input): Inside["arrows"][number] => [input, s.service])),
+            ...served.flatMap((s) => s.results.map((result): Inside["arrows"][number] => [s.service, result])),
+            ...results.flatMap((event) =>
+                readModels
+                    .filter((r) => isLinked(model, event.id, r.id))
+                    .map((r): Inside["arrows"][number] => [event, r]),
+            ),
+        ],
+    };
+}
+
+/** Only what goes into the System and comes out of it. */
+function insideOfSystem(model: Model, system: Element): Inside {
+    const commands = model.elements.filter((e) => e.kind === "command" && e.handledBy === system.id);
+    const arrows = commands.flatMap((command) =>
+        model.elements
+            .filter((e) => e.kind === "domain_event" && e.resultsFrom === command.id)
+            .map((event): [Element, Element] => [command, event]),
+    );
+    return { around: [...commands, ...arrows.map(([, event]) => event)], arrows };
+}
+
+/** How many a field holds, beside the arrow to it. */
+const howMany = ({ list, optional }: Field) => (list ? "*" : optional ? "0..1" : "1");
+
+/** The Commands, Domain Events and Read Models that the inside of the Element shows. */
+export const insideElements = (model: Model, element: Element): Element[] => insideOf(model, element).around;
+
+/** The dictated DDD Elements that the inside of the Element shows. New sorts go to the end, so that the others keep their aliases. */
+const dictatedIn = (module: Module | undefined): { id: string; fields?: Field[] }[] =>
+    module
+        ? [
+              ...module.domain.entities,
+              ...module.domain.valueObjects,
+              ...module.application.services.filter((s) => !s.from),
+              ...module.undecidedServices,
+              ...module.domain.services,
+              ...module.domain.factories,
+          ]
+        : [];
+
+/** The alias drawn inside the Element for the ID of each Element it shows, on both Layers: one each. */
+export const insidePumlAliases = (model: Model, element: Element): Record<string, string[]> =>
+    Object.fromEntries([
+        ...insideElements(model, element).map((e, i) => [e.id, [aliasAt(i)]]),
+        ...dictatedIn(moduleOf(model, element)).map((d, i) => [d.id, [dictatedAliasAt(i)]]),
+    ]);
+
+/** Counted in this diagram only, so that a change elsewhere in the Model leaves its `.puml` as it is. */
+const aliasAt = (index: number) => `e${index + 1}`;
+const dictatedAliasAt = (index: number) => `d${index + 1}`;
+
+/**
+ * With `gapsAsLinks`, each red text is a link to its Gap (`gapId`), so that the page knows what a click means. Only
+ * the drawing on the page has them: elsewhere they would lead nowhere.
+ */
+export function generateInsidePuml(
+    model: Model,
+    element: Element,
+    statements: string[],
+    { gapsAsLinks = false } = {},
+): string {
+    const puml = insidePuml(model, element, statements, gapsAsLinks ? [...STYLE, ...LINK_STYLE] : STYLE);
+    return gapsAsLinks ? puml : puml.replace(GAP_LINK, (_, text) => red(text));
+}
+
+function insidePuml(model: Model, element: Element, statements: string[], style: string[]): string {
+    const { around, module, arrows } = insideOf(model, element);
+    const dictated = dictatedIn(module);
+    const isDrawn = (id: string) => dictated.some((d) => d.id === id);
+    const dictatedAlias = (id: string) => dictatedAliasAt(dictated.findIndex((d) => d.id === id));
+    const serviceAlias = ({ from, id }: ApplicationService) => (from ? "service" : dictatedAlias(id));
+    /** What a field holds has a box of its own here, so it is only named, or it is written inside the field. */
+    const fieldsOf = (owner: Pick<Element, "fields" | "original">) => shownFields(model, owner, isDrawn);
+    const alias = (e: Element | ApplicationService) => ("kind" in e ? aliasAt(around.indexOf(e)) : serviceAlias(e));
+    return [
+        "@startuml",
+        ...statements.map((s) => `' ${oneLine(s)}`),
+        ...style,
+        "",
+        ...around.flatMap((e) =>
+            stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)), detailLines(model, e)),
+        ),
+        ...(module ? moduleLines(module, fieldsOf, dictatedAlias) : []),
+        "",
+        ...(module?.domain.aggregate
+            ? module.application.services.map((service) => `${serviceAlias(service)} ..> aggregate`)
+            : []),
+        ...(module?.domain.repository ? ["repository ..> aggregate"] : []),
+        ...holdingArrows("aggregate", module?.domain.aggregate),
+        ...dictated.flatMap((d) => holdingArrows(dictatedAlias(d.id), d)),
+        ...(module?.domain.factories ?? []).map(
+            ({ id, creates }) => `${dictatedAlias(id)} ..> ${isDrawn(creates) ? dictatedAlias(creates) : "aggregate"}`,
+        ),
+        ...arrows.map(([from, to]) => `${alias(from)} --> ${alias(to)}`),
+        "@enduml",
+    ].join("\n");
+
+    /** One from the box to each Entity and Value Object its fields hold that has a box here. */
+    function holdingArrows(from: string, owner: { fields?: Field[] } | undefined): string[] {
+        const held = allFields((owner && fieldsOf(owner)) ?? []).filter((f) => f.held && isDrawn(f.held.id));
+        return [...new Set(held.map((f) => `${from} *--> "${howMany(f)}" ${dictatedAlias(f.held!.id)}`))];
+    }
+}
+
+const STYLE = [
+    "left to right direction",
+    "skinparam shadowing false",
+    "skinparam defaultFontName Helvetica",
+    "skinparam ArrowColor #444444",
+    "skinparam ClassBorderColor #666666",
+    "skinparam ClassAttributeIconSize 0",
+    "skinparam ClassAttributeFontSize 12",
+    "skinparam PackageBorderColor #888888",
+    "skinparam nodesep 25",
+    "skinparam ranksep 45",
+    "hide circle",
+    "hide empty members",
+];
+
+/** A link is as red as the text it stands for. */
+const LINK_STYLE = [`skinparam hyperlinkColor ${RED}`, "skinparam hyperlinkUnderline false"];
+
+const [, COMPONENT_COLOR] = KIND_COLORS.component;
+/** Lighter than the Component or Policy they belong to. */
+const SERVICE_COLORS: Partial<Record<ElementKind, string>> = { component: "#FFF6CC", policy: "#EFE3FA" };
+const REPOSITORY_COLOR = "#EEEEEE";
+const DICTATED_COLOR = "#FFFFFF";
+
+/**
+ * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
+ * then what is undecided about it as a whole, and then its details.
+ */
+function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
+    const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
+    const own = gaps.filter((g) => g.field === undefined).map((g) => gapLink(g));
+    return box(alias, e.label, kindName(e.kind), KIND_COLORS[e.kind][1], [originLines(e), fields, own, ...details]);
+}
+
+/** How a Read Model is found, and then each of its Projections; or where a Domain Event comes from. */
+function detailLines(model: Model, e: Element): string[][] {
+    if (e.kind === "domain_event") {
+        const origin = eventOriginInWords(model, e.id);
+        return origin ? [lines(origin).map(gray)] : [];
+    }
+    if (e.kind !== "read_model" || e.original?.removed) return [];
+    const lookup = shownLookup(model, e);
+    const gaps = gapsInLookup(e.id, lookup);
+    return [
+        [
+            ...gaps.filter((g) => g.field === undefined).map((g) => gapLink(g)),
+            ...(lookup?.onlyOne ? [gray("there is only one")] : []),
+            ...(lookup?.inputs ? [gray("found by"), ...fieldLines(lookup.inputs, gaps, INDENT)] : []),
+        ],
+        ...projectionsOf(model, e).map(({ event, reads, origins, steps }) => [
+            ...nameLines(`On ${event.label}`),
+            ...sourceLines(origins, reads, e),
+            ...missingInputs(model, e)
+                .filter((m) => m.carrier.id === event.id)
+                .flatMap(missingLines),
+            ...dictatedLines({ steps }),
+        ]),
+    ];
+}
+
+/** Where fields are taken from, and which other Read Models are used. */
+const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Element): string[] => {
+    const others = otherReads(reads, origins).map((r) => r.label);
+    return [
+        ...origins.flatMap((o) => lines(originInWords(o, projected)).map(gray)),
+        ...(others.length > 0 ? lines(`reads ${others.join(", ")}`).map(gray) : []),
+    ];
+};
+
+/** "↗ Order", for an original in the Model "Order"; "no longer in Order", in red, if it was removed there. */
+function originLines({ id, original }: Element): string[] {
+    if (!original) return [];
+    const model = modelName(original.model, original.title);
+    if (!original.removed) return lines(`↗ ${model}`).map(gray);
+    return lines(`no longer in ${model}`).map((line) => gapLink({ element: id, reason: "original removed" }, line));
+}
+
+/**
+ * The module as a package. What is computed has a dashed border, and what is dictated a solid one, also the
+ * aggregate once Modelers described its fields, an Invariant or an operation, and the repository once it has a finder.
+ */
+function moduleLines(
+    { from, name, application, undecidedServices, domain }: Module,
+    fieldsOf: (owner: { fields?: Field[] }) => Field[] | undefined,
+    aliasOf: (id: string) => string,
+): string[] {
+    const described = (owner: { id: string; fields?: Field[] }) => {
+        const fields = fieldsOf(owner);
+        return fields && fieldLines(fields, gapsInFields(owner.id, fields));
+    };
+    const { aggregate } = domain;
+    const isDictated =
+        aggregate?.fields || aggregate?.rules || aggregate?.onlyOne || (aggregate?.ownOperations.length ?? 0) > 0;
+    /** What the operation takes and returns, as it is shown: what has a box of its own here is only named. */
+    const ownLines = (o: OwnOperation | OwnAggregateOperation) => {
+        const inputs = fieldsOf({ fields: o.inputs });
+        const result = o.result && fieldsOf({ fields: [o.result] })![0];
+        return ownOperationLines(o, inputs, result, gapsInOperation({ ...o, inputs, result }));
+    };
+    /** Its operations by ID, to name those that an Application Service calls. */
+    const calledNames = new Map(aggregate?.ownOperations.map((o) => [o.id, o.name]));
+    /** An Invariant of a Value Object needs no Rejection, so none is missing there. */
+    const elementSections = (
+        owner: { id: string; fields?: Field[]; rules?: BusinessRule[]; ownOperations: OwnOperation[] } | Aggregate,
+        needsRejections: boolean,
+    ) => [
+        described(owner) ?? [gapLink({ element: owner.id, reason: "no fields described" })],
+        ruleLines(owner.rules ?? [], needsRejections ? gapsInRules(owner.id, owner.rules) : []),
+        ...owner.ownOperations.map(ownLines),
+    ];
+    const dictatedBox = (stereotype: string) => (d: DictatedElement) =>
+        box(aliasOf(d.id), d.name, stereotype, DICTATED_COLOR, elementSections(d, d.kind === "entity"));
+    /** A service with its operations: those in `own` are dictated, those before computed. */
+    const serviceBox = (
+        alias: string,
+        { name, ownOperations }: OtherService,
+        stereotype: string,
+        look: string,
+        computed: string[][] = [],
+    ) => {
+        const sections = [...computed, ...ownOperations.map(ownLines)];
+        return box(alias, name, stereotype, look, sections.length > 0 ? sections : [[gray("no operations yet")]]);
+    };
+    const boxes = [
+        ...application.services.flatMap((service) =>
+            serviceBox(
+                service.from ? "service" : aliasOf(service.id),
+                service,
+                "Application Service",
+                `${SERVICE_COLORS[from.kind]}${service.from ? ";line.dashed" : ""}`,
+                service.operations.map((o) => operationLines(o, calledIn(o, calledNames), aggregate?.name)),
+            ),
+        ),
+        ...undecidedServices.flatMap((service) =>
+            serviceBox(aliasOf(service.id), service, "Service", DICTATED_COLOR, [
+                [gapLink({ element: service.id, reason: "sort of service undecided" })],
+            ]),
+        ),
+        ...(aggregate
+            ? box(
+                  "aggregate",
+                  aggregate.name,
+                  "Aggregate",
+                  isDictated ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
+                  isDictated
+                      ? [aggregate.onlyOne ? [gray("there is only one")] : [], ...elementSections(aggregate, true)]
+                      : [[gapLink({ element: aggregate.id, reason: "no fields described" }, "nothing dictated yet")]],
+              )
+            : []),
+        ...domain.entities.flatMap(dictatedBox("Entity")),
+        ...domain.valueObjects.flatMap(dictatedBox("Value Object")),
+        ...domain.services.flatMap((service) =>
+            serviceBox(aliasOf(service.id), service, "Domain Service", DICTATED_COLOR),
+        ),
+        ...domain.factories.flatMap((factory) =>
+            box(aliasOf(factory.id), factory.name, "Factory", DICTATED_COLOR, [ownLines(factory)]),
+        ),
+        ...(domain.repository
+            ? box(
+                  "repository",
+                  domain.repository.name,
+                  "Repository",
+                  domain.repository.finders.length > 0 ? REPOSITORY_COLOR : `${REPOSITORY_COLOR};line.dashed`,
+                  domain.repository.finders.map(ownLines),
+              )
+            : []),
+    ];
+    return [`package "${quoted(name)}" as module {`, ...boxes.map((line) => `  ${line}`), "}"];
+}
+
+/** A box of the module, as a change to it is found: by what it says, not by where it stands. */
+export interface ModuleBox {
+    /** Stays the same when anything is renamed. */
+    id: string;
+    alias: string;
+    /**
+     * What the box says, each part under the ID of what it comes from: an Element, a DDD Element, the aggregate, or
+     * an operation, for what is dictated on it.
+     */
+    says: Record<string, string>;
+}
+
+/** Leaves out what no Statement in this Model changes: what an ID refers to in another Model as it is now. */
+const ownParts = (key: string, value: unknown) => (key === "refersTo" ? ownPart(value as IdReference) : value);
+
+/** The boxes that `moduleLines` draws for the inside of the Element; a System has none. */
+export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
+    const module = moduleOf(model, element);
+    if (!module) return [];
+    const { application, domain } = module;
+    /** What is said in the box about each dictated operation. */
+    const operationsIn = (operations: (OwnOperation | OwnAggregateOperation)[]): Record<string, string> =>
+        Object.fromEntries(
+            operations.map(({ id, name, inputs, result, dictated, ...others }) => [
+                id,
+                JSON.stringify(
+                    [
+                        name,
+                        inputs && withHeld(model, inputs),
+                        result && withHeld(model, [result]),
+                        "handsOver" in others && others.handsOver.map((e) => e.label),
+                        dictated,
+                    ],
+                    ownParts,
+                ),
+            ]),
+        );
+    const describedBox = (
+        box: ModuleBox,
+        { id, fields, rules, ownOperations }: DictatedElement | Aggregate,
+        title = "",
+    ): ModuleBox => ({
+        ...box,
+        says: {
+            ...box.says,
+            [id]: `${title} ${JSON.stringify([withHeld(model, fields ?? []), rules], ownParts)}`,
+            ...operationsIn(ownOperations),
+        },
+    });
+    const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): ModuleBox => ({
+        id,
+        alias,
+        says: { [from.id]: name },
+    });
+    const calledNames = new Map(domain.aggregate?.ownOperations.map((o) => [o.id, o.name]));
+    const dictatedAlias = (id: string) => dictatedAliasAt(dictatedIn(module).findIndex((d) => d.id === id));
+    const dictatedBox = (sort: string, { id, name }: { id: string; name: string }, more = {}): ModuleBox => ({
+        id,
+        alias: dictatedAlias(id),
+        says: { [id]: `${sort} ${name}`, ...more },
+    });
+    return [
+        named("module", module),
+        ...application.services.map((service) => {
+            const { from } = service;
+            const box = from
+                ? named("service", { ...service, from })
+                : dictatedBox("application_service", service, operationsIn(service.ownOperations));
+            for (const operation of service.operations) {
+                const { id, input, name, dictated, reads = operation.origins?.reads ?? [] } = operation;
+                const origins = operation.origins ?? operation.issuedWith;
+                const called = calledIn(operation, calledNames);
+                // What is computed changes only with the fields, which are outlined themselves.
+                const creation = dictatedCreation(model, input.id);
+                const from = origins?.dictated.map((o) => originInWords(o)) ?? [];
+                const others = otherReads(reads, origins?.dictated ?? []).map((r) => r.label);
+                box.says[input.id] = name;
+                // Without details there is no entry, so a new Command alone isn't a change to the inside only.
+                if (Object.keys(dictated).length + called.length + from.length + others.length > 0 || creation) {
+                    box.says[id] = JSON.stringify([dictated, called, creation, from, others]);
+                }
+            }
+            return box;
+        }),
+        ...(domain.aggregate
+            ? [
+                  describedBox(
+                      named("aggregate", domain.aggregate),
+                      domain.aggregate,
+                      domain.aggregate.onlyOne && "only one",
+                  ),
+              ]
+            : []),
+        ...[...domain.entities, ...domain.valueObjects].map((d) =>
+            describedBox({ id: d.id, alias: dictatedAlias(d.id), says: {} }, d, `${d.kind} ${d.name}`),
+        ),
+        ...module.undecidedServices.map((s) => dictatedBox("undecided_service", s, operationsIn(s.ownOperations))),
+        ...domain.services.map((s) => dictatedBox("domain_service", s, operationsIn(s.ownOperations))),
+        ...domain.factories.map(({ creates, inputs, dictated, ...factory }) =>
+            dictatedBox(`factory of ${creates}`, factory, {
+                [`${factory.id}/inputs`]: JSON.stringify([inputs && withHeld(model, inputs), dictated], ownParts),
+            }),
+        ),
+        ...(domain.repository
+            ? [named("repository", domain.repository)].map((box) => ({
+                  ...box,
+                  says: { ...box.says, ...operationsIn(domain.repository!.finders) },
+              }))
+            : []),
+    ];
+}
+
+/** The names of the dictated operations that this one calls; the computed one has its own name. */
+const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, string>): string[] =>
+    calls.flatMap((id) => names.get(id) ?? []);
+
+const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
+
+const operationLines = (
+    { id, name, input, dictated, origins, issuedWith, reads = origins?.reads ?? [], missing }: ServiceOperation,
+    called: string[],
+    aggregate: string | undefined,
+): string[] => [
+    ...nameLines(name),
+    ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
+    ...sourceLines((origins ?? issuedWith)?.dictated ?? [], reads),
+    ...(origins?.unknown ?? []).flatMap((f) => {
+        const gap: Gap = { element: commandOperationId(input.id), field: f.id, reason: "origin unknown" };
+        return lines(`${f.name}: origin unknown`).map((line) => gapLink(gap, line));
+    }),
+    ...(issuedWith?.unknown ?? []).flatMap(({ command, field }) => {
+        const gap: Gap = { element: id, field: field.id, reason: "origin unknown" };
+        return lines(`${field.name} of ${command.label}: origin unknown`).map((line) => gapLink(gap, line));
+    }),
+    ...missing.flatMap(missingLines),
+    ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
+    ...dictatedLines(dictated),
+];
+
+/** "customer ID to find Shopping Cart: origin unknown", in red. */
+const missingLines = (missing: MissingInputs): string[] =>
+    gapsInMissing(missing).flatMap((gap, i) =>
+        lines(`${missing.inputs[i]!.name} to find ${missing.readModel.label}: ${gap.reason}`).map((line) =>
+            gapLink(gap, line),
+        ),
+    );
+
+/** What the operation creates and returns; nothing if it changes an aggregate that is there. */
+function creationLines({ creation, result }: Origins, aggregate: string): string[] {
+    if (creation === undefined || creation === "changes") return [];
+    const what = `creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`;
+    return lines(result ? `${what}, returns ${result.name}` : what).map(gray);
+}
+
+/** A dictated operation: its name, its inputs, what it returns and hands over, and then what is dictated on it. */
+function ownOperationLines(
+    { name, finder, dictated, ...others }: OwnOperation | OwnAggregateOperation,
+    inputs: Field[] | undefined,
+    result: Field | undefined,
+    gaps: Gap[],
+): string[] {
+    const events = "handsOver" in others ? others.handsOver.map((e) => e.label) : [];
+    return [
+        ...nameLines(name),
+        ...gaps.filter((g) => g.field === undefined).map((g) => gapLink(g)),
+        ...(inputs?.length === 0 ? [gray("takes nothing")] : fieldLines(inputs ?? [], gaps, INDENT)),
+        ...(result ? [gray("returns"), ...fieldLines([result], gaps, INDENT)] : []),
+        ...(events.length > 0 ? lines(`hands over ${events.join(", ")}`).map(gray) : []),
+        ...(finder ? ruleLines(dictated.rules ?? [], []) : dictatedLines(dictated)),
+    ];
+}
+
+/** What is dictated on an operation: its Business Rules, its numbered steps, and the Rejections that stand at no rule. */
+const dictatedLines = ({ rules = [], steps, rejections = [] }: Dictated): string[] => [
+    ...ruleLines(rules, []),
+    ...(steps ? steps.flatMap((step, i) => sentenceLines(`${i + 1}. ${step.text}`)) : [gray("steps not described")]),
+    ...rejections.flatMap((name) => lines(`rejects with ${name}`).map(gray)),
+];
+
+/** Each Business Rule after a "§", and below it its Rejection, or in red that it needs one. */
+const ruleLines = (rules: BusinessRule[], gaps: Gap[]): string[] =>
+    rules.flatMap((rule) => {
+        const gap = gaps.find((g) => g.rule === rule.id);
+        const broken = [
+            ...(rule.rejection ? lines(`otherwise ${rule.rejection}`).map(gray) : []),
+            ...(rule.cannotBeBroken ? [gray("can't be broken")] : []),
+            ...(gap ? [gapLink(gap)] : []),
+        ];
+        return [...sentenceLines(`§ ${rule.text}`), ...broken.map((line) => `${INDENT}${line}`)];
+    });
+
+/** A sentence, indented from its second line on. */
+const sentenceLines = (text: string): string[] => wrapped(text).map((line, i) => `${i > 0 ? INDENT : ""}${line}`);
+
+/**
+ * A class with its sections. It starts with a separator, because PlantUML would otherwise move the
+ * lines with parentheses to the end of the box, as methods.
+ */
+function box(alias: string, name: string, stereotype: string, look: string, sections: string[][]): string[] {
+    const head = `class "${quoted(name)}" as ${alias} <<${stereotype}>> ${look}`;
+    const filled = sections.filter((lines) => lines.length > 0);
+    if (filled.length === 0) return [head];
+    return [`${head} {`, ...filled.flatMap((lines) => ["--", ...lines]), "}"];
+}
+
+const INDENT = "<U+00A0>".repeat(4);
+
+/** One field after the other, those of a group indented below it; what is undecided is red. */
+function fieldLines(fields: Field[], gaps: Gap[], indent = ""): string[] {
+    return fields.flatMap((field) => {
+        const gap = gaps.find((g) => g.field === field.id);
+        const name = `${field.name}${field.optional ? " (optional)" : ""}:`;
+        const type = `${typeInWords(field, gap)}${whereReferred(field)}`;
+        const own = gap ? wrapped(name) : wrapped(`${name} ${type}`);
+        if (gap) own[own.length - 1] += ` ${gapLink(gap, type)}`;
+        return [
+            ...own.map((line, i) => `${indent}${i > 0 ? INDENT : ""}${line}`),
+            ...fieldLines(field.fields ?? [], gaps, `${indent}${INDENT}`),
+        ];
+    });
+}
+
+/** Where the aggregate or Entity is that an ID refers to, if it is in another Model, or that it is gone. */
+function whereReferred({ refersTo }: Field): string {
+    if (!refersTo) return "";
+    if (refersTo.removed) return `, no longer in ${placeOf(refersTo)}`;
+    return refersTo.model ? ` ↗ ${placeOf(refersTo)}` : "";
+}
+
+/** The red text of a Gap. `escaped` leaves no bracket in a text, so no dictated one looks like this or ends it. */
+const gapLink = (gap: Gap, text: string = gap.reason) => `[[#${gapId(gap)}{What can I say?} ${escaped(text)}]]`;
+const GAP_LINK = /\[\[#gap-[0-9a-f]+\{[^}]*\} (.*?)\]\]/g;
+const red = (text: string) => `<color:${RED}>${text}</color>`;
+const gray = (text: string) => `<color:#777777>${escaped(text)}</color>`;
+
+const LINE_LENGTH = 44;
+const lines = (text: string): string[] => wrap(oneLine(text), LINE_LENGTH);
+
+/** A dictated text in lines short enough for a box. */
+const wrapped = (text: string): string[] => lines(text).map((line) => escaped(line));
+
+/**
+ * A dictated text as the name of a box or package. Its characters are escaped as entities, because a
+ * class name that ends with `<…>` would be read as a generic type.
+ */
+const quoted = (text: string): string =>
+    lines(text)
+        .map((line) => escaped(line, (character) => `&#${character.codePointAt(0)};`))
+        .join("\\n");
+
+/**
+ * The text without anything PlantUML would read as markup, a separator, a directive, a comment or the
+ * end of the box. Inside a box the text stands on lines of its own, not in quotes as on a sticky.
+ */
+const escaped = (text: string, encode = unicodeEscape): string =>
+    text.replace(/[^\p{L}\p{M}\p{N}\s(),.:;?/_'’…–—§€+-]|[-_./]{2,}|\/'|^['+-]|^[._/]/gu, (found) =>
+        [...found].map(encode).join(""),
+    );
+
+function unicodeEscape(character: string): string {
+    return `<U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`;
+}

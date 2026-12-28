@@ -3,7 +3,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
-import type { ModelOnWall as ModelOnWallData } from "../../application/room-service";
+import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
     ROOM_NAME_MAX,
@@ -15,8 +15,9 @@ import {
     type WallNameError,
     type WallOrder,
 } from "../../domain/room";
-import { VIEWS, type View } from "../../domain/views";
+import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
 import { DIALOG_STYLE } from "./dialog";
+import { counted } from "./export-dialog";
 import { diagramHint } from "./page";
 import { Plausible, type Tracked } from "./plausible";
 import {
@@ -261,7 +262,7 @@ export const WallUpdate = (props: ModelsOnWallProps) => (
 /**
  * What the Wall shows, as a short string that changes whenever any of it does: the Room's name and
  * whether it has an API Key; each Model's
- * number, version, Title and Statement count, and its drawings, in the order they hang; the Wall's
+ * number, version, Title, Statement count, its line of counts and its drawings, in the order they hang; the Wall's
  * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
  */
 export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
@@ -270,6 +271,7 @@ export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = []
         m.version,
         m.model.title,
         m.statementCount,
+        countsLine(m),
         VIEWS.map((view) => m.drawings[view].unwrapOr(null)),
     ]);
     const tabs = walls.map((w) => [w.number, w.name, w.modelCount]);
@@ -280,18 +282,29 @@ export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = []
     ).toString(36);
 }
 
+/** "5 Components · 3 Gaps · 1 Hot Spot", without zeros; empty if there is nothing to count, or if nobody has counted yet. */
+const countsLine = ({ counts }: { counts?: ModelCounts }): string =>
+    counts === undefined
+        ? ""
+        : [
+              ...counted(counts.components, "Component"),
+              ...counted(counts.gaps, "Gap"),
+              ...counted(counts.hotSpots, "Hot Spot"),
+          ].join(" · ");
+
 /**
- * The Models hanging on the Wall. They poll every 5 s while the tab is visible, so that each
+ * The Models hanging on the Wall. A full page shows them without their counts, and its first poll
+ * follows as soon as it is loaded. They poll every 5 s while the tab is visible, so that each
  * Modeler sees what the others dictate, and at once after a change in the Room dialog. Each poll sends back the fingerprint of what is shown;
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
- * with its drawing, so after a change the browser fetches only the thumbnails that changed.
+ * with its drawing's content, so after a change the browser fetches only the thumbnails that changed.
  */
 export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], tookOff }: ModelsOnWallProps) => (
     <div
         id="models-on-wall"
         hx-get={modelsOnWallUrl(wallRef(room, wall))}
         hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
-        hx-trigger="every 5s [document.visibilityState === 'visible'], roomChanged from:body"
+        hx-trigger={`${modelsOnWall.some((m) => !m.counts) ? "load, " : ""}every 5s [document.visibilityState === 'visible'], roomChanged from:body`}
         hx-swap="outerHTML"
     >
         {tookOff && (
@@ -347,11 +360,12 @@ const HangBack = ({ room, model, children }: { room: Room; model: number; childr
     </button>
 );
 
-/** One Model: its Title, how many Statements it has, and both Views in small. */
+/** One Model: its Title, how many Statements it has, its line of counts, and both Views in small. */
 const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWallData }) => {
     const url = modelUrl({ room: room.id, model: modelOnWall.number });
     const title = modelOnWall.model.title;
     const count = modelOnWall.statementCount;
+    const line = countsLine(modelOnWall);
     return (
         <li class="model-on-wall">
             <a class={title ? "title" : "title untitled"} href={url}>
@@ -360,6 +374,7 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
             <p class="count">
                 {count} {count === 1 ? "Statement" : "Statements"}
             </p>
+            {line && <p class="counts">{line}</p>}
             <div class="views">
                 {VIEWS.map((view) => (
                     <Thumbnail model={modelOnWall} url={url} view={view} drawing={modelOnWall.drawings[view]} />
@@ -376,11 +391,6 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
             </button>
         </li>
     );
-};
-
-const VIEW_NAMES: Record<View, string> = {
-    time: "Time-based View",
-    responsibility: "Responsibility-based View",
 };
 
 /**
@@ -404,8 +414,8 @@ const Thumbnail = ({
         <a class="thumbnail" data-view={view} href={`${url}?view=${view}`} title={VIEW_NAMES[view]}>
             {hint ? (
                 <p class="hint">{hint}</p>
-            ) : shown?.hasSvg ? (
-                <img src={`${url}/views/${view}.svg?v=${shown.version}`} alt={VIEW_NAMES[view]} />
+            ) : shown?.hash ? (
+                <img src={`${url}/views/${view}.svg?v=${shown.hash}`} alt={VIEW_NAMES[view]} />
             ) : shown?.error ? (
                 <p class="drawing">Can't draw</p>
             ) : (
@@ -448,8 +458,8 @@ select { font: inherit; padding: 4px 6px; border: 1px solid #ccc; border-radius:
 .model-on-wall .title { font-weight: 600; color: inherit; text-decoration: none; }
 .model-on-wall .title:hover { text-decoration: underline; }
 .model-on-wall .title.untitled { color: #6b6b6b; font-style: italic; }
-.model-on-wall .count { margin: 2px 0 8px; font-size: .8rem; color: #6b6b6b; }
-.views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.model-on-wall .count, .model-on-wall .counts { margin: 2px 0 0; font-size: .8rem; color: #6b6b6b; }
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 /* The full SVG, scaled down to fit. */
 .thumbnail { display: flex; align-items: center; justify-content: center; height: 9rem; padding: 4px; border: 1px solid #eee; border-radius: 4px; color: #6b6b6b; text-decoration: none; overflow: hidden; }
 .thumbnail:hover { border-color: #5B8DB8; }

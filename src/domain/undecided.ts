@@ -1,0 +1,114 @@
+// What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
+// `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
+
+import { dictatedOn } from "./business-rules";
+import {
+    aggregateDetails,
+    aggregateId,
+    commandOperationId,
+    dddElements,
+    dddFieldOwners,
+    lookupId,
+    shownLookup,
+} from "./ddd";
+import { DDD_KIND_NAMES } from "./ddd-kinds";
+import { type Field, wayTo } from "./fields";
+import { type Gap, type GapReason, gapsInPanel, gapsOf } from "./gaps";
+import { missingInputsWith } from "./lookup-inputs";
+import { type Element, isDesignLevel, type Model } from "./model";
+import { dictatedOperations } from "./operations";
+import { reactionWith } from "./policies";
+import { modelName } from "./references";
+import { kindName } from "./words";
+
+export interface Undecided {
+    gaps: Gap[];
+    hotSpots: Element[];
+}
+
+/**
+ * The Gaps and Hot Spots of a Model whose references are resolved. What is undecided about the fields and the lookup of
+ * an original counts too, because the Model shows them, unless the original's Model `isChosen` for the same export: then
+ * it counts there.
+ * `designLevel`: a Model of the same export has a Component.
+ */
+export function undecidedIn(
+    model: Model,
+    isChosen: (model: number) => boolean = () => false,
+    designLevel = isDesignLevel(model),
+): Undecided {
+    const originals = model.elements.filter((e) => e.original && !e.original.removed && !isChosen(e.original.model));
+    return {
+        gaps: [...gapsOf(model, designLevel), ...originals.flatMap((e) => gapsInPanel(model, e))],
+        hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
+    };
+}
+
+/** One Gap or Hot Spot, in words. */
+export type UndecidedPlace =
+    | { kind: "gap"; where: string; reason: GapReason }
+    /** `where` is what it is attached to; null for one on its own. */
+    | { kind: "hotSpot"; where: string | null; text: string };
+
+/** Each of them with the Element it is at: the Gaps, then the Hot Spots. */
+export const undecidedPlaces = (model: Model, { gaps, hotSpots }: Undecided): UndecidedPlace[] => [
+    ...gaps.map((gap) => ({ kind: "gap" as const, where: placeOfGap(model, gap), reason: gap.reason })),
+    ...hotSpots.map((h) => {
+        const at = model.elements.find((e) => e.id === h.attachedTo);
+        return { kind: "hotSpot" as const, where: at ? inWords(at) : null, text: h.label };
+    }),
+];
+
+const quoted = (name: string) => `“${name}”`;
+const inWords = (e: Element) => `${kindName(e.kind)} ${quoted(e.label)}`;
+/** The same with the Model of its original, if that is another one. */
+const named = (e: Element) =>
+    `${inWords(e)}${e.original ? ` from ${quoted(modelName(e.original.model, e.original.title))}` : ""}`;
+
+/** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
+export function placeOfGap(model: Model, gap: Gap): string {
+    const { name, fields = [], rulesOf } = ownerOf(model, gap);
+    const path =
+        gap.field === undefined
+            ? undefined
+            : wayTo(fields, gap.field)
+                  ?.map((f) => f.name)
+                  .join(" › ");
+    const rule = rulesOf && dictatedOn(model, { of: rulesOf }).rules?.find((r) => r.id === gap.rule);
+    return [name, path && `field ${quoted(path)}`, rule && `rule ${quoted(rule.text)}`].filter(Boolean).join(", ");
+}
+
+/** What a Gap names by this ID, with its fields. `rulesOf` is the ID its Business Rules are dictated on. */
+function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fields?: Field[]; rulesOf?: string } {
+    for (const e of model.elements) {
+        if (e.id === id) {
+            return { name: named(e), fields: e.fields };
+        }
+        if (e.kind === "component" && aggregateId(e.id) === id) {
+            const { fields } = aggregateDetails(model, e.id) ?? {};
+            return { name: `Aggregate ${quoted(e.label)}`, fields, rulesOf: e.id };
+        }
+        if (e.kind === "read_model" && lookupId(e.id) === id) {
+            return { name: `Lookup of ${named(e)}`, fields: shownLookup(model, e)?.inputs };
+        }
+        // What a Command creates: the fields are those of the aggregate.
+        if (e.kind === "command" && commandOperationId(e.id) === id) {
+            const fields = e.handledBy ? aggregateDetails(model, e.handledBy)?.fields : undefined;
+            return { name: `Operation of ${inWords(e)}`, fields };
+        }
+    }
+    const missing = missingInputsWith(model, id);
+    if (missing) {
+        const { by, readModel, inputs } = missing;
+        return { name: `${named(by)}, Lookup of ${named(readModel)}`, fields: inputs };
+    }
+    const { policy, reaction } = reactionWith(model, id) ?? {};
+    const command = reaction?.unknown.find((u) => u.field.id === field)?.command;
+    if (policy && command) return { name: `${inWords(policy)}, ${named(command)}`, fields: command.fields };
+    const fields = dddFieldOwners(model, id).flatMap((owner) => owner.fields ?? []);
+    const dictated = dddElements(model).find((d) => d.id === id);
+    if (dictated) return { name: `${DDD_KIND_NAMES[dictated.kind]} ${quoted(dictated.name)}`, fields, rulesOf: id };
+    const operation = dictatedOperations(model).find((o) => o.id === id);
+    if (!operation) return { name: id, fields };
+    return { name: `${operation.finder ? "Finder" : "Operation"} ${quoted(operation.name)}`, fields };
+}

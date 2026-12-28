@@ -12,27 +12,16 @@ import {
     type State,
     startProcessing,
 } from "../../domain/state";
-import { viewPuml } from "../../domain/views";
-import {
-    type Answered,
-    Dictation,
-    diagramHint,
-    diagramKey,
-    Fragment,
-    Main,
-    NameField,
-    Page,
-    pumlFile,
-    type View,
-    viewOf,
-} from "./page";
+import { diagramPuml, drawingSource, type View } from "../../domain/views";
+import { openOf } from "./diagram-link";
+import { type Answered, Dictation, diagramHint, diagramKey, Fragment, Main, NameField, Page, pumlFile } from "./page";
 import PAGE_SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 
 /** The Model's version the pages are drawn from, and a drawing of the Model at that version. */
 const VERSION = 7;
 const SVG_TEXT = "<svg><g>the diagram</g></svg>";
-const DRAWN: Drawing = { version: VERSION, svg: SVG_TEXT, error: null };
+const DRAWN: Drawing = { version: VERSION, hash: "h7", svg: SVG_TEXT, error: null };
 const SVG = Some(DRAWN);
 
 /** The Model's URL, which every request of the page hangs under. */
@@ -63,12 +52,22 @@ const submit = (state: State, text: string, modeler = "Ann") =>
 /** The whole page, as the server sends it to a browser whose Modeler is Ann, unless another or none is given. */
 const pageHtml = (state: State, view: View, drawing: Option<Drawing>, modeler: Option<string> = Some("Ann")) =>
     String(
-        <Page {...AT} walls={WALLS} state={state} version={VERSION} view={view} drawing={drawing} modeler={modeler} />,
+        <Page
+            {...AT}
+            walls={WALLS}
+            state={state}
+            version={VERSION}
+            open={{ view }}
+            drawing={drawing}
+            modeler={modeler}
+        />,
     );
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
-    String(<Main {...AT} state={state} version={VERSION} view={view} drawing={drawing} withToolbar={withToolbar} />);
+    String(
+        <Main {...AT} state={state} version={VERSION} open={{ view }} drawing={drawing} withToolbar={withToolbar} />,
+    );
 
 /** A response to polling, from a page showing the diagram `sentKey`. */
 const fragmentHtml = (state: State, view: View, sentKey: string | null, drawing: Option<Drawing> = SVG) =>
@@ -77,7 +76,7 @@ const fragmentHtml = (state: State, view: View, sentKey: string | null, drawing:
             {...AT}
             state={state}
             version={VERSION}
-            view={view}
+            open={{ view }}
             sentKey={sentKey}
             drawing={drawing}
             answers="polling"
@@ -128,7 +127,7 @@ describe("Plausible on the Model page", () => {
                 walls={WALLS}
                 state={emptyState()}
                 version={VERSION}
-                view="time"
+                open={{ view: "time" }}
                 drawing={None}
                 modeler={None}
                 plausibleScriptUrl={url}
@@ -142,17 +141,17 @@ describe("Plausible on the Model page", () => {
 
 describe("the open View", () => {
     test("comes from the request's own URL", () => {
-        expect(viewOf("http://localhost/?view=responsibility", null)).toBe("responsibility");
-        expect(viewOf("http://localhost/main?view=time", "http://localhost/?view=responsibility")).toBe("time");
+        expect(openOf("http://localhost/?view=responsibility", null).view).toBe("responsibility");
+        expect(openOf("http://localhost/main?view=time", "http://localhost/?view=responsibility").view).toBe("time");
     });
 
     test("comes from the page an HTMX request was sent from, when the request has none", () => {
-        expect(viewOf("http://localhost/undo", "http://localhost/?view=responsibility")).toBe("responsibility");
+        expect(openOf("http://localhost/undo", "http://localhost/?view=responsibility").view).toBe("responsibility");
     });
 
     test("is the Time-based View otherwise, and for an unknown value", () => {
-        expect(viewOf("http://localhost/", null)).toBe("time");
-        expect(viewOf("http://localhost/?view=nonsense", "http://localhost/?view=other")).toBe("time");
+        expect(openOf("http://localhost/", null).view).toBe("time");
+        expect(openOf("http://localhost/?view=nonsense", "http://localhost/?view=other").view).toBe("time");
     });
 
     test("is marked in the tabs", () => {
@@ -176,12 +175,12 @@ describe("the diagram area", () => {
     });
 
     test("shows “Drawing…” while the drawing is of a Model that had nothing to draw", () => {
-        const html = mainHtml(oneEvent, "time", Some({ ...DRAWN, svg: null }), false);
+        const html = mainHtml(oneEvent, "time", Some({ ...DRAWN, hash: null, svg: null }), false);
         expect(html).toContain('<p class="drawing">Drawing…</p>');
     });
 
     test("shows why drawing failed, in full and escaped, when there is no SVG", () => {
-        const failed = Some({ version: VERSION, svg: null, error: "PlantUML server: HTTP <500>" });
+        const failed = Some({ version: VERSION, hash: null, svg: null, error: "PlantUML server: HTTP <500>" });
         const html = mainHtml(oneEvent, "time", failed, false);
         expect(html).toContain('<p class="error">PlantUML server: HTTP &lt;500&gt;</p>');
         expect(html).not.toContain("Drawing…");
@@ -249,12 +248,22 @@ describe("polling", () => {
 });
 
 describe("the diagram key", () => {
-    test("follows the drawing's version and the View", () => {
+    test("follows the drawing's hash and the View", () => {
         expect(diagramKey(oneEvent, "time", SVG)).toBe(diagramKey(structuredClone(oneEvent), "time", SVG));
         expect(diagramKey(oneEvent, "time", SVG)).not.toBe(
-            diagramKey(oneEvent, "time", Some({ ...DRAWN, version: 8 })),
+            diagramKey(oneEvent, "time", Some({ ...DRAWN, hash: "h8" })),
         );
         expect(diagramKey(withComponent, "time", SVG)).not.toBe(diagramKey(withComponent, "responsibility", SVG));
+    });
+
+    test("stays when only the drawing's version changes, because it looks the same", () => {
+        expect(diagramKey(oneEvent, "time", Some({ ...DRAWN, version: 8 }))).toBe(diagramKey(oneEvent, "time", SVG));
+    });
+
+    test("changes when a drawing of the same content fails, fails for another reason, or is good again", () => {
+        const failed = (error: string) => diagramKey(oneEvent, "time", Some({ ...DRAWN, error }));
+        expect(failed("timeout")).not.toBe(diagramKey(oneEvent, "time", SVG));
+        expect(failed("timeout")).not.toBe(failed("HTTP 500"));
     });
 
     test("stays while the Model changes, until a new drawing comes", () => {
@@ -336,7 +345,7 @@ describe("the line above the field", () => {
                     room={{ ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } }}
                     state={emptyState()}
                     version={VERSION}
-                    view="time"
+                    open={{ view: "time" }}
                     sentKey={null}
                     drawing={None}
                     answers="polling"
@@ -366,7 +375,7 @@ describe("the line above the field", () => {
                 room={{ ...ROOM, name: "Pizza Place" }}
                 state={emptyState()}
                 version={VERSION}
-                view="time"
+                open={{ view: "time" }}
                 sentKey={null}
                 drawing={None}
                 answers="polling"
@@ -413,7 +422,7 @@ describe("the field", () => {
 
 describe("the field asking for a name", () => {
     const asking = (text: string, name: string, reason: "empty" | "tooLong" | null = null) =>
-        String(<NameField base={BASE} text={text} name={name} reason={reason} />);
+        String(<NameField base={BASE} text={text} inside={null} name={name} reason={reason} />);
 
     test("asks for the name in place of the Statement, and keeps the Statement to send with it", () => {
         const html = asking("a pizza <gets> ordered", "");
@@ -475,9 +484,13 @@ describe("the button bar", () => {
     test("opens the Export dialog with Export…, next to Download", () => {
         const html = pageHtml(oneEvent, "time", SVG);
         expect(html).toMatch(/Download\s*<kbd>[\s\S]*?<\/a>\s*<button [^>]*data-open-export[^>]*>\s*Export…/);
-        const dialog = html.match(/<dialog id="export-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? "";
-        expect(dialog).toMatch(new RegExp(`<a href="${BASE}/blueprint" download[^>]*>\\s*Download`));
-        expect(button(dialog, "Copy")).toContain(`data-copy-blueprint="${BASE}/blueprint?inline"`);
+        // Its body comes fresh each time, with the open Model ticked.
+        expect(html).toMatch(
+            new RegExp(`<button [^>]*data-open-export="[^"]*" hx-get="${BASE}/export" hx-target="#export-dialog-body"`),
+        );
+        expect(html).toMatch(
+            /<dialog id="export-dialog"[\s\S]*?<div id="export-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
+        );
     });
 
     test("fits the diagram to the diagram area, returns it to 100%, and shows the zoom level", () => {
@@ -704,17 +717,19 @@ describe("the outline of the Elements the last Statement changed", () => {
                 {...AT}
                 state={state}
                 version={VERSION}
-                view={view}
-                sentKey={diagramKey(commands, view, Some({ ...DRAWN, version: VERSION - 2 }))}
+                open={{ view }}
+                sentKey={diagramKey(commands, view, Some({ ...DRAWN, version: VERSION - 2, hash: "h5" }))}
                 drawing={Some({ ...DRAWN, version: drawn })}
                 answers={answers}
             />,
         );
     const outlined = (html: string) =>
-        tagWithId(html, "picture")
-            .match(/data-outline="([^"]*)"/)?.[1]
+        tagWithId(html, "outline")
+            .match(/data-aliases="([^"]+)"/)?.[1]
             ?.split(" ")
             .sort() ?? null;
+    /** Whether the page script outlines this Statement's changes no more. */
+    const isOver = (html: string) => tagWithId(html, "outline").includes("data-over");
 
     test("marks every drawn copy of each changed Element in the Time-based View", () => {
         // Book e1, Cancel e2, the Ticket e3 and the Customer e4, each of the last two drawn once per Command.
@@ -734,7 +749,7 @@ describe("the outline of the Elements the last Statement changed", () => {
 
     test("names the Statement whose changes it marks, so that the page script outlines them only once", () => {
         const last = changed.statements.at(-1)!;
-        expect(tagWithId(response(changed, "time", "polling"), "picture")).toContain(`data-outline-for="${last.id}"`);
+        expect(tagWithId(response(changed, "time", "polling"), "outline")).toContain(`data-statement="${last.id}"`);
         expect(mainHtml(changed, "time", SVG, false)).toContain(`<li class="done" data-statement-id="${last.id}">`);
     });
 
@@ -743,7 +758,9 @@ describe("the outline of the Elements the last Statement changed", () => {
     });
 
     test("is left out after Undo", () => {
-        expect(outlined(response(changed, "time", "undo"))).toBeNull();
+        const html = response(changed, "time", "undo");
+        expect(outlined(html)).toBeNull();
+        expect(isOver(html)).toBe(true);
     });
 
     test("is left out right after the modeler submitted the next Statement, even if the last one finished meanwhile", () => {
@@ -757,6 +774,8 @@ describe("the outline of the Elements the last Statement changed", () => {
             "e4_e2",
         ]);
         expect(outlined(response(submitted, "time", "statement"))).toBeNull();
+        expect(isOver(response(submitted, "time", "statement"))).toBe(true);
+        expect(isOver(response(submitted, "time", "polling"))).toBe(false);
     });
 
     test("is left out after a Statement that changed nothing", () => {
@@ -764,9 +783,30 @@ describe("the outline of the Elements the last Statement changed", () => {
         expect(outlined(response(unchanged, "time", "polling"))).toBeNull();
     });
 
-    test("is left out when the page loads or switches Views", () => {
-        expect(pageHtml(changed, "time", SVG)).not.toContain("data-outline");
-        expect(mainHtml(changed, "responsibility", SVG, true)).not.toContain("data-outline");
+    test("is over when the page loads", () => {
+        expect(outlined(pageHtml(changed, "time", SVG))).toBeNull();
+        expect(isOver(pageHtml(changed, "time", SVG))).toBe(true);
+    });
+
+    test("comes with another diagram too, until a newer Statement is submitted", () => {
+        expect(outlined(mainHtml(changed, "responsibility", SVG, true))).toEqual(["e1", "e2", "e3"]);
+        const submitted = submit(changed, "the booking gets paid");
+        expect(outlined(mainHtml(submitted, "responsibility", SVG, true))).toBeNull();
+        expect(isOver(mainHtml(submitted, "responsibility", SVG, true))).toBe(true);
+    });
+
+    test("comes without a new diagram, when a change leaves the drawing as it is", () => {
+        const field = { id: "seat", name: "seat", type: "text" } as const;
+        const before = processed(changed, "with a seat", [{ op: "add_field", of: "book", ...field }], "Added a field");
+        const renamed = processed(before, "I mean chair", [{ op: "change_field", ...field, name: "chair" }], "Renamed");
+        const { hash } = drawingSource(before.model, "time");
+        expect(drawingSource(renamed.model, "time").hash).toBe(hash);
+
+        const drawing = Some({ ...DRAWN, hash });
+        const html = fragmentHtml(renamed, "time", diagramKey(before, "time", drawing), drawing);
+        expect(html).not.toContain('id="picture"');
+        expect(outlined(html)).toEqual(["e1"]);
+        expect(tagWithId(html, "outline")).toContain(`data-hash="${hash}"`);
     });
 });
 
@@ -790,6 +830,7 @@ describe("the menu", () => {
         "New",
         "Time-based View",
         "Responsibility-based View",
+        "What can I say?",
         "Fit",
         "100%",
     ];
@@ -1031,16 +1072,84 @@ describe("the side panel", () => {
     });
 });
 
+describe("the field panel on the page", () => {
+    const booking = withModel(emptyState(), [
+        { op: "add_element", id: "book", kind: "command", label: "Book Ticket" },
+        { op: "add_element", id: "ticket", kind: "component", label: "Ticket" },
+        { op: "add_link", from: "book", to: "ticket" },
+        { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+    ]);
+    const drawnFrom = (state: State, view: View) =>
+        Some({ ...DRAWN, hash: drawingSource(state.model, view).hash }) as Option<Drawing>;
+    const answer = (state: State, drawing: Option<Drawing>, openElement: string | null = null) =>
+        String(
+            <Fragment
+                {...AT}
+                state={state}
+                version={VERSION}
+                open={{ view: "time" }}
+                sentKey={null}
+                drawing={drawing}
+                openElement={openElement}
+                answers="polling"
+            />,
+        );
+    const hashOn = (html: string, id: string) => tagWithId(html, id).match(/data-hash="([^"]*)"/)?.[1];
+
+    test("is closed when the page loads, beside the Statements", () => {
+        const html = pageHtml(booking, "time", SVG);
+        expect(tagWithId(html, "statements")).not.toBe("");
+        expect(html).toMatch(/<section id="field-panel"[^>]* hidden/);
+    });
+
+    test("comes with polling only while it is open, and the field with the Statement never does", () => {
+        expect(answer(booking, SVG)).not.toContain('id="field-panel"');
+        const html = answer(booking, SVG, "book");
+        expect(html).toMatch(/<section id="field-panel"[^>]*data-element="book"[^>]*hx-swap-oob="true"/);
+        expect(html).toContain('id="statements"');
+        expect(html).not.toContain('id="dictation"');
+    });
+
+    test("stays open when the Modeler switches Views", () => {
+        const html = String(
+            <Main
+                {...AT}
+                state={booking}
+                version={VERSION}
+                open={{ view: "responsibility" }}
+                drawing={SVG}
+                openElement="book"
+            />,
+        );
+        expect(tagWithId(html, "field-panel")).toContain('data-element="book"');
+    });
+
+    test.each<View>(["time", "responsibility"])("is opened by the Command in the %s View, not by others", (view) => {
+        const html = pageHtml(booking, view, drawnFrom(booking, view));
+        expect(tagWithId(html, "openers")).toContain('data-elements="{&quot;e1&quot;:&quot;book&quot;}"');
+        expect(hashOn(html, "openers")).toBe(hashOn(html, "picture")!);
+    });
+
+    test("is not opened from a drawing of an older Model, whose aliases may name other Elements", () => {
+        const later = withModel(booking, [{ op: "remove_element", id: "ticket" }]);
+        const older = drawnFrom(booking, "time");
+        expect(tagWithId(pageHtml(later, "time", older), "openers")).toContain('data-elements="{}"');
+        // A page that shows this drawing already keeps what it knows about it.
+        expect(answer(later, older)).not.toContain('id="openers"');
+        expect(answer(later, drawnFrom(later, "time"))).toContain('id="openers"');
+    });
+});
+
 describe("the .puml file", () => {
     test("is the open View's .puml, served as an attachment by default", () => {
         const file = pumlFile(withComponent, "responsibility", false);
-        expect(file.text).toBe(viewPuml(withComponent, "responsibility"));
+        expect(file.text).toBe(diagramPuml(withComponent, "responsibility"));
         expect(file.headers["Content-Disposition"]).toBe('attachment; filename="event-storming-responsibility.puml"');
     });
 
     test("is the same text, served inline, when Copy .puml asks for it", () => {
         const file = pumlFile(withComponent, "time", true);
-        expect(file.text).toBe(viewPuml(withComponent, "time"));
+        expect(file.text).toBe(diagramPuml(withComponent, "time"));
         expect(file.headers["Content-Disposition"]).toBe("inline");
     });
 });

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { AsyncResult, Err, None, Ok, type Result } from "ts-results-es";
-import { applyChanges, type Change } from "../domain/model";
+import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
-import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
+import { complete, emptyState, fail, type State, startProcessing, submit } from "../domain/state";
+import { insideDiagram } from "../domain/views";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
 import type { ChangeProposer, DiagramRenderer, Proposal, ProposeError, RenderError } from "./ports";
@@ -167,6 +168,43 @@ describe("processing a Model", () => {
         ]);
     });
 
+    describe("a Statement dictated inside a Component", () => {
+        const component: Change = { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" };
+
+        /** The Model has the Component, and a Statement dictated inside it waits; Claude answers with `answers`. */
+        async function dictatedInside(...answers: Result<Proposal, ProposeError>[]) {
+            const { proposer, calls } = fakeChangeProposer(answers);
+            const { db, models } = await setUp({ proposer });
+            db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [component]) }));
+            await models.dictate(REF, "it has a delivery address", "Ann", "cart");
+            return { db, models, hints: () => calls.map((c) => c.input.inside) };
+        }
+
+        test("tells Claude so, also when it asks again; one dictated in a View doesn't", async () => {
+            const bad = proposal("Linked nothing", { op: "add_link", from: "x", to: "y", command: null });
+            const { models, hints } = await dictatedInside(bad, proposal("no change"), proposal("no change"));
+            await models.dictate(REF, "a pizza gets ordered", "Ann");
+            await models.processModel(REF);
+            expect(hints()).toEqual(["cart", "cart", null]);
+        });
+
+        test("tells Claude the same after a Retry", async () => {
+            const { models, hints } = await dictatedInside(Err({ kind: "claudeBusy" }), proposal("no change"));
+            await models.processModel(REF);
+            await models.retry(REF, "s1");
+            await models.processModel(REF);
+            expect(hints()).toEqual(["cart", "cart"]);
+        });
+
+        test("doesn't tell Claude when the Component is gone by then", async () => {
+            const { db, models, hints } = await dictatedInside(proposal("no change"));
+            const remove: Change = { op: "remove_element", id: "cart" };
+            db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [remove]) }));
+            await models.processModel(REF);
+            expect(hints()).toEqual([null]);
+        });
+    });
+
     test("fires modelChanged for each processed Statement, and not for a failed one", async () => {
         const { proposer } = fakeChangeProposer([
             proposal("Added Pizza Ordered", event("ordered", "Pizza Ordered")),
@@ -191,6 +229,8 @@ describe("processing a Model", () => {
         await models.processModel(REF);
 
         expect(state(db).statements[0]).toMatchObject({ status: "done", summary: "no change" });
+        // The example sentences follow the language of the last Statement, also when it changed nothing else.
+        expect(state(db).model).toEqual({ ...emptyModel(), dictationLanguage: "en" });
         expect(db.fired).toEqual([]);
     });
 
@@ -359,6 +399,40 @@ describe("processing a Model", () => {
         expect(state(db).model.elements.map((e) => e.label)).toEqual(["Pizza Ordered"]);
     });
 
+    test("asks Claude once for each Statement, however many are dictated while its answer is saved", async () => {
+        const texts = ["Statement 1", "Statement 2", "Statement 3", "Statement 4", "Statement 5", "Statement 6"];
+        const { proposer, calls } = fakeChangeProposer(
+            // Twice as many answers as needed: a Statement asked again shows in the calls.
+            [...texts, ...texts].map((text, i) => proposal(`Added ${text}`, event(`e${i}`, text))),
+        );
+        const { db, models } = await setUp({
+            proposer: {
+                ...proposer,
+                propose(key, input) {
+                    // From the first answer on, another Statement is dictated right before each save.
+                    db.beforeEachSave((ref) => {
+                        const text = late.shift();
+                        if (text) db.writeBehindTheBack(ref, (s) => submit(s, { id: text, text, modeler: "Bea" }));
+                    });
+                    return proposer.propose(key, input);
+                },
+            },
+        });
+        const late = texts.slice(1);
+        await models.dictate(REF, texts[0]!, "Ann");
+        // The second run is the next job, which the Statements dictated meanwhile sent.
+        const runs = [await models.processModel(REF), await models.processModel(REF)];
+        expect(calls.map((c) => c.input.statement)).toEqual(texts);
+        expect(runs.every((run) => run.isOk())).toBe(true);
+        expect(statuses(state(db))).toEqual(texts.map((text) => [text, "done"]));
+        expect(state(db).model.elements.map((e) => e.label)).toEqual(texts);
+    });
+
+    test("of an unknown Model is not found", async () => {
+        const { models } = await setUp();
+        expect((await models.processModel({ room: ROOM, model: 9 })).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
     test("drops Claude's result when the Statement is no longer being processed", async () => {
         const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
         const proposer: ChangeProposer = {
@@ -488,8 +562,13 @@ describe("drawing a Model", () => {
         await models.drawModel(REF, { lastAttempt: false });
 
         expect(control.calls).toBe(0);
-        expect((await drawingOf(models, "time")).unwrap()).toEqual({ version: 1, svg: null, error: null });
-        expect((await drawingOf(models, "responsibility")).unwrap()).toEqual({ version: 1, svg: null, error: null });
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ version: 1, hash: null, svg: null, error: null });
+        expect((await drawingOf(models, "responsibility")).unwrap()).toEqual({
+            version: 1,
+            hash: null,
+            svg: null,
+            error: null,
+        });
     });
 
     test("never replaces a drawing with one of an older version of the Model", async () => {
@@ -521,16 +600,90 @@ describe("drawing a Model", () => {
     test("on the last attempt stores why it failed, with the version, and keeps the last good SVG", async () => {
         const { db, models, control } = await drawable();
         await models.drawModel(REF, { lastAttempt: false });
-        const good = (await drawingOf(models, "time")).unwrap().svg;
+        const good = (await drawingOf(models, "time")).unwrap();
         db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
         control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
 
         expect((await models.drawModel(REF, { lastAttempt: true })).isOk()).toBe(true);
 
         expect((await drawingOf(models, "time")).unwrap()).toEqual({
+            ...good,
             version: db.model(REF)!.version,
-            svg: good,
             error: "PlantUML server: timeout",
+        });
+    });
+
+    /** A Statement that is processed and changes nothing in the Model, as another process would write it. */
+    const processNothing = (db: ReturnType<typeof fakeDatabase>) =>
+        db.writeBehindTheBack(REF, (s) => {
+            const queued = submit(s, { id: "nothing", text: "that's it for now", modeler: "Ann" });
+            return complete(startProcessing(queued, "nothing"), "nothing", s.model, "no change");
+        });
+
+    test("asks PlantUML for nothing after a Statement that changes nothing drawn, and stores the new version", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const before = (await drawingOf(models, "time")).unwrap();
+        control.calls = 0;
+
+        processNothing(db);
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(0);
+        const version = db.model(REF)!.version;
+        expect(version).toBeGreaterThan(before.version);
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ ...before, version });
+        expect((await drawingOf(models, "responsibility")).unwrap().version).toBe(version);
+    });
+
+    test("asks PlantUML only for the View that changed", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const time = (await drawingOf(models, "time")).unwrap();
+        const responsibility = (await drawingOf(models, "responsibility")).unwrap();
+        control.calls = 0;
+
+        // The Responsibility-based View leaves out a Domain Event that no Command leads to.
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(1);
+        expect((await drawingOf(models, "time")).unwrap().hash).not.toBe(time.hash);
+        expect((await drawingOf(models, "responsibility")).unwrap().hash).toBe(responsibility.hash);
+    });
+
+    test("tries a failed drawing again after the next change, also when it is of the same content", async () => {
+        const { db, models, control } = await drawable();
+        await models.drawModel(REF, { lastAttempt: false });
+        const good = (await drawingOf(models, "time")).unwrap();
+        const drawnModel = db.model(REF)!.state.model;
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [event("baked", "Pizza Baked")]) }));
+        control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
+        await models.drawModel(REF, { lastAttempt: true });
+        control.failing = null;
+        control.calls = 0;
+
+        // Back to what the last good SVG shows; only the Time-based View had failed.
+        db.writeBehindTheBack(REF, (s) => ({ ...s, model: drawnModel }));
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect(control.calls).toBe(1);
+        expect((await drawingOf(models, "time")).unwrap()).toEqual({ ...good, version: db.model(REF)!.version });
+    });
+
+    test("tries again what never was drawn, after a Statement that changes nothing drawn", async () => {
+        const { db, models, control } = await drawable();
+        control.failing = { kind: "renderFailed", message: "PlantUML server: timeout" };
+        await models.drawModel(REF, { lastAttempt: true });
+        control.failing = null;
+
+        processNothing(db);
+        await models.drawModel(REF, { lastAttempt: false });
+
+        expect((await drawingOf(models, "time")).unwrap()).toMatchObject({
+            version: db.model(REF)!.version,
+            svg: expect.stringContaining("<svg>"),
+            error: null,
         });
     });
 
@@ -546,10 +699,352 @@ describe("drawing a Model", () => {
         expect((await drawingOf(models, "time")).unwrap().error).toBeNull();
     });
 
+    describe("with a Component that a Modeler can step inside", () => {
+        const inside = async (models: Awaited<ReturnType<typeof setUp>>["models"]) =>
+            (await models.drawing(REF, insideDiagram("cart"))).unwrap();
+
+        test("draws its inside too", async () => {
+            const { db, models } = await drawable();
+            await models.drawModel(REF, { lastAttempt: false });
+            expect((await inside(models)).unwrap()).toMatchObject({ version: db.model(REF)!.version, error: null });
+        });
+
+        test("deletes the drawing of its inside when it is removed", async () => {
+            const { db, models } = await drawable();
+            await models.drawModel(REF, { lastAttempt: false });
+            const remove: Change = { op: "remove_element", id: "cart" };
+            db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [remove]) }));
+            await models.drawModel(REF, { lastAttempt: false });
+            expect(await inside(models)).toEqual(None);
+            expect((await drawingOf(models, "time")).isSome()).toBe(true);
+        });
+
+        test("completes the Statement although PlantUML can't draw its inside, and draws the Views", async () => {
+            const broken: DiagramRenderer = {
+                render: (puml) =>
+                    puml.includes("package")
+                        ? Err({ kind: "renderFailed" as const, message: "PlantUML server: HTTP 400" }).toAsyncResult()
+                        : Ok("<svg/>").toAsyncResult(),
+            };
+            const { proposer } = fakeChangeProposer([proposal("Added Cart", component)]);
+            const { db, models } = await setUp({ proposer, renderer: broken });
+            await models.dictate(REF, "the cart is a component", "Ann");
+            await models.processModel(REF);
+            await models.drawModel(REF, { lastAttempt: true });
+
+            expect(state(db).statements[0]).toMatchObject({ status: "done" });
+            expect((await inside(models)).unwrap().error).toBe("PlantUML server: HTTP 400");
+            for (const view of ["time", "responsibility"] as const) {
+                expect((await drawingOf(models, view)).unwrap()).toMatchObject({ svg: "<svg/>", error: null });
+            }
+        });
+    });
+
     test("of an unknown Model is not found", async () => {
         const { models } = await setUp();
         expect((await models.drawModel({ room: ROOM, model: 9 }, { lastAttempt: true })).unwrapErr()).toEqual({
             kind: "notFound",
+        });
+    });
+});
+
+describe("a Model that refers to another one of its Room", () => {
+    const ORDER: ModelRef = REF;
+    const KITCHEN: ModelRef = { room: ROOM, model: 2 };
+    const ANOTHER_ROOM = "ZbCdEfGhIjKlMnOpQr-_09";
+    const refer: Change[] = [
+        event("start", "Order Placed"),
+        { op: "set_reference", id: "start", model: 1, original: "placed" },
+    ];
+    const named = { op: "set_title", title: "Order" } as const;
+
+    /** Model 1 is the order Model; Model 2, the kitchen's, is empty. Claude's answers are for later Statements. */
+    async function withTwoModels(proposer: ChangeProposer, renderer?: DiagramRenderer) {
+        const setup = await setUp({ proposer, renderer });
+        await setup.rooms.newModel({ room: ROOM, wall: 1 });
+        setup.db.writeBehindTheBack(ORDER, (s) =>
+            complete(
+                submit(s, { id: "o1", text: "an order is placed", modeler: "Ann" }),
+                "o1",
+                applyChanges(s.model, [
+                    named,
+                    event("placed", "Order Placed"),
+                    { op: "add_field", id: "f", of: "placed", name: "order ID", type: "text" },
+                ]),
+                "Added Order Placed",
+            ),
+        );
+        const say = async (ref: ModelRef, text: string) => {
+            await setup.models.dictate(ref, text, "Ann");
+            await setup.models.processModel(ref);
+            return setup.db.model(ref)!.state;
+        };
+        return { ...setup, say };
+    }
+    const changed = (db: ReturnType<typeof fakeDatabase>) =>
+        db.fired.filter((e) => e.name.endsWith("Changed")).map((e) => [e.name, e.ref.model]);
+
+    test("draws a Model anew when the aggregate that one of its IDs refers to is removed in another Model", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("Added Menu", { op: "add_element", id: "menu", kind: "component", label: "Menu" }),
+            proposal(
+                "Added Baked with an ID of the Menu",
+                { op: "add_element", id: "oven", kind: "component", label: "Oven" },
+                {
+                    op: "add_field",
+                    id: "m",
+                    of: "oven",
+                    name: "menu ID",
+                    type: "id",
+                    identifies: "Menu",
+                    refersTo: "menu",
+                    refersToModel: 1,
+                },
+            ),
+            proposal("Removed Menu", { op: "remove_element", id: "menu" }),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(ORDER, "a component Menu");
+        await say(KITCHEN, "the Oven has the ID of the Menu from the order Model");
+        const drawn = async () => {
+            await models.drawModel(KITCHEN, { lastAttempt: true });
+            return (await models.drawing(KITCHEN, "inside/oven")).unwrap().unwrap().hash;
+        };
+        const before = await drawn();
+        const stored = structuredClone(db.model(KITCHEN)!);
+        db.fired.length = 0;
+
+        await say(ORDER, "remove the Menu");
+
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+        expect(await drawn()).not.toBe(before);
+        expect(db.model(KITCHEN)).toEqual(stored);
+        expect(db.model(ORDER)!.state.statements.at(-1)!.summary).toContain("Still referring to “Menu”: “Model 2”.");
+    });
+
+    test("gives Claude the Room's other Models, and shows a change to the original without being written to", async () => {
+        const { proposer, calls } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal("Renamed it", { op: "rename_element", id: "placed", label: "Order Submitted" }),
+            proposal("Added Baked", event("baked", "Pizza Baked")),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        expect(calls[0]!.input.otherModels).toEqual([
+            {
+                number: 1,
+                title: "Order",
+                elements: [{ id: "placed", kind: "domain_event", name: "Order Placed" }],
+                identifiables: [],
+            },
+        ]);
+        await models.drawModel(KITCHEN, { lastAttempt: true });
+        const drawn = async () => (await models.drawing(KITCHEN, "time")).unwrap().unwrap();
+        const before = structuredClone(db.model(KITCHEN)!);
+        const drawing = await drawn();
+        db.fired.length = 0;
+
+        await say(ORDER, "rename it");
+
+        expect(db.model(KITCHEN)).toEqual(before);
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+        const [start] = (await models.read(KITCHEN)).unwrap().state.model.elements;
+        expect(start).toMatchObject({ label: "Order Submitted", original: { title: "Order" } });
+        expect(start!.fields).toHaveLength(1);
+        await models.drawModel(KITCHEN, { lastAttempt: true });
+        expect((await drawn()).version).toBe(drawing.version);
+        expect((await drawn()).hash).not.toBe(drawing.hash);
+
+        // Claude knows the Element by the name that Modelers see, and what is stored stays as it was.
+        await say(KITCHEN, "a pizza gets baked");
+        expect(calls[2]!.input.model.elements[0]).toEqual({
+            ...before.state.model.elements[0]!,
+            label: "Order Submitted",
+        });
+        expect(db.model(KITCHEN)!.state.model.elements[0]).toEqual(before.state.model.elements[0]!);
+    });
+
+    test("has the inside of its Policy drawn again when the original changes", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal(
+                "Baking starts with Order Placed",
+                ...refer,
+                { op: "add_element", id: "bake", kind: "policy", label: "Bake" },
+                { op: "add_link", from: "start", to: "bake" },
+            ),
+            proposal("Renamed it", { op: "rename_element", id: "placed", label: "Order Submitted" }),
+        ]);
+        const echo: DiagramRenderer = { render: (puml) => Ok(puml).toAsyncResult() };
+        const { models, say } = await withTwoModels(proposer, echo);
+        const inside = async () => {
+            await models.drawModel(KITCHEN, { lastAttempt: true });
+            return (await models.drawing(KITCHEN, insideDiagram("bake"))).unwrap().unwrap().svg;
+        };
+        await say(KITCHEN, "whenever Order Placed from the order Model happens, bake");
+        expect(await inside()).toContain('class "Order Placed"');
+        await say(ORDER, "rename it");
+        expect(await inside()).toContain('class "Order Submitted"');
+    });
+
+    test("is named when the original is removed, and works again after Undo there", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal("Removed Order Placed", { op: "remove_element", id: "placed" }),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        const start = async () => (await models.read(KITCHEN)).unwrap().state.model.elements[0]!;
+
+        const order = await say(ORDER, "remove it");
+        expect(order.statements.at(-1)!.summary).toBe(
+            "Removed Order Placed. Still referring to “Order Placed”: “Model 2”.",
+        );
+        expect((await start()).original?.removed).toBe(true);
+
+        db.fired.length = 0;
+        await models.undo(ORDER);
+        expect((await start()).original?.removed).toBeUndefined();
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+    });
+
+    test("can refer to a Model that is taken off its Wall", async () => {
+        const { proposer } = fakeChangeProposer([proposal("The kitchen starts with Order Placed", ...refer)]);
+        const { rooms, models, say } = await withTwoModels(proposer);
+        await rooms.takeOff(ORDER);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        const [start] = (await models.read(KITCHEN)).unwrap().state.model.elements;
+        expect(start!.original).toEqual({ model: 1, element: "placed", title: "Order" });
+    });
+
+    test("says where to dictate a change to the original, and changes nothing", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal("Renamed it", { op: "rename_element", id: "start", label: "Order Placed" }),
+        ]);
+        const { db, say } = await withTwoModels(proposer);
+        const before = (await say(KITCHEN, "it starts with Order Placed from the order Model")).model;
+        db.fired.length = 0;
+        const after = await say(KITCHEN, "rename Order Placed to Order Received");
+        expect(after.model).toEqual(before);
+        expect(after.statements.at(-1)!.summary).toBe(
+            "“Order Placed” stays as it is here: dictate changes to its name or fields in “Order”.",
+        );
+        expect(changed(db)).toEqual([]);
+    });
+
+    test("never refers to a Model of another Room, whatever Claude returns", async () => {
+        // Model 3 exists in another Room only, with an Element of that ID.
+        const targets = [3, `${ANOTHER_ROOM}/3`, `../${ANOTHER_ROOM}/models/3`, { room: ANOTHER_ROOM, model: 3 }];
+        for (const target of targets) {
+            const bad = proposal("Refers to it", event("start", "Order Placed"), {
+                op: "set_reference",
+                id: "start",
+                model: target as number,
+                original: "placed",
+            });
+            const { proposer, calls } = fakeChangeProposer([bad, bad]);
+            const { db, say } = await withTwoModels(proposer);
+            const stranger = roomService({
+                transactions: db.transactions,
+                newRoomId: () => ANOTHER_ROOM,
+                changeProposer: proposer,
+            });
+            await stranger.create("Secret Room");
+            for (let i = 0; i < 3; i++) await stranger.newModel({ room: ANOTHER_ROOM, wall: 1 });
+            db.writeBehindTheBack({ room: ANOTHER_ROOM, model: 3 }, (s) => ({
+                ...s,
+                model: applyChanges(s.model, [event("placed", "Secret Event")]),
+            }));
+
+            const kitchen = await say(KITCHEN, "it starts with Order Placed from the secret Model");
+
+            expect(kitchen.statements[0]).toMatchObject({ status: "failed" });
+            expect(kitchen.model.elements).toEqual([]);
+            expect(JSON.stringify(calls)).not.toContain("Secret Event");
+        }
+    });
+
+    test("refers to the Models of its own Room, where another Room has one with the same number", async () => {
+        const { proposer } = fakeChangeProposer([proposal("The kitchen starts with Order Placed", ...refer)]);
+        const { db, models, say } = await withTwoModels(proposer);
+        const stranger = roomService({
+            transactions: db.transactions,
+            newRoomId: () => ANOTHER_ROOM,
+            changeProposer: proposer,
+        });
+        await stranger.create("Secret Room");
+        await stranger.newModel({ room: ANOTHER_ROOM, wall: 1 });
+        db.writeBehindTheBack({ room: ANOTHER_ROOM, model: 1 }, (s) => ({
+            ...s,
+            model: applyChanges(s.model, [event("placed", "Secret Event")]),
+        }));
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        expect((await models.read(KITCHEN)).unwrap().state.model.elements[0]!.label).toBe("Order Placed");
+    });
+
+    describe("when the other Model changes while Claude is thinking", () => {
+        /** Claude's first answer comes after `meanwhile`. */
+        async function whileThinking(
+            answers: Result<Proposal, ProposeError>[],
+            meanwhile: (db: ReturnType<typeof fakeDatabase>) => void,
+        ) {
+            const { proposer, calls } = fakeChangeProposer(answers);
+            const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
+            const setup = await withTwoModels({
+                ...proposer,
+                propose(key, input) {
+                    if (calls.length === 0) meanwhile(db0.db!);
+                    return proposer.propose(key, input);
+                },
+            });
+            db0.db = setup.db;
+            return { ...setup, calls, kitchen: await setup.say(KITCHEN, "Order Placed from the order Model") };
+        }
+        const change = (db: ReturnType<typeof fakeDatabase>, ref: ModelRef, ...changes: Change[]) =>
+            db.writeBehindTheBack(ref, (s) => ({ ...s, model: applyChanges(s.model, changes) }));
+
+        test("asks again if the original is gone", async () => {
+            const { calls, kitchen } = await whileThinking(
+                [proposal("Refers to it", ...refer), proposal("Asks for it", event("start", "Order Placed"))],
+                (db) => change(db, ORDER, { op: "remove_element", id: "placed" }),
+            );
+            expect(calls).toHaveLength(2);
+            expect(kitchen.statements[0]).toMatchObject({ status: "done", summary: "Asks for it" });
+        });
+
+        test("asks again if the original began to refer to an Element of this Model", async () => {
+            const { calls } = await whileThinking(
+                [proposal("Refers to it", ...refer), proposal("Leaves it out", event("start", "Order Placed"))],
+                (db) =>
+                    db.writeBehindTheBack(ORDER, (s) => ({
+                        ...s,
+                        model: {
+                            ...s.model,
+                            elements: s.model.elements.map((e) => ({
+                                ...e,
+                                reference: { model: 2, element: "start" },
+                            })),
+                        },
+                    })),
+            );
+            expect(calls).toHaveLength(2);
+        });
+
+        test("takes the name the original has by then", async () => {
+            const { calls, kitchen } = await whileThinking([proposal("Refers to it", ...refer)], (db) =>
+                change(db, ORDER, { op: "rename_element", id: "placed", label: "Order Submitted" }),
+            );
+            expect(calls).toHaveLength(1);
+            expect(kitchen.model.elements[0]!.label).toBe("Order Submitted");
         });
     });
 });

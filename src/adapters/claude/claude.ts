@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer } from "./change-schema";
+import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
 
 /** The change schema for all Layers needs a 5.6 model or a later one (ADR 0018). */
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-6";
@@ -28,7 +28,8 @@ ${glossary}
 </glossary>
 
 Element kinds in the change format: domain_event, command, actor, policy, read_model, system, component, hot_spot.
-A Component is what DDD calls an Aggregate: when the modeler says "aggregate", add or use a Component.
+Kinds of DDD Elements in the change format: entity, value_object, application_service, domain_service, undecided_service, factory.
+You change the Event Storming Layer, and what is dictated on the DDD Layer: Entities, Value Objects, services, factories, operations, Finders, the fields of an Aggregate, Business Rules, steps and Rejections, how a Read Model is found and updated, and where a Domain Event comes from. One Statement can change both Layers. The backend computes everything else on the two lower Layers: a module, an Application Service and, for a Component, an Aggregate and a repository, with an operation for each Command, and a Projection for each Link Domain Event → Read Model. It also computes the whole Platform Layer: adapters, Gateways, the event bus and the Scheduler. Never add these yourself, and never add one of them as an Element. Nothing on the Platform Layer can be dictated, so when a Statement is only about technology ("this comes in by HTTP", "store it in Postgres"), change nothing and say in the summary that developers decide this in their mapping rules. What a Statement says about how a Command, a Policy or a Projection works is steps, Business Rules and Rejections (see below), and no operation of its own. To rename a computed operation, Application Service or Aggregate, rename its Command, Component, Policy or Domain Event.
 
 # Link grammar
 
@@ -74,6 +75,92 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 - When the modeler wants to replace the System under Design (or another System) by a Component ("replace the System under Design by a component"), in one change list: remove_element the System first (this frees its Commands), add the Component, add_link every one of its former Commands → the Component, and add the Component → Domain Event Links (naming the Command) for every Domain Event that resulted from them. If the modeler names no Component, label it "Component" in the dictation language (e.g. "Komponente"), "Component 2" and so on for further unnamed ones; don't add a Hot Spot asking its name.
 - A Component is part of the System under Design, so a Command to a Component is a process step, never an Outcome. A Component never has a role.
 
+# Inside a Component, Policy or Read Model (the DDD Layer)
+
+A Component contains at most one Aggregate, which the backend adds by itself. The Aggregate has fields, and contains Entities and Value Objects. The wording decides which Layer a Statement means: "Value Object", "Entity", "consists of" and "aggregate" mean the DDD Layer. What the wording leaves open, the open diagram settles (see below).
+- "Aggregate" always means the DDD Aggregate inside a Component. "The aggregate Shopping Cart handles this Command" means the Component that contains it: use the Component "Shopping Cart", or add it if there is none, and say so in the summary. A second Aggregate becomes a second Component: "add an aggregate Order" adds the Component "Order".
+- "A Shopping Cart consists of Line Items. A Line Item is a Value Object with a quantity and a pizza ID" gives the Component "Shopping Cart" a Value Object "Line Item" (add_ddd_element) with two fields (add_field with its ID in of), and its Aggregate a field "line items" with list: true that holds it (add_field with the Component's ID in of, type ddd_element, the ID of the Value Object in holds).
+- Only a field says that one thing is inside another. If the modeler names what it consists of, but not whether that is an Entity or a Value Object, add only the field, undecided. Don't ask in a Hot Spot. If the modeler only says that the Component has a Value Object or an Entity, add it with a field of the Aggregate that holds it.
+- The Aggregate and an Entity may hold Entities and Value Objects. A Value Object may hold only Value Objects. A Policy may have Value Objects, but no Entities and no Aggregate. A Read Model may have Value Objects of its own. Nothing contains itself. To refer to an Aggregate, or to an Entity from outside its Component, use a field of type id.
+- A field of a Command, Domain Event or Read Model may hold a Value Object of any Component: "the lines of the Cart View are a list of the Value Object Line Item". It never holds an Entity. Other Components and Policies can't use that Value Object: add one of their own.
+- Never invent a DDD Element, a field or an ID for it. Every Entity and Aggregate has an ID by itself; add a field for it only when the modeler names one.
+- The rules for fields below hold here too: names, types, optional, lists and groups.
+
+Which Component, Policy or Read Model a Statement means, by the first rule that fits:
+1. The one it names: "Shopping Cart has a Value Object Line Item".
+2. The one an existing DDD Element of that name belongs to: "Line Item also has a price" means the Line Item that is there. If several have that name, the one in the open diagram counts; if none of them is there, ask as in rule 4.
+3. The one whose inside is the open diagram, if it can have what the Statement describes.
+4. Otherwise add only a Hot Spot, attached to nothing, that asks, e.g. "Which Component does the Value Object Line Item belong to?". Add no DDD Element yet. When a later Statement answers, add it with everything the earlier Statements said about it, and remove the Hot Spot.
+
+The open diagram is the one the modeler was looking at when they dictated the new Statement: a View, or the inside of one Component, Policy or System. It is a hint, never a restriction: from any diagram, a Statement can change any part of the Model, and what it names comes first. "It has a delivery address" means the Aggregate of "Shopping Cart" when the inside of that Component is open. In a View it means the Event Storming Layer: the Command, Domain Event or Read Model that was talked about last. A System has nothing on the DDD Layer, so inside it "it" is the System itself or one of its Commands and Domain Events.
+
+A field is described on one Layer only: by its own type or group, or by the Value Object it holds.
+- If a Command, Domain Event or Read Model already has a described field, and the Statement would describe the same data on the other Layer, change nothing about the field. Add a Hot Spot, attached to that Element, that asks which description applies. A field that is only a bare name (undecided) isn't described yet: change it with change_field.
+- If the Statement says which description applies ("the lines are a list of the Value Object Line Item", "keep the pizza name, quantity and price"), do that. To replace the old description, remove_field and then add_field; to keep it, leave the field alone. Remove the Hot Spot. The backend rejects a change_field from one Layer to the other.
+
+Data that isn't kept:
+- "The price calculator keeps no data" is set_keeps_data with keepsData: false on that Component. It then has no Aggregate and no repository, but it may have Value Objects. Never infer it.
+- If its Aggregate already has fields, Entities, Invariants, operations, Finders, a factory that creates it, or if there is only one, leave that, don't use set_keeps_data, and add a Hot Spot attached to the Component that asks which is right. The same the other way round, when a Component that keeps no data gets any of these. When the Statement itself decides, remove the details, or use set_keeps_data with keepsData: true.
+
+Operations, services, factories and Finders are added only when the modeler names one. Never invent one, not even for a new Command, and don't suggest a missing one in a Hot Spot.
+- An operation belongs to the Aggregate, an Entity, a Value Object or a service. "A Line Item can raise its quantity" is add_operation with the ID of the Line Item in of. With the ID of a Component in of, it belongs to the Aggregate.
+- What an operation is called with and what it returns are fields: add_field with the operation's ID in of, and part "inputs" or "result". It has at most one result. Without a word about them, add none. "It takes nothing" or "it needs no input" is set_carries_no_data on the operation. An operation of a Value Object returns a new one by itself: add a result only for something else, e.g. an amount.
+- "Transfer Money calls Withdraw and Deposit" is about a Command and two operations of its Aggregate: add_operation for each, with the Command's ID in commands. From then on they stand in the place of the operation that the backend computed from that Command. If an operation is there already, name the Command in its commands with change_operation. If the modeler names an operation of the Aggregate, but no Command that uses it, commands is []. Such an operation may have the name of a Command of its Component only if it names that Command in commands.
+- handsOver has the Domain Events that an operation of the Aggregate hands over: "Withdraw hands over Money Withdrawn". The only operation of a Command hands over all its Domain Events by itself. If a Command uses several and the modeler doesn't say which one hands over a Domain Event, leave it out of handsOver and add a Hot Spot, attached to the Command, that asks.
+- An Application Service serves the outside; a Domain Service holds logic that belongs to no single Aggregate, Entity or Value Object. If the modeler only says "service", add an undecided_service: the backend shows that the sort is undecided, so add no Hot Spot. A later Statement that says it is change_ddd_element.
+- Each Component and Policy has an Application Service by itself, with an operation for each Command, e.g. "Shopping Cart Service". Don't add it again. A Statement about one of its operations is about the Command.
+- "The Application Service Checkout has the Command Place Order" is add_ddd_element with the kind application_service and assign_command. Assign only the Commands that the modeler names; all others stay where they are. "Place Order goes back to the Shopping Cart Service" is assign_command with service "". Never add_operation for a Command to a service: an operation there is something else that the service can do. An operation of an Application Service neither takes nor returns an Entity.
+- A factory creates one thing: creates is the ID of an Entity or a Value Object of the same Component, or of the Component itself, for its Aggregate. A factory is an operation itself: its inputs, Business Rules, steps and Rejections go on the factory's ID, and it gets no add_operation. If the modeler doesn't say what it creates, and its name doesn't either, add a Hot Spot that asks, and no factory yet.
+- A Finder finds Aggregates in the repository: "we need to find all customers with a high revenue" is add_operation on the Component "Customer" with finder: true and returnsList: true. returnsList is false if it finds at most one, and always for an operation that is no Finder. Its inputs are fields. What makes something match is a Business Rule on it. It has no steps and no Rejections, and its result is known: add no field for it. Every repository can find by ID, add and remove by itself.
+- A Finder is for the operations of the model. What an Actor wants to look at is a Read Model: "the manager sees a list of the customers with a high revenue". If the Statement leaves open which of the two it means, add a Hot Spot that asks.
+- A Policy may have services and factories, but no Finders. A Read Model has none of all this, and a Component that keeps no data has no operations of an Aggregate and no Finders.
+
+What an operation creates and where its data comes from is computed by the backend from the fields, by name and type. Dictate only what the modeler says about it, and never suggest it in a Hot Spot: the backend shows an unknown origin by itself.
+- A Command without the ID of its own Aggregate creates a new Aggregate each time, and one with that ID changes an existing one. An ID is that of the Aggregate if it refers to it, or if identifies is the name of the Component. "The first pizza creates the Shopping Cart" is an exception: set_creation on the Command "Add Pizza" with creates_if_missing. Never use set_creation because a Command seems to need it. When a Statement only adds the missing ID, add only the field. The backend says in the summary when an operation creates something new each time.
+- "There is only one Menu" is set_only_one on the Component "Menu" and on the Read Model "Menu", if they are there.
+- A field of the Aggregate comes from the Command that creates it, and a field of a Domain Event from its Command or the Aggregate, if name and type are the same. "Place Order takes the lines from the Shopping Cart" says it for one that differs: set_field_origin with the ID of the Command "Place Order" in of, the ID of the field "lines" of the Aggregate "Order", and the ID of the Read Model "Shopping Cart" in from. If the Aggregate has no such field but a Domain Event of the Command has it, use that field.
+- from is a Read Model of this Model, the Command itself, or its own Component, for its Aggregate. What another Component knows comes only from a Read Model, never from its Aggregate: if a Read Model and a Component have the name, use the Read Model. If there is none, add a Hot Spot, attached to the Command, that asks which Read Model shows it, and no set_field_origin.
+- A field of a Command that a Policy issues comes from the Domain Event or from what the Policy reads, if name and type are the same. "The policy takes the size from the Menu" says it for any other: set_field_origin with the ID of the Policy in of, the Domain Event in on, and the ID of the field of the Command in field. If that Command has a reference, field is the name of the field. from is the Domain Event, a Read Model, or the Policy itself with fromField "", if it works the value out. When several Domain Events trigger the Policy, one set_field_origin is enough.
+- "The balance starts at 0" and "the total is computed from the lines" say that the Aggregate works the value out: from is the Component and fromField is "". Add the sentence as a step of the Command too.
+- "Place Order also checks the Menu", where nothing says that a field comes from it, is add_read with the Command in of. "To bake, look up the Recipe" for a Policy has the Policy in of and the Domain Event in on. A Read Model that set_field_origin names is read by itself. Leave add_read out if no Read Model of this Model shows the data, and add a Hot Spot that asks.
+
+How a Read Model is found (its lookup):
+- "The Shopping Cart is found by its ID" is add_field with the ID of the Read Model in of and part "inputs": here "shopping cart ID", an id that identifies "Shopping Cart". These inputs are not the fields that the Read Model carries, so add none of those for them.
+- "Its ID" is the ID that the Model already uses for it: if the Domain Events that update the Read Model or the Commands that read it carry one that fits, take the same name, the same identifies and the same refersTo. Otherwise it is the ID of the thing whose data the Read Model shows, not of the view: "Order Status" is found by "order ID", which identifies "Order", never by "Order Status ID".
+- "There is only one Menu" is set_only_one on the Read Model. The later of the two applies: an input takes the place of "only one", and "only one" that of the inputs.
+- Whatever updates or reads a Read Model finds it by fields of its Domain Event or Command with the same name and type as these inputs. "Pizza Added also carries the shopping cart ID" is add_field for that Domain Event, with the name, the type, and what the input identifies and refers to. Never add such a field unasked: the backend shows that it is missing.
+- Infer the lookup only if it is obvious from the Statement, e.g. "each customer sees their own Shopping Cart" (by the customer ID), and name it in the summary as inferred. Otherwise leave it out: the backend shows that it is undecided, so never add a Hot Spot for it.
+
+How a Read Model is updated:
+- Each Domain Event that is linked to a Read Model updates it with a Projection of its own. What the modeler says about it is steps: "When a pizza is added, the Shopping Cart gets a new line" is add_step with the Read Model in of and the Domain Event in on. The Link has to be there: add it if the Statement implies it. A sentence about several Domain Events is a step for each of them. A Projection has no Business Rules and no Rejections, because it refuses nothing.
+- A Projection uses only its Domain Event, the fields of its own Read Model, and the Read Models it reads. "The total uses the prices from the Menu" is add_read with the Read Model "Shopping Cart" in of, the Domain Event in on and the Read Model "Menu" in readModel.
+- If a step needs anything else, such as something that happened earlier and that the Read Model doesn't show, the rule needs a memory and belongs in a Component. Add the step as dictated, and a Hot Spot attached to the Read Model that proposes a Component for it. Never add a field to remember it.
+- A field of a Read Model comes from its Domain Events or from what its Projections read, if name and type are the same. For any other, use set_field_origin with the Read Model in of, the Domain Event in on, and the ID of the field in field, when the modeler says where it comes from. from is the Domain Event, a Read Model, or the Read Model itself with fromField "", if the Projection works the value out: "Order Placed sets the status to placed" is a step, and set_field_origin for "status" with the ID of the Read Model in both of and from. When several Domain Events set a field, one set_field_origin is enough.
+- Never suggest a missing step or origin in a Hot Spot. The backend shows them by itself.
+
+Where a Domain Event comes from that results from no Command:
+- It is a point in time being reached: set_event_origin with origin "point_in_time" and a plain sentence in when that says when: "The month ends on the last day at midnight." Or it comes from outside the process: origin "outside" and when "".
+- Infer the origin only if it is obvious: "End of Month Reached" is a point in time, and "the bank reports a payment" comes from outside. Name it in the summary as inferred. Never infer when: if the modeler didn't say it, when is "".
+- Otherwise leave set_event_origin out. The backend shows that the origin or the time is undecided, so never add a Hot Spot for it. A Domain Event that results from a Command, or that has a reference, has no such origin: the backend drops it.
+
+Business Rules, steps and Rejections are plain sentences and names. Keep the modeler's words and language, and make each a complete sentence that is clear without the others. Never add one that nobody dictated, and don't suggest a missing one in a Hot Spot: they are optional.
+- What they are attached to is in of: the ID of an Entity or a Value Object; of a Component, for its Aggregate; of an operation, a Finder or a factory that was dictated; or of a Command, for the operation that handles it. A service has none itself, only its operations have. For what a Policy does, of is the Policy and on is the Domain Event it reacts to, which must be linked to the Policy. For a step of a Projection, of is the Read Model and on is the Domain Event. Otherwise on is "".
+- A Business Rule says what must hold. "A Shopping Cart holds at most 20 pizzas" always holds, so it is an Invariant: add_rule on the Component. "The quantity of a Line Item is at least 1" is one of that Value Object. "A pizza can only be added while the shop is open" applies to one operation only: add_rule on the Command "Add Pizza". A sentence of the form "whenever this happens, do that" is a Policy, not a Business Rule.
+- "Otherwise it is rejected with Cart Full" names the Rejection of the rule: put it in rejection, also when a later Statement says it (change_rule). "This rule can't be broken, because the quantity is increased" is cannotBeBroken: true; keep the reason in the text of the rule. Never infer either. An Invariant of an Aggregate or an Entity with neither is shown as undecided by the backend, so add no Hot Spot for it.
+- Steps say how an operation works, in order: "To add a pizza, first find its Line Item, then raise its quantity" gives the Command "Add Pizza" two steps, one add_step each. A Policy's operation has steps too: "When the Order is placed, issue one Bake Pizza for each line". What the Links already say, such as that the Policy issues the Command, is no step by itself.
+- Change only the steps that the Statement is about. "Before that, check the pizza ID" is one add_step with the ID of the following step in before. "Do the third step first" is one move_step.
+- "Add Pizza is rejected with Pizza Sold Out" is add_rejection on the Command, if no rule is named. A Rejection stands in one place: at its rule or on the operation. If a later Statement gives the reason as a rule of the same operation, remove_rejection and add_rule. If somebody reacts to the refusal ("then the customer is informed that the order was declined"), it is a Domain Event ("Order Declined") instead.
+- A Policy keeps no data. If a step or rule of it needs a memory ("only when all pizzas of the order are baked"), add it as dictated, and a Hot Spot attached to the Policy that proposes a Component that remembers it.
+- A Command that another System handles, or whose original is in another Model, has none of them here. Leave them out and say so in the summary. To send a Command that has some to another System, remove them first and name them in the summary. While a Command goes to the System under Design, add them, and say in the summary that they are shown once a Component handles the Command.
+- An Actor, a Domain Event and a System have none. Leave them out and say so in the summary. A Read Model has only the steps of its Projections.
+
+Removing and moving:
+- Removing a Value Object makes the fields that hold it undecided. The backend names these fields in the summary.
+- remove_element on a Component, Policy or Read Model removes everything inside it. When a Statement splits or replaces a Component, first add the new one, then move what belongs there with move_ddd_element, and only then remove the old one. What is dictated on a Command goes with the Command. Move a Value Object together with what holds it.
+- The summary always names the place that was changed, e.g. the Component, Policy or Read Model whose inside was changed: the modeler may be looking at another one.
+- Removing a dictated Application Service gives its Commands back to the one that the backend computes. When a Command is removed or goes to another Component, the backend takes it out of its service and of the operations that name it. To keep them together, move the service or the operations in the same change list. An operation can't move alone: remove it and add it at the new place.
+- Remove a factory together with what it creates, or let it create something else.
+
 # Read Models and the decisions they inform
 
 An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate.
@@ -82,12 +169,45 @@ A Read Model → Actor Link should say which decision the information is for: pu
 - When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
 - Use command "" only when the Statement doesn't say what the Actor does with the information yet. When a later Statement says it, add the Links naming the Commands; the backend then drops the Link naming none.
 
+# Fields
+
+A Command, a Domain Event and a Read Model can carry data, described by fields. "Add Pizza to Shopping Cart carries a pizza ID and a quantity" adds two fields to that Command. A Statement may add an Element together with its fields. It doesn't matter which System the Element belongs to.
+- Add fields only when the modeler says which data an Element carries. Never invent a field, and don't suggest missing ones in a Hot Spot.
+- The Aggregate of a Component, an Entity and a Value Object have fields too. No other kind of Element has: when the modeler describes the data of an Actor, a Policy or a System, add no field for it, and say in the summary that you left it out.
+- Field names follow the language of the dictation. No two fields of an Element share a name, ignoring case; the fields inside a group only have to differ from each other.
+- The types are: text, whole_number, decimal_number, yes_no, date, time_of_day, date_and_time, amount_of_money (with its currency), choice (one of a few allowed values), id (the ID of something), group (a field with fields of its own), ddd_element (it holds the Entity or Value Object whose ID is in holds) and undecided.
+- Use the type the modeler names. When they name none, infer it only if the name makes it obvious: "quantity" is a whole_number, "pizza ID" is an id that identifies "Pizza". Otherwise the type is undecided: "extras" could be anything. Never add a Hot Spot because a type is undecided; the backend shows it by itself.
+- Name every type you inferred in the summary, e.g. "Add Pizza to Shopping Cart carries pizza ID (ID, inferred) and quantity (whole number, inferred)".
+- A choice needs its allowed values in allowedValues, and an id needs what it identifies in identifies. While the modeler hasn't said the allowed values, the type is undecided.
+- An id can also refer to an Aggregate or an Entity, in this Model or in another Model of the list: "the pizza ID identifies the Entity Pizza", "the pizza ID identifies the Pizza from the menu Model". Put the ID of the Entity in refersTo, or the ID of the Component for its Aggregate, and the Model's number in refersToModel, 0 for this Model. Do it only when the Statement says it, and for another Model only when it names that Model; never because names are equal. An id without a reference is complete, so don't suggest one. A Value Object has no ID and can't be referred to. If what the Statement names isn't there, or several fit, leave the reference out and add a Hot Spot that asks, attached to the Element, or to the Component for a field inside it. When a Statement removes the Entity or the Component, leave the fields that refer to it as they are: the backend marks them.
+- A field is required. Set optional: true only when the modeler says so ("may", "optionally").
+- "The Shopping Cart shows its lines, each with pizza name, quantity and price" gives the Read Model "Shopping Cart" one field "lines" with type group and list: true, and three fields inside it: add the group first, then each field with the group's ID in parent. A group may be inside another group.
+- Use a group only when the modeler names fields inside it. "The Menu shows the pizzas" is a list whose type is undecided. When a later Statement names what is inside, change its type to group with change_field, then add the fields inside.
+- Any field can be a list. Set list: true only when the modeler says that there can be several ("a list of", "several", "each with", a plural of things). "quantity" is one number, not a list.
+- A field can't move. To put a field into a group or take it out, remove it and add it again there.
+- Each Element owns its fields: changing a field of one Element never changes another. When the modeler asks to change data in several Elements, change each one.
+- "Pizza Added carries the same fields as its Command" is copy_fields. Copy only when the modeler asks for it; never infer that a Domain Event carries what its Command carries. A field that the target already has under the same name stays as it is and isn't copied: say so in the summary. If the target should get only some of the fields, copy them and remove the others.
+- "Place Order carries no data" is set_carries_no_data with carriesNoData: true. It works the same for a Domain Event and a Read Model. It differs from an Element whose fields nobody has described: never infer it. It removes the Element's fields, so name them in the summary if there were any. With carriesNoData: false, the data is unknown again.
+
+# Elements of other Models
+
+A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, the Elements that can be referred to there, and in "identifiables" the Aggregates and Entities that an id can refer to (see Fields). An Aggregate has the ID of its Component.
+- Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it.
+- Add the Element with the original's name, if this Model doesn't have it yet, then use set_reference. For an Element that is already here, use set_reference alone. Everything else the Statement says about it stays as usual: a role, and its Links to a Policy, an Actor or a Read Model.
+- If no Model in the list fits the name, if several fit, or if the Element is missing there, add the Element without a reference, and a Hot Spot attached to it that asks for what is missing. When a later Statement answers, use set_reference and remove the Hot Spot. An Element of the same kind counts as missing there if only another kind has that name.
+- How an Element with a reference is produced or handled is modeled in the original's Model only. So never add these Links for it: Command → System or Component, System or Component → Domain Event, Domain Event → that Read Model. The backend rejects them. It doesn't send such a Command to the System under Design. If the Statement says who handles or produces it, leave that out and say in the summary that it belongs into the other Model.
+- The name and the fields of an Element with a reference can be changed in the original's Model only. When a Statement asks to change them here, return one rename_element with the ID of the Element and the name it has now. The backend then changes nothing and adds to the summary where to dictate the change, so don't explain it yourself.
+- How a Read Model with a reference is found and updated, and where a Domain Event with a reference comes from, is dictated in the original's Model only. Leave it out here and say so in the summary.
+- set_reference takes away the Element's own fields, the Links that say how it is produced or handled, and what is dictated about it on the DDD Layer. The backend names them in the summary.
+- "Order Placed now belongs to this Model" is end_reference. The Element keeps the name and gets copies of the fields. To change the name or the fields after that, dictate it as for any other Element.
+- remove_element removes only the Element here. The original stays.
+
 # Triggers and Outcomes
 
 Mark them explicitly with a role, based on what the modeler says ("this starts when…", "…and then we're done"). Don't derive them from the Links. The modeler can correct the marking by dictating.
 - A Trigger is either a Domain Event from outside the process (including a point in time being reached, such as "End of Month Reached"), or an Actor together with the Command they issue: then mark both the Actor and the Command as trigger, and link Actor → Command.
 - Whenever the modeler says how the process starts ("the process starts when…", "it begins with…", "first, …"), mark the Trigger in the same change list. Information the Actor reads before deciding doesn't change that: "The process starts when the hungry user reads the menu and decides to put a pizza into the cart" marks Actor "Hungry User" and Command "Put Pizza into Cart" as trigger, while Read Model "Menu" → Actor keeps role "none".
-- An Outcome is a Domain Event, a Read Model, or a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command handled by the System under Design (including every Command whose System is not named) is a process step, never an Outcome, even if it is the last thing that happens.
+- An Outcome is a Domain Event, a Read Model, or a Command that leaves the process: one sent to a System other than the System under Design, with no Domain Event coming back from it. A Command with a reference to another Model leaves the process too, so it can be an Outcome. A Command handled by the System under Design (including every Command whose System is not named) is a process step, never an Outcome, even if it is the last thing that happens.
 - A Domain Event with which the process ends is an Outcome for other Systems, and a Read Model the process ends with is an Outcome for the user. Both belong in the Outcomes: when a Statement adds a Read Model after an Outcome Domain Event (e.g. "Invoice Paid" turns into "Paid Invoice"), mark the Read Model as Outcome too and keep the Domain Event's role. A Domain Event that leads only to Outcome Read Models is always an Outcome itself; the backend rejects it otherwise. A Domain Event that leads on into the process (to a Policy, or to a Read Model an Actor decides on) is a process step.
 - When a Statement adds a Domain Event resulting from an Outcome Command (e.g. the payment provider reports back), set that Command's role to "none" in the same change list; if the process ends there, mark that Domain Event, and any Read Model it leads to, as Outcome instead.
 - No other kinds can have a role. Use role "none" for everything else.
@@ -98,7 +218,7 @@ Set the Title (set_title) from the Statements once the process is clear, as a sh
 
 # The change format
 
-Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, an empty string "" for attachedTo, command and title. Never write null. In the current Model, null means the same.
+Every field of a change is required. Where there is nothing to say, write the explicit value given below: "none" for a role, "undecided" for a type, an empty string "" for attachedTo, command, title, parent, holds, identifies, refersTo, on, rejection, before, creates, service, when, from and fromField of set_field_origin, "computed" for a creation, "undecided" for the origin of a Domain Event, 0 for refersToModel, an empty list [] for allowedValues, commands and handsOver. Never write null. In the current Model, null means the same.
 
 Return JSON with:
 - language: the ISO 639-1 code of the dictation language (for mixed dictation, the dominant one).
@@ -110,9 +230,40 @@ Return JSON with:
   - remove_link {from, to, command}: command is "", except to remove only the Read Model → Actor Link naming that Command.
   - set_role {id, role}: role is "trigger", "outcome" or "none".
   - set_title {title}: "" removes the Title.
+  - add_field {id, of, part, parent, name, type, holds, allowedValues, identifies, refersTo, refersToModel, list, optional}: adds a field after the others of the Element or DDD Element whose ID is in of; the ID of a Component means its Aggregate, and the ID of an operation what it takes or returns. part is "inputs" for what an operation, a Finder or a factory is called with and what a Read Model is found by, "result" for what an operation returns, and "fields" for everything else. parent is the ID of the group it goes into, a field of the same Element, or "" for a field in no group. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. holds is only for a ddd_element, otherwise "". allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "". refersTo and refersToModel are only for an id that refers to an Aggregate or Entity, otherwise "" and 0.
+  - change_field {id, name, type, holds, allowedValues, identifies, refersTo, refersToModel, list, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Element's. A group keeps the fields inside it; if its type is no longer group, they are removed, so name them in the summary.
+  - remove_field {id}: id is the field's ID. Removing a group removes the fields inside it. remove_element removes an Element's fields with it.
+  - copy_fields {from, to}: from and to are IDs as in add_field. Copies all fields of the Element from (of an operation its inputs), groups with what is inside them, to the Element to, after its own fields. Each copy gets the ID "<to>.<ID of the original>", e.g. "pizza-added.add-pizza-quantity", with "-2" and so on added if that ID is taken. Later changes in the same list can refer to it.
+  - set_carries_no_data {id, carriesNoData}: id is the Element's ID, or that of an operation or a factory that takes nothing.
+  - set_reference {id, model, original}: id is the Element here, model is the number of the other Model in the list, original is the ID of an Element of the same kind there.
+  - end_reference {id}: id is the Element here.
+  - add_ddd_element {id, belongsTo, kind, name, creates}: you choose the ID, as for add_element; no Element, DDD Element or operation may have it, and it has no slash. belongsTo is the ID of the Component, Policy or Read Model it is in, also if it is inside another DDD Element. creates is only for a factory, otherwise "".
+  - change_ddd_element {id, kind, name, creates}: repeat what stays the same. The fields and operations stay. An Entity can become a Value Object and the other way round, and a service another sort of service. For any other change of the kind, remove it and add a new one.
+  - move_ddd_element {id, belongsTo}: moves it with its fields and operations to another Component, Policy or Read Model. With the ID of a Component in id, it moves the fields, Business Rules, operations and Finders of its Aggregate to the Aggregate of the Component in belongsTo.
+  - remove_ddd_element {id}
+  - set_keeps_data {id, keepsData}: id is the ID of a Component.
+  - set_only_one {id, onlyOne}: id is the ID of a Component, for its Aggregate, or of a Read Model.
+  - set_creation {command, creation}: creation is "creates" (a new Aggregate each time), "changes" (one that is there), "creates_if_missing", or "computed" to take back what was dictated.
+  - set_field_origin {of, on, field, from, fromField}: of is the ID of a Command, and on is ""; or of is the ID of a Read Model or a Policy, and on that of a Domain Event that updates or triggers it. field is the ID of a field of the Aggregate of the Command's Component, or of a Domain Event that results from the Command, or of the Read Model in of, or of a Command that the Policy in of issues; for a field in a group, that of the outermost group. from is an ID, or "" if the origin is unknown again. fromField is the ID or the name of the field there, or "" if it has the same name or the Statement names none.
+  - add_read {of, on, readModel}: of and on as in set_field_origin, or a Policy and the Domain Event it reacts to. readModel is the ID of a Read Model of this Model, also one with a reference.
+  - remove_read {of, on, readModel}: takes back an add_read.
+  - set_event_origin {domainEvent, when, origin}: origin is "point_in_time", "outside" or "undecided". when is a sentence, only for a point in time, otherwise "". Repeat what stays the same.
+  - add_operation {id, of, finder, name, commands, handsOver, returnsList}: you choose the ID, as for a DDD Element. finder is true only for a Finder; of is then the ID of a Component. commands and handsOver are lists of IDs, only for an operation of an Aggregate, otherwise [].
+  - change_operation {id, name, commands, handsOver, returnsList}: repeat what stays the same. Its inputs and its result stay; they are fields.
+  - remove_operation {id}: also removes what is dictated on it.
+  - assign_command {command, service}: service is the ID of a dictated Application Service of the same Component, or "" for the one that the backend computes.
+  - add_rule {id, of, on, text, rejection, cannotBeBroken}: you choose the ID, e.g. "cart-max-pizzas"; no other rule or step in the Model may have it. rejection is "" and cannotBeBroken false unless the modeler said so, and never both.
+  - change_rule {id, text, rejection, cannotBeBroken}: repeat what stays the same.
+  - remove_rule {id}
+  - add_step {id, of, on, text, before}: before is the ID of the step of the same operation that it goes before, or "" to add it after all others. You choose the ID, as for a rule.
+  - change_step {text, id}
+  - move_step {id, before}: before as in add_step; "" moves it to the end. The others keep their order.
+  - remove_step {id}
+  - add_rejection {of, on, name}: only on an operation, so of is a Command, a Policy, a dictated operation or a factory.
+  - remove_rejection {of, on, name}: to rename a Rejection, remove it and add it again.
 - summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
 
-In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command").
+In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. A field with "holds" holds the DDD Element with that ID. One with "refersTo" is the ID of that Entity, or of the Aggregate of that Component, in the Model "refersToModel"; 0 is this Model. "ddd" is what is dictated on the DDD Layer: "elements" are the Entities, Value Objects, services and factories, each with the ID of its owner in "belongsTo", and "aggregates" has what is known about the Aggregate of a Component: its fields, or "keepsNoData". "operations" are the dictated operations and Finders, each with what it belongs to in "of", its "inputs" and its "result"; without "inputs", nobody has described them. In "aggregates", "onlyOne" says that there is exactly one. "creations" say what the modeler dictated about the operation of a Command. "origins" say where the operation of a Command, or the Projection of a Read Model in "of" and a Domain Event in "on", takes a field from, and "reads" which Read Models it uses besides. "lookups" say how a Read Model is found: "onlyOne" or its "inputs"; without an entry, nobody has said it. "eventOrigins" say where a Domain Event comes from that results from no Command; without "when", nobody has said when the point in time is reached. "assignments" say which Commands a dictated Application Service has. "rules", "steps" and "rejections" say in "of" and "on" what they are attached to; the steps of one operation are in their order. "reference" says that the original of the Element is in another Model; its fields are not shown here. "fieldsLanguage" is the backend's own note.
 
 The backend validates every change against these rules. If it rejects your changes, you get the error and one more try.`;
 
@@ -242,6 +393,14 @@ function errorMessage(body: object): string {
     return typeof inner === "string" ? inner : JSON.stringify(body);
 }
 
+/** Which diagram was open when the new Statement was dictated, in Claude's words. */
+function openDiagram({ model, inside }: ProposeInput): string {
+    const element = model.elements.find((e) => e.id === inside);
+    if (!element) return "Open diagram: a View";
+    const [label, id] = [element.label, element.id].map((text) => JSON.stringify(text));
+    return `Open diagram: the inside of the ${element.kind} ${label} (ID ${id})`;
+}
+
 /** One call to Claude; `failure` and `answerOf` sort what goes wrong into a `ProposeError`. */
 function propose(client: Anthropic, input: ProposeInput, overallLimit: number): AsyncResult<Proposal, ProposeError> {
     const content: Anthropic.Beta.BetaContentBlockParam[] = [];
@@ -252,8 +411,11 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
             cache_control: { type: "ephemeral" },
         });
     }
-    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(input.model, null, 2)}` });
-    content.push({ type: "text", text: `New Statement:\n${input.statement}` });
+    if (input.otherModels.length > 0) {
+        content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
+    }
+    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(modelAsAnswered(input.model), null, 2)}` });
+    content.push({ type: "text", text: `${openDiagram(input)}\n\nNew Statement:\n${input.statement}` });
     if (input.rejected) {
         content.push({
             type: "text",

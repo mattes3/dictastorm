@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ChangeProposer, ProposeInput } from "../../application/ports";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
-import { claudeChangeProposer } from "./claude";
+import { claudeChangeProposer, INSTRUCTIONS } from "./claude";
 import { answerEvents, brokenOff, recordingFetch, sse, streamed } from "./fake-stream";
 
 const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
@@ -25,6 +25,13 @@ const hostKey = process.env.ANTHROPIC_API_KEY;
 afterEach(() => {
     if (hostKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = hostKey;
+});
+
+test("Claude is told everything that the backend refuses beside a Component that keeps no data", () => {
+    const line = INSTRUCTIONS.split("\n").find((l) => l.includes("don't use set_keeps_data"));
+    for (const detail of ["fields", "Entities", "Invariants", "operations", "Finders", "factory", "only one"]) {
+        expect(line).toContain(detail);
+    }
 });
 
 describe("checking an API Key", () => {
@@ -53,7 +60,13 @@ describe("checking an API Key", () => {
 });
 
 /** A Statement to propose changes for; what it says does not matter to a failed call. */
-const INPUT = { model: emptyModel(), earlierStatements: [], statement: "uhm" };
+const INPUT: ProposeInput = {
+    model: emptyModel(),
+    otherModels: [],
+    earlierStatements: [],
+    statement: "uhm",
+    inside: null,
+};
 
 /**
  * Claude answering every request with an error: `status`, the error's `type`, its `error_code` if
@@ -315,6 +328,47 @@ describe("proposing changes", () => {
         ]);
     });
 
+    test("turns an undecided type, an ID that identifies nothing, and no group around a field into null", async () => {
+        const field = { name: "extras", allowedValues: [], list: false, optional: false };
+        const { proposer } = proposing([
+            { op: "add_field", id: "x", of: "a", parent: "", ...field, type: "Undecided", identifies: "" },
+            { op: "add_field", id: "y", of: "a", parent: "g", ...field, type: "group", identifies: "" },
+            { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
+        ]);
+        expect((await proposer.propose(KEY, INPUT)).unwrap().changes).toEqual([
+            { op: "add_field", id: "x", of: "a", parent: null, ...field, type: null, identifies: null },
+            { op: "add_field", id: "y", of: "a", parent: "g", ...field, type: "group", identifies: null },
+            { op: "change_field", id: "x", ...field, type: "id", identifies: "Pizza" },
+        ]);
+    });
+
+    /** What the user message says, below the instructions. */
+    const said = async (input: ProposeInput): Promise<string> => {
+        const { bodies, proposer } = proposing([]);
+        await proposer.propose(KEY, input);
+        return bodies[0].messages[0].content.map((block: { text: string }) => block.text).join("\n");
+    };
+
+    test("tells Claude which diagram was open when the Statement was dictated", async () => {
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+        ]);
+        const inside = await said({ ...INPUT, model, inside: "cart" });
+        expect(inside).toContain('Open diagram: the inside of the component "Shopping Cart" (ID "cart")');
+        expect(await said({ ...INPUT, model })).toContain("Open diagram: a View");
+    });
+
+    test("shows Claude the Room's other Models, and only if there are any", async () => {
+        const elements = [{ id: "placed", kind: "domain_event" as const, name: "Order Placed" }];
+        const withOthers = await said({
+            ...INPUT,
+            otherModels: [{ number: 4, title: "Order", elements, identifiables: [] }],
+        });
+        expect(withOthers).toContain("The Room's other Models:");
+        expect(withOthers).toContain("Order Placed");
+        expect(await said(INPUT)).not.toContain("other Models");
+    });
+
     test("keeps every other value, an empty label included", async () => {
         const changes = [
             { op: "rename_element", id: "a", label: "" },
@@ -403,6 +457,14 @@ describe("proposing changes", () => {
                 "a change that says nothing in a field",
                 [{ op: "add_link", from: "x", to: "y", command: null }],
                 'change 1 ({"op":"add_link","from":"x","to":"y","command":""}): there is no Element',
+            ],
+            [
+                "a choice without its allowed values",
+                [
+                    { op: "add_element", id: "c", kind: "command", label: "Order", role: null },
+                    { op: "add_field", id: "s", of: "c", name: "size", type: "choice", identifies: null },
+                ],
+                'set its type to "undecided"',
             ],
         ])("%s", async (_what, changes, words) => {
             const told = await toldAbout(changes);

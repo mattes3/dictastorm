@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
-import { ANSWER_SCHEMA, asAnswered, fromAnswer } from "./change-schema";
-import { DRAFT_ANSWER_SCHEMA } from "./draft-change-schema";
+import { applyChanges, emptyModel } from "../../domain/model";
+import { ANSWER_SCHEMA, asAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
 
 /**
  * Counts what Claude's models limit in a schema: fields with a union type (`anyOf`, or a list of
@@ -43,51 +43,318 @@ test("the count sees unions, optional fields and references, at any depth", () =
     expect(count(schema)).toEqual({ unions: 2, optional: 2, refs: 1 });
 });
 
-describe.each([
-    ["today's change schema", ANSWER_SCHEMA],
-    ["the draft of the complete change schema", DRAFT_ANSWER_SCHEMA],
-])("%s", (_name, schema) => {
+describe("the change schema", () => {
     test("keeps to its budget: at most 12 unions, nothing optional, no recursion", () => {
-        const { unions, optional, refs } = count(schema);
+        const { unions, optional, refs } = count(ANSWER_SCHEMA);
         expect(unions).toBeLessThanOrEqual(12);
         expect(optional).toBe(0);
         expect(refs).toBe(0);
     });
 
     test("stays below a size that the 5.6 models took (ADR 0018)", () => {
-        expect(JSON.stringify(schema).length).toBeLessThan(16_000);
+        expect(JSON.stringify(ANSWER_SCHEMA).length).toBeLessThan(16_000);
     });
 
     test("has each kind of change once", () => {
-        const ops = schema.properties.changes.items.anyOf.map((v) => JSON.stringify(v)).map((v) => JSON.parse(v));
+        const ops = ANSWER_SCHEMA.properties.changes.items.anyOf
+            .map((v) => JSON.stringify(v))
+            .map((v) => JSON.parse(v));
         const names = ops.map((v) => v.properties.op.const);
         expect(new Set(names).size).toBe(names.length);
     });
 });
 
-test("in the draft, a change says where a single input comes from", () => {
-    // "Place Order takes the lines from the Shopping Cart" (#95)
-    const answer = {
-        language: "en",
-        changes: [
-            { op: "set_field_origin", of: "place-order", on: "", field: "lines", from: "cart", fromField: "lines" },
-        ],
-        summary: "Place Order takes the lines from the Shopping Cart",
+test("what an operation creates and where a field comes from can be said in the change schema", () => {
+    const field = { allowedValues: [], identifies: "", refersTo: "", refersToModel: 0, holds: "", optional: false };
+    const element = { role: "none", attachedTo: "", systemUnderDesign: false };
+    const lines = (of: string) => ({
+        op: "add_field",
+        id: `${of}-lines`,
+        of,
+        part: "fields",
+        parent: "",
+        name: "lines",
+        type: "undecided",
+        list: true,
+        ...field,
+    });
+    const changes = [
+        { op: "add_element", id: "order", kind: "component", label: "Order", ...element },
+        { op: "add_element", id: "place", kind: "command", label: "Place Order", ...element },
+        { op: "add_element", id: "cart", kind: "read_model", label: "Shopping Cart", ...element },
+        { op: "add_link", from: "place", to: "order", command: "" },
+        lines("order"),
+        lines("cart"),
+        { op: "set_only_one", id: "order", onlyOne: true },
+        { op: "set_creation", command: "place", creation: "creates_if_missing" },
+        { op: "set_field_origin", of: "place", on: "", field: "order-lines", from: "cart", fromField: "" },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Place Order takes the lines from the Shopping Cart" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), changes.map(fromAnswer));
+    const said = {
+        creations: [{ command: "place", creation: "creates_if_missing" }],
+        origins: [{ of: "place", field: "order-lines", from: "cart", fromField: "cart-lines" }],
     };
-    const validate = new Ajv2020().compile(DRAFT_ANSWER_SCHEMA);
-    expect(validate(answer)).toBe(true);
+    expect(model.ddd).toMatchObject(said);
+    expect(modelAsAnswered(model)).toMatchObject({ ddd: said });
+    const back = applyChanges(model, [
+        fromAnswer({ op: "set_only_one", id: "order", onlyOne: false }),
+        fromAnswer({ op: "set_creation", command: "place", creation: "computed" }),
+        fromAnswer({ op: "set_field_origin", of: "place", on: "", field: "order-lines", from: "", fromField: "" }),
+    ]);
+    expect(Object.keys(back.ddd!)).toEqual(["aggregates"]);
+    expect(back.ddd!.aggregates![0]).not.toHaveProperty("onlyOne");
 });
 
-test("in the draft, no change ends with a plain sentence, after which Claude may stop the list", () => {
-    const last = DRAFT_ANSWER_SCHEMA.properties.changes.items.anyOf.map((v) =>
-        (v as { required: string[] }).required.at(-1),
-    );
+test("no change ends with a plain sentence, after which Claude may stop the list", () => {
+    const last = ANSWER_SCHEMA.properties.changes.items.anyOf.map((v) => (v as { required: string[] }).required.at(-1));
     expect(last).not.toContain("text");
     expect(last).not.toContain("when");
+});
+
+test("how a Read Model is found and updated, and where a Domain Event comes from, can be said in the change schema", () => {
+    const element = { role: "none", attachedTo: "", systemUnderDesign: false };
+    const cartId = {
+        type: "id",
+        identifies: "Cart",
+        refersTo: "cart",
+        refersToModel: 0,
+        allowedValues: [],
+        holds: "",
+        list: false,
+        optional: false,
+    };
+    const changes = [
+        { op: "add_element", id: "cart", kind: "component", label: "Cart", ...element },
+        { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added", ...element },
+        { op: "add_element", id: "view", kind: "read_model", label: "Cart View", ...element },
+        { op: "add_element", id: "menu", kind: "read_model", label: "Menu", ...element },
+        { op: "add_link", from: "added", to: "view", command: "" },
+        { op: "add_field", id: "by", of: "view", part: "inputs", parent: "", name: "cart ID", ...cartId },
+        { op: "add_field", id: "total", of: "view", part: "fields", parent: "", name: "total", ...cartId },
+        { op: "set_only_one", id: "menu", onlyOne: true },
+        { op: "add_step", id: "sum", of: "view", on: "added", text: "Raise the total.", before: "" },
+        { op: "add_read", of: "view", on: "added", readModel: "menu" },
+        { op: "set_field_origin", of: "view", on: "added", field: "total", from: "view", fromField: "" },
+        { op: "set_event_origin", domainEvent: "added", when: "At noon.", origin: "point_in_time" },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Described Cart View" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), changes.map(fromAnswer));
+    expect(modelAsAnswered(model)).toMatchObject({
+        ddd: {
+            lookups: [
+                { readModel: "view", inputs: [{ id: "by", refersTo: "cart", refersToModel: 0 }] },
+                { readModel: "menu", onlyOne: true },
+            ],
+            steps: [{ id: "sum", of: "view", on: "added", text: "Raise the total." }],
+            reads: [{ of: "view", on: "added", readModel: "menu" }],
+            origins: [{ of: "view", on: "added", field: "total", from: "view" }],
+            eventOrigins: [{ domainEvent: "added", origin: "point_in_time", when: "At noon." }],
+        },
+    });
+    const back = applyChanges(model, [
+        fromAnswer({ op: "remove_field", id: "by" }),
+        fromAnswer({ op: "remove_read", of: "view", on: "added", readModel: "menu" }),
+        fromAnswer({ op: "set_event_origin", domainEvent: "added", when: "", origin: "undecided" }),
+    ]);
+    expect(back.ddd!.lookups).toEqual([{ readModel: "menu", onlyOne: true }]);
+    expect(back.ddd).not.toHaveProperty("reads");
+    expect(back.ddd).not.toHaveProperty("eventOrigins");
+});
+
+test('a rule, a step and a Rejection can be said in the change schema, and "" means nothing where it may', () => {
+    const changes = [
+        { op: "add_rule", id: "max", of: "cart", on: "", text: "At most 20.", rejection: "", cannotBeBroken: false },
+        { op: "add_step", id: "find", of: "add", on: "", text: "Find the line.", before: "" },
+        { op: "add_step", id: "check", of: "add", on: "", text: "Check the pizza.", before: "find" },
+        { op: "move_step", id: "check", before: "" },
+        { op: "add_rejection", of: "add", on: "", name: "Sold Out" },
+        { op: "remove_rejection", of: "add", on: "", name: "Sold Out" },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Described Add Pizza" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), [
+        { op: "add_element", id: "cart", kind: "component", label: "Cart" },
+        { op: "add_element", id: "add", kind: "command", label: "Add Pizza" },
+        ...changes.map(fromAnswer),
+    ]);
+    expect(model.ddd).toEqual({
+        rules: [{ id: "max", of: "cart", text: "At most 20." }],
+        steps: [
+            { id: "find", of: "add", text: "Find the line." },
+            { id: "check", of: "add", text: "Check the pizza." },
+        ],
+    });
+    // Claude reads them as they are stored.
+    expect(modelAsAnswered(model)).toMatchObject({ ddd: model.ddd });
+});
+
+test("operations, services, factories and finders can be said in the change schema, and Claude reads them the same way", () => {
+    const operation = { commands: [], handsOver: [], returnsList: false };
+    const field = { allowedValues: [], identifies: "", refersTo: "", refersToModel: 0, list: false, optional: false };
+    const changes = [
+        { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart", creates: "" },
+        { op: "add_ddd_element", id: "f", kind: "factory", name: "Cart Factory", belongsTo: "cart", creates: "cart" },
+        { op: "add_ddd_element", id: "s", kind: "application_service", name: "Till", belongsTo: "cart", creates: "" },
+        { op: "assign_command", command: "add", service: "s" },
+        { op: "add_operation", id: "put", of: "cart", finder: false, name: "Put", ...operation, commands: ["add"] },
+        { op: "add_operation", id: "full", of: "cart", finder: true, name: "Find Full Ones", ...operation },
+        { op: "change_operation", id: "full", name: "Find Full Carts", ...operation, returnsList: true },
+        ...["inputs", "result"].map((part) => ({
+            op: "add_field",
+            id: `put-${part}`,
+            of: "put",
+            part,
+            parent: "",
+            name: "line",
+            type: "ddd_element",
+            holds: "line",
+            ...field,
+        })),
+        { op: "set_carries_no_data", id: "f", carriesNoData: true },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Described Shopping Cart" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), [
+        { op: "add_element", id: "cart", kind: "component", label: "Cart" },
+        { op: "add_element", id: "add", kind: "command", label: "Add Pizza" },
+        { op: "add_link", from: "add", to: "cart" },
+        ...changes.map(fromAnswer),
+    ]);
+    const line = { name: "line", type: "ddd_element", holds: "line" };
+    expect((modelAsAnswered(model) as { ddd: object }).ddd).toEqual({
+        elements: [
+            { id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart" },
+            { id: "f", kind: "factory", name: "Cart Factory", belongsTo: "cart", creates: "cart", inputs: [] },
+            { id: "s", kind: "application_service", name: "Till", belongsTo: "cart" },
+        ],
+        assignments: [{ command: "add", service: "s" }],
+        operations: [
+            {
+                id: "put",
+                of: "cart",
+                name: "Put",
+                commands: ["add"],
+                inputs: [{ id: "put-inputs", ...line }],
+                result: { id: "put-result", ...line },
+            },
+            { id: "full", of: "cart", finder: true, name: "Find Full Carts", returnsList: true },
+        ],
+    });
+    const back = applyChanges(model, [
+        fromAnswer({ op: "assign_command", command: "add", service: "" }),
+        fromAnswer({ op: "set_carries_no_data", id: "f", carriesNoData: false }),
+    ]);
+    expect(back.ddd).not.toHaveProperty("assignments");
+    expect(back.ddd!.elements![1]).not.toHaveProperty("inputs");
 });
 
 test("an explicit value for nothing counts only in the kinds of changes where it means nothing", () => {
     const later = { op: "rename_field", title: "", command: "", role: "none" };
     expect(fromAnswer(later) as object).toEqual(later);
     expect(asAnswered([{ op: "rename_field", title: null }])).toBe('[{"op":"rename_field","title":null}]');
+});
+
+describe("what a field holds or refers to", () => {
+    const changes = [
+        {
+            op: "add_element",
+            id: "cart",
+            kind: "component",
+            label: "Cart",
+            role: "none",
+            attachedTo: "",
+            systemUnderDesign: false,
+        },
+        {
+            op: "add_element",
+            id: "view",
+            kind: "read_model",
+            label: "Cart",
+            role: "none",
+            attachedTo: "",
+            systemUnderDesign: false,
+        },
+        { op: "add_ddd_element", id: "line", kind: "value_object", name: "Line Item", belongsTo: "cart", creates: "" },
+        ...["cart", "view"].map((of) => ({
+            op: "add_field",
+            id: `${of}-lines`,
+            of,
+            part: "fields",
+            parent: "",
+            name: "lines",
+            type: "ddd_element",
+            holds: "line",
+            allowedValues: [],
+            identifies: "",
+            refersTo: "",
+            refersToModel: 0,
+            list: true,
+            optional: false,
+        })),
+        {
+            op: "add_field",
+            id: "of",
+            of: "line",
+            part: "fields",
+            parent: "",
+            name: "cart ID",
+            type: "id",
+            holds: "",
+            allowedValues: [],
+            identifies: "Cart",
+            refersTo: "cart",
+            refersToModel: 0,
+            list: false,
+            optional: false,
+        },
+        { op: "set_keeps_data", id: "cart", keepsData: true },
+    ];
+    const model = applyChanges(emptyModel(), changes.map(fromAnswer));
+
+    test("can be said in the change schema", () => {
+        const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+        validate({ language: "en", changes, summary: "Added Line Item" });
+        expect(validate.errors).toBeNull();
+    });
+
+    test("stands at the field when Claude reads the Model, as a change says it", () => {
+        const lines = (id: string) => [{ id, name: "lines", type: "ddd_element", holds: "line", list: true }];
+        expect(modelAsAnswered(model)).toEqual({
+            title: null,
+            links: [],
+            elements: [
+                { id: "cart", kind: "component", label: "Cart", role: null },
+                { id: "view", kind: "read_model", label: "Cart", role: null, fields: lines("view-lines") },
+            ],
+            ddd: {
+                elements: [
+                    {
+                        id: "line",
+                        kind: "value_object",
+                        name: "Line Item",
+                        belongsTo: "cart",
+                        fields: [
+                            {
+                                id: "of",
+                                name: "cart ID",
+                                type: "id",
+                                identifies: "Cart",
+                                refersTo: "cart",
+                                refersToModel: 0,
+                            },
+                        ],
+                    },
+                ],
+                aggregates: [{ component: "cart", fields: lines("cart-lines") }],
+            },
+        });
+        expect(modelAsAnswered({ ...emptyModel(), dictationLanguage: "de" })).toEqual(emptyModel());
+    });
 });

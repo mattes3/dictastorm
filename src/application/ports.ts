@@ -3,6 +3,7 @@
 import type { AsyncResult } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import type { Change, Model } from "../domain/model";
+import type { OtherModel } from "../domain/references";
 import type {
     ApiKeyRepository,
     DrawingRepository,
@@ -22,7 +23,7 @@ export interface InTransaction {
 
 /** Repositories for reading only, with no transaction. */
 export interface ForReading {
-    models: Pick<ModelRepository, "find" | "onWall" | "takenOff">;
+    models: Pick<ModelRepository, "find" | "onWall" | "takenOff" | "inRoom">;
     rooms: Pick<RoomRepository, "find" | "findWall" | "walls">;
     drawings: Pick<DrawingRepository, "find" | "onWall">;
 }
@@ -40,6 +41,8 @@ export interface EventBus {
     fireStatementRetried(ref: ModelRef): Promise<void>;
     fireStatementRemoved(ref: ModelRef): Promise<void>;
     fireModelChanged(ref: ModelRef): Promise<void>;
+    /** Another Model that this one refers to changed. This one stays as it is, but may look different. */
+    fireOriginalChanged(ref: ModelRef): Promise<void>;
 }
 
 /** What Claude proposes for one Statement. */
@@ -52,8 +55,12 @@ export interface Proposal {
 
 export interface ProposeInput {
     model: Model;
+    /** The Room's other Models, with what this one can refer to there. */
+    otherModels: OtherModel[];
     earlierStatements: string[];
     statement: string;
+    /** The ID of the Component, Policy or System whose inside was open when it was dictated, or null for a View. */
+    inside: string | null;
     /** The rejected attempt and why, for the one retry after a validation error. */
     rejected?: { changes: Change[]; error: string };
 }

@@ -64,8 +64,7 @@ const onWall = (over: Partial<ModelOnWall> = {}): ModelOnWall => ({
     ...over,
 });
 
-const drawing = (version: number, hasSvg: boolean, error: string | null = null): Option<DrawingOnWall> =>
-    Some({ version, hasSvg, error });
+const drawing = (hash: string | null, error: string | null = null): Option<DrawingOnWall> => Some({ hash, error });
 
 const wallHtml = (modelsOnWall: ModelOnWall[]) =>
     String(<WallPage room={ROOM} wall={WALL} walls={WALLS} modelsOnWall={modelsOnWall} />);
@@ -133,7 +132,7 @@ describe("a Wall", () => {
         const html = wallHtml([onWall()]);
         expect(html).toContain(`hx-get="/app/rooms/${ROOM.id}/walls/1/models"`);
         expect(html).toContain(
-            `hx-trigger="every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
+            `hx-trigger="load, every 5s [document.visibilityState === &#39;visible&#39;], roomChanged from:body"`,
         );
         expect(html).toContain('<script src="/app/htmx.min.js"></script>');
     });
@@ -231,9 +230,9 @@ describe("the fingerprint of the Models on a Wall", () => {
         expect(fingerprint({ version: 4 })).not.toBe(before);
         expect(fingerprint({ model: emptyModel() })).not.toBe(before);
         expect(fingerprint({ statementCount: 3 })).not.toBe(before);
-        expect(fingerprint({ drawings: { time: drawing(3, true), responsibility: None } })).not.toBe(before);
-        expect(fingerprint({ drawings: { time: drawing(3, false, "timeout"), responsibility: None } })).not.toBe(
-            fingerprint({ drawings: { time: drawing(3, false), responsibility: None } }),
+        expect(fingerprint({ drawings: { time: drawing("h3"), responsibility: None } })).not.toBe(before);
+        expect(fingerprint({ drawings: { time: drawing(null, "timeout"), responsibility: None } })).not.toBe(
+            fingerprint({ drawings: { time: drawing(null), responsibility: None } }),
         );
     });
 
@@ -285,6 +284,37 @@ describe("a Model on the Wall", () => {
     test("hangs in the order given", () => {
         const html = modelsHtml([onWall({ number: 2 }), onWall({ number: 1 })]);
         expect(html.indexOf("/models/2")).toBeLessThan(html.indexOf("/models/1"));
+    });
+});
+
+describe("the line with a Model's Components, Gaps and Hot Spots", () => {
+    const lineOf = (components: number, gaps: number, hotSpots: number) =>
+        modelsHtml([onWall({ counts: { components, gaps, hotSpots } })]).match(/<p class="counts">(.*?)<\/p>/)?.[1];
+
+    test("counts each, and leaves out zeros", () => {
+        expect(lineOf(5, 3, 1)).toBe("5 Components · 3 Gaps · 1 Hot Spot");
+        expect(lineOf(1, 1, 2)).toBe("1 Component · 1 Gap · 2 Hot Spots");
+        expect(lineOf(0, 0, 1)).toBe("1 Hot Spot");
+    });
+
+    test("is not there for a Model with none of them", () => {
+        expect(lineOf(0, 0, 0)).toBeUndefined();
+    });
+
+    test("is fetched as soon as the page is loaded, and only then", () => {
+        const triggerOf = (html: string) => html.match(/hx-trigger="([^"]*every[^"]*)"/)?.[1];
+        expect(triggerOf(modelsHtml([onWall()]))).toStartWith("load, every 5s");
+        expect(triggerOf(modelsHtml([onWall({ counts: { components: 0, gaps: 0, hotSpots: 0 } })]))).toStartWith(
+            "every 5s",
+        );
+        expect(triggerOf(modelsHtml([]))).toStartWith("every 5s");
+    });
+
+    test("is part of the fingerprint, but a Model without a line has the same one before and after the first poll", () => {
+        const withCounts = (gaps: number) => fp([onWall({ counts: { components: 0, gaps, hotSpots: 0 } })]);
+        expect(withCounts(1)).not.toBe(withCounts(2));
+        expect(withCounts(1)).not.toBe(fp([onWall()]));
+        expect(withCounts(0)).toBe(fp([onWall()]));
     });
 });
 
@@ -376,25 +406,25 @@ describe("a thumbnail", () => {
         expect(html).not.toContain("<img");
     });
 
-    test("of a drawing is the stored SVG, with the drawing's version in its URL", () => {
-        const html = thumbnail(onWall({ drawings: { time: drawing(5, true), responsibility: None } }), "time");
-        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=5"`);
+    test("of a drawing is the stored SVG, with the drawing's hash in its URL", () => {
+        const html = thumbnail(onWall({ drawings: { time: drawing("h5"), responsibility: None } }), "time");
+        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=h5"`);
         expect(html).not.toContain("Drawing…");
     });
 
     test("after a failure shows the last good SVG, and not the error", () => {
         const failed = onWall({
-            drawings: { time: drawing(6, true, "PlantUML server: timeout"), responsibility: None },
+            drawings: { time: drawing("h5", "PlantUML server: timeout"), responsibility: None },
         });
         const html = thumbnail(failed, "time");
-        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=6"`);
+        expect(html).toContain(`<img src="${MODEL_URL}/views/time.svg?v=h5"`);
         expect(html).not.toContain("PlantUML");
         expect(html).not.toContain("Can&#39;t draw");
     });
 
     test("after a failure without a good SVG says it can't draw", () => {
         const failed = onWall({
-            drawings: { time: drawing(6, false, "PlantUML server: timeout"), responsibility: None },
+            drawings: { time: drawing(null, "PlantUML server: timeout"), responsibility: None },
         });
         const html = thumbnail(failed, "time");
         expect(html).toContain("Can&#39;t draw");
@@ -403,7 +433,7 @@ describe("a thumbnail", () => {
     });
 
     test("of an empty View shows the hint in small type, whatever is stored", () => {
-        const empty = onWall({ model: titled, drawings: { time: None, responsibility: drawing(4, false) } });
+        const empty = onWall({ model: titled, drawings: { time: None, responsibility: drawing(null) } });
         expect(thumbnail(empty, "responsibility")).toContain(
             '<p class="hint">The Time-based View has no Components yet.',
         );

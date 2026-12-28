@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
+import { choose } from "./chosen-models";
+import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
+import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/1.json";
 
+/** The Blueprint of one Model that knows no other. */
+const alone = (number: number, model: Model) => blueprintOf({ chosen: [{ number, model }], outside: [] });
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
 /** Every kind of Element and of Link, with a Trigger, Outcomes, a Hot Spot on a Command and one on its own. */
@@ -32,6 +38,22 @@ const ORDERING = build(
     { op: "add_link", from: "e2", to: "r2" },
     { op: "add_link", from: "r1", to: "a1", command: "c1" },
     { op: "add_link", from: "r2", to: "a1" },
+    { op: "add_field", id: "f1", of: "c1", name: "order ID", type: "id", identifies: "Order" },
+    {
+        op: "add_field",
+        id: "f2",
+        of: "c1",
+        name: "size",
+        type: "choice",
+        allowedValues: ["small", "large"],
+        optional: true,
+    },
+    { op: "add_field", id: "f3", of: "c1", name: "extras" },
+    { op: "set_carries_no_data", id: "e2", carriesNoData: true },
+    { op: "add_field", id: "f4", of: "r1", name: "pizzas", type: "group", list: true },
+    { op: "add_field", id: "f5", of: "r1", parent: "f4", name: "name", type: "text" },
+    { op: "add_field", id: "f6", of: "r1", parent: "f4", name: "toppings", list: true, optional: true },
+    { op: "add_field", id: "f7", of: "r1", name: "opening hours", type: "group" },
 );
 
 /** A process-level Model: its Commands go to the System under Design. */
@@ -44,15 +66,19 @@ const PROCESS_LEVEL = build(
 
 describe("the Blueprint of a Model", () => {
     test("names its schema and version, and explains itself", () => {
-        const blueprint = blueprintOf(7, ORDERING);
+        const blueprint = alone(7, ORDERING);
         expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/1.json");
         expect(blueprint.schemaVersion).toBe(1);
         expect(blueprint.about).toContain("Ask, don't invent.");
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
+        expect(blueprint.about).toContain("The code goes on there and is marked.");
+        expect(blueprint.about).toContain("Follow the developer's mapping rules.");
+        // ADR 0016: an Actor always sees the result of their own Command.
+        expect(blueprint.about).toContain("It runs in the same transaction that stores the aggregate.");
     });
 
     test("has every Element by kind, with its Links written at both ends and the Model's number in every ID", () => {
-        expect(blueprintOf(7, ORDERING).models).toEqual([
+        expect(alone(7, ORDERING).models).toEqual([
             {
                 id: "m7",
                 title: "Order",
@@ -73,8 +99,19 @@ describe("the Blueprint of a Model", () => {
                             role: "trigger",
                             issuedBy: ["m7/a1"],
                             handledBy: "m7/k1",
+                            fields: [
+                                { name: "order ID", type: "ID", identifies: "Order" },
+                                { name: "size", type: "choice", values: ["small", "large"], optional: true },
+                                { name: "extras", marks: [{ mark: "gap", reason: "type undecided" }] },
+                            ],
                         },
-                        { id: "m7/c2", name: "Bake Pizza", issuedBy: ["m7/p1"], handledBy: "m7/s1" },
+                        {
+                            id: "m7/c2",
+                            name: "Bake Pizza",
+                            issuedBy: ["m7/p1"],
+                            handledBy: "m7/s1",
+                            marks: [{ mark: "gap", reason: "no fields described" }],
+                        },
                     ],
                     domainEvents: [
                         {
@@ -83,6 +120,7 @@ describe("the Blueprint of a Model", () => {
                             resultsFrom: "m7/c1",
                             updates: ["m7/r2"],
                             triggers: ["m7/p1"],
+                            marks: [{ mark: "gap", reason: "no fields described" }],
                         },
                         {
                             id: "m7/e2",
@@ -91,6 +129,7 @@ describe("the Blueprint of a Model", () => {
                             resultsFrom: "m7/c2",
                             updates: ["m7/r2"],
                             triggers: [],
+                            fields: [],
                         },
                     ],
                     policies: [
@@ -107,6 +146,23 @@ describe("the Blueprint of a Model", () => {
                             name: "Menu",
                             builtFrom: [],
                             seenBy: [{ actor: "m7/a1", toIssue: "m7/c1" }],
+                            fields: [
+                                {
+                                    name: "pizzas",
+                                    list: true,
+                                    fields: [
+                                        { name: "name", type: "text" },
+                                        {
+                                            name: "toppings",
+                                            list: true,
+                                            optional: true,
+                                            marks: [{ mark: "gap", reason: "type undecided" }],
+                                        },
+                                    ],
+                                    marks: [{ mark: "gap", reason: "origin unknown" }],
+                                },
+                                { name: "opening hours", marks: [{ mark: "gap", reason: "no fields described" }] },
+                            ],
                         },
                         {
                             id: "m7/r2",
@@ -114,6 +170,7 @@ describe("the Blueprint of a Model", () => {
                             role: "outcome",
                             builtFrom: ["m7/e1", "m7/e2"],
                             seenBy: [{ actor: "m7/a1" }],
+                            marks: [{ mark: "gap", reason: "no fields described" }],
                         },
                     ],
                     components: [{ id: "m7/k1", name: "Order", handles: ["m7/c1"], produces: ["m7/e1"] }],
@@ -123,12 +180,121 @@ describe("the Blueprint of a Model", () => {
                         { id: "m7/h2", text: "Who pays?" },
                     ],
                 },
+                ddd: {
+                    modules: [
+                        {
+                            id: "m7/p1/module",
+                            from: "m7/p1",
+                            name: "Bake Every Ordered Pizza",
+                            application: {
+                                applicationServices: [
+                                    {
+                                        id: "m7/p1/service",
+                                        from: "m7/p1",
+                                        name: "Bake Every Ordered Pizza Service",
+                                        operations: [
+                                            {
+                                                id: "m7/p1/on-e1",
+                                                from: "m7/p1",
+                                                name: "On Order Placed",
+                                                input: "m7/e1",
+                                                issues: ["m7/c2"],
+                                                marks: [{ mark: "steps not described" }],
+                                            },
+                                        ],
+                                    },
+                                ],
+                                readModels: [],
+                            },
+                            domain: { entities: [], valueObjects: [], domainServices: [], factories: [] },
+                        },
+                        {
+                            id: "m7/k1/module",
+                            from: "m7/k1",
+                            name: "Order",
+                            application: {
+                                applicationServices: [
+                                    {
+                                        id: "m7/k1/service",
+                                        from: "m7/k1",
+                                        name: "Order Service",
+                                        operations: [
+                                            {
+                                                id: "m7/c1/operation",
+                                                from: "m7/c1",
+                                                name: "Place Order",
+                                                input: "m7/c1",
+                                                onAggregate: "changes",
+                                                reads: [],
+                                                calls: ["m7/k1/aggregate/c1"],
+                                                publishes: ["m7/e1"],
+                                            },
+                                        ],
+                                    },
+                                ],
+                                readModels: [
+                                    {
+                                        from: "m7/r2",
+                                        lookup: { marks: [{ mark: "gap", reason: "lookup undecided" }] },
+                                        projections: ["e1", "e2"].map((event) => ({
+                                            id: `m7/r2/on-${event}`,
+                                            domainEvent: `m7/${event}`,
+                                            reads: [],
+                                            marks: [{ mark: "steps not described" as const }],
+                                        })),
+                                    },
+                                ],
+                            },
+                            domain: {
+                                aggregate: {
+                                    id: "m7/k1/aggregate",
+                                    from: "m7/k1",
+                                    name: "Order",
+                                    marks: [{ mark: "gap", reason: "no fields described" }],
+                                    operations: [
+                                        {
+                                            id: "m7/k1/aggregate/c1",
+                                            from: "m7/c1",
+                                            name: "Place Order",
+                                            inputs: [
+                                                { field: "size", from: "m7/c1" },
+                                                { field: "extras", from: "m7/c1" },
+                                            ],
+                                            handsOver: ["m7/e1"],
+                                            marks: [{ mark: "steps not described" }],
+                                        },
+                                    ],
+                                },
+                                entities: [],
+                                valueObjects: [],
+                                domainServices: [],
+                                factories: [],
+                                repository: {
+                                    id: "m7/k1/repository",
+                                    from: "m7/k1",
+                                    name: "Order Repository",
+                                    operations: ["Find by ID", "Add", "Remove"],
+                                    finders: [],
+                                },
+                            },
+                        },
+                    ],
+                    valueObjects: [],
+                    // No Domain Event updates it.
+                    readModels: [
+                        {
+                            from: "m7/r1",
+                            lookup: { marks: [{ mark: "gap", reason: "lookup undecided" }] },
+                            projections: [],
+                        },
+                    ],
+                },
             },
         ]);
     });
 
     test("of a process-level Model marks its Commands as Gaps, and names the System under Design", () => {
-        const [model] = blueprintOf(3, PROCESS_LEVEL).models;
+        const [model] = alone(3, PROCESS_LEVEL).models;
         expect(model!.title).toBeNull();
         expect(model!.eventStorming.commands).toEqual([
             {
@@ -136,11 +302,95 @@ describe("the Blueprint of a Model", () => {
                 name: "Place Order",
                 issuedBy: [],
                 handledBy: "m3/shop",
-                marks: [{ mark: "gap", reason: "not assigned to a Component" }],
+                marks: [
+                    { mark: "gap", reason: "not assigned to a Component" },
+                    { mark: "gap", reason: "no fields described" },
+                ],
             },
         ]);
         expect(model!.eventStorming.systems).toEqual([
             { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
+        ]);
+        expect(model!.ddd).toEqual({ modules: [], valueObjects: [], readModels: [] });
+    });
+});
+
+describe("the fields in a Blueprint", () => {
+    const commandOf = (...changes: Change[]) =>
+        alone(
+            1,
+            build(
+                { op: "add_element", id: "k", kind: "component", label: "Cart" },
+                { op: "add_element", id: "c", kind: "command", label: "Empty Cart" },
+                { op: "add_link", from: "c", to: "k" },
+                ...changes,
+            ),
+        ).models[0]!.eventStorming.commands[0]!;
+
+    test("are an empty list without a mark when the Command carries no data", () => {
+        const command = commandOf({ op: "set_carries_no_data", id: "c", carriesNoData: true });
+        expect(command.fields).toEqual([]);
+        expect(command.marks).toBeUndefined();
+    });
+
+    test("name every type as the schema lists it", () => {
+        const plain = FIELD_TYPES.filter((type) => type !== "choice" && type !== "id" && type !== "group");
+        const command = commandOf(
+            ...plain.map((type): Change => ({ op: "add_field", id: type, of: "c", name: type, type })),
+        );
+        const { enum: listed } = SCHEMA.$defs.field.properties.type;
+        expect([...command.fields!.map((f) => f.type!), "choice", "ID"]).toEqual(listed);
+    });
+});
+
+/** A Model whose Domain Event, Command and Read Model have their originals in Model 7. */
+function referring(originals: Model) {
+    const models = [{ number: 7, model: ORDERING }];
+    const add = (id: string, kind: "command" | "domain_event" | "read_model", original: string): Change[] => [
+        { op: "add_element", id, kind, label: id },
+        { op: "set_reference", id, model: 7, original },
+    ];
+    const changes = [...add("c", "command", "c1"), ...add("e", "domain_event", "e2"), ...add("r", "read_model", "r1")];
+    const model = applyChanges(emptyModel(), changes, { room: { number: 8, models } });
+    return alone(8, resolveReferences(model, [{ number: 7, model: originals }], 8));
+}
+
+describe("an Element with its original in another Model, in a Blueprint", () => {
+    test("names the original, and has its name and fields, marked where they are undecided", () => {
+        const { commands, domainEvents, readModels } = referring(ORDERING).models[0]!.eventStorming;
+        const its = alone(7, ORDERING).models[0]!.eventStorming;
+        const outside = { outsideThisExport: true as const, model: "Order" };
+        expect(commands).toEqual([
+            {
+                id: "m8/c",
+                name: "Place Order",
+                refersTo: "m7/c1",
+                ...outside,
+                issuedBy: [],
+                fields: its.commands[0]!.fields!,
+            },
+        ]);
+        expect(domainEvents).toEqual([
+            { id: "m8/e", name: "Pizza Baked", refersTo: "m7/e2", ...outside, updates: [], triggers: [], fields: [] },
+        ]);
+        const fields = its.readModels[0]!.fields!.map(({ marks, ...f }) => (f.name === "pizzas" ? f : { ...f, marks }));
+        expect(readModels[0]).toMatchObject({ refersTo: "m7/r1", fields });
+        // How it is updated is described there only.
+        expect(readModels[0]).not.toHaveProperty("builtFrom");
+        expect(readModels[0]).not.toHaveProperty("marks");
+    });
+
+    test("is marked as a Gap once the original was removed", () => {
+        expect(referring(emptyModel()).models[0]!.eventStorming.commands).toEqual([
+            {
+                id: "m8/c",
+                name: "Place Order",
+                refersTo: "m7/c1",
+                outsideThisExport: true,
+                model: "Model 7",
+                issuedBy: [],
+                marks: [{ mark: "gap", reason: "original removed" }],
+            },
         ]);
     });
 });
@@ -148,11 +398,11 @@ describe("the Blueprint of a Model", () => {
 describe("the Blueprint as a file", () => {
     test("is byte-identical for the same Model, in whatever order its Links were dictated", () => {
         const reordered = { ...structuredClone(ORDERING), links: ORDERING.links.toReversed() };
-        expect(blueprintText(blueprintOf(7, reordered))).toBe(blueprintText(blueprintOf(7, ORDERING)));
+        expect(blueprintText(alone(7, reordered))).toBe(blueprintText(alone(7, ORDERING)));
     });
 
     test("is JSON, starting with the address of its schema and ending with a line break", () => {
-        const text = blueprintText(blueprintOf(7, ORDERING));
+        const text = blueprintText(alone(7, ORDERING));
         expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/1.json",\n');
         expect(text).toEndWith("}\n");
         expect(JSON.parse(text).models[0].id).toBe("m7");
@@ -195,15 +445,32 @@ describe("the Blueprint's schema", () => {
     const problems = (blueprint: Blueprint) => (validate(JSON.parse(blueprintText(blueprint))) ? [] : validate.errors);
 
     test("takes every Blueprint, and describes every property in it", () => {
-        expect(problems(blueprintOf(7, ORDERING))).toEqual([]);
-        expect(problems(blueprintOf(3, PROCESS_LEVEL))).toEqual([]);
-        expect(problems(blueprintOf(1, emptyModel()))).toEqual([]);
+        expect(problems(alone(7, ORDERING))).toEqual([]);
+        expect(problems(alone(3, PROCESS_LEVEL))).toEqual([]);
+        expect(problems(alone(1, emptyModel()))).toEqual([]);
+        for (const numbers of [[MENU, ORDER], [ORDER], [ORDER, DELIVERY], [MENU, ORDER, DELIVERY]]) {
+            const chosen = choose(numbers, pizzaRoomWithDelivery());
+            expect(problems(blueprintOf(chosen))).toEqual([]);
+            expect(problems(blueprintOf(chosen, ["web application", "CLI"]))).toEqual([]);
+        }
+        expect(problems(referring(ORDERING))).toEqual([]);
+        const toAggregate: Change = {
+            op: "add_field",
+            id: "ref",
+            of: "c1",
+            name: "owner ID",
+            type: "id",
+            identifies: "Owner",
+            refersTo: ORDERING.elements.find((e) => e.kind === "component")!.id,
+        };
+        expect(problems(alone(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
+        expect(problems(referring(emptyModel()))).toEqual([]);
     });
 
     test("refuses a Command without its handler, and a reason it doesn't list", () => {
-        const { handledBy: _, ...unhandled } = blueprintOf(3, PROCESS_LEVEL).models[0]!.eventStorming.commands[0]!;
+        const { handledBy: _, ...unhandled } = alone(3, PROCESS_LEVEL).models[0]!.eventStorming.commands[0]!;
         const withCommand = (command: object) => {
-            const blueprint = JSON.parse(blueprintText(blueprintOf(3, PROCESS_LEVEL)));
+            const blueprint = JSON.parse(blueprintText(alone(3, PROCESS_LEVEL)));
             blueprint.models[0].eventStorming.commands = [command];
             return blueprint;
         };
@@ -211,10 +478,11 @@ describe("the Blueprint's schema", () => {
         expect(
             validate(withCommand({ ...unhandled, handledBy: "m3/shop", marks: [{ mark: "gap", reason: "no idea" }] })),
         ).toBe(false);
+        expect(validate(withCommand({ ...unhandled, handledBy: "m3/shop", marks: [{ mark: "gap" }] }))).toBe(false);
     });
 
     test("is found at the address a Blueprint names", () => {
-        expect(SCHEMA.$id).toBe(blueprintOf(1, emptyModel()).$schema);
+        expect(SCHEMA.$id).toBe(alone(1, emptyModel()).$schema);
     });
 
     test("explains every property", () => {
@@ -226,6 +494,6 @@ describe("the Blueprint's schema", () => {
 
     test("lets readers ignore properties they don't know", () => {
         const open = new Ajv2020().compile(SCHEMA);
-        expect(open({ ...blueprintOf(7, ORDERING), platforms: [] })).toBe(true);
+        expect(open({ ...alone(7, ORDERING), deployments: [] })).toBe(true);
     });
 });

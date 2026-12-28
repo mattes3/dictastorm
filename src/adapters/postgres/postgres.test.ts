@@ -8,6 +8,7 @@ import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
+import { type Diagram, insideDiagram, VIEWS } from "../../domain/views";
 import { migrate } from "./migrate";
 import {
     apiKeyRepository,
@@ -45,7 +46,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(5);
+        expect(row.n).toBe(7);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -70,6 +71,8 @@ describe("the migrations", () => {
 
             await migrate(sql);
 
+            // Statements from before they remembered the open diagram count as dictated in a View.
+            expect(await sql`SELECT DISTINCT inside FROM statements`).toEqual([{ inside: null }]);
             expect(await sql`SELECT id, failure, error FROM statements ORDER BY position`).toEqual([
                 {
                     id: "main",
@@ -91,6 +94,19 @@ describe("the migrations", () => {
 });
 
 describe("a Model", () => {
+    test("comes back with the place each Statement was dictated in", async () => {
+        const ref = await aRoom();
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" },
+        ]);
+        const inside = { id: "a", text: "it has a delivery address", modeler: "Ann", inside: "cart" };
+        const state = dictated(submit({ ...emptyState(), model }, inside), "b", "a pizza gets ordered");
+        (await modelRepository(sql).save(ref, state, 1)).unwrap();
+        // Written once more, as every later change does.
+        (await modelRepository(sql).save(ref, startProcessing(state, "a"), 2)).unwrap();
+        expect((await stored(ref)).state.statements.map((s) => s.inside)).toEqual(["cart", null]);
+    });
+
     test("comes back with its Statements in order, their Modelers and Undo snapshots", async () => {
         const ref = await aRoom();
         const models = modelRepository(sql);
@@ -463,6 +479,7 @@ describe("two Statements dictated into one Model at the same moment", () => {
             fireStatementRetried: quiet,
             fireStatementRemoved: quiet,
             fireModelChanged: quiet,
+            fireOriginalChanged: quiet,
         };
         let ids = 0;
         const models = modelService({
@@ -505,48 +522,99 @@ describe("a drawing", () => {
         const drawings = drawingRepository(sql);
         expect(await drawingOf(ref)).toEqual(None);
 
-        await drawings.save(ref, "time", 3, { svg: "<svg>3</svg>" });
-        await drawings.save(ref, "responsibility", 3, { svg: null });
+        await drawings.save(ref, "time", 3, { svg: "<svg>3</svg>", hash: "h3" });
+        await drawings.save(ref, "responsibility", 3, { svg: null, hash: null });
 
-        expect(await drawingOf(ref)).toEqual(Some({ version: 3, svg: "<svg>3</svg>", error: null }));
+        expect(await drawingOf(ref)).toEqual(Some({ version: 3, hash: "h3", svg: "<svg>3</svg>", error: null }));
         expect((await drawings.find(ref, "responsibility")).unwrap()).toEqual(
-            Some({ version: 3, svg: null, error: null }),
+            Some({ version: 3, hash: null, svg: null, error: null }),
         );
     });
 
-    test("is never replaced by one of the same or an older version", async () => {
+    test("is never replaced by one of an older version, but may be by one of the same version", async () => {
         const ref = await aRoom();
         const drawings = drawingRepository(sql);
-        await drawings.save(ref, "time", 5, { svg: "<svg>5</svg>" });
+        await drawings.save(ref, "time", 5, { svg: "<svg>5</svg>", hash: "h5" });
 
-        await drawings.save(ref, "time", 4, { svg: "<svg>4</svg>" });
-        await drawings.save(ref, "time", 5, { error: "late" });
+        await drawings.save(ref, "time", 4, { svg: "<svg>4</svg>", hash: "h4" });
+        await drawings.save(ref, "time", 4, { error: "late" });
+        expect(await drawingOf(ref)).toEqual(Some({ version: 5, hash: "h5", svg: "<svg>5</svg>", error: null }));
 
-        expect(await drawingOf(ref)).toEqual(Some({ version: 5, svg: "<svg>5</svg>", error: null }));
+        await drawings.save(ref, "time", 5, { svg: "<svg>again</svg>", hash: "again" });
+        expect(await drawingOf(ref)).toEqual(Some({ version: 5, hash: "again", svg: "<svg>again</svg>", error: null }));
     });
 
     test("after a failure keeps the last good SVG, with the error and the new version, until a good one comes", async () => {
         const ref = await aRoom();
         const drawings = drawingRepository(sql);
-        await drawings.save(ref, "time", 2, { svg: "<svg>2</svg>" });
+        await drawings.save(ref, "time", 2, { svg: "<svg>2</svg>", hash: "h2" });
 
         await drawings.save(ref, "time", 3, { error: "PlantUML server: timeout" });
         expect(await drawingOf(ref)).toEqual(
-            Some({ version: 3, svg: "<svg>2</svg>", error: "PlantUML server: timeout" }),
+            Some({ version: 3, hash: "h2", svg: "<svg>2</svg>", error: "PlantUML server: timeout" }),
         );
 
-        await drawings.save(ref, "time", 4, { svg: "<svg>4</svg>" });
-        expect(await drawingOf(ref)).toEqual(Some({ version: 4, svg: "<svg>4</svg>", error: null }));
+        await drawings.save(ref, "time", 4, { svg: "<svg>4</svg>", hash: "h4" });
+        expect(await drawingOf(ref)).toEqual(Some({ version: 4, hash: "h4", svg: "<svg>4</svg>", error: null }));
+    });
+
+    test("goes away with its diagram, unless it is of a newer version", async () => {
+        const ref = await aRoom();
+        const other = await aRoom();
+        const drawings = drawingRepository(sql);
+        for (const diagram of ["time", "inside/k1", "inside/k2"] as const) {
+            await drawings.save(ref, diagram, 2, { svg: "<svg/>", hash: "h" });
+        }
+        await drawings.save(ref, "inside/k3", 4, { svg: "<svg/>", hash: "h" });
+        await drawings.save(other, "inside/k2", 2, { svg: "<svg/>", hash: "h" });
+
+        await drawings.keepOnly(ref, ["time", "responsibility", "inside/k1"], 3);
+
+        const there = async (of: ModelRef, diagram: Diagram) => (await drawings.find(of, diagram)).unwrap().isSome();
+        expect(await there(ref, "time")).toBe(true);
+        expect(await there(ref, "inside/k1")).toBe(true);
+        expect(await there(ref, "inside/k2")).toBe(false);
+        expect(await there(ref, "inside/k3")).toBe(true);
+        expect(await there(other, "inside/k2")).toBe(true);
     });
 
     test("is read through a transaction's repositories, and without one", async () => {
         const ref = await aRoom();
         const transactions = postgresTransactions(sql, () => ({}) as EventBus);
         await transactions.run(
-            ({ drawings }) => new AsyncResult(drawings.save(ref, "time", 2, { svg: "<svg/>" }).then(() => Ok.EMPTY)),
+            ({ drawings }) =>
+                new AsyncResult(drawings.save(ref, "time", 2, { svg: "<svg/>", hash: "h" }).then(() => Ok.EMPTY)),
         );
         const read = await transactions.read(({ drawings }) => drawings.find(ref, "time"));
         expect(read.unwrap().unwrap().version).toBe(2);
+    });
+});
+
+describe("the drawings stored before they had a hash", () => {
+    test("keep showing, under a URL of their own, until they are drawn again", async () => {
+        const own = await testDatabase({ upTo: 5 });
+        try {
+            await own.sql`INSERT INTO rooms (id, name, next_wall, next_model) VALUES ('r', 'Pizza Shop', 2, 3)`;
+            await own.sql`INSERT INTO walls (room, number, name, position) VALUES ('r', 1, 'default', 1)`;
+            await own.sql`INSERT INTO models (room, number, wall, position, model, version)
+                VALUES ('r', 1, 1, 1, ${emptyModel()}, 7)`;
+            await own.sql`INSERT INTO drawings (room, model, view, version, svg, error) VALUES
+                ('r', 1, 'time', 7, '<svg>7</svg>', NULL), ('r', 1, 'responsibility', 7, NULL, NULL)`;
+
+            await migrate(own.sql);
+
+            const ref = { room: "r", model: 1 };
+            const drawings = drawingRepository(own.sql);
+            expect((await drawings.find(ref, "time")).unwrap()).toEqual(
+                Some({ version: 7, hash: "version-7", svg: "<svg>7</svg>", error: null }),
+            );
+            expect((await drawings.find(ref, "responsibility")).unwrap()).toEqual(
+                Some({ version: 7, hash: null, svg: null, error: null }),
+            );
+            expect(await modelsWithoutDrawings(own.sql)).toEqual([]);
+        } finally {
+            await own.drop();
+        }
     });
 });
 
@@ -593,10 +661,13 @@ describe("a Wall", () => {
     test("has its Models' drawings, without their SVGs", async () => {
         const ref = await aFullWall();
         const drawings = drawingRepository(sql);
-        await drawings.save(ref, "time", 3, { svg: "<svg>3</svg>" });
-        await drawings.save(ref, "responsibility", 3, { svg: null });
+        await drawings.save(ref, "time", 3, { svg: "<svg>3</svg>", hash: "h3" });
+        await drawings.save(ref, "responsibility", 3, { svg: null, hash: null });
         await drawings.save({ room: ref.room, model: 2 }, "time", 2, { error: "PlantUML server: timeout" });
-        await drawings.save({ room: ref.room, model: 3 }, "time", 1, { svg: "<svg>other Wall</svg>" });
+        await drawings.save({ room: ref.room, model: 3 }, "time", 1, {
+            svg: "<svg>other Wall</svg>",
+            hash: "hother-Wall",
+        });
 
         const drawingsOnWall = (await drawings.onWall({ room: ref.room, wall: 1 })).unwrap();
 
@@ -604,17 +675,17 @@ describe("a Wall", () => {
         expect(drawingsOnWall).toContainEqual({
             model: 1,
             view: "time",
-            drawing: { version: 3, hasSvg: true, error: null },
+            drawing: { hash: "h3", error: null },
         });
         expect(drawingsOnWall).toContainEqual({
             model: 1,
             view: "responsibility",
-            drawing: { version: 3, hasSvg: false, error: null },
+            drawing: { hash: null, error: null },
         });
         expect(drawingsOnWall).toContainEqual({
             model: 2,
             view: "time",
-            drawing: { version: 2, hasSvg: false, error: "PlantUML server: timeout" },
+            drawing: { hash: null, error: "PlantUML server: timeout" },
         });
     });
 });
@@ -625,13 +696,28 @@ describe("the Models without drawings", () => {
         const halfDrawn = await aRoom();
         const undrawn = await aRoom();
         const drawings = drawingRepository(sql);
-        await drawings.save(drawn, "time", 1, { svg: null });
-        await drawings.save(drawn, "responsibility", 1, { svg: null });
-        await drawings.save(halfDrawn, "time", 1, { svg: null });
+        await drawings.save(drawn, "time", 1, { svg: null, hash: null });
+        await drawings.save(drawn, "responsibility", 1, { svg: null, hash: null });
+        await drawings.save(halfDrawn, "time", 1, { svg: null, hash: null });
         const found = await modelsWithoutDrawings(sql);
         expect(found).toContainEqual(undrawn);
         expect(found).toContainEqual(halfDrawn);
         expect(found).not.toContainEqual(drawn);
+    });
+
+    test("are found also when only the inside of an Element was never drawn", async () => {
+        const ref = await aRoom();
+        const drawings = drawingRepository(sql);
+        const model = applyChanges(emptyModel(), [
+            { op: "add_element", id: "k 1", kind: "component", label: "Cart" },
+            { op: "add_element", id: "e1", kind: "domain_event", label: "Pizza Added" },
+        ]);
+        await modelRepository(sql).save(ref, { ...emptyState(), model }, 1);
+        for (const view of VIEWS) await drawings.save(ref, view, 2, { svg: null, hash: null });
+        expect(await modelsWithoutDrawings(sql)).toContainEqual(ref);
+
+        await drawings.save(ref, insideDiagram("k 1"), 2, { svg: "<svg/>", hash: "h" });
+        expect(await modelsWithoutDrawings(sql)).not.toContainEqual(ref);
     });
 });
 
@@ -649,6 +735,7 @@ describe("moving state.json into First Room Ever", () => {
         fireStatementRetried: quiet,
         fireStatementRemoved: quiet,
         fireModelChanged: quiet,
+        fireOriginalChanged: quiet,
     };
     const file = { model: { ...emptyModel(), title: "Pizza Shop" }, statements: [] };
 
@@ -679,5 +766,103 @@ describe("moving state.json into First Room Ever", () => {
             version: 1,
             state: { model: file.model, statements: [] },
         });
+    });
+});
+
+describe("the Models of a Room", () => {
+    test("are those of this Room, by number, also one that is taken off its Wall", async () => {
+        const first = await aRoom();
+        await aRoom();
+        const models = modelRepository(sql);
+        const second = { room: first.room, model: await roomRepository(sql).takeModelNumber(first.room) };
+        await models.create(second, 1, emptyState());
+        await models.saveHanging(first, { wall: 1, position: 1, takenOffAt: new Date() });
+        expect((await models.inRoom(first.room)).unwrap()).toEqual([
+            { number: 1, model: emptyModel(), takenOff: true },
+            { number: 2, model: emptyModel(), takenOff: false },
+        ]);
+    });
+
+    test("change one after the other for those who take turns, while a Statement can still be dictated", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        const order: string[] = [];
+        const go = Promise.withResolvers<void>();
+        const inTurn = Promise.withResolvers<void>();
+        const turn = (name: string, during: () => Promise<void>) =>
+            transactions.run(({ rooms }) =>
+                Ok.EMPTY.toAsyncResult().map(async () => {
+                    await rooms.takeTurn(ref.room);
+                    order.push(`${name} begins`);
+                    await during();
+                    order.push(`${name} ends`);
+                }),
+            );
+        const first = turn("first", async () => {
+            inTurn.resolve();
+            await go.promise;
+        });
+        await inTurn.promise;
+        const second = turn("second", async () => {});
+        (await modelRepository(sql).save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1)).unwrap();
+        order.push("dictated");
+        go.resolve();
+        await Promise.all([first, second]);
+        expect(order).toEqual(["first begins", "dictated", "first ends", "second begins", "second ends"]);
+    });
+
+    test("wait while one is held: the write that waited is the one with the conflict", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        const isHeld = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const holding = transactions.run(({ models }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .map(async () => {
+                    isHeld.resolve();
+                    await go.promise;
+                })
+                .andThen(() => models.save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1)),
+        );
+        await isHeld.promise;
+        let isAnswered = false;
+        const other = modelRepository(sql)
+            .save(ref, dictated(emptyState(), "b", "a pizza gets baked"), 1)
+            .promise.then((saved) => {
+                isAnswered = true;
+                return saved;
+            });
+        await Bun.sleep(50);
+        expect(isAnswered).toBe(false);
+        go.resolve();
+        expect((await holding).unwrap().version).toBe(2);
+        expect((await other).unwrapErr()).toEqual({ kind: "versionConflict" });
+    });
+
+    test("are read as last written after waiting to hold one, its Statements too", async () => {
+        const ref = await aRoom();
+        const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+        const isWritten = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const writing = transactions.run(({ models }) =>
+            models.save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1).map(async () => {
+                isWritten.resolve();
+                await go.promise;
+            }),
+        );
+        await isWritten.promise;
+        const holding = transactions.run(({ models }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .andThen(() => models.find(ref)),
+        );
+        const found = holding.promise;
+        await Bun.sleep(50);
+        go.resolve();
+        (await writing).unwrap();
+        const stored = (await found).unwrap().unwrap();
+        expect(stored.version).toBe(2);
+        expect(stored.state.statements.map((s) => s.text)).toEqual(["a pizza gets ordered"]);
     });
 });

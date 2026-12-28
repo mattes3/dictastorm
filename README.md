@@ -24,6 +24,14 @@ Dictastorm runs live at [dictastorm.de](https://dictastorm.de). Open a Room, pas
 
 A Room holds Walls, and Models hang on the Walls. You dictate Statements into a Model, one at a time, and everyone in the Room sees the result. [`HOWTOUSE.md`](HOWTOUSE.md) explains this mental model and what to do in which order, alone or as a small group in a video call.
 
+## Hand a Model to a coding agent
+
+A `.puml` file is made for drawing. A **Blueprint** is made for building: one JSON file that says what happens in the application, which modules, objects and operations do it, and how calls enter and leave it, for a web application, a CLI or both. A coding agent that gets it, together with your own rules for language, framework and database, doesn't have to invent the structure. What is still undecided is marked, so the agent asks instead of guessing.
+
+To get one, open a Model, press **Export…**, tick the Models that belong to the application and the sort of application, then press **Download** or **Copy**. Tick **Strict** to get a Blueprint only if nothing is undecided. [`HOWTOUSE.md`](HOWTOUSE.md#exporting-several-models) says more about the choice.
+
+[`docs/examples/`](docs/examples) has the Blueprint of a pizza shop, for a [web application](docs/examples/pizza-web-application.blueprint.json) and for a [CLI](docs/examples/pizza-cli.blueprint.json). The format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/1.json) that explains every property. Its version 1 is stable: a name in it changes only with a new version number.
+
 ## Initial creator
 
 [Matthias Bohlen](https://mbohlen.de) wrote it to use it in his [Domain-Driven Design](https://mbohlen.de/en/courses/ddd/) classes.

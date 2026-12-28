@@ -1,22 +1,252 @@
 // The Gaps of a Model: where its structure is still undecided. Everything that shows or marks a Gap
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
-import type { Model } from "./model";
+import { createHash } from "node:crypto";
+import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
+import {
+    aggregateDetails,
+    aggregateId,
+    commandOperationId,
+    dddElements,
+    dddFieldOwners,
+    LOOKUP,
+    lookupId,
+    lookupOf,
+    OPERATION,
+    type ShownLookup,
+    shownFields,
+    shownLookup,
+    withHeld,
+} from "./ddd";
+import { eventOriginOf, needsOrigin } from "./event-origins";
+import { allFields, type Field, isUndecided, lacksFields } from "./fields";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
+import { carriesData, type Element, isDesignLevel, type Model } from "./model";
+import { type DictatedOperation, dictatedOperations } from "./operations";
+import { originsOf } from "./origins";
+import { reactionsOf } from "./policies";
+import { fieldsFromNowhere } from "./read-models";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
-export type GapReason = "not assigned to a Component";
+export const GAP_REASONS = [
+    "not assigned to a Component",
+    "no fields described",
+    "type undecided",
+    "sort of service undecided",
+    "rejection not named",
+    "origin unknown",
+    "lookup undecided",
+    "origin undecided",
+    "point in time not described",
+    "original removed",
+] as const;
+export type GapReason = (typeof GAP_REASONS)[number];
 
 export interface Gap {
-    /** The ID of the Element where the structure is undecided. */
+    /**
+     * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
+     * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
+     * for a field of a Command it issues, or the lookup of a Read Model (`lookupId`), also where something has to find
+     * that Read Model (`MissingInputs`).
+     */
     element: string;
+    /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
+    field?: string;
+    /** The ID of the Business Rule, when only this rule of the Element is undecided. */
+    rule?: string;
     reason: GapReason;
 }
 
-/** Every Gap of the Model, in the order of its Elements. */
-export function gapsOf(model: Model): Gap[] {
-    const systemUnderDesign = model.elements.find((e) => e.systemUnderDesign);
-    if (!systemUnderDesign) return [];
-    return model.elements
-        .filter((e) => e.kind === "command" && e.handledBy === systemUnderDesign.id)
-        .map((e) => ({ element: e.id, reason: "not assigned to a Component" }));
+/**
+ * Every Gap of the Model, in the order of its Elements, then those of the Policies, of the aggregates, of the dictated DDD Elements
+ * and of the dictated operations; those of fields and then of rules follow the owner's own. The Model's references
+ * are resolved, or an original that was removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
+ * Policies have operations, and so Gaps in them, only if the application is `designLevel`.
+ */
+export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] {
+    const aggregates = model.elements.filter(
+        (e) => e.kind === "component" && !aggregateDetails(model, e.id)?.keepsNoData,
+    );
+    const inRules = (id: string, of: string) => gapsInRules(id, dictatedOn(model, { of }).rules);
+    const inFields = (id: string, fields: Field[] | undefined) => gapsInFields(id, fields && withHeld(model, fields));
+    const inLookup = (id: string) => {
+        const { onlyOne, inputs } = lookupOf(model, id) ?? {};
+        return gapsInLookup(id, onlyOne ? { onlyOne } : inputs && { inputs: withHeld(model, inputs) });
+    };
+    return [
+        ...model.elements
+            .filter((e) => carriesData(e.kind))
+            .flatMap((e) => [
+                ...ownGaps(model, e),
+                ...(e.reference ? [] : inFields(e.id, e.fields)),
+                ...gapsInOrigins(model, e),
+                ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
+                ...missingInputs(model, e).flatMap(gapsInMissing),
+            ]),
+        ...(designLevel ? model.elements : []).flatMap((policy) =>
+            reactionsOf(model, policy).flatMap(({ id, unknown }) =>
+                unknown.map(({ field }) => ({ element: id, field: field.id, reason: "origin unknown" as const })),
+            ),
+        ),
+        ...(designLevel ? model.elements : [])
+            .filter((e) => e.kind === "policy")
+            .flatMap((policy) => missingInputs(model, policy).flatMap(gapsInMissing)),
+        ...aggregates.flatMap((e) => [
+            ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
+            ...inRules(aggregateId(e.id), e.id),
+        ]),
+        ...dddElements(model).flatMap((d) => [
+            ...(d.kind === "undecided_service"
+                ? [{ element: d.id, reason: "sort of service undecided" as const }]
+                : []),
+            ...dddFieldOwners(model, d.id).flatMap(({ fields }) => inFields(d.id, fields)),
+            // Breaking a rule of a Value Object is invalid data, which needs no name.
+            ...(d.kind === "entity" ? inRules(d.id, d.id) : []),
+        ]),
+        ...dictatedOperations(model).flatMap((o) =>
+            gapsInOperation({
+                ...o,
+                inputs: o.inputs && withHeld(model, o.inputs),
+                result: o.result && withHeld(model, [o.result])[0],
+            }),
+        ),
+    ];
 }
+
+/** The ID of what a Gap names without what it says about it: of the Read Model, Command or Component. */
+export const withoutPart = (id: string): string =>
+    [LOOKUP, OPERATION].reduce((left, part) => (left.endsWith(part) ? left.slice(0, -part.length) : left), id);
+
+/** What is undecided about how a Read Model is found, given its lookup as it is shown. */
+export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined): Gap[] =>
+    lookup
+        ? gapsInFields(lookupId(readModel), lookup.inputs ?? [])
+        : [{ element: lookupId(readModel), reason: "lookup undecided" }];
+
+/** One for each input that is missing where something has to find a Read Model. */
+export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
+    inputs.map((f) => ({ element: id, field: f.id, reason: "origin unknown" }));
+
+/** The Gaps of an Element that are not about its data. */
+function ownGaps(model: Model, e: Element): Gap[] {
+    const element = e.id;
+    // The original describes everything else, so what is undecided there is a Gap of its own Model.
+    if (e.reference) return e.original?.removed ? [{ element, reason: "original removed" }] : [];
+    if (needsOrigin(e)) {
+        const { origin, when } = eventOriginOf(model, element) ?? {};
+        if (!origin) return [{ element, reason: "origin undecided" }];
+        return origin === "point_in_time" && !when ? [{ element, reason: "point in time not described" }] : [];
+    }
+    const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
+    return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
+        ? [{ element, reason: "not assigned to a Component" }]
+        : [];
+}
+
+/**
+ * What is undecided about the data that something shows, given the fields it shows. Some of them may be a Gap of
+ * another place, as inside a Value Object or at an original in another Model, but whoever shows them has to mark them.
+ * An ID is a Gap once the aggregate or Entity it refers to was removed.
+ */
+export function gapsInFields(element: string, fields: Field[] | undefined): Gap[] {
+    if (!fields) return [{ element, reason: "no fields described" }];
+    return allFields(fields)
+        .filter((f) => isUndecided(f) || f.refersTo?.removed)
+        .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
+}
+
+/**
+ * What is undecided about the inputs and the result of a dictated operation. A finder may need no input, because its
+ * name and its Business Rules say what it finds. Nobody has to say that an operation returns nothing.
+ */
+export const gapsInOperation = ({
+    id,
+    finder,
+    inputs,
+    result,
+}: Pick<DictatedOperation, "id" | "finder" | "inputs" | "result">): Gap[] => [
+    ...gapsInFields(id, finder ? (inputs ?? []) : inputs),
+    ...gapsInFields(id, result ? [result] : []),
+];
+
+function reasonOf(field: Field): GapReason {
+    if (field.refersTo?.removed) return "original removed";
+    return lacksFields(field) ? "no fields described" : "type undecided";
+}
+
+/**
+ * The fields that come from nowhere. For a Domain Event that one of our Components produces, its own fields; for a
+ * Command that creates an aggregate, the fields of that aggregate, as Gaps of the operation; for a Read Model, its
+ * own fields.
+ */
+export function gapsInOrigins(model: Model, e: Element): Gap[] {
+    const reason = "origin unknown" as const;
+    if (e.kind === "command") {
+        const unknown = originsOf(model, e)?.unknown ?? [];
+        return unknown.map((f) => ({ element: commandOperationId(e.id), field: f.id, reason }));
+    }
+    return fieldsFromNowhere(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
+}
+
+/** What is undecided about the Invariants of an aggregate or an Entity. */
+export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>
+    rulesWithoutRejection(rules).map((r) => ({ element, rule: r.id, reason: "rejection not named" }));
+
+/**
+ * The Gaps to mark where an Element is shown with these fields: its own, and those of what it shows of a Value
+ * Object or of its original in another Model. That the original was removed is not among them, because whoever
+ * shows the Element says so together with where the original was. What is unknown about the aggregate that a
+ * Command creates is shown at the operation instead, and what is undecided about a lookup at the lookup.
+ */
+export function gapsShown(model: Model, e: Element, fields = shownFields(model, e)): Gap[] {
+    if (e.original?.removed) return [];
+    return [
+        ...(e.reference ? [] : ownGaps(model, e)),
+        ...gapsInFields(e.id, fields),
+        ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
+        ...(e.original?.fromNowhere ?? []).map((field) => ({
+            element: e.id,
+            field,
+            reason: "origin unknown" as const,
+        })),
+    ];
+}
+
+/**
+ * By this the page knows which Gap a red text stands for. It is made from what the Gap is about, so it stays the
+ * same for as long as the Gap is there. As a hash it can stand in a `.puml`, whatever the IDs are.
+ */
+export const gapId = ({ element, field, rule, reason }: Gap): string =>
+    `gap-${createHash("sha256")
+        .update(JSON.stringify([element, field, rule, reason]))
+        .digest("hex")
+        .slice(0, 12)}`;
+
+/** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
+export const gapsInPanel = (model: Model, e: Element): Gap[] => [
+    ...(e.original?.removed ? [{ element: e.id, reason: "original removed" as const }] : gapsShown(model, e)),
+    ...(e.kind === "read_model" && !e.original?.removed ? gapsInLookup(e.id, shownLookup(model, e)) : []),
+    ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),
+];
+
+/** The Gap with this ID, as `gapsOf` lists it or as an Element shows it, or undefined once it is closed. */
+export const findGap = (model: Model, id: string): Gap | undefined =>
+    [...gapsOf(model), ...model.elements.filter((e) => carriesData(e.kind)).flatMap((e) => gapsInPanel(model, e))].find(
+        (gap) => gapId(gap) === id,
+    );
+
+const EVENT_STORMING_REASONS: readonly GapReason[] = [
+    "not assigned to a Component",
+    "no fields described",
+    "type undecided",
+    "original removed",
+];
+
+/**
+ * Whether a Gap that an Element shows is one of the Event Storming Layer. In a View, only these are red (#76). How a
+ * Read Model is found, where data comes from and what an ID refers to are questions of the DDD Layer.
+ */
+export const isOfEventStorming = ({ element, field, reason }: Gap): boolean =>
+    EVENT_STORMING_REASONS.includes(reason) &&
+    !element.endsWith(LOOKUP) &&
+    !(reason === "original removed" && field !== undefined);

@@ -7,6 +7,8 @@ import m002 from "./migrations/002-drawings.sql" with { type: "text" };
 import m003 from "./migrations/003-wall-order.sql" with { type: "text" };
 import m004 from "./migrations/004-state-file-moved.sql" with { type: "text" };
 import m005 from "./migrations/005-failure-kinds.sql" with { type: "text" };
+import m006 from "./migrations/006-drawing-hash.sql" with { type: "text" };
+import m007 from "./migrations/007-statement-inside.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
@@ -15,6 +17,8 @@ const MIGRATIONS: [version: number, sql: string][] = [
     [3, m003],
     [4, m004],
     [5, m005],
+    [6, m006],
+    [7, m007],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */

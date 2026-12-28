@@ -9,11 +9,18 @@ import { type AsyncResult, None, type Option, Some } from "ts-results-es";
 import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { RoomService } from "../../application/room-service";
+import { findGap } from "../../domain/gaps";
+import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
+import { ARCHETYPES, type Archetype } from "../../domain/platform";
 import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
+import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
-import type { View } from "../../domain/views";
+import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
+import { diagramOf, type Open, openOf } from "./diagram-link";
+import { ExportDialogBody, notDecidedText } from "./export-dialog";
+import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
 import {
     type Answered,
     type At,
@@ -24,12 +31,12 @@ import {
     NameField,
     Page,
     pumlFile,
-    viewOf as viewOfUrls,
     type Where,
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
+import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import { APP, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
@@ -55,12 +62,21 @@ const modelerOf = (c: Context): Option<string> => modelerName(getCookie(c, MODEL
 const keepModeler = (c: Context, name: string) =>
     setCookie(c, MODELER_COOKIE, name, { path: APP, maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
 
-/** Asks for the Modeler's name in place of the field, keeping the Statement to send along. */
-const askForName = (c: Context<ModelEnv>, text: string, name: string, reason: ModelerNameError["reason"] | null) =>
-    c.html(<NameField base={c.var.at.base} text={text} name={name} reason={reason} />, reason ? 400 : 200, {
-        "HX-Retarget": "#dictation",
-        "HX-Reswap": "outerHTML",
-    });
+/** Asks for the Modeler's name in place of the field, keeping the Statement and its place to send along. */
+const askForName = (
+    c: Context<ModelEnv>,
+    { text, inside }: { text: string; inside: string | null },
+    name: string,
+    reason: ModelerNameError["reason"] | null,
+) =>
+    c.html(
+        <NameField base={c.var.at.base} text={text} inside={inside} name={name} reason={reason} />,
+        reason ? 400 : 200,
+        {
+            "HX-Retarget": "#dictation",
+            "HX-Reswap": "outerHTML",
+        },
+    );
 
 const BLUEPRINT_SCHEMA_TEXT = `${JSON.stringify(BLUEPRINT_SCHEMA, null, 4)}\n`;
 
@@ -89,6 +105,22 @@ function number(param: string | undefined): number | null {
     return param && /^[1-9][0-9]{0,8}$/.test(param) ? Number(param) : null;
 }
 
+/** The numbers of the Models chosen for an export, or `otherwise` if the query names none. A broken one is 0, which no Model has. */
+function chosenModels(c: Context, otherwise: number[]): number[] {
+    const named = c.req.queries("model");
+    return named ? named.map((n) => number(n) ?? 0) : otherwise;
+}
+
+/** The archetypes chosen for an export, or `otherwise` if the query names none. With an unknown one, it is none of them. */
+function chosenArchetypes(c: Context, otherwise: Archetype[]): Archetype[] {
+    const named = c.req.queries("archetype");
+    if (!named) return otherwise;
+    const known = ARCHETYPES.filter((a) => named.includes(a));
+    return named.every((n) => known.some((a) => a === n)) ? known : [];
+}
+
+const isStrict = (c: Context): boolean => c.req.query("strict") !== undefined;
+
 /** Answers into the status line, in place of the Statements the request asked for. */
 const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
     c.html(<span class="error">{text}</span>, status, { "HX-Retarget": "#status-line", "HX-Reswap": "innerHTML" });
@@ -99,7 +131,10 @@ const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
  */
 const ROOM_CHANGED = { "HX-Trigger": JSON.stringify({ roomChanged: { target: "body" } }) };
 
-const viewOf = (c: Context): View => viewOfUrls(c.req.url, c.req.header("HX-Current-URL") ?? null);
+const open = (c: Context): Open => openOf(c.req.url, c.req.header("HX-Current-URL") ?? null);
+
+/** The Element whose field panel the page shows, so that the response brings the panel as it is now. */
+const openElement = (c: Context): string | null => openElementOf(c.req.header(OPEN_ELEMENT));
 
 type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Where } };
 
@@ -162,13 +197,14 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
 
     /**
      * What a Wall shows: the Room's Walls, the Models hanging on it in the Wall's order, and those
-     * taken off. Pages never call PlantUML (ADR 0009).
+     * taken off. Pages never call PlantUML (ADR 0009). The Models come with their counts, unless
+     * `withCounts` is false, so that a full page appears at once and its first poll brings them.
      */
-    async function shownOn(room: Room, wall: Wall) {
+    async function shownOn(room: Room, wall: Wall, { withCounts = true } = {}) {
         const ref = { room: room.id, wall: wall.number };
         const [walls, modelsOnWall, takenOff] = await Promise.all([
             rooms.walls(room.id),
-            rooms.modelsOnWall(ref, wall.order),
+            rooms.modelsOnWall(ref, wall.order, { withCounts }),
             rooms.takenOff(ref),
         ]);
         return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap(), takenOff: takenOff.unwrap() };
@@ -186,9 +222,9 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         return c.html(<WallUpdate {...onWall} {...shown} />);
     }
 
-    /** The open View's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
-    async function drawingOf(ref: ModelRef, view: View) {
-        return (await models.drawing(ref, view)).unwrap();
+    /** The diagram's stored drawing, if there is one yet. Pages never call PlantUML (ADR 0009). */
+    async function drawingOf(ref: ModelRef, diagram: Diagram) {
+        return (await models.drawing(ref, diagram)).unwrap();
     }
 
     /**
@@ -197,18 +233,19 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
      * back, saying who dictates.
      */
     async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered, named: Option<string>) {
-        const view = viewOf(c);
+        const shown = open(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
-        const drawing = await drawingOf(c.var.ref, view);
+        const drawing = await drawingOf(c.var.ref, diagramOf(shown));
         return c.html(
             <>
                 <Fragment
                     {...c.var.at}
                     state={stored.state}
                     version={stored.version}
-                    view={view}
+                    open={shown}
                     sentKey={sentKey}
                     drawing={drawing}
+                    openElement={openElement(c)}
                     answers={answers}
                 />
                 {named.isSome() && <Dictation base={c.var.at.base} modeler={named} oob />}
@@ -259,16 +296,16 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             await next();
         })
         .get("/", async (c) => {
-            const view = viewOf(c);
+            const shown = open(c);
             const { stored, at, ref } = c.var;
-            const [drawing, walls] = await Promise.all([drawingOf(ref, view), rooms.walls(ref.room)]);
+            const [drawing, walls] = await Promise.all([drawingOf(ref, diagramOf(shown)), rooms.walls(ref.room)]);
             return c.html(
                 <Page
                     {...at}
                     walls={walls.unwrap()}
                     state={stored.state}
                     version={stored.version}
-                    view={view}
+                    open={shown}
                     drawing={drawing}
                     modeler={modelerOf(c)}
                     plausibleScriptUrl={plausibleScriptUrl}
@@ -276,31 +313,61 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             );
         })
         .get("/main", async (c) => {
-            const view = viewOf(c);
+            const shown = open(c);
             const { stored, at, ref } = c.var;
-            const drawing = await drawingOf(ref, view);
+            const drawing = await drawingOf(ref, diagramOf(shown));
             return c.html(
                 <Main
                     {...at}
                     state={stored.state}
                     version={stored.version}
-                    view={view}
+                    open={shown}
                     drawing={drawing}
+                    openElement={openElement(c)}
                     withToolbar
                 />,
             );
         })
-        // The stored SVG; its URL carries the drawing's version, so it may be cached for good.
+        // The stored SVG; its URL carries the drawing's hash, so it may be cached for good.
         .get("/views/:file", async (c) => {
             const view = SVG_FILES.get(c.req.param("file"));
             if (!view) return notFound(c);
             const drawing = (await drawingOf(c.var.ref, view)).unwrapOr(null);
             if (!drawing?.svg) return notFound(c);
-            const current = c.req.query("v") === String(drawing.version);
+            const current = c.req.query("v") === drawing.hash;
             return c.body(drawing.svg, 200, {
                 "Content-Type": "image/svg+xml; charset=utf-8",
                 "Cache-Control": current ? "private, max-age=31536000, immutable" : "no-cache",
             });
+        })
+        // The field panel of the Element that a Modeler clicked, named in the request's header.
+        .get("/field-panel", (c) =>
+            c.html(
+                <FieldPanel
+                    base={c.var.at.base}
+                    model={c.var.stored.state.model}
+                    open={open(c)}
+                    element={openElement(c)}
+                />,
+            ),
+        )
+        // What to say about the Gap whose red text a Modeler clicked in the diagram. The drawing may be older than the Model.
+        .get("/gaps/:gap", (c) => {
+            const { model } = c.var.stored.state;
+            const gap = findGap(model, c.req.param("gap"));
+            return c.html(gap ? <Explained base={c.var.at.base} model={model} gap={gap} /> : <GapClosed />);
+        })
+        // What else can be said about the open diagram, or with `?box=<ID>`, about that box in it.
+        .get("/sentences", (c) => {
+            const { model } = c.var.stored.state;
+            const { inside } = open(c);
+            const element = elementsWithInside(model).find((e) => e.id === inside);
+            if (inside && !element) return c.html(<NothingToSay />);
+            const box = c.req.query("box");
+            const offered =
+                element && box ? offeredInBox(model, element, box) : offeredInDiagram(model, element ?? null);
+            if (!offered) return c.html(<NothingToSay />);
+            return c.html(<WhatCanBeSaid offered={offered} language={sentenceLanguage(model)} />);
         })
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
         // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
@@ -308,20 +375,23 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         .post("/statements", async (c) => {
             const form = await c.req.formData();
             const text = textOf(form.get("text"));
+            // The field asking for a name sends the place the Statement was dictated in; otherwise it is what is open.
+            const sent = form.get("inside");
+            const inside = (sent === null ? open(c).inside : textOf(sent)) || null;
             const given = form.get("modeler");
             if (typeof given === "string") {
                 const named = modelerName(given);
-                if (named.isErr()) return askForName(c, text, given, named.error.reason);
+                if (named.isErr()) return askForName(c, { text, inside }, given, named.error.reason);
                 keepModeler(c, named.value);
-                return changed(c, models.dictate(c.var.ref, text, named.value), "statement", Some(named.value));
+                return changed(c, models.dictate(c.var.ref, text, named.value, inside), "statement", Some(named.value));
             }
             if (!text.trim()) return fragment(c, c.var.stored, "statement", None);
             const modeler = modelerOf(c);
-            if (modeler.isNone()) return askForName(c, text, "", null);
-            return changed(c, models.dictate(c.var.ref, text, modeler.value), "statement");
+            if (modeler.isNone()) return askForName(c, { text, inside }, "", null);
+            return changed(c, models.dictate(c.var.ref, text, modeler.value, inside), "statement");
         })
         // ✎ by “you are: <name>”: the field asking for the name, to change it.
-        .get("/modeler", (c) => askForName(c, "", modelerOf(c).unwrapOr(""), null))
+        .get("/modeler", (c) => askForName(c, { text: "", inside: null }, modelerOf(c).unwrapOr(""), null))
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
@@ -332,14 +402,34 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         )
         .post("/hang-back", (c) => answerWithItsWall(c, rooms.hangBack(c.var.ref)))
         .get("/download", (c) => {
+            const diagram = diagramOf(open(c));
+            const { state } = c.var.stored;
+            if (!hasDiagram(state.model, diagram)) return notFound(c);
             // `?inline` serves the same text for Copy .puml.
-            const { text, headers } = pumlFile(c.var.stored.state, viewOf(c), c.req.query("inline") !== undefined);
+            const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })
-        // The Model as a Blueprint, for the Export dialog. `?inline` serves the same text for Copy.
+        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the open Model and the
+        // web application.
+        .get("/export", async (c) => {
+            const isOpening = c.req.query("chosen") === undefined;
+            const models = chosenModels(c, isOpening ? [c.var.ref.model] : []);
+            const archetypes = chosenArchetypes(c, isOpening ? ["web application"] : []);
+            const options = await blueprints.options(c.var.ref, { models, archetypes, strict: isStrict(c) });
+            if (options.isErr()) return notFoundFor(c, options.error);
+            return c.html(<ExportDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
+        })
+        // The chosen Models as one Blueprint; without a choice, the open one for a web application. `?inline`
+        // serves the same text for Copy.
         .get("/blueprint", async (c) => {
-            const file = await blueprints.exportModel(c.var.ref);
-            if (file.isErr()) return notFoundFor(c, file.error);
+            const models = chosenModels(c, [c.var.ref.model]);
+            const archetypes = chosenArchetypes(c, ["web application"]);
+            const file = await blueprints.exportModels(c.var.ref, { models, archetypes, strict: isStrict(c) });
+            if (file.isErr()) {
+                return file.error.kind === "notDecided"
+                    ? c.text(notDecidedText(file.error.undecided), 409)
+                    : notFoundFor(c, file.error);
+            }
             const { name, text } = file.value;
             return c.body(text, 200, {
                 "Content-Type": "application/json; charset=utf-8",
@@ -365,7 +455,12 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) =>
-            c.html(<WallPage {...(await shownOn(c.var.room, c.var.wall))} plausibleScriptUrl={plausibleScriptUrl} />),
+            c.html(
+                <WallPage
+                    {...(await shownOn(c.var.room, c.var.wall, { withCounts: false }))}
+                    plausibleScriptUrl={plausibleScriptUrl}
+                />,
+            ),
         )
         // The Wall's poll: 204 while the fingerprint it sent is still that of what it shows, so
         // that htmx swaps nothing and no thumbnail is built again.
@@ -483,7 +578,7 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notFoundFor(c, found.error);
-                    const shown = await shownOn(found.value.room, found.value.wall);
+                    const shown = await shownOn(found.value.room, found.value.wall, { withCounts: false });
                     return c.html(
                         <WallPage {...shown} addWall={{ name, reason }} plausibleScriptUrl={plausibleScriptUrl} />,
                         400,

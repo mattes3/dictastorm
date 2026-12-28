@@ -1,4 +1,8 @@
-// Checks Claude's one-line summary of a change list (SPEC §6.3).
+// The one-line summary of a change list: the check on Claude's words (SPEC §6.3), and what the backend
+// adds, because only it knows that for sure: about references to other Models (ADR 0015), about fields that
+// are undecided again, and about what an operation creates.
+
+import type { Note } from "./model";
 
 /** Why the summary is unusable, or null if it is fine. */
 export function summaryProblem(summary: string): string | null {
@@ -7,4 +11,80 @@ export function summaryProblem(summary: string): string | null {
         return `the summary ${JSON.stringify(summary)} does not describe the changes; write one line saying what the change list does`;
     }
     return null;
+}
+
+const quoted = (names: string[]) => names.map((name) => `“${name}”`).join(", ");
+
+/** What a note says, per dictation language; any other language gets the English words. */
+const NOTE_TEXTS: Record<string, (note: Note) => string> = {
+    en: (note) => {
+        switch (note.kind) {
+            case "changedAtOriginal":
+                return `“${note.element}” stays as it is here: dictate changes to its name or fields in “${note.model}”.`;
+            case "droppedForReference":
+                return `“${note.element}” is now described in “${note.model}”, so here it lost ${[
+                    ...(note.fields.length > 0 ? [`its fields ${quoted(note.fields)}`] : []),
+                    ...(note.valueObjects ? [`its Value Objects ${quoted(note.valueObjects)}`] : []),
+                    ...(note.sentences ? [`its Business Rules, steps and Rejections ${quoted(note.sentences)}`] : []),
+                    ...(note.links.length > 0 ? [`the Links to ${quoted(note.links)}`] : []),
+                ].join(" and ")}.`;
+            case "stillReferredTo":
+                return `Still referring to “${note.element}”: ${[
+                    ...(note.fields ?? []).map(({ name, of }) => `“${name}” of “${of}”`),
+                    ...note.models.map((name) => `“${name}”`),
+                ].join(", ")}.`;
+            case "undecidedAgain":
+                return `Undecided again without “${note.element}”: ${note.fields
+                    .map(({ name, of }) => `“${name}” of “${of}”`)
+                    .join(", ")}.`;
+            case "tiesLost":
+                return `“${note.element}” moved, so it no longer belongs to ${quoted(note.to)}.`;
+            case "originLost":
+                return `It is open again where these come from: ${note.fields
+                    .map(({ name, of }) => `“${name}” of “${of}”`)
+                    .join(", ")}.`;
+            case "createsEachTime":
+                return `“${note.command}” creates a new “${note.aggregate}” each time.`;
+        }
+    },
+    de: (note) => {
+        switch (note.kind) {
+            case "changedAtOriginal":
+                return `„${note.element}“ bleibt hier, wie es ist: Name und Felder bitte in „${note.model}“ ändern.`;
+            case "droppedForReference":
+                return `„${note.element}“ ist jetzt in „${note.model}“ beschrieben. Hier entfallen: ${german([
+                    ...note.fields.map((name) => `Feld ${germanQuoted(name)}`),
+                    ...(note.valueObjects ?? []).map((name) => `Value Object ${germanQuoted(name)}`),
+                    ...(note.sentences ?? []).map(germanQuoted),
+                    ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),
+                ])}.`;
+            case "stillReferredTo":
+                return `Darauf verweisen noch („${note.element}“): ${german([
+                    ...(note.fields ?? []).map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
+                    ...note.models.map(germanQuoted),
+                ])}.`;
+            case "undecidedAgain":
+                return `Ohne „${note.element}“ wieder offen: ${german(
+                    note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
+                )}.`;
+            case "tiesLost":
+                return `„${note.element}“ ist umgezogen und gehört nicht mehr zu ${german(note.to.map(germanQuoted))}.`;
+            case "originLost":
+                return `Wieder offen ist, woher das kommt: ${german(
+                    note.fields.map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),
+                )}.`;
+            case "createsEachTime":
+                return `„${note.command}“ legt jedes Mal neu an: „${note.aggregate}“.`;
+        }
+    },
+};
+const germanQuoted = (name: string) => `„${name}“`;
+const german = (parts: string[]) => parts.join(", ");
+
+/** Claude's summary, followed by the notes; only the notes, if none of the changes did anything. */
+export function withNotes(summary: string, notes: Note[], nothingDone: boolean, language: string): string {
+    const text = NOTE_TEXTS[language] ?? NOTE_TEXTS.en!;
+    const own = summary.trim();
+    const claudes = nothingDone ? [] : [notes.length > 0 && !/[.!?]$/.test(own) ? `${own}.` : own];
+    return [...claudes, ...notes.map(text)].join(" ");
 }

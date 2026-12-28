@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { applyChanges } from "./model";
 import { emptyState, type State } from "./state";
-import { drawsNothing, VIEWS, viewPuml } from "./views";
+import {
+    diagramFileName,
+    diagramPuml,
+    diagramsOf,
+    drawingSource,
+    drawsNothing,
+    hasDiagram,
+    insideDiagram,
+    VIEWS,
+} from "./views";
 
 const withElements = (state: State, ...changes: Parameters<typeof applyChanges>[1]): State => ({
     ...state,
@@ -43,7 +52,44 @@ describe("the Views", () => {
     });
 
     test("each have their own .puml", () => {
-        expect(viewPuml(oneEvent, "time")).toContain("@startuml");
-        expect(viewPuml(oneEvent, "time")).not.toBe(viewPuml(oneEvent, "responsibility"));
+        expect(diagramPuml(oneEvent, "time")).toContain("@startuml");
+        expect(diagramPuml(oneEvent, "time")).not.toBe(diagramPuml(oneEvent, "responsibility"));
+    });
+});
+
+describe("the inside of an Element", () => {
+    const pizza = withElements(
+        emptyState(),
+        { op: "set_title", title: "Pizza Online" },
+        { op: "add_element", id: "time", kind: "component", label: "Größter Warenkorb" },
+        { op: "add_element", id: "bank", kind: "system", label: "Bank" },
+        { op: "add_element", id: "thanks", kind: "policy", label: "Thank for Every Order" },
+        { op: "add_element", id: "order", kind: "command", label: "Place Order" },
+        { op: "add_link", from: "order", to: "time" },
+    ).model;
+
+    test("is a diagram of its own for each Component, Policy and System, whatever its ID", () => {
+        expect(diagramsOf(pizza)).toEqual(["time", "responsibility", "inside/time", "inside/bank", "inside/thanks"]);
+        expect(drawingSource(pizza, insideDiagram("time")).puml).toContain("<<Aggregate>>");
+        expect(drawingSource(pizza, "time").puml).not.toContain("<<Aggregate>>");
+    });
+
+    test("downloads under the name of the Model and the Element", () => {
+        expect(diagramFileName(pizza, insideDiagram("time"))).toBe("pizza-online-grosster-warenkorb.puml");
+    });
+
+    test("draws nothing for a System that no Command goes to, but always something for the others", () => {
+        expect(drawsNothing(pizza, insideDiagram("bank"))).toBe(true);
+        expect(drawsNothing(pizza, insideDiagram("time"))).toBe(false);
+        expect(drawsNothing(pizza, insideDiagram("thanks"))).toBe(false);
+    });
+
+    test("is not there for an Element that the Model doesn't have, or that has no inside", () => {
+        for (const id of ["gone", "order"]) {
+            expect(hasDiagram(pizza, insideDiagram(id))).toBe(false);
+            expect(drawsNothing(pizza, insideDiagram(id))).toBe(true);
+        }
+        expect(hasDiagram(pizza, insideDiagram("bank"))).toBe(true);
+        expect(hasDiagram(pizza, "time")).toBe(true);
     });
 });

@@ -2,7 +2,10 @@
 // here are pure: IDs come in as arguments.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { dddElementsOf, lookupOf, shownFields } from "./ddd";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
+import { sameFields } from "./fields";
+import { hasInside } from "./inside";
 import { type Element, emptyModel, type Model, sameLink } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
@@ -12,6 +15,11 @@ export interface Statement {
     text: string;
     /** The name of the Modeler who dictated it. */
     modeler: string;
+    /**
+     * The diagram that was open when it was submitted: the ID of the Component, Policy or System the
+     * Modeler was inside, or null for a View. It never changes, also when that Element is gone.
+     */
+    inside: string | null;
     status: StatementStatus;
     /** One-line summary from Claude, once processed. */
     summary: string | null;
@@ -47,14 +55,21 @@ export function emptyState(): State {
     return { model: emptyModel(), statements: [] };
 }
 
-/** Queues a dictated Statement; an empty one changes nothing. */
-export function submit(state: State, dictated: { id: string; text: string; modeler: string }): State {
+/**
+ * Queues a dictated Statement; an empty one changes nothing. `inside` comes from the page, which may be
+ * an old one: if the Model has no such Element to step inside, the Statement counts as dictated in a View.
+ */
+export function submit(
+    state: State,
+    dictated: { id: string; text: string; modeler: string; inside?: string | null },
+): State {
     const trimmed = dictated.text.trim();
     if (!trimmed) return state;
     const statement: Statement = {
         id: dictated.id,
         text: trimmed,
         modeler: dictated.modeler,
+        inside: placeIn(state.model, dictated.inside ?? null),
         status: "pending",
         summary: null,
         error: null,
@@ -63,6 +78,13 @@ export function submit(state: State, dictated: { id: string; text: string; model
     };
     return { ...state, statements: [...state.statements, statement] };
 }
+
+/** The Element's ID, as long as the Model has it and a Modeler can step inside it. */
+const placeIn = (model: Model, id: string | null): string | null =>
+    model.elements.some((e) => e.id === id && hasInside(e.kind)) ? id : null;
+
+/** Where the Statement was dictated, as a hint for Claude: a place that is gone by now counts no more. */
+export const insideAsHint = (model: Model, statement: Statement): string | null => placeIn(model, statement.inside);
 
 /** The next Statement to process, or null if one is being processed, one failed, or none waits. */
 export function nextToProcess(state: State): Statement | null {
@@ -139,37 +161,80 @@ export function requeueInterrupted(state: State): State {
     };
 }
 
+/** The newest processed Statement, the one whose changes are outlined, or null before the first. */
+export const lastProcessed = (state: State): Statement | null =>
+    state.statements.findLast((s) => s.status === "done") ?? null;
+
 /**
  * The IDs of the Elements that the newest processed Statement changed, in Model order: those it
  * added, and those it changed. Removed Elements are not listed.
  */
 export function changedElements(state: State): string[] {
-    const last = state.statements.findLast((s) => s.status === "done");
+    const last = lastProcessed(state);
     if (!last) return [];
     const modelBefore = last.modelBefore ?? emptyModel();
     const before = new Map(modelBefore.elements.map((e) => [e.id, e]));
+    const isSame = (e: Element) => {
+        const old = before.get(e.id);
+        return (
+            sameElement(old, e) &&
+            (!!e.reference ||
+                (sameFields(ownFields(modelBefore, old!), ownFields(state.model, e)) &&
+                    sameDetails(modelBefore, state.model, e)))
+        );
+    };
     const linked = new Set(
         state.model.links.filter((l) => !modelBefore.links.some((b) => sameLink(b, l))).flatMap((l) => [l.from, l.to]),
     );
-    return state.model.elements.filter((e) => linked.has(e.id) || !sameElement(before.get(e.id), e)).map((e) => e.id);
+    return state.model.elements.filter((e) => linked.has(e.id) || !isSame(e)).map((e) => e.id);
 }
 
 /**
- * Whether an Element is the same as before: its kind, label and role, the Elements it hangs on,
- * and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
- * once, when the backend adds that Hot Spot, and the generator does not draw it.
+ * Whether an Element is the same as before, apart from its fields: its kind, label and role, the Elements it hangs
+ * on, and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
+ * once, when the backend adds that Hot Spot, and the generator does not draw it. The name of an
+ * original in another Model is left out too: no Statement in this Model changes them.
  */
 function sameElement(a: Element | undefined, b: Element): boolean {
     return (
         !!a &&
         a.kind === b.kind &&
-        a.label === b.label &&
+        a.reference?.model === b.reference?.model &&
+        a.reference?.element === b.reference?.element &&
+        (!!b.reference || a.label === b.label) &&
         a.role === b.role &&
         (a.handledBy ?? null) === (b.handledBy ?? null) &&
         (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
         (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
         !!a.systemUnderDesign === !!b.systemUnderDesign
     );
+}
+
+/**
+ * The fields of the Element with what they hold. Those of its own Value Objects are inside, because no diagram
+ * draws them. A change to a Value Object of a Component shows inside that Component.
+ */
+const ownFields = (model: Model, e: Element) =>
+    shownFields(model, e, (id) => !dddElementsOf(model, e.id).some((d) => d.id === id));
+
+/**
+ * Whether the DDD Layer says the same as before about a Read Model or a Domain Event: how the one is found and updated,
+ * and where the other comes from. No box inside a module says it, so the Element itself shows the change.
+ */
+function sameDetails(before: Model, now: Model, { id, kind }: Element): boolean {
+    if (kind !== "read_model" && kind !== "domain_event") return true;
+    const details = ({ ddd }: Model) => {
+        const at = <T extends { of: string }>(list: T[] | undefined) => (list ?? []).filter((x) => x.of === id);
+        return JSON.stringify([
+            lookupOf({ ...now, ddd }, id)?.onlyOne,
+            at(ddd?.steps),
+            at(ddd?.reads),
+            at(ddd?.origins),
+            ddd?.eventOrigins?.find((o) => o.domainEvent === id),
+        ]);
+    };
+    const inputs = (model: Model) => shownFields(model, { fields: lookupOf(model, id)?.inputs });
+    return details(before) === details(now) && sameFields(inputs(before), inputs(now));
 }
 
 function update(state: State, id: string, patch: Partial<Statement>): State {
