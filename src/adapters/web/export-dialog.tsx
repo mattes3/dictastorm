@@ -29,6 +29,9 @@ export const ExportDialog = () => (
             One JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the
             Statements. What is still undecided is marked as a Gap.
         </p>
+        <p id="export-failed" class="stopped" role="alert" hidden>
+            There is no Blueprint of this choice. Check what is ticked, and try again.
+        </p>
         <div id="export-dialog-body" />
     </Dialog>
 );
@@ -51,7 +54,7 @@ const blueprintQuery = ({ models, archetypes, strict }: ExportOptions): string =
  * `chosen` tells the server that nothing is ticked on purpose.
  */
 export const ExportDialogBody = ({ base, options }: { base: string; options: ExportOptions }) => {
-    const { models, archetypes, strict, undecided } = options;
+    const { models, archetypes, strict, takenOff, undecided } = options;
     const isEmpty = !models.some((m) => m.ticked);
     const missing = [...(isEmpty ? ["Model"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
     const isStopped = strict && undecided.length > 0;
@@ -66,6 +69,7 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
             hx-sync="this:replace"
         >
             <input type="hidden" name="chosen" value="yes" />
+            {takenOff.length > 0 && <p class="stopped">{takenOffText(takenOff)}</p>}
             <fieldset>
                 <legend>Models of the application</legend>
                 <ul>
@@ -114,7 +118,7 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
                     </>
                 ) : (
                     <>
-                        <a href={file} download>
+                        <a href={file} download data-blueprint-file>
                             Download
                         </a>
                         <button type="button" data-copy-blueprint={`${file}&inline`}>
@@ -125,6 +129,14 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
             </p>
         </form>
     );
+};
+
+const takenOffText = (names: string[]) => {
+    const [what, so] =
+        names.length === 1
+            ? ["was taken off its Wall", "it is no longer ticked"]
+            : ["were taken off their Walls", "they are no longer ticked"];
+    return `${names.map((name) => `“${name}”`).join(", ")} ${what} meanwhile, so ${so}.`;
 };
 
 const ModelToTick = ({ number, name, ticked, refersTo, referredToBy }: Choice) => {

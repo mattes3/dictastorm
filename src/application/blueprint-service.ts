@@ -37,6 +37,8 @@ export interface ExportOptions {
     /** The ticked ones. */
     archetypes: Archetype[];
     strict: boolean;
+    /** The names of the Models that were ticked and that it doesn't list any more. */
+    takenOff: string[];
     /** The ticked Models with a Gap or a Hot Spot, in the order of their numbers. */
     undecided: UndecidedModel[];
 }
@@ -77,6 +79,9 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
                     models: choices(open.model, ticked, room),
                     archetypes,
                     strict,
+                    takenOff: room
+                        .filter((m) => models.includes(m.number) && !ticked.includes(m.number))
+                        .map((m) => modelName(m.number, m.model.title)),
                     undecided: undecidedAmong(ticked, room),
                 };
             });

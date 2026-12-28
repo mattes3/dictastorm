@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExportOptions } from "../../application/blueprint-service";
-import { ExportDialogBody } from "./export-dialog";
+import { ExportDialog, ExportDialogBody } from "./export-dialog";
 
 const BASE = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/7";
 const model = { ticked: false, refersTo: [], referredToBy: [] };
@@ -12,6 +12,7 @@ const OPTIONS: ExportOptions = {
     ],
     archetypes: ["web application"],
     strict: false,
+    takenOff: [],
     undecided: [
         {
             number: 7,
@@ -54,6 +55,22 @@ describe("the Export dialog", () => {
             `data-copy-blueprint="${BASE}/blueprint?model=4&amp;model=7&amp;archetype=web%20application&amp;inline"`,
         );
         expect(body({ strict: true, undecided: [] })).toContain("&amp;archetype=web%20application&amp;strict=on");
+    });
+
+    test("says which ticked Models were taken off meanwhile, so they are no longer ticked", () => {
+        expect(text(body())).not.toContain("taken off");
+        expect(text(body({ takenOff: ["Delivery"] }))).toContain(
+            "“Delivery” was taken off its Wall meanwhile, so it is no longer ticked.",
+        );
+        expect(text(body({ takenOff: ["Delivery", "Menu"] }))).toContain(
+            "“Delivery”, “Menu” were taken off their Walls meanwhile, so they are no longer ticked.",
+        );
+    });
+
+    test("lets the page script fetch the file, so that a refusal is said in the dialog", () => {
+        expect(body()).toMatch(/<a href="[^"]*" download="" data-blueprint-file="true">/);
+        const dialog = (<ExportDialog />).toString();
+        expect(dialog).toMatch(/<p id="export-failed" class="stopped" role="alert" hidden="">[^<]+<\/p>/);
     });
 
     test("has a checkbox per archetype, and both can be ticked", () => {

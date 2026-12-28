@@ -133,7 +133,9 @@ describe("exporting a Model as a Blueprint", () => {
             [1, true],
             [2, false],
         ]);
+        expect(options.takenOff).toEqual([]);
         await rooms.takeOff({ room: ROOM, model: 2 });
+        expect((await blueprints.options(REF, choose([1, 2]))).unwrap().takenOff).toEqual(["Model 2"]);
         expect((await blueprints.exportModels(REF, choose([1, 2]))).unwrapErr()).toEqual(notFound);
         // Opened in it, it can still be exported.
         expect((await blueprints.exportModels({ room: ROOM, model: 2 }, choose([1, 2]))).isOk()).toBe(true);
