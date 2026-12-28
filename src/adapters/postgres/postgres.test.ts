@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, Some } from "ts-results-es";
+import { adminService } from "../../application/admin-service";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
@@ -150,7 +151,13 @@ describe("a Room as the Admin sees it", () => {
                 lastActivity: second,
                 modelCount: 2,
                 statementCount: 2,
+                hasApiKey: false,
             });
+            expect((await rooms.idOf(1)).unwrap()).toEqual(Some(id));
+            expect((await rooms.idOf(2)).unwrap()).toBe(None);
+            await apiKeyRepository(own.sql).set(id, { key: "sk-ant-x", hint: "sk-a…" }, second);
+            expect((await overviews.room(1)).unwrap().unwrap().hasApiKey).toBe(true);
+            await apiKeyRepository(own.sql).remove(id);
             expect((await overviews.room(1)).unwrap()).toEqual(Some(overview!));
             expect((await overviews.room(2)).unwrap()).toBe(None);
             expect((await overviews.models(1)).unwrap()).toEqual([
@@ -945,5 +952,123 @@ describe("the Models of a Room", () => {
         const stored = (await found).unwrap().unwrap();
         expect(stored.version).toBe(2);
         expect(stored.state.statements.map((s) => s.text)).toEqual(["a pizza gets ordered"]);
+    });
+});
+
+describe("erasing a Model", () => {
+    const SVG = { svg: "<svg/>", hash: "h" };
+    const none = async () => {};
+    const transactions = () => postgresTransactions(sql, () => ({ fireOriginalChanged: none }) as unknown as EventBus);
+    /** The number the admin pages know the Room by. */
+    const numberOf = async (ref: ModelRef): Promise<number> => {
+        const [row] = await sql`SELECT admin_number AS n FROM rooms WHERE id = ${ref.room}`;
+        return row.n;
+    };
+    /** A Model that is taken off, with a Statement and a drawing. */
+    async function aTakenOffModel(): Promise<ModelRef> {
+        const ref = await aRoom();
+        (await modelRepository(sql).save(ref, dictated(emptyState(), "a", "a pizza gets ordered"), 1)).unwrap();
+        await drawingRepository(sql).save(ref, "time", 2, SVG);
+        await modelRepository(sql).saveHanging(ref, { wall: 1, position: 1, takenOffAt: new Date() });
+        return ref;
+    }
+    /** Begins a transaction that does `work`, and keeps it open until `end` is called. */
+    async function begun(work: Parameters<ReturnType<typeof transactions>["run"]>[0]) {
+        const isDone = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const ended = transactions().run((tx) =>
+            work(tx).map(async () => {
+                isDone.resolve();
+                await go.promise;
+            }),
+        ).promise;
+        await isDone.promise;
+        return {
+            end: () => {
+                go.resolve();
+                return ended;
+            },
+        };
+    }
+    const roomServiceHere = () =>
+        roomService({ transactions: transactions(), newRoomId: () => "", changeProposer: {} as never });
+
+    test("leaves nothing of it behind, and touches no other Model", async () => {
+        const ref = await aTakenOffModel();
+        const other = { room: ref.room, model: await roomRepository(sql).takeModelNumber(ref.room) };
+        await modelRepository(sql).create(other, 1, dictated(emptyState(), "b", "a pizza gets baked"));
+        await drawingRepository(sql).save(other, "time", 1, SVG);
+        const number = await numberOf(ref);
+        (await adminService({ transactions: transactions() }).eraseModel(number, 1, "Untitled")).unwrap();
+        expect(await sql`SELECT number FROM models WHERE room = ${ref.room}`).toEqual([{ number: 2 }]);
+        expect(await sql`SELECT model FROM statements WHERE room = ${ref.room}`).toEqual([{ model: 2 }]);
+        expect(await sql`SELECT model FROM drawings WHERE room = ${ref.room}`).toEqual([{ model: 2 }]);
+        expect(await roomRepository(sql).takeModelNumber(ref.room)).toBe(3);
+    });
+
+    test("waits for a Modeler who is hanging it back, and is then refused", async () => {
+        const ref = await aTakenOffModel();
+        const number = await numberOf(ref);
+        const hangingBack = await begun(({ models }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .map(() => models.saveHanging(ref, { wall: 1, position: 1, takenOffAt: null })),
+        );
+        const erasing = adminService({ transactions: transactions() }).eraseModel(number, 1, "Untitled").promise;
+        await Bun.sleep(50);
+        (await hangingBack.end()).unwrap();
+        expect((await erasing).unwrapErr()).toEqual({ kind: "onItsWall" });
+        expect((await stored(ref)).version).toBe(2);
+    });
+
+    test("that comes first makes hanging it back and dictating into it find nothing", async () => {
+        const ref = await aTakenOffModel();
+        const erasing = await begun(({ models }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .map(() => models.erase(ref)),
+        );
+        const hangingBack = roomServiceHere().hangBack(ref).promise;
+        const dictating = modelService({
+            transactions: transactions(),
+            changeProposer: {} as never,
+            diagramRenderer: {} as never,
+            newStatementId: () => "c",
+        }).dictate(ref, "a pizza gets eaten", "Ann").promise;
+        await Bun.sleep(50);
+        (await erasing.end()).unwrap();
+        expect((await hangingBack).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await dictating).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
+    test("waits for its drawings that are being stored, and those stored after it find nothing", async () => {
+        const ref = await aTakenOffModel();
+        const number = await numberOf(ref);
+        const isLocked = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const storing = transactions().run(({ models, drawings }) =>
+            models.keepFromErasing(ref).map(async () => {
+                await drawings.save(ref, "time", 3, SVG);
+                isLocked.resolve();
+                await go.promise;
+                await drawings.save(ref, "responsibility", 3, SVG);
+            }),
+        ).promise;
+        await isLocked.promise;
+        const erasing = adminService({ transactions: transactions() }).eraseModel(number, 1, "Untitled").promise;
+        await Bun.sleep(50);
+        go.resolve();
+        (await storing).unwrap();
+        (await erasing).unwrap();
+        expect(await sql`SELECT model FROM drawings WHERE room = ${ref.room}`).toEqual([]);
+        const late = transactions().run(({ models }) => models.keepFromErasing(ref));
+        expect((await late).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
+    test("doesn't make storing a drawing wait for a Statement that is being saved", async () => {
+        const ref = await aTakenOffModel();
+        const saving = await begun(({ models }) => Ok.EMPTY.toAsyncResult().map(() => models.hold(ref)));
+        (await transactions().run(({ models }) => models.keepFromErasing(ref))).unwrap();
+        (await saving.end()).unwrap();
     });
 });

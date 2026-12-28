@@ -10,6 +10,7 @@ const overview = (number: number, more: Partial<RoomOverview> = {}): RoomOvervie
     lastActivity: null,
     modelCount: 1,
     statementCount: 1,
+    hasApiKey: false,
     ...more,
 });
 

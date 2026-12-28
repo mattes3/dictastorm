@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import type { PgBoss } from "pg-boss";
 import { AsyncResult, Err, Ok } from "ts-results-es";
@@ -324,10 +324,13 @@ describe("a draw Model job", () => {
         expect(await drawModelJob(failsUntilTheLastAttempt, job)).toBeUndefined();
     });
 
-    test("of a Model that is gone ends quietly", async () => {
+    test("of a Model that is gone ends quietly, without its Room's ID in the log", async () => {
+        const warned = spyOn(console, "warn").mockImplementation(() => {});
         const job = { data: { room: "gone", model: 1 }, retryCount: 0, retryLimit: 3 };
         const gone = () => Err({ kind: "notFound" as const }).toAsyncResult();
         expect(await drawModelJob(gone, job)).toBeUndefined();
+        expect(warned.mock.calls).toEqual([["Drawing a Model stopped: it is gone"]]);
+        warned.mockRestore();
     });
 });
 

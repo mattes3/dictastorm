@@ -4,12 +4,21 @@
 
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { AdminService } from "../../application/admin-service";
+import type { AdminService, WrongTitle } from "../../application/admin-service";
 import { isLoggedIn, isSecret, LOGIN_HOURS, newLogin } from "../../domain/admin-login";
+import type { OnItsWall } from "../../domain/erasing-models";
+import type { NotFound } from "../../domain/repositories";
 import type { ActivityOrder } from "../../domain/room-overview";
-import { AdminErrorPage, AdminLoginPage, AdminRoomPage, AdminRoomsPage } from "./admin";
+import {
+    AdminEraseModelPage,
+    AdminErrorPage,
+    AdminLoginPage,
+    AdminRemoveApiKeyPage,
+    AdminRoomPage,
+    AdminRoomsPage,
+} from "./admin";
 import { notFound, number, textOf } from "./requests";
-import { adminLoginUrl, adminUrl } from "./urls";
+import { adminLoginUrl, adminRoomUrl, adminUrl } from "./urls";
 
 export interface AdminDeps {
     service: AdminService;
@@ -23,12 +32,43 @@ export interface AdminDeps {
 
 const LOGIN_COOKIE = "admin";
 
+/** The Room's and the Model's number in the URL. No Room and no Model has the number 0. */
+const modelIn = (c: Context): [room: number, model: number] => [
+    number(c.req.param("number")) ?? 0,
+    number(c.req.param("model")) ?? 0,
+];
+
 /** `broken`: what a page says when Dictastorm can't reach its database. */
 export function adminRoutes({ service, secret, isHttps, now = () => new Date() }: AdminDeps, broken: string) {
     // Strict: no other site can send a request as the Admin.
     const cookie = { path: adminUrl, httpOnly: true, sameSite: "Strict", secure: isHttps } as const;
 
     const refuse = (c: Context, { isRefused = false } = {}) => c.html(AdminLoginPage({ isRefused }), 401);
+
+    /** The page that asks for the Model's Title, or why the Model can't be erased. */
+    async function askToErase(c: Context, { isWrongTitle = false } = {}): Promise<Response> {
+        const asked = await service.modelToErase(...modelIn(c));
+        if (asked.isErr()) return notErased(c, asked.error);
+        return c.html(AdminEraseModelPage({ ...asked.value, isWrongTitle }), isWrongTitle ? 422 : 200);
+    }
+
+    function notErased(c: Context, error: NotFound | OnItsWall | WrongTitle): Response | Promise<Response> {
+        switch (error.kind) {
+            case "notFound":
+                return notFound(c);
+            case "onItsWall":
+                return c.html(
+                    AdminErrorPage({
+                        message: "This Model hangs on its Wall. Only one that is taken off can be erased.",
+                    }),
+                    409,
+                );
+            case "wrongTitle":
+                return askToErase(c, { isWrongTitle: true });
+            default:
+                return error satisfies never;
+        }
+    }
 
     return (
         new Hono()
@@ -71,6 +111,24 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                     default:
                         return found.error.kind satisfies never;
                 }
+            })
+            .get("/rooms/:number/models/:model/erase", (c) => askToErase(c))
+            .post("/rooms/:number/models/:model/erase", async (c) => {
+                const [room, model] = modelIn(c);
+                const erased = await service.eraseModel(room, model, textOf((await c.req.formData()).get("title")));
+                if (erased.isErr()) return notErased(c, erased.error);
+                console.log(`The Admin erased Model ${model} of Room ${room}`);
+                return c.redirect(adminRoomUrl(room), 303);
+            })
+            .get("/rooms/:number/api-key/remove", async (c) => {
+                const found = await service.room(number(c.req.param("number")) ?? 0);
+                return found.isOk() ? c.html(AdminRemoveApiKeyPage({ room: found.value.room })) : notFound(c);
+            })
+            .post("/rooms/:number/api-key/remove", async (c) => {
+                const room = number(c.req.param("number")) ?? 0;
+                if ((await service.removeApiKey(room)).isErr()) return notFound(c);
+                console.log(`The Admin removed the API Key of Room ${room}`);
+                return c.redirect(adminRoomUrl(room), 303);
             })
             .all("*", (c) => (c.req.path === `${adminUrl}/` ? c.redirect(adminUrl, 302) : notFound(c)))
             .onError((err, c) => {

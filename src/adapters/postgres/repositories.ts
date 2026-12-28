@@ -5,21 +5,22 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import { KINDS_WITH_INSIDE } from "../../domain/inside";
 import type { Model } from "../../domain/model";
-import type {
-    ApiKeyRepository,
-    Drawing,
-    DrawingRepository,
-    ModelInRoom,
-    ModelRef,
-    ModelRepository,
-    ModelTakenOff,
-    RoomOverviewRepository,
-    RoomRepository,
-    StoredDrawingOnWall,
-    StoredModel,
-    StoredModelOnWall,
-    WallInRoom,
-    WallRef,
+import {
+    type ApiKeyRepository,
+    type Drawing,
+    type DrawingRepository,
+    type ModelInRoom,
+    type ModelRef,
+    type ModelRepository,
+    type ModelTakenOff,
+    NOT_FOUND,
+    type RoomOverviewRepository,
+    type RoomRepository,
+    type StoredDrawingOnWall,
+    type StoredModel,
+    type StoredModelOnWall,
+    type WallInRoom,
+    type WallRef,
 } from "../../domain/repositories";
 import {
     type Hanging,
@@ -148,6 +149,15 @@ export function modelRepository(sql: SQL): ModelRepository {
                 FOR NO KEY UPDATE`;
         },
 
+        keepFromErasing(ref) {
+            // Erasing waits for this lock, but writing the Model doesn't. A transaction that writes a drawing
+            // before it locks the Model could wait for the one that erases it while that one waits for it.
+            const rows: Promise<unknown[]> = sql`
+                SELECT 1 FROM models WHERE room = ${ref.room} AND number = ${ref.model}
+                FOR KEY SHARE`;
+            return new AsyncResult(rows.then((found) => (found.length > 0 ? Ok.EMPTY : Err(NOT_FOUND))));
+        },
+
         onWall(ref) {
             // The Wall shows nothing about failed Statements, so they are not counted.
             const rows: Promise<StoredModelOnWall[]> = sql`
@@ -223,6 +233,11 @@ export function modelRepository(sql: SQL): ModelRepository {
                     return { ...ref, wall: row.wall, state, version: row.version };
                 });
         },
+
+        async erase(ref) {
+            // Its Statements and drawings go with it: they reference it with ON DELETE CASCADE.
+            await sql`DELETE FROM models WHERE room = ${ref.room} AND number = ${ref.model}`;
+        },
     };
 }
 
@@ -279,6 +294,11 @@ export function roomRepository(sql: SQL): RoomRepository {
                     apiKey: { hint, deletedAt, refused },
                 }),
             );
+        },
+
+        idOf(adminNumber) {
+            const rows: Promise<{ id: string }[]> = sql`SELECT id FROM rooms WHERE admin_number = ${adminNumber}`;
+            return first(rows, (row) => row.id);
         },
 
         findWall(ref) {
@@ -367,7 +387,8 @@ export function roomOverviewRepository(sql: SQL): RoomOverviewRepository {
         SELECT r.admin_number AS number, r.name, r.created_at AS "createdAt",
                (SELECT max(s.since) FROM statements s WHERE s.room = r.id) AS "lastActivity",
                (SELECT count(*)::int FROM models m WHERE m.room = r.id) AS "modelCount",
-               (SELECT count(*)::int FROM statements s WHERE s.room = r.id) AS "statementCount"
+               (SELECT count(*)::int FROM statements s WHERE s.room = r.id) AS "statementCount",
+               r.api_key_hint IS NOT NULL AS "hasApiKey"
         FROM rooms r WHERE ${number}::int IS NULL OR r.admin_number = ${number}::int`;
 
     return {

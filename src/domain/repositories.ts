@@ -67,6 +67,11 @@ export interface ModelRepository {
      * in the Room does that first, so that two never wait for each other (ADR 0019).
      */
     hold(ref: ModelRef): Promise<void>;
+    /**
+     * Lets nobody erase the Model until this transaction ends, but lets others write it. NotFound if it is
+     * erased already. A transaction that stores drawings of the Model does this first (#116).
+     */
+    keepFromErasing(ref: ModelRef): AsyncResult<void, NotFound>;
     /** The Models hanging on the Wall, in the order they were made. */
     onWall(ref: WallRef): AsyncResult<StoredModelOnWall[], never>;
     /** The Models taken off the Wall, newest first. */
@@ -86,6 +91,8 @@ export interface ModelRepository {
      * Another write that came first is a conflict.
      */
     save(ref: ModelRef, state: State, seenVersion: number): AsyncResult<StoredModel, VersionConflict>;
+    /** Erases the Model for good, with its Statements and drawings. Its number is not handed out again. */
+    erase(ref: ModelRef): Promise<void>;
 }
 
 /** A Wall as its Room lists it: with how many Models hang on it. */
@@ -95,6 +102,8 @@ export interface WallInRoom extends Wall {
 
 export interface RoomRepository {
     find(id: string): AsyncResult<Option<Room>, never>;
+    /** The ID of the Room that the admin pages know by this number. No admin page shows it (ADR 0020). */
+    idOf(adminNumber: number): AsyncResult<Option<string>, never>;
     findWall(ref: WallRef): AsyncResult<Option<Wall>, never>;
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;

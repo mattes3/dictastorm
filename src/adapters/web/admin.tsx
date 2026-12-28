@@ -3,8 +3,18 @@
 // Room (ADR 0020). They load no script, and Plausible never tracks them.
 
 import { raw } from "hono/html";
+import type { ErasingAsked } from "../../application/admin-service";
+import { titleToType } from "../../domain/erasing-models";
 import type { ActivityOrder, ModelOverview, RoomOverview } from "../../domain/room-overview";
-import { adminLoginUrl, adminLogoutUrl, adminRoomsUrl, adminRoomUrl, adminUrl } from "./urls";
+import {
+    adminEraseModelUrl,
+    adminLoginUrl,
+    adminLogoutUrl,
+    adminRemoveApiKeyUrl,
+    adminRoomsUrl,
+    adminRoomUrl,
+    adminUrl,
+} from "./urls";
 
 /** An admin page, made for a phone first. */
 const AdminShell = ({
@@ -156,11 +166,18 @@ export const AdminRoomsPage = ({
     </AdminShell>
 );
 
-/** One Room: its numbers and its Models by Title. */
+/** One Room: its numbers, its Models by Title, and what the Admin can do. */
 export const AdminRoomPage = ({ room, models }: { room: RoomOverview; models: ModelOverview[] }) => (
     <AdminShell title={room.name}>
         <h1>{room.name}</h1>
         <RoomNumbers room={room} />
+        {room.hasApiKey && (
+            <p>
+                <a href={adminRemoveApiKeyUrl(room.number)} class="action">
+                    Remove API Key…
+                </a>
+            </p>
+        )}
         <h2>Models</h2>
         {models.length === 0 ? (
             <p>No Models</p>
@@ -169,11 +186,78 @@ export const AdminRoomPage = ({ room, models }: { room: RoomOverview; models: Mo
                 {models.map((m) => (
                     <li>
                         <span class={m.title ? undefined : "untitled"}>{m.title ?? "Untitled"}</span>
-                        {m.takenOff && <span class="taken-off">taken off</span>}
+                        {m.takenOff && (
+                            <span class="taken-off">
+                                taken off{" "}
+                                <a href={adminEraseModelUrl(room.number, m.number)} class="action">
+                                    Erase Model…
+                                </a>
+                            </span>
+                        )}
                     </li>
                 ))}
             </ul>
         )}
+    </AdminShell>
+);
+
+/** Asks before a Model is erased: says what will be lost, and wants its Title typed. */
+export const AdminEraseModelPage = ({
+    room,
+    model,
+    isWrongTitle = false,
+}: ErasingAsked & { isWrongTitle?: boolean }) => (
+    <AdminShell title="Erase Model">
+        <h1>Erase Model</h1>
+        <p>
+            In the Room “{room.name}”, the Model “{titleToType(model.title)}” and its{" "}
+            {amount(model.statementCount, "Statement")} will be lost for good.
+        </p>
+        {model.referring.length > 0 && (
+            <p>
+                These Models refer to it and will show the Original as removed:{" "}
+                {model.referring.map((m) => `“${m.name}”`).join(", ")}.
+            </p>
+        )}
+        <form method="post" action={adminEraseModelUrl(room.number, model.number)} class="confirm">
+            <label for="title">Type “{titleToType(model.title)}” to erase it</label>
+            <input
+                id="title"
+                type="text"
+                name="title"
+                autocomplete="off"
+                required
+                aria-invalid={isWrongTitle ? "true" : undefined}
+                aria-describedby={isWrongTitle ? "title-refused" : undefined}
+            />
+            {isWrongTitle && (
+                <p id="title-refused" class="error">
+                    That is not the Title.
+                </p>
+            )}
+            <button type="submit" class="danger">
+                Erase Model
+            </button>
+            <a href={adminRoomUrl(room.number)} class="action">
+                Cancel
+            </a>
+        </form>
+    </AdminShell>
+);
+
+/** Asks before a Room's API Key is removed. */
+export const AdminRemoveApiKeyPage = ({ room }: { room: RoomOverview }) => (
+    <AdminShell title="Remove API Key">
+        <h1>Remove API Key</h1>
+        <p>Remove the API Key of “{room.name}”? Its Statements fail until a Modeler pastes another one.</p>
+        <form method="post" action={adminRemoveApiKeyUrl(room.number)} class="confirm">
+            <button type="submit" class="danger">
+                Remove API Key
+            </button>
+            <a href={adminRoomUrl(room.number)} class="action">
+                Cancel
+            </a>
+        </form>
     </AdminShell>
 );
 
@@ -194,6 +278,10 @@ header button { background: #fff; color: #2f6690; }
 :focus-visible { outline: 2px solid #5B8DB8; outline-offset: 2px; }
 .error { margin: 0; color: #b00020; }
 .login { display: grid; gap: 8px; }
+.confirm { display: grid; gap: 8px; margin-top: 16px; justify-items: start; }
+.confirm input { width: 100%; }
+.danger { border-color: #b00020; background: #b00020; }
+.action { display: inline-flex; align-items: center; min-height: 44px; }
 .search { display: flex; gap: 8px; }
 .search input[type="search"] { flex: 1; }
 .orders { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 8px 0; }

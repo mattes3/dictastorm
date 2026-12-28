@@ -85,3 +85,9 @@ export function adminRoomsUrl({ order, search }: { order: ActivityOrder; search:
 
 /** A Room's page for the Admin, under the Room's number. */
 export const adminRoomUrl = (number: number) => `${adminUrl}/rooms/${number}`;
+
+/** Asks whether to erase a Model of the Room with this number; the Title typed is posted here too. */
+export const adminEraseModelUrl = (number: number, model: number) => `${adminRoomUrl(number)}/models/${model}/erase`;
+
+/** Asks whether to remove the API Key of the Room with this number; the answer is posted here too. */
+export const adminRemoveApiKeyUrl = (number: number) => `${adminRoomUrl(number)}/api-key/remove`;

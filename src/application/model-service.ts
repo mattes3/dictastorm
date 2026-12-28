@@ -340,16 +340,18 @@ export function modelService({
 
     /**
      * Stores the diagrams that were drawn or stayed the same, with the Model's version, and deletes
-     * the drawings of the Components, Policies and Systems that are gone.
+     * the drawings of the Components, Policies and Systems that are gone. If the Admin erased the Model
+     * meanwhile, there is nothing to store.
      */
-    function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, never> {
+    function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, NotFound> {
         const { version } = stored;
         const toSave = diagrams.flatMap(({ diagram, drawn }) =>
             drawn.map((drawing) => [{ diagram, drawing }]).unwrapOr([]),
         );
         const drawnNow = diagrams.map((d) => d.diagram);
-        return transactions.run(({ drawings }) =>
-            Ok.EMPTY.toAsyncResult()
+        return transactions.run(({ models, drawings }) =>
+            models
+                .keepFromErasing(stored)
                 .map(async () => {
                     for (const { diagram, drawing } of toSave) await drawings.save(stored, diagram, version, drawing);
                 })

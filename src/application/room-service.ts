@@ -86,12 +86,14 @@ export type RoomService = ReturnType<typeof roomService>;
 export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
-     * itself, its version and its drawings stay as they were.
+     * itself, its version and its drawings stay as they were. The Model is held, so that it is either
+     * moved before the Admin asks to erase it, or not found after (#116).
      */
     function moveOnOrOffWall(ref: ModelRef, move: (hanging: Hanging) => Hanging): AsyncResult<WallRef, NotFound> {
         return transactions.run(({ models }) =>
-            models
-                .findHanging(ref)
+            Ok.EMPTY.toAsyncResult()
+                .map(() => models.hold(ref))
+                .andThen(() => models.findHanging(ref))
                 .andThen((found) => found.toResult(NOT_FOUND))
                 .map(async (hanging) => {
                     await models.saveHanging(ref, move(hanging));

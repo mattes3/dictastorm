@@ -40,7 +40,13 @@ async function setUp({ admin = true, isHttps = false } = {}) {
         app.request(path, { headers: { Cookie: `admin=${login}` } });
     const logIn = (secret: string) =>
         app.request("/app/admin/login", { method: "POST", body: new URLSearchParams({ secret }) });
-    return { app, get, logIn };
+    const post = (path: string, form: Record<string, string> = {}) =>
+        app.request(path, {
+            method: "POST",
+            body: new URLSearchParams(form),
+            headers: { Cookie: `admin=${newLogin(SECRET, NOW)}` },
+        });
+    return { app, get, post, logIn, rooms, models, ref };
 }
 
 const cookieOf = (res: Response) => res.headers.get("Set-Cookie") ?? "";
@@ -180,5 +186,79 @@ describe("the admin pages, logged in", () => {
         expect(res.status).toBe(303);
         expect(res.headers.get("Location")).toBe("/app/admin/login");
         expect(cookieOf(res)).toMatch(/^admin=;.*Max-Age=0.*Path=\/app\/admin/);
+    });
+});
+
+describe("Erase Model", () => {
+    const logged = spyOn(console, "log").mockImplementation(() => {});
+    afterEach(() => {
+        logged.mockClear();
+    });
+    const ERASE = "/app/admin/rooms/1/models/1/erase";
+
+    test("asks for the Title, then erases the Model, records it, and its link is not found", async () => {
+        const { app, get, post, rooms, ref } = await setUp();
+        (await rooms.takeOff(ref)).unwrap();
+        const asked = await get(ERASE);
+        expect(asked.status).toBe(200);
+        const html = await asked.text();
+        expect(html).toContain("1 Statement");
+        for (const secret of [ROOM, "/app/rooms", KEY, "calzone"]) expect(html).not.toContain(secret);
+
+        const res = await post(ERASE, { title: "Untitled" });
+        expect(res.status).toBe(303);
+        expect(res.headers.get("Location")).toBe("/app/admin/rooms/1");
+        expect((await app.request(`/app/rooms/${ROOM}/models/1`)).status).toBe(404);
+        expect(await (await get("/app/admin/rooms/1")).text()).toContain("No Models");
+        expect(logged.mock.calls).toEqual([["The Admin erased Model 1 of Room 1"]]);
+        expect((await post(ERASE, { title: "Untitled" })).status).toBe(404);
+        expect((await get(ERASE)).status).toBe(404);
+    });
+
+    test("asks again when something else was typed", async () => {
+        const { post, rooms, models, ref } = await setUp();
+        (await rooms.takeOff(ref)).unwrap();
+        const res = await post(ERASE, { title: "Order" });
+        expect(res.status).toBe(422);
+        expect(await res.text()).toContain("That is not the Title.");
+        expect((await models.read(ref)).isOk()).toBe(true);
+        expect(logged.mock.calls).toEqual([]);
+    });
+
+    test("refuses a Model that hangs on its Wall, also by a request made by hand", async () => {
+        const { get, post, models, ref } = await setUp();
+        for (const res of [await get(ERASE), await post(ERASE, { title: "Untitled" })]) {
+            expect(res.status).toBe(409);
+            expect(await res.text()).toContain(
+                "This Model hangs on its Wall. Only one that is taken off can be erased.",
+            );
+        }
+        expect((await models.read(ref)).isOk()).toBe(true);
+        expect(logged.mock.calls).toEqual([]);
+    });
+});
+
+describe("Remove API Key", () => {
+    const logged = spyOn(console, "log").mockImplementation(() => {});
+    afterEach(() => {
+        logged.mockClear();
+    });
+    const REMOVE = "/app/admin/rooms/1/api-key/remove";
+
+    test("asks, then removes the key and records it", async () => {
+        const { get, post, rooms } = await setUp();
+        expect(await (await get(REMOVE)).text()).toContain("Pizza Shop");
+        expect((await rooms.read(ROOM)).unwrap().apiKey.hint).not.toBeNull();
+        const res = await post(REMOVE);
+        expect(res.status).toBe(303);
+        expect(res.headers.get("Location")).toBe("/app/admin/rooms/1");
+        expect((await rooms.read(ROOM)).unwrap().apiKey.hint).toBeNull();
+        expect(logged.mock.calls).toEqual([["The Admin removed the API Key of Room 1"]]);
+    });
+
+    test("of an unknown Room is not found", async () => {
+        const { get, post } = await setUp();
+        expect((await get("/app/admin/rooms/9/api-key/remove")).status).toBe(404);
+        expect((await post("/app/admin/rooms/9/api-key/remove")).status).toBe(404);
     });
 });

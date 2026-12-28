@@ -88,7 +88,8 @@ async function processModelJob(processModel: ProcessModel, ref: ModelRef): Promi
     const key = singletonKey(ref);
     switch (processed.error.kind) {
         case "notFound":
-            console.warn(`Processing ${key} stopped: the Model is gone`);
+            // Without its Room's ID, which is a link: the Admin may have erased the Model (#116).
+            console.warn("Processing a Model stopped: it is gone");
             return;
         case "versionConflict":
             // The Statements stay queued: the next event picks them up again.
@@ -141,7 +142,7 @@ export async function drawModelJob(drawModel: DrawModel, job: DrawJob): Promise<
     if (drawn.isOk()) return;
     switch (drawn.error.kind) {
         case "notFound":
-            console.warn(`Drawing ${singletonKey(ref)} stopped: the Model is gone`);
+            console.warn("Drawing a Model stopped: it is gone");
             return;
         case "renderFailed":
             throw new Error(`Drawing ${singletonKey(ref)} failed: ${drawn.error.message}`);

@@ -17,6 +17,8 @@ export interface RoomOverview {
     modelCount: number;
     /** Those of all Models, whatever their status. */
     statementCount: number;
+    /** Whether the Room has an API Key; never the key or its hint. */
+    hasApiKey: boolean;
 }
 
 /** A Model as the Admin sees it: its number in the Room, its Title, and whether it is taken off. */

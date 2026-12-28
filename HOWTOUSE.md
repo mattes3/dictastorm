@@ -32,7 +32,7 @@ A few rules follow from this:
 - **Statements are processed one at a time**, in the order they arrive. If one fails, its Model's queue stops until someone presses Retry or Remove.
 - **Everyone sees the same thing.** Pages refresh by themselves within a few seconds, so each Modeler sees what the others dictate.
 - **Undo takes back the Model's last Statement**, whoever dictated it.
-- **No Model is ever deleted.** You can take it off its Wall and hang it back.
+- **Modelers never erase a Model.** You can take it off its Wall and hang it back. Only the Admin, who runs the installation, can erase a Model for good, and only one that is taken off.
 - **The API Key belongs to the Room.** Every Model in the Room uses it, and its owner pays for the AI.
 
 ### From a rough process to a Blueprint
@@ -160,7 +160,7 @@ On the **Wall** you see each Model's Title, how many Statements it has, and both
 
 - **+** next to the Walls adds a Wall.
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
-- **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. Its link keeps working.
+- **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
 The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, and save or remove the API Key. Anyone in the Room can do all of this.
 
@@ -337,7 +337,7 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - This works for Commands, Domain Events and Read Models. The Element shows the name and the number of fields of its Original, and below them where that is: "↗ Order". Click it to see the fields, with a link to the other Model.
 - Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
 - If your Element already had fields or Links to what produces or handles it, they go away once it refers to another Model. The summary names them, and Undo brings them back.
-- If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that.
+- If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that. The same happens if the Admin erases the other Model, but nothing brings that one back. The red text then gives its number, because its Title is gone too.
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
 

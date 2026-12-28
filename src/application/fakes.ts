@@ -2,16 +2,17 @@
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
-import type {
-    ApiKeyRepository,
-    Drawing,
-    DrawingRepository,
-    ModelRef,
-    ModelRepository,
-    RoomOverviewRepository,
-    RoomRepository,
-    StoredModel,
-    WallRef,
+import {
+    type ApiKeyRepository,
+    type Drawing,
+    type DrawingRepository,
+    type ModelRef,
+    type ModelRepository,
+    NOT_FOUND,
+    type RoomOverviewRepository,
+    type RoomRepository,
+    type StoredModel,
+    type WallRef,
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
 import type { RoomOverview } from "../domain/room-overview";
@@ -107,6 +108,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         async hold(ref) {
             held.add(key(ref));
         },
+        keepFromErasing: (ref) => (data.models.has(key(ref)) ? Ok.EMPTY : Err(NOT_FOUND)).toAsyncResult(),
         find: (ref) => found(d.models.get(key(ref))),
         onWall: (ref) =>
             Ok(
@@ -163,10 +165,17 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             d.models.set(key(ref), saved);
             return Ok(saved).toAsyncResult();
         },
+        async erase(ref) {
+            d.models.delete(key(ref));
+            for (const drawing of [...d.drawings.keys()]) {
+                if (drawing.startsWith(`${key(ref)}/`)) d.drawings.delete(drawing);
+            }
+        },
     });
 
     const roomsOf = (d: Data): RoomRepository => ({
         find: (id) => found(d.rooms.get(id)),
+        idOf: (adminNumber) => found([...d.created].find(([, c]) => c.number === adminNumber)?.[0]),
         findWall: (ref) => found(d.walls.get(`${ref.room}/${ref.wall}`)),
         walls: (room) =>
             Ok(
@@ -231,6 +240,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                     lastActivity: times.length > 0 ? new Date(Math.max(...times)) : null,
                     modelCount: models.length,
                     statementCount: statements.length,
+                    hasApiKey: room.apiKey.hint !== null,
                 };
             });
         return {

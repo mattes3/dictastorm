@@ -161,8 +161,8 @@ export function inWallOrder<M extends { number: number; model: { title: string |
 
 /**
  * Where a Model hangs: its Wall, its position there, and since when it is taken off, if it is.
- * A Model taken off keeps its Wall and its position, so that it can be hung back there. Nothing
- * is ever deleted (#18).
+ * A Model taken off keeps its Wall and its position, so that it can be hung back there. Modelers
+ * never erase it (#18), but the Admin can (#116).
  */
 export interface Hanging {
     wall: number;
