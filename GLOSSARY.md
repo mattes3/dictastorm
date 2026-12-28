@@ -23,12 +23,20 @@ A named place in a Room where some of its Models hang side by side, like paintin
 _Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
 
 **Taken off**:
-A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Nothing is ever deleted.
+A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase anything; only the Admin can.
 _Avoid_: Deleted, removed, archived, hidden, trashed; fold (for the "Taken off" list)
 
 **Hang back**:
 Puts a Model that was taken off back on its Wall, where it hung before. The "Taken off" list offers it for each Model, and Undo after Take off does the same.
 _Avoid_: Restore, undelete, unarchive, put back
+
+**Closed**:
+Said of a Room that the Admin has shut. Nobody can enter it, its API Key is gone, and it is erased after 30 days unless the Admin reopens it. Its link says so.
+_Avoid_: Deleted, archived, locked, suspended
+
+**Erase**:
+Removes a Room, or a Model that was taken off, for good. Only the Admin can do it.
+_Avoid_: Delete, purge, destroy
 
 **API Key**:
 The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it. Pages show only its hint, as the Claude Console does. Unused for 30 days, it is deleted.
@@ -41,6 +49,10 @@ _Avoid_: Problem, issue, crash
 **Modeler**:
 A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
 _Avoid_: User, participant, member (Actor is an Element kind)
+
+**Admin**:
+The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close and erase Rooms. An Admin is not a Modeler, though one person may be both.
+_Avoid_: Host, operator, owner, superuser
 
 **Title**:
 The Model's name, set by Claude from the Statements and changeable by dictation.
