@@ -21,9 +21,11 @@ import { postgresTransactions } from "./adapters/postgres/transactions";
 import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
 import { publicUrl, roomLink } from "./adapters/web/urls";
+import { adminService } from "./application/admin-service";
 import { blueprintService } from "./application/blueprint-service";
 import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
+import { ADMIN_SECRET_MIN, adminSecret } from "./domain/admin-login";
 
 /** 22 base64url characters from 128 random bits. */
 const newRoomId = () => crypto.getRandomValues(Buffer.alloc(16)).toString("base64url");
@@ -31,6 +33,9 @@ const newRoomId = () => crypto.getRandomValues(Buffer.alloc(16)).toString("base6
 export async function main(): Promise<void> {
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new Error("DATABASE_URL is not set (see .env.example)");
+    const secret = adminSecret(process.env.ADMIN_SECRET);
+    if (secret.isErr())
+        throw new Error(`ADMIN_SECRET needs at least ${ADMIN_SECRET_MIN} characters (see .env.example)`);
     const sql = new SQL(databaseUrl);
     await migrate(sql);
 
@@ -65,6 +70,13 @@ export async function main(): Promise<void> {
             models,
             rooms,
             blueprints: blueprintService({ transactions }),
+            admin: secret.value
+                .map((secret) => ({
+                    service: adminService({ transactions }),
+                    secret,
+                    isHttps: url.startsWith("https:"),
+                }))
+                .unwrapOr(undefined),
             plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined,
         }).fetch,
     });

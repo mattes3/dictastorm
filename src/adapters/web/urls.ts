@@ -2,6 +2,7 @@
 // never part of a URL, so renaming a Room or a Wall leaves every link working.
 
 import type { ModelRef, WallRef } from "../../domain/repositories";
+import type { ActivityOrder } from "../../domain/room-overview";
 
 /**
  * Where all of Dictastorm lives on its server, so that a reverse proxy can send one prefix to it
@@ -65,3 +66,22 @@ export const takeOffUrl = (ref: ModelRef) => `${modelUrl(ref)}/take-off`;
 
 /** Hangs a Model taken off back on its Wall. */
 export const hangBackUrl = (ref: ModelRef) => `${modelUrl(ref)}/hang-back`;
+
+/** The admin pages; the first one lists the Rooms. No URL below it holds a Room's ID (ADR 0020). */
+export const adminUrl = `${APP}/admin`;
+
+/** The login page; the secret is posted here too. */
+export const adminLoginUrl = `${adminUrl}/login`;
+
+export const adminLogoutUrl = `${adminUrl}/logout`;
+
+/** The list of Rooms in this order, for this search. */
+export function adminRoomsUrl({ order, search }: { order: ActivityOrder; search: string }): string {
+    const query = new URLSearchParams();
+    if (order === "newest") query.set("order", order);
+    if (search) query.set("search", search);
+    return query.size === 0 ? adminUrl : `${adminUrl}?${query}`;
+}
+
+/** A Room's page for the Admin, under the Room's number. */
+export const adminRoomUrl = (number: number) => `${adminUrl}/rooms/${number}`;

@@ -4,23 +4,25 @@ Dictastorm serves Rooms, each with Models on its Walls. Any number of Bun proces
 
 ## Context
 
-Modelers dictate Statements in the browser. Dictastorm sends them to Claude, with the Room's API Key. Claude proposes changes to the Model, and Dictastorm sends the `.puml` to a PlantUML server, which draws it.
+Modelers dictate Statements in the browser. Dictastorm sends them to Claude, with the Room's API Key. Claude proposes changes to the Model, and Dictastorm sends the `.puml` to a PlantUML server, which draws it. The Admin, who runs the installation, sees all Rooms by name and numbers.
 
 ```mermaid
 flowchart LR
     modeler(["<b>Modeler</b><br/>[Person]<br/>Dictates Statements and reads the Model"])
+    admin(["<b>Admin</b><br/>[Person]<br/>Runs the installation and sees its Rooms by name and numbers"])
     dictastorm["<b>Dictastorm</b><br/>[Software System]<br/>Turns Statements into an event storming Model"]
     claude["<b>Claude API</b><br/>[External System]<br/>Proposes changes to the Model"]
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>Renders .puml as SVG"]
 
     modeler -- "Statements, Undo, Download, Export<br/>[HTTPS]" --> dictastorm
+    admin -- "Login, list of Rooms<br/>[HTTPS]" --> dictastorm
     dictastorm -- "Model + Statements, Room's API Key<br/>[HTTPS]" --> claude
     dictastorm -- ".puml<br/>[HTTP]" --> plantuml
 
     classDef person fill:#08427b,stroke:#052e56,color:#fff
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
-    class modeler person
+    class modeler,admin person
     class dictastorm system
     class claude,plantuml external
 ```
@@ -91,7 +93,7 @@ Claude never writes PlantUML. It returns structured changes, and our generator d
 ```mermaid
 flowchart TB
     subgraph adapters["Adapters"]
-        web["<b>web/</b><br/>Hono handlers, page.tsx, wall.tsx"]
+        web["<b>web/</b><br/>Hono handlers, page.tsx, wall.tsx, admin.tsx"]
         pgboss["<b>pgboss/</b><br/>EventBus, job handler, schedule"]
         postgres["<b>postgres/</b><br/>Repositories, Transactions, migrations"]
         claudeA["<b>claude/</b><br/>ChangeProposer"]
@@ -100,13 +102,13 @@ flowchart TB
     end
 
     subgraph application["Application"]
-        services["<b>ModelService, RoomService,<br/>BlueprintService</b><br/>Application services"]
+        services["<b>ModelService, RoomService,<br/>BlueprintService, AdminService</b><br/>Application services"]
         outPorts["<b>Outbound ports</b><br/>Transactions, EventBus,<br/>ChangeProposer, DiagramRenderer"]
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room,<br/>references, summary, generator, responsibility,<br/>fields, words, ddd-kinds, ddd, business-rules, operations, origins, event-origins, read-models, policies, lookup-inputs, gaps, undecided, sentences, offered-sentences, modules, inside, views, outline, chosen-models, platform, blueprint, file-name</b>"]
-        repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository"]
+        rules["<b>model, state, failure, state-file, room, room-overview, admin-login,<br/>references, summary, generator, responsibility,<br/>fields, words, ddd-kinds, ddd, business-rules, operations, origins, event-origins, read-models, policies, lookup-inputs, gaps, undecided, sentences, offered-sentences, modules, inside, views, outline, chosen-models, platform, blueprint, file-name</b>"]
+        repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository,<br/>RoomOverviewRepository"]
     end
 
     main["<b>main.ts</b><br/>Composition root"]
@@ -144,10 +146,12 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `model.ts`: the Model, the change operations and their validation against the domain rules (SPEC §4). The rules about Elements, Links and roles live here. Those about what is attached to them live in the module that owns it: `fields.ts`, `ddd.ts`, `operations.ts`, `business-rules.ts`, `origins.ts`, `event-origins.ts` and `references.ts`. `applyChanges` calls them all and is the only way to change a Model.
 - `fields.ts`: what a field is, its rules, and how fields are added, changed, removed, copied and counted. A group holds its fields inside it, so the fields of an Element are a tree; `allFields` lists them all. `model.ts` calls it, and `applyChanges` stays the only way in ([ADR 0013](../adr/0013-each-element-owns-its-fields.md)).
 - `ddd.ts`: what Modelers dictated on the DDD Layer: Entities, Value Objects, services, factories and the fields of an aggregate, or that a Component keeps no data, and how a Read Model is found. It owns their rules, such as what may contain what. `applyChanges` calls it, and checks these rules after the whole change list. `Model.ddd` stores them apart from the Elements. It has lists that are left out while they are empty, so a new kind of detail gets a list of its own or a property that may be missing, and saved Models need no conversion ([ADR 0012](../adr/0012-lower-layers-are-computed-only-dictated-details-are-stored.md)). What a field holds is stored there too, by the field's ID, also for a field of a Command ([ADR 0013](../adr/0013-each-element-owns-its-fields.md)), and so is the aggregate or Entity that an ID refers to. `identifiables` lists what an ID can refer to in a Model. Readers never look it up themselves: `withHeld` gives the fields with what they hold and refer to, and `shownFields` also with the fields inside, as pages and stickies show and count them.
-- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler, and the rule for a valid Modeler name lives here. It also keeps `inside`, the ID of the Component, Policy or System whose inside was open when it was submitted, or null for a View. `submit` checks it against the Model, and `insideAsHint` gives it to Claude only while the Model still has that Element. A failed Statement keeps its failure's kind and message; `retryKeyFailure` retries it when a new API Key may cure it.
+- `state.ts`: a Model with its Statements: queue order, Undo snapshots, and which Elements the last processed Statement changed. Each Statement has a Modeler, and the rule for a valid Modeler name lives here. It also keeps `inside`, the ID of the Component, Policy or System whose inside was open when it was submitted, or null for a View. `submit` checks it against the Model, and `insideAsHint` gives it to Claude only while the Model still has that Element. A failed Statement keeps its failure's kind and message; `retryKeyFailure` retries it when a new API Key may cure it. A Statement also keeps `since`, the time it got its status. The application services set it with `recordTimes` before they save, so the other functions need no time. It is null for a status from before Dictastorm recorded it.
 - `failure.ts`: the five kinds of failure, which of them a new API Key may cure, and what the status line says about each.
 - `state-file.ts`: the State as `state.json` kept it before Rooms, and the State it becomes as Model 1 of First Room Ever.
 - `room.ts`: Walls, Room and Wall names, Wall order, taking a Model off its Wall, the API Key hint, and the 30-day rule.
+- `room-overview.ts`: a Room and a Model as the Admin sees them, the order of the Rooms by activity, and the search by name. A Room has a number here and never its ID, which is its link.
+- `admin-login.ts`: how long the Admin's secret must be, and a login: the time it was made, signed with the secret. Any process can check it, and it lasts 12 hours ([ADR 0020](../adr/0020-the-admin-logs-in-with-one-secret-from-the-environment.md)).
 - `summary.ts`: the check on Claude's one-line summary, and what the backend adds to it: about references, about fields that are undecided again, about an origin or a tie that is lost, and about an operation that creates something new each time.
 - `words.ts`: when two names are the same, and what the kinds of Elements are called.
 - `ddd-kinds.ts`: the kinds of DDD Elements, and which of them are services or hold data. It imports nothing, so every module about the DDD Layer can use it.
@@ -184,6 +188,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `ModelService`: dictate, retry, remove, Undo, read for the page and Download, `processModel(room, model)` and `drawModel(room, model)`.
 - `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order, and on request with the number of Components, Gaps and Hot Spots of each Model, for which one query reads all Models of the Room) and what was taken off it, New, take a Model off its Wall and hang it back, set the API Key (checked through `ChangeProposer.checkApiKey`, which counts tokens and costs nothing) and remove it, `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - `BlueprintService`: reads the Models of the Room with one query, and gives what the Export dialog shows, or the Blueprint of the chosen Models as a file. For a strict Blueprint, it gives what stopped it instead of a file. It never writes, so a choice is never stored.
+- `AdminService`: the Rooms by name and numbers, and one Room with its Models by Title. It reads them through `RoomOverviewRepository`, which gives no Room ID.
 - Outbound ports:
     - `Transactions`: `run(work)` hands `work` the repositories and the `EventBus`, bound to one transaction; `work` returns a `Result`, and an `Err` rolls the transaction back. `read` hands out read-only repositories, with no transaction.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved`, `fireModelChanged` and, for each Model that refers to the changed one, `fireOriginalChanged`, published inside the open transaction.
@@ -216,7 +221,9 @@ A Statement that fails keeps the kind of its failure, and the message the status
     - `dialog.tsx` is the frame and the look that both dialogs share.
     - `GET /app/schemas/blueprint/1.json` serves the Blueprint's schema, without a Room.
     - `urls.ts` builds the URLs of Walls and Models for both pages and routes.
-    - `plausible.tsx` puts Plausible's script into the `<head>` of every full page, when `main.ts` passes `PLAUSIBLE_SCRIPT_URL` to `webApp`. Fragments that polling brings never carry it.
+    - `admin-routes.ts` has the routes under `/app/admin`, and `admin.tsx` their pages, pure too. `app.tsx` mounts the routes only when `main.ts` passes the secret from `ADMIN_SECRET`; without it, every URL there gets the 404. The login page posts the secret and gets a cookie with the signed time of the login. One middleware guards every route after it, unknown URLs too: without a valid login, the answer is the login page with a 401. The pages need no script, and browsers don't keep them.
+    - `requests.ts` has what the routes of both files share.
+    - `plausible.tsx` puts Plausible's script into the `<head>` of every full page but the admin pages, when `main.ts` passes `PLAUSIBLE_SCRIPT_URL` to `webApp`. Fragments that polling brings never carry it.
     - `POST /app/rooms/:room/walls` adds a Wall.
     - The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible. It sends back the fingerprint of what it shows: the Room's name, its Models with their lines of Components, Gaps and Hot Spots, its order, the Room's Walls with their numbers of Models, and the Models taken off. While that is unchanged, the answer is 204 and htmx swaps nothing. Otherwise the Models come, with the Room's name, the tabs and the order select out of band. The full page has no such lines, so that it appears at once. Its first poll follows straight away and brings them.
     - `POST` on the same path is New.

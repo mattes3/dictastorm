@@ -18,6 +18,7 @@ import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
+import { type AdminDeps, adminRoutes } from "./admin-routes";
 import { diagramOf, type Open, openOf } from "./diagram-link";
 import { ExportDialogBody, notDecidedText } from "./export-dialog";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
@@ -34,10 +35,11 @@ import {
     type Where,
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
+import { notFound, number, textOf } from "./requests";
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
-import { APP, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
+import { APP, adminUrl, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
@@ -45,7 +47,9 @@ export interface WebDeps {
     models: ModelService;
     rooms: RoomService;
     blueprints: BlueprintService;
-    /** Plausible's script for every full page; without it, no page tracks anything. */
+    /** The admin pages; without them, every URL under /app/admin is not found. */
+    admin?: AdminDeps;
+    /** Plausible's script for every full page but the admin pages; without it, no page tracks anything. */
     plausibleScriptUrl?: string;
 }
 
@@ -84,8 +88,6 @@ const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
 const TRY_AGAIN = "Someone changed this Model at the same moment. Please try again.";
 
-const notFound = (c: Context) => c.text("Not found", 404);
-
 /** Answers a lookup that failed. A switch, so that a new kind of error must be answered here too. */
 function notFoundFor(c: Context, error: NotFound) {
     switch (error.kind) {
@@ -95,14 +97,6 @@ function notFoundFor(c: Context, error: NotFound) {
             // A single kind narrows only `kind`, not the error.
             return error.kind satisfies never;
     }
-}
-
-/** A form field's text; a missing field, or a file, is empty. */
-const textOf = (value: FormDataEntryValue | null): string => (typeof value === "string" ? value : "");
-
-/** A Model or Wall number as it appears in a URL: a positive integer, without leading zeros. */
-function number(param: string | undefined): number | null {
-    return param && /^[1-9][0-9]{0,8}$/.test(param) ? Number(param) : null;
 }
 
 /** The numbers of the Models chosen for an export, or `otherwise` if the query names none. A broken one is 0, which no Model has. */
@@ -151,7 +145,7 @@ const SVG_FILES = new Map<string, View>([
     ["responsibility.svg", "responsibility"],
 ]);
 
-export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDeps) {
+export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }: WebDeps) {
     /**
      * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
      * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
@@ -631,6 +625,7 @@ export function webApp({ models, rooms, blueprints, plausibleScriptUrl }: WebDep
             .get("/", (c) => c.redirect(APP, 302))
             .get(`${APP}/`, (c) => c.redirect(APP, 302))
             .route(APP, underApp)
+            .route(adminUrl, admin ? adminRoutes(admin, BROKEN) : new Hono())
             .notFound(notFound)
             .onError((err, c) => {
                 // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
