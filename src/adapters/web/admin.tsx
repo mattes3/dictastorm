@@ -5,7 +5,7 @@
 
 import { raw } from "hono/html";
 import type { ErasingAsked } from "../../application/admin-service";
-import { titleToType } from "../../domain/erasing-models";
+import { shownTitle } from "../../domain/erasing-models";
 import type { FailedOrStuck } from "../../domain/failed-and-stuck";
 import { dueAt, ERASED_AFTER_DAYS, erasedAt, isDue } from "../../domain/room";
 import { type ActivityOrder, closedRooms, type ModelOverview, type RoomOverview } from "../../domain/room-overview";
@@ -100,6 +100,11 @@ const Day = ({ at }: { at: Date }) => <time datetime={at.toISOString()}>{DAY.for
 
 /** A day and its time, in UTC, as text and for a machine. */
 const Minute = ({ at }: { at: Date }) => <time datetime={at.toISOString()}>{MINUTE.format(at)} UTC</time>;
+
+/** A Model's Title, or that it has none. */
+const Title = ({ title }: { title: string | null }) => (
+    <span class={title === null ? "untitled" : undefined}>{shownTitle(title)}</span>
+);
 
 const amount = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
 
@@ -276,7 +281,7 @@ export const AdminRoomPage = ({ room, models, now }: { room: RoomOverview; model
             <ul class="models">
                 {models.map((m) => (
                     <li>
-                        <span class={m.title ? undefined : "untitled"}>{m.title ?? "Untitled"}</span>
+                        <Title title={m.title} />
                         {m.takenOff && (
                             <span class="taken-off">
                                 taken off{" "}
@@ -343,7 +348,7 @@ export const AdminEraseModelPage = ({
     <AdminShell title="Erase Model">
         <h1>Erase Model</h1>
         <p>
-            In the Room “{room.name}”, the Model “{titleToType(model.title)}” and its{" "}
+            In the Room “{room.name}”, the Model “{shownTitle(model.title)}” and its{" "}
             {amount(model.statementCount, "Statement")} will be lost for good.
         </p>
         {model.referring.length > 0 && (
@@ -358,7 +363,7 @@ export const AdminEraseModelPage = ({
             room={room}
             typed={{
                 field: "title",
-                toType: titleToType(model.title),
+                toType: shownTitle(model.title),
                 refused: isWrongTitle ? "That is not the Title." : undefined,
             }}
         />
@@ -431,7 +436,9 @@ export const AdminFailedAndStuckPage = ({ failedAndStuck }: { failedAndStuck: Fa
                         <h2>
                             <a href={adminRoomUrl(room.number)}>{room.name}</a>
                         </h2>
-                        <p class={title ? undefined : "untitled"}>{title ?? "Untitled"}</p>
+                        <p>
+                            <Title title={title} />
+                        </p>
                         <p>
                             {WHY[why]} · since {since ? <Minute at={since} /> : "before this version"}
                         </p>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isTitleTyped, modelToErase } from "./erasing-models";
+import { mayEraseModel, modelToErase } from "./erasing-models";
 import { applyChanges, applyWithNotes, emptyModel } from "./model";
 import type { ModelInRoom } from "./repositories";
 
@@ -57,15 +57,26 @@ describe("a Model to erase", () => {
     });
 });
 
-describe("the Title typed to erase a Model", () => {
-    test("is the Model's, whatever its case and spaces, because a phone changes those", () => {
-        expect(isTitleTyped(" order a  PIZZA ", "Order a Pizza")).toBe(true);
-        expect(isTitleTyped("Order", "Order a Pizza")).toBe(false);
-        expect(isTitleTyped("", "Order a Pizza")).toBe(false);
+describe("the Admin may erase a Model", () => {
+    const WRONG_TITLE = { kind: "wrongTitle" } as const;
+    const titled = (title: string | null, takenOff = true): ModelInRoom[] => [
+        { number: 1, model: { ...emptyModel(), title }, takenOff },
+    ];
+
+    test("by typing its Title, whatever its case and spaces, because a phone changes those", () => {
+        const models = titled("Order a Pizza");
+        expect(mayEraseModel(1, models, " order a  PIZZA ")).toEqual(modelToErase(1, models));
+        expect(mayEraseModel(1, models, "Order").unwrapErr()).toEqual(WRONG_TITLE);
+        expect(mayEraseModel(1, models, "").unwrapErr()).toEqual(WRONG_TITLE);
     });
 
-    test("is “Untitled” for a Model without one, as the page shows it", () => {
-        expect(isTitleTyped("untitled", null)).toBe(true);
-        expect(isTitleTyped("", null)).toBe(false);
+    test("by typing “Untitled” if it has no Title, as the page shows it", () => {
+        expect(mayEraseModel(1, titled(null), "untitled").isOk()).toBe(true);
+        expect(mayEraseModel(1, titled(null), "").unwrapErr()).toEqual(WRONG_TITLE);
+    });
+
+    test("never while it hangs on its Wall, or if there is none with that number", () => {
+        expect(mayEraseModel(1, titled("Order", false), "Order").unwrapErr()).toEqual({ kind: "onItsWall" });
+        expect(mayEraseModel(2, titled("Order"), "Order").unwrapErr()).toEqual({ kind: "notFound" });
     });
 });

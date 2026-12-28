@@ -4,9 +4,9 @@
 
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { AdminService, WrongTitle } from "../../application/admin-service";
+import type { AdminService } from "../../application/admin-service";
 import { isLoggedIn, isSecret, LOGIN_HOURS, newLogin } from "../../domain/admin-login";
-import type { OnItsWall } from "../../domain/erasing-models";
+import type { OnItsWall, WrongTitle } from "../../domain/erasing-models";
 import type { NotFound } from "../../domain/repositories";
 import { ERASED_AFTER_DAYS, type NotErasable } from "../../domain/room";
 import type { ActivityOrder } from "../../domain/room-overview";
@@ -53,63 +53,50 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
 
     const refuse = (c: Context, { isRefused = false } = {}) => c.html(AdminLoginPage({ isRefused }), 401);
 
+    /** Says why something can't be done now. */
+    const refused = (c: Context, message: string) => c.html(AdminErrorPage({ message }), 409);
+
     /** The page that asks for the Model's Title, or why the Model can't be erased. */
-    async function askToErase(c: Context, { isWrongTitle = false } = {}): Promise<Response> {
+    async function askToEraseModel(c: Context, isWrongTitle = false): Promise<Response> {
         const asked = await service.modelToErase(...modelIn(c));
         if (asked.isErr()) return notErased(c, asked.error);
         return c.html(AdminEraseModelPage({ ...asked.value, isWrongTitle }), isWrongTitle ? 422 : 200);
     }
 
-    function notErased(c: Context, error: NotFound | OnItsWall | WrongTitle): Response | Promise<Response> {
+    /** The page that asks for the Room's name, or why the Room can't be erased. */
+    async function askToEraseRoom(c: Context, isWrongName = false): Promise<Response> {
+        const found = await service.room(roomIn(c));
+        if (found.isErr()) return notErased(c, found.error);
+        const { room } = found.value;
+        if (!room.closedAt) return notErased(c, { kind: "roomNotClosed" });
+        return c.html(AdminEraseRoomPage({ room, isWrongName }), isWrongName ? 422 : 200);
+    }
+
+    /** Says why a Model or a Room was not erased, or asks again when something else was typed. */
+    function notErased(
+        c: Context,
+        error: NotFound | OnItsWall | WrongTitle | NotErasable,
+    ): Response | Promise<Response> {
         switch (error.kind) {
             case "notFound":
                 return notFound(c);
             case "onItsWall":
-                return c.html(
-                    AdminErrorPage({
-                        message: "This Model hangs on its Wall. Only one that is taken off can be erased.",
-                    }),
-                    409,
-                );
-            case "wrongTitle":
-                return askToErase(c, { isWrongTitle: true });
-            default:
-                return error satisfies never;
-        }
-    }
-
-    /** The page that asks for the Room's name, or why the Room can't be erased. */
-    async function askToEraseRoom(c: Context, { isWrongName = false } = {}): Promise<Response> {
-        const found = await service.room(roomIn(c));
-        if (found.isErr()) return notFound(c);
-        const { room } = found.value;
-        if (!room.closedAt) return roomNotErased(c, { kind: "roomNotClosed" });
-        return c.html(AdminEraseRoomPage({ room, isWrongName }), isWrongName ? 422 : 200);
-    }
-
-    function roomNotErased(c: Context, error: NotFound | NotErasable): Response | Promise<Response> {
-        switch (error.kind) {
-            case "notFound":
-                return notFound(c);
+                return refused(c, "This Model hangs on its Wall. Only one that is taken off can be erased.");
             case "roomNotClosed":
-                return c.html(AdminErrorPage({ message: "This Room is open. Only a closed one can be erased." }), 409);
+                return refused(c, "This Room is open. Only a closed one can be erased.");
+            case "wrongTitle":
+                return askToEraseModel(c, true);
             case "wrongName":
-                return askToEraseRoom(c, { isWrongName: true });
+                return askToEraseRoom(c, true);
             default:
                 return error satisfies never;
         }
     }
 
-    const noApiKeyInClosedRoom = (c: Context) =>
-        c.html(AdminErrorPage({ message: "This Room is closed, so it has no API Key." }), 409);
+    const noApiKeyInClosedRoom = (c: Context) => refused(c, "This Room is closed, so it has no API Key.");
 
-    const tooLate = (c: Context) =>
-        c.html(
-            AdminErrorPage({
-                message: `This Room was closed for ${ERASED_AFTER_DAYS} days, so it can't be reopened any more.`,
-            }),
-            409,
-        );
+    const tooLateToReopen = (c: Context) =>
+        refused(c, `This Room was closed for ${ERASED_AFTER_DAYS} days, so it can't be reopened any more.`);
 
     return (
         new Hono()
@@ -149,7 +136,7 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 return c.html(AdminFailedAndStuckPage({ failedAndStuck }));
             })
             .get("/rooms/:number", async (c) => {
-                const found = await service.room(number(c.req.param("number")) ?? 0);
+                const found = await service.room(roomIn(c));
                 if (found.isOk()) return c.html(AdminRoomPage({ ...found.value, now: now() }));
                 switch (found.error.kind) {
                     case "notFound":
@@ -158,7 +145,7 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                         return found.error.kind satisfies never;
                 }
             })
-            .get("/rooms/:number/models/:model/erase", (c) => askToErase(c))
+            .get("/rooms/:number/models/:model/erase", (c) => askToEraseModel(c))
             .post("/rooms/:number/models/:model/erase", async (c) => {
                 const [room, model] = modelIn(c);
                 const erased = await service.eraseModel(room, model, textOf((await c.req.formData()).get("title")));
@@ -197,7 +184,8 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
             .post("/rooms/:number/reopen", async (c) => {
                 const room = roomIn(c);
                 const reopened = await service.reopenRoom(room, now());
-                if (reopened.isErr()) return reopened.error.kind === "tooLateToReopen" ? tooLate(c) : notFound(c);
+                if (reopened.isErr())
+                    return reopened.error.kind === "tooLateToReopen" ? tooLateToReopen(c) : notFound(c);
                 if (reopened.value) console.log(`The Admin reopened Room ${room}`);
                 return c.redirect(adminRoomUrl(room), 303);
             })
@@ -205,7 +193,7 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
             .post("/rooms/:number/erase", async (c) => {
                 const room = roomIn(c);
                 const erased = await service.eraseRoom(room, textOf((await c.req.formData()).get("name")));
-                if (erased.isErr()) return roomNotErased(c, erased.error);
+                if (erased.isErr()) return notErased(c, erased.error);
                 console.log(`The Admin erased Room ${room}`);
                 return c.redirect(adminUrl, 303);
             })

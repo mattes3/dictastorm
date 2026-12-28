@@ -4,9 +4,22 @@
 // (ADR 0020).
 
 import { type AsyncResult, Err, Ok, type Result } from "ts-results-es";
-import { isTitleTyped, type ModelToErase, modelToErase, type OnItsWall } from "../domain/erasing-models";
+import {
+    type ModelToErase,
+    mayEraseModel,
+    modelToErase,
+    type OnItsWall,
+    type WrongTitle,
+} from "../domain/erasing-models";
 import { type FailedOrStuck, failedAndStuck } from "../domain/failed-and-stuck";
-import { NOT_FOUND, type NotFound, type RoomRepository } from "../domain/repositories";
+import {
+    type ModelRepository,
+    NOT_FOUND,
+    type NotFound,
+    type RoomRepository,
+    type StoredModel,
+    type VersionConflict,
+} from "../domain/repositories";
 import {
     dueIfClosedBy,
     isDue,
@@ -27,9 +40,6 @@ import {
 import { failInterrupted, recordTimes } from "../domain/state";
 import { enterInTurn, type NotOpen } from "./open-room";
 import type { Transactions } from "./ports";
-
-/** What was typed to erase a Model is not its Title, or not any more. */
-export type WrongTitle = { kind: "wrongTitle" };
 
 /** What the Admin is asked before a Model is erased: which one, in which Room, and what will be lost. */
 export interface ErasingAsked {
@@ -118,10 +128,7 @@ export function adminService({ transactions }: AdminServiceDeps) {
                         .map(() => rooms.takeTurn(room))
                         .map(() => models.hold({ room, model }))
                         .andThen(() => models.inRoom(room))
-                        .andThen((inRoom) => modelToErase(model, inRoom))
-                        .andThen((asked) =>
-                            isTitleTyped(typed, asked.title) ? Ok(asked) : Err({ kind: "wrongTitle" as const }),
-                        )
+                        .andThen((inRoom) => mayEraseModel(model, inRoom, typed))
                         .map(async ({ referring }) => {
                             await models.erase({ room, model });
                             for (const m of referring) await eventBus.fireOriginalChanged({ room, model: m.number });
@@ -159,21 +166,16 @@ export function adminService({ transactions }: AdminServiceDeps) {
             return transactions.run(({ rooms, models, apiKeys }) =>
                 heldRoom(rooms, number).andThen(({ id, closedAt }) => {
                     if (closedAt) return Ok(false).toAsyncResult();
-                    return models.processingInRoom(id).map(async (interrupted) => {
-                        await rooms.setClosedAt(id, at);
-                        await apiKeys.remove(id);
-                        for (const stored of interrupted) {
-                            const failed = failInterrupted(stored.state, { kind: "roomClosed" });
-                            const saved = await models.save(
-                                stored,
-                                recordTimes(stored.state, failed, at),
-                                stored.version,
-                            );
+                    return Ok.EMPTY.toAsyncResult()
+                        .map(() => rooms.setClosedAt(id, at))
+                        .map(() => apiKeys.remove(id))
+                        .andThen(() => models.processingInRoom(id))
+                        .andThen((interrupted) => failAllInterrupted(models, interrupted, at))
+                        .mapErr((): never => {
                             // Every other write enters the Room first, and this transaction holds it.
-                            saved.expect("a Model changed while its Room was held");
-                        }
-                        return true;
-                    });
+                            throw new Error("a Model changed while its Room was held");
+                        })
+                        .map(() => true);
                 }),
             );
         },
@@ -225,6 +227,22 @@ export function adminService({ transactions }: AdminServiceDeps) {
                 );
         },
     };
+}
+
+/** Fails the Statement being processed in each of these Models, because their Room is closed at `at`. */
+function failAllInterrupted(
+    models: ModelRepository,
+    interrupted: StoredModel[],
+    at: Date,
+): AsyncResult<unknown, VersionConflict> {
+    return interrupted.reduce(
+        (done: AsyncResult<unknown, VersionConflict>, stored) =>
+            done.andThen(() => {
+                const failed = failInterrupted(stored.state, { kind: "roomClosed" });
+                return models.save(stored, recordTimes(stored.state, failed, at), stored.version);
+            }),
+        Ok.EMPTY.toAsyncResult(),
+    );
 }
 
 /** The ID of the Room with this number. It stays inside this service. */

@@ -133,7 +133,7 @@ export interface RoomRepository {
     setClosedAt(room: string, closedAt: Date | null): Promise<void>;
     /** The numbers, on the admin pages, of the Rooms closed at `by` or earlier, the one closed first coming first. */
     closedBy(by: Date): AsyncResult<number[], never>;
-    /** Deletes the Room with everything in it: its Walls, Models, Statements, drawings and API Key. */
+    /** Erases the Room for good, with everything in it: its Walls, Models, Statements, drawings and API Key. */
     erase(room: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;

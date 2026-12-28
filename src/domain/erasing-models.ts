@@ -30,8 +30,18 @@ export function modelToErase(number: number, models: ModelInRoom[]): Result<Mode
     });
 }
 
-/** What the Admin types to erase a Model: its Title, or this word if it has none. */
-export const titleToType = (title: string | null): string => title ?? "Untitled";
+/** The Model's Title as the admin pages show it, and as the Admin types it to erase the Model. */
+export const shownTitle = (title: string | null): string => title ?? "Untitled";
 
-/** Whether the Model's Title was typed. */
-export const isTitleTyped = (typed: string, title: string | null): boolean => isTyped(typed, titleToType(title));
+/** What was typed to erase a Model is not its Title, or not any more. */
+export type WrongTitle = { kind: "wrongTitle" };
+
+/** Whether the Admin may erase the Model with this number now: it is taken off, and they typed its Title. */
+export const mayEraseModel = (
+    number: number,
+    models: ModelInRoom[],
+    typedTitle: string,
+): Result<ModelToErase, NotFound | OnItsWall | WrongTitle> =>
+    modelToErase(number, models).andThen((model) =>
+        isTyped(typedTitle, shownTitle(model.title)) ? Ok(model) : Err({ kind: "wrongTitle" as const }),
+    );
