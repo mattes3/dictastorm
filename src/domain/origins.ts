@@ -167,7 +167,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     const isOpen = (f: Field) => carried !== undefined && !isUndescribed(f) && !isDictated(f);
     const isNew = creation === "creates" || creation === "creates_if_missing";
     const alsoReturns = (fields ?? []).filter((f) =>
-        model.ddd?.returns?.some((r) => r.command === command.id && r.field === f.id),
+        model.ddd?.returns?.some((r) => isSameReturn(r, { command: command.id, field: f.id })),
     );
     const isNeeded = (f: Field) => (isNew && !f.optional) || alsoReturns.some(({ id }) => id === f.id);
     const unknown = aggregate.filter(
@@ -408,12 +408,22 @@ export function setReturns(
     model: Model,
     { command, field, returns }: ReturnedValue & { returns: boolean },
 ): Result<DddLayer, InvalidOrigin> {
-    const others = (model.ddd?.returns ?? []).filter((r) => r.command !== command || r.field !== field);
-    if (!returns && others.length === (model.ddd?.returns ?? []).length) {
+    const value = { command, field };
+    const before = model.ddd?.returns ?? [];
+    const others = before.filter((r) => !isSameReturn(r, value));
+    if (!returns) {
+        if (others.length < before.length) return Ok({ ...model.ddd, returns: others });
         return invalid(`the Command "${command}" doesn't return "${field}", so leave set_returns out`);
     }
-    return Ok({ ...model.ddd, returns: returns ? [...others, { command, field }] : others });
+    // Checked at once, because the layer drops what names something that isn't there, without a word.
+    if (model.elements.find((e) => e.id === command)?.kind !== "command") return invalid(`"${command}" is no Command`);
+    if (!fieldOwners(model).some((o) => allFields(o.fields!).some((f) => f.id === field))) {
+        return invalid(`there is no field with ID "${field}"; add it to the Aggregate before set_returns`);
+    }
+    return Ok({ ...model.ddd, returns: [...others, value] });
 }
+
+const isSameReturn = (a: ReturnedValue, b: ReturnedValue) => a.command === b.command && a.field === b.field;
 
 /** An origin as a change describes it. `fromField` may be the ID or the name of the field there. */
 export interface OriginDescription extends PlaceDescription {
@@ -521,7 +531,8 @@ export const fieldsWithoutOrigin = (model: Model, lost: FieldOrigin[]): FieldPla
 /**
  * The layer after a Statement, and what is wrong with what the Statement itself said: `isSaid` tells for which origins it
  * did. What was dictated before goes without a word when its place, its field or its source is gone: the Gap is back
- * then. `fieldsOf` gives the fields that an Element shows, also those of an original in another Model.
+ * then. Only a Returned Value whose field now comes from elsewhere is refused, although it was dictated before, because
+ * no Gap would say that the answer lost it. `fieldsOf` gives the fields that an Element shows, also those of an original in another Model.
  */
 export function settleOrigins(
     before: Model,
@@ -556,14 +567,14 @@ export function settleOrigins(
     });
     const layer = { ...model.ddd, creations, origins, reads };
     const returns = layer.returns?.filter((r) => {
-        const found = returnedValue({ ...model, ddd: layer }, r);
+        const found = resolvedReturn({ ...model, ddd: layer }, r);
         if (found.isOk()) {
             const problem = returnProblem({ ...model, ddd: layer }, found.value);
             // Also when it was said before: otherwise the answer would lose the value without a word.
             if (problem) problems.push(problem);
             return !problem;
         }
-        const isOld = before.ddd?.returns?.some((b) => b.command === r.command && b.field === r.field);
+        const isOld = before.ddd?.returns?.some((b) => isSameReturn(b, r));
         if (!isOld) problems.push(found.error.reason);
         return false;
     });
@@ -571,7 +582,7 @@ export function settleOrigins(
 }
 
 /** What a returned field stands for, or why there is no such thing. */
-function returnedValue(
+function resolvedReturn(
     model: Model,
     { command: id, field: fieldId }: ReturnedValue,
 ): Result<{ command: Element; component: Element; field: Field }, InvalidOrigin> {

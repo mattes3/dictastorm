@@ -168,6 +168,15 @@ describe("what a Command returns besides the ID", () => {
         expect(() => agent(returns("directory", "agent-key"))).toThrow("is no Command");
     });
 
+    test("is refused at once if there is no such field or Command yet, whatever the Statement adds after it", () => {
+        const secret = field("agent", "secret");
+        expect(() => agent(returns("register", "nope"), secret)).toThrow('no field with ID "nope"');
+        expect(() => agent(returns("register", "agent-secret"), field("agent", "hint"), secret)).toThrow(
+            'no field with ID "agent-secret"',
+        );
+        expect(() => agent(returns("nope", "agent-key"), secret)).toThrow('"nope" is no Command');
+    });
+
     test("is refused if it holds an Entity, which never leaves its Component, but not for a Value Object", () => {
         const holding = (kind: "entity" | "value_object"): Change[] => [
             { op: "add_ddd_element", id: "badge", kind, name: "Badge", belongsTo: "agent" },
