@@ -997,7 +997,15 @@
                 },
                 "result": {
                     "$ref": "#/$defs/field",
-                    "description": "What it returns: the ID of the aggregate, if it may have created one whose ID the caller doesn't know yet. Missing: it returns nothing."
+                    "description": "What it returns: the ID of the aggregate, if it may have created one whose ID the caller doesn't know yet. Missing: it returns no ID."
+                },
+                "alsoReturns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "What it returns besides the 'result': fields of the aggregate, with the values that this operation has just generated. They go into the answer to the Command. Data that was there already is never among them. Missing: it returns nothing else, and that is no gap."
                 },
                 "origins": {
                     "type": "array",

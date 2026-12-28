@@ -84,9 +84,11 @@ import {
     type InvalidOrigin,
     type OriginDescription,
     type ReadDescription,
+    type ReturnedValue,
     removeRead,
     setCreation,
     setFieldOrigin,
+    setReturns,
     settleOrigins,
     withOtherFields,
 } from "./origins";
@@ -222,6 +224,8 @@ export type Change =
     /** The operation of a Command or a Policy, or a Projection, uses a Read Model. */
     | ({ op: "add_read" } & ReadDescription)
     | ({ op: "remove_read" } & ReadDescription)
+    /** Whether the Command returns this field of its aggregate, which its operation has just generated. */
+    | ({ op: "set_returns"; returns: boolean } & ReturnedValue)
     /** Where a Domain Event comes from that no Command produces; null: nobody knows it any more. */
     | ({ op: "set_event_origin" } & EventOriginDescription)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
@@ -679,6 +683,9 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "remove_read":
             m.ddd = checked(removeRead(m, change));
+            return;
+        case "set_returns":
+            m.ddd = checked(setReturns(m, change));
             return;
         case "set_event_origin":
             m.ddd = checked(setEventOrigin(m, change));

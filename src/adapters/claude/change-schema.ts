@@ -101,6 +101,8 @@ const CHANGE_VARIANTS = [
     // `of` and `on`: a Command, a Policy with its Domain Event, or a Read Model with the Domain Event of the Projection.
     variant("add_read", { of: str, on: str, readModel: str }),
     variant("remove_read", { of: str, on: str, readModel: str }),
+    // `field`: the ID of a field of the aggregate that the operation of the Command has just generated.
+    variant("set_returns", { command: str, field: str, returns: bool }),
     // `when`: the sentence that says when a point in time is reached.
     variant("set_event_origin", { domainEvent: str, when: str, origin: oneOf(...EVENT_ORIGINS, UNDECIDED) }),
     // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.

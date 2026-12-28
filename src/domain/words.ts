@@ -18,3 +18,7 @@ export const capitalized = (text: string): string => text.charAt(0).toUpperCase(
 
 /** "Domain Event". */
 export const kindName = (kind: ElementKind): string => kind.split("_").map(capitalized).join(" ");
+
+/** "ID", "ID and key", or "ID, key and secret". */
+export const enumerated = (names: string[]): string =>
+    names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;

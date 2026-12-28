@@ -88,6 +88,9 @@ test("what an operation creates and where a field comes from can be said in the 
         { op: "set_only_one", id: "order", onlyOne: true },
         { op: "set_creation", command: "place", creation: "creates_if_missing" },
         { op: "set_field_origin", of: "place", on: "", field: "order-lines", from: "cart", fromField: "" },
+        { ...lines("order"), id: "code", name: "code", list: false },
+        { op: "set_field_origin", of: "place", on: "", field: "code", from: "order", fromField: "" },
+        { op: "set_returns", command: "place", field: "code", returns: true },
     ];
     const validate = new Ajv2020().compile(ANSWER_SCHEMA);
     validate({ language: "en", changes, summary: "Place Order takes the lines from the Shopping Cart" });
@@ -95,7 +98,11 @@ test("what an operation creates and where a field comes from can be said in the 
     const model = applyChanges(emptyModel(), changes.map(fromAnswer));
     const said = {
         creations: [{ command: "place", creation: "creates_if_missing" }],
-        origins: [{ of: "place", field: "order-lines", from: "cart", fromField: "cart-lines" }],
+        origins: [
+            { of: "place", field: "order-lines", from: "cart", fromField: "cart-lines" },
+            { of: "place", field: "code", from: "order" },
+        ],
+        returns: [{ command: "place", field: "code" }],
     };
     expect(model.ddd).toMatchObject(said);
     expect(modelAsAnswered(model)).toMatchObject({ ddd: said });
@@ -103,6 +110,8 @@ test("what an operation creates and where a field comes from can be said in the 
         fromAnswer({ op: "set_only_one", id: "order", onlyOne: false }),
         fromAnswer({ op: "set_creation", command: "place", creation: "computed" }),
         fromAnswer({ op: "set_field_origin", of: "place", on: "", field: "order-lines", from: "", fromField: "" }),
+        fromAnswer({ op: "set_field_origin", of: "place", on: "", field: "code", from: "", fromField: "" }),
+        fromAnswer({ op: "set_returns", command: "place", field: "code", returns: false }),
     ]);
     expect(Object.keys(back.ddd!)).toEqual(["aggregates"]);
     expect(back.ddd!.aggregates![0]).not.toHaveProperty("onlyOne");

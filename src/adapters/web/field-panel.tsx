@@ -18,12 +18,12 @@ import {
 import { missingInputs } from "../../domain/lookup-inputs";
 import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
-import { originInWords, otherReads } from "../../domain/origins";
+import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
 import { modelName, type Original, placeOf } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
-import { capitalized, kindName } from "../../domain/words";
+import { capitalized, enumerated, kindName } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
 import { otherModelUrl } from "./urls";
@@ -90,6 +90,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
                         <AlsoSay model={model} of={shown} />
@@ -195,6 +196,12 @@ const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefine
         {fields && fields.length > 0 && <FieldList {...where} fields={fields} gaps={gaps.filter(where.isRed)} />}
     </>
 );
+
+/** What a Command returns, once a Modeler said that it returns more than the ID. */
+const Returned = ({ model, of }: { model: Model; of: Element }) => {
+    const origins = originsOf(model, of);
+    return origins && origins.alsoReturns.length > 0 ? <p>Returns {enumerated(returnedNames(origins))}</p> : null;
+};
 
 const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: Gap[] }) => (
     <ul class="fields">
@@ -358,6 +365,7 @@ export const FIELD_PANEL_STYLE = `
 #field-panel small { font-size: .75rem; font-weight: normal; color: var(--muted); }
 #field-panel-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
 #field-panel-body p { margin: 0 0 8px; }
+.fields + p { margin-top: 8px; }
 .fields { margin: 0; padding: 0; list-style: none; }
 .fields li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .fields .fields { flex-basis: 100%; padding-left: 16px; }

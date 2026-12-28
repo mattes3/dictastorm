@@ -628,7 +628,7 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { aggregates, lookups, fields, origins } = model.ddd ?? {};
+    const { aggregates, lookups, fields, origins, returns } = model.ddd ?? {};
     // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
     const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
     const left: DddLayer = {
@@ -637,6 +637,7 @@ export function tidied(model: Model): DddLayer | undefined {
         lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
         origins: origins?.filter((o) => ids.has(o.field) || isAtPolicy(o)),
+        returns: returns?.filter((r) => ids.has(r.field) && model.elements.some((e) => e.id === r.command)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;

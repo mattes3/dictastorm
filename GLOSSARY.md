@@ -202,6 +202,10 @@ _Avoid_: Constructor, insert
 Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time.
 _Avoid_: Original (that is an Element in another Model), mapping
 
+**Returned Value**:
+A field of the Aggregate that a Command returns besides the ID of a new Aggregate, because its operation has just generated it, e.g. an API key. It is always dictated. A Command never returns data that was already there; a Read Model shows that.
+_Avoid_: Result (that is what a dictated operation returns), response, output
+
 **Lookup**:
 How a Read Model is found: by its inputs, such as a customer ID, or there is only one.
 _Avoid_: Key, index, filter, Finder (that returns Aggregates)

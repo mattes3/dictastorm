@@ -139,6 +139,15 @@ describe("the field panel", () => {
         expect(words(without)).toEndWith("Carries no data");
     });
 
+    test("shows what a Command returns besides the ID, once a Modeler said it", () => {
+        const model = pizza([field("size", { type: "text" }), field("code", { of: "cart", type: "text" })]);
+        expect(words(panel(model, "add"))).not.toContain("Returns");
+        const returning = applyChanges(model, [{ op: "set_returns", command: "add", field: "code", returns: true }]);
+        for (const html of [panel(returning, "add"), panelInView(returning, "add")]) {
+            expect(words(html)).toContain("Returns ID and code");
+        }
+    });
+
     test("shows red that a Command isn't assigned to a Component", () => {
         expect(gaps(panel(pizza(), "pay"))).toEqual(["Not assigned to a Component", "No fields described"]);
     });

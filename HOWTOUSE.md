@@ -308,6 +308,8 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 - That closes such a Gap. The source is a Read Model of this Model, the Command or its own aggregate. What another Component knows always comes from a Read Model. If you remove the source, the Gap is back.
 - "The balance starts at 0" or "the total is computed from the lines" closes it too: the aggregate works the value out.
 - A Command that a Policy issues takes its fields from the Domain Event or from a Read Model that the Policy uses, again by name and type. A required field that is in neither is a Gap too. You see it in red inside the Policy. Say where it comes from: "the Policy takes the size from the Menu", or "the Policy works out the size".
+- A Command can also return a value that it has just generated: "Register Agent also returns the key". The key is a field of the aggregate Agent, and the aggregate works it out: "the key is generated". This works for a Command that changes an aggregate too, e.g. "Renew Agent Key". The Component shows "creates Agent, returns ID and key", and the field panel of the Command shows "Returns ID and key". "Register Agent no longer returns the key" takes it back.
+- A Command never returns data that was already there, such as something it carries itself or takes from a Read Model. Actors see that in a Read Model.
 - If a Command uses two aggregates of the same kind, such as the two Accounts of a transfer, say which one is meant: "the account ID of Money Withdrawn is the from account ID".
 
 ### How a Read Model is found and updated

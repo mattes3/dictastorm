@@ -25,7 +25,7 @@ import {
 } from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
-import { sameWord } from "./words";
+import { kindName, sameWord } from "./words";
 
 /** What an operation does with the aggregate it works on: make a new one, find one by its ID, or find or make it. */
 export const CREATIONS = ["creates", "changes", "creates_if_missing"] as const;
@@ -62,11 +62,19 @@ export interface DictatedRead extends Place {
     readModel: string;
 }
 
+/** A field of the aggregate that a Command returns, because its operation has just worked it out (ADR 0023). */
+export interface ReturnedValue {
+    command: string;
+    /** The ID of an outermost field of the aggregate of its Component. */
+    field: string;
+}
+
 /** What the `DddLayer` stores of them: at most one creation per Command, and one origin per place and field. */
 export interface OriginLists {
     creations?: DictatedCreation[];
     origins?: FieldOrigin[];
     reads?: DictatedRead[];
+    returns?: ReturnedValue[];
 }
 
 export type InvalidOrigin = { kind: "invalidOrigin"; reason: string };
@@ -104,16 +112,22 @@ export interface Origins {
     creation?: Creation;
     /** The ID of the aggregate, if the operation may make a new one that the caller doesn't know yet. */
     result?: Field;
+    /** What Modelers said that it returns besides: fields of the aggregate, in its order, as the aggregate has them. */
+    alsoReturns: Field[];
     /** The Read Models it uses, in the order of the Model. */
     reads: Element[];
     dictated: KnownOrigin[];
     /** What the computed operation of the aggregate is called with; left out while the Command's fields aren't described. */
     inputs?: Input[];
-    /** The fields of the aggregate it creates that come from nowhere. */
+    /** The fields that come from nowhere, of the aggregate it creates and of what it returns. */
     unknown: Field[];
     /** The fields of its Domain Events that come from nowhere. */
     unknownInEvents: { event: Element; field: Field }[];
 }
+
+/** The names of all that the operation returns: the ID of a new aggregate, and then the rest. */
+export const returnedNames = ({ result, alsoReturns }: Origins): string[] =>
+    [...(result ? [result] : []), ...alsoReturns].map((f) => f.name);
 
 /** The creation that Modelers dictated for the Command. */
 export const dictatedCreation = (model: Model, command: string): Creation | undefined =>
@@ -151,10 +165,14 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
 
     // While nobody has described the Command's fields, that is the Gap, and nothing can be compared with them.
     const isOpen = (f: Field) => carried !== undefined && !isUndescribed(f) && !isDictated(f);
-    const unknown =
-        creation === "creates" || creation === "creates_if_missing"
-            ? aggregate.filter((f) => isOpen(f) && !f.optional && !isOwnId(f) && !isCarried(model, f, carried ?? []))
-            : [];
+    const isNew = creation === "creates" || creation === "creates_if_missing";
+    const alsoReturns = (fields ?? []).filter((f) =>
+        model.ddd?.returns?.some((r) => r.command === command.id && r.field === f.id),
+    );
+    const isNeeded = (f: Field) => (isNew && !f.optional) || alsoReturns.some(({ id }) => id === f.id);
+    const unknown = aggregate.filter(
+        (f) => isOpen(f) && isNeeded(f) && !isOwnId(f) && !isCarried(model, f, carried ?? []),
+    );
     const unknownInEvents = events.flatMap(({ event, fields: its }) =>
         its.filter((f) => isOpen(f) && !isKnownInEvent(f)).map((field) => ({ event, field })),
     );
@@ -162,6 +180,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     return {
         ...(creation && { creation }),
         ...(result && { result }),
+        alsoReturns,
         reads,
         dictated,
         ...(carried && { inputs: inputs(carried) }),
@@ -384,6 +403,18 @@ export function setCreation(
     return Ok({ ...model.ddd, creations: creation ? [...others, { command, creation }] : others });
 }
 
+/** Says that the Command returns this field of its aggregate, or no longer. `settleOrigins` checks it after all changes. */
+export function setReturns(
+    model: Model,
+    { command, field, returns }: ReturnedValue & { returns: boolean },
+): Result<DddLayer, InvalidOrigin> {
+    const others = (model.ddd?.returns ?? []).filter((r) => r.command !== command || r.field !== field);
+    if (!returns && others.length === (model.ddd?.returns ?? []).length) {
+        return invalid(`the Command "${command}" doesn't return "${field}", so leave set_returns out`);
+    }
+    return Ok({ ...model.ddd, returns: returns ? [...others, { command, field }] : others });
+}
+
 /** An origin as a change describes it. `fromField` may be the ID or the name of the field there. */
 export interface OriginDescription extends PlaceDescription {
     field: string;
@@ -523,8 +554,71 @@ export function settleOrigins(
         if (problem && !before.ddd?.reads?.some((b) => isSameRead(b, r))) problems.push(problem);
         return !problem;
     });
-    return { layer: { ...model.ddd, creations, origins, reads }, problems };
+    const layer = { ...model.ddd, creations, origins, reads };
+    const returns = layer.returns?.filter((r) => {
+        const found = returnedValue({ ...model, ddd: layer }, r);
+        if (found.isOk()) {
+            const problem = returnProblem({ ...model, ddd: layer }, found.value);
+            // Also when it was said before: otherwise the answer would lose the value without a word.
+            if (problem) problems.push(problem);
+            return !problem;
+        }
+        const isOld = before.ddd?.returns?.some((b) => b.command === r.command && b.field === r.field);
+        if (!isOld) problems.push(found.error.reason);
+        return false;
+    });
+    return { layer: { ...layer, returns }, problems };
 }
+
+/** What a returned field stands for, or why there is no such thing. */
+function returnedValue(
+    model: Model,
+    { command: id, field: fieldId }: ReturnedValue,
+): Result<{ command: Element; component: Element; field: Field }, InvalidOrigin> {
+    const command = model.elements.find((e) => e.id === id);
+    const component = model.elements.find((e) => e.id === command?.handledBy);
+    if (command?.kind !== "command" || component?.kind !== "component") {
+        return invalid(
+            `"${id}" is no Command that a Component of this Model handles, so it returns nothing here; leave ` +
+                "set_returns out and say so in the summary",
+        );
+    }
+    const fields = shownFields(model, { fields: aggregateDetails(model, component.id)?.fields });
+    const field = fields?.find((f) => f.id === fieldId);
+    if (field) return Ok({ command, component, field });
+    return invalid(
+        `the Command "${id}" can't return "${fieldId}", which is no outermost field of the Aggregate of "${component.id}". ` +
+            "It returns only what its own Aggregate has just worked out. If the Aggregate should keep the value, add the " +
+            "field to it first; what was there already is shown by a Read Model",
+    );
+}
+
+/** Why the Command can't return the field: it returns only what its operation has just generated (ADR 0023). */
+function returnProblem(
+    model: Model,
+    { command, component, field }: { command: Element; component: Element; field: Field },
+): string | undefined {
+    const why = `the Command "${command.id}" can't return "${field.name}"`;
+    const instead = `Leave set_returns out, or, if it was said before, take it back with set_returns and returns: false`;
+    if (!field.list && isIdOf(field, { id: aggregateId(component.id), name: component.label })) {
+        return `${why}, the ID of the aggregate: a new one is returned by itself, and any other one is known. ${instead}`;
+    }
+    if (holdsEntity(model, field)) {
+        return `${why}, which holds an Entity, and an Entity never leaves its Component. ${instead}`;
+    }
+    const origin = dictatedOrigin(model, { of: command.id }, field);
+    const source = origin?.from ?? (isCarried(model, field, shownFields(model, command) ?? []) ? command : undefined);
+    if (!source || source.id === component.id) return undefined;
+    const from = source.id === command.id ? "the Command" : `the ${kindName(source.kind)} "${source.label}"`;
+    return (
+        `${why}, which comes from ${from}, so it was there already. A Command returns only what its operation has just ` +
+        `generated; an Actor sees everything else in a Read Model. ${instead}. Only if the Statement says that the ` +
+        `Aggregate generates the value, say so with set_field_origin and from "${component.id}"`
+    );
+}
+
+const holdsEntity = (model: Model, field: Field): boolean =>
+    allFields([field]).some((f) => dddElements(model).find((d) => d.id === f.held?.id)?.kind === "entity");
 
 /** The Component that handles the Command, or the System under Design in its place. */
 function handlerOf(model: Model, id: string): Element | undefined {
