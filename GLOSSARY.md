@@ -1,6 +1,6 @@
 # Dictastorm
 
-Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source.
+Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source or exported as a Blueprint.
 
 Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Models, Statements. **The notation** is what a Model consists of: Elements and Links, on three Layers. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Elements, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
 
@@ -11,7 +11,7 @@ One dictated line the modeler submits; it either adds to the Model or corrects i
 _Avoid_: Prompt, input, command (Command is an Element kind)
 
 **Model**:
-The process-level event storming model built up from all Statements so far, shown as a diagram and downloadable as PlantUML source.
+The event storming model of one process, built up from all Statements so far. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source, and can be exported as a Blueprint.
 _Avoid_: Diagram, board
 
 **Room**:
@@ -95,7 +95,7 @@ The tab that shows each Component once, with the Commands it handles on the left
 _Avoid_: Design view, component view, aggregate view
 
 **Field**:
-One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". It has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
+One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
 **Original**:
@@ -167,7 +167,7 @@ A DDD Element without an ID that is described only by its fields and never chang
 _Avoid_: Data type, struct, DTO
 
 **Factory**:
-A dictated DDD Element that creates an Aggregate or an Entity when that needs more than the operation of a Command, e.g. "Order Factory".
+A dictated DDD Element that creates an Aggregate, an Entity or a Value Object when that needs more than the operation of a Command, e.g. "Order Factory".
 _Avoid_: Builder, constructor
 
 **Repository**:

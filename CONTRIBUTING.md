@@ -1,13 +1,14 @@
 # Contributing to Dictastorm
 
-Welcome! Dictastorm is small on purpose. These notes help you, and your coding agent, fit in quickly.
+Welcome! These notes help you, and your coding agent, fit in quickly.
 
 ## Set up
 
 ```sh
 bun install
-cp .env.example .env    # PLANTUML_SERVER_URL when you run without Docker; API Keys go into each Room
+cp .env.example .env    # then set PLANTUML_SERVER_URL=http://localhost:8080 in it; API Keys go into each Room
 docker compose up -d db # Postgres on localhost:5432, as DATABASE_URL in .env.example expects
+docker run -d -p 127.0.0.1:8080:8080 plantuml/plantuml-server:jetty # draws the diagrams; compose publishes no port for its own
 bun run dev             # http://localhost:3001, restarts on change
 ```
 
@@ -27,6 +28,7 @@ The Postgres and pg-boss adapters' tests need `DATABASE_URL` and fail without it
 
 - **Speak the domain language.** [`GLOSSARY.md`](GLOSSARY.md) is authoritative for names in code, tests, UI and commits. Each term has a list of words to avoid. If a concept is missing, add it to the glossary in the same pull request.
 - **Work starts from an issue.** Changes are planned and discussed in GitHub issues; a pull request names the issue it closes. The original [`SPEC.md`](docs/outdated/SPEC.md) is frozen: read it to learn why things are the way they are, but don't update it.
+- **What Modelers notice gets described.** [`HOWTOUSE.md`](HOWTOUSE.md) says what they can see, press and dictate. A pull request that changes any of this updates it.
 - **Decisions get recorded.** A decision with real alternatives gets an ADR in [`docs/adr/`](docs/adr/) (copy the format of `0001`).
 - **Domain rules live in `src/domain/`**, each in the module that owns it, with tests. See [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) for which one that is, and for where everything else goes.
 - **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude; only the Postgres and pg-boss adapters' tests need a database.

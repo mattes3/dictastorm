@@ -12,9 +12,13 @@
 
 Dictate an event storming model and see it update immediately. Fast feedback for your fuzzy ideas.
 
-You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. The AI turns it into changes to an [EventStorming](https://www.eventstorming.com/book/) Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one. You start at process level and can go on to design level by bringing in Components (Aggregates). When you're done, download the `.puml` source or copy it to the clipboard, or export the Model as a Blueprint, a JSON file for a coding agent.
+You speak a Statement into a text field ("the customer books a ticket") with your OS or keyboard dictation. The AI turns it into changes to an [EventStorming](https://www.eventstorming.com/book/) Model: Domain Events, Commands, Actors, Policies, Read Models, Systems, Components and Hot Spots. Dictastorm draws the Model as a PlantUML diagram right below the field. Corrections are Statements too ("rename Seat Reserved to Seat Held"), and Undo takes back the last one.
 
-![Dictastorm with a pizza ordering Model in the Time-based View: the Statement field on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
+You start at process level and can go on to design level by bringing in Components. Step inside a Component to see its service, aggregate and repository, and dictate its data, its Business Rules and how its operations work. Models in the same Room can refer to each other. Whatever is still undecided is red, and one click shows what you can say about it.
+
+When you're done, download the `.puml` source or copy it to the clipboard, or export one or more Models as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent.
+
+![Dictastorm with the Model “Order a Pizza” in the Time-based View: the Statement field and the button bar on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 
 ## Try it
 
@@ -22,7 +26,7 @@ Dictastorm runs live at [dictastorm.de](https://dictastorm.de). Open a Room, pas
 
 ## How to use it
 
-A Room holds Walls, and Models hang on the Walls. You dictate Statements into a Model, one at a time, and everyone in the Room sees the result. [`HOWTOUSE.md`](HOWTOUSE.md) explains this mental model and what to do in which order, alone or as a small group in a video call.
+A Room holds Walls, and Models hang on the Walls. You dictate Statements into a Model, one at a time, and everyone in the Room sees the result. [`HOWTOUSE.md`](HOWTOUSE.md) explains this mental model, what to do in which order, alone or as a small group in a video call, and what you can dictate.
 
 ## Hand a Model to a coding agent
 
@@ -51,6 +55,8 @@ Open <http://localhost:3000/app> and start a Room; `/` redirects there. Whoever 
 
 Every URL of Dictastorm starts with `/app`, so a reverse proxy only needs to forward `/app` to it. The rest of the site, such as a homepage, can live elsewhere.
 
+Dictastorm asks `claude-opus-5-6`. To use another model, set `CLAUDE_MODEL` in `.env`, e.g. to `claude-sonnet-5-6`. It has to be a 5.6 model or a later one. Opus 5.6 needs 30 days of data retention, so an organization without it can't use its API Key with this model. Sonnet 5.6 has no such rule ([ADR 0018](docs/adr/0018-the-change-schema-needs-a-claude-5-6-model.md)).
+
 To count visits with [Plausible](https://plausible.io), set `PLAUSIBLE_SCRIPT_URL` in `.env` to the script URL from your site's snippet. Every full page then loads it. Without it, Dictastorm tracks nothing.
 
 docker compose runs three containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary, htmx and the database migrations included), a stock `postgres:19` keeps the data, and a stock `plantuml/plantuml-server` renders the diagrams. The app creates its tables when it starts. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
@@ -61,7 +67,7 @@ Without Docker for the app: `docker compose up -d db` (or any Postgres), then `b
 
 ## Documentation
 
-- [`HOWTOUSE.md`](HOWTOUSE.md): Rooms, Walls and Models, and how to work with them, alone or in a group.
+- [`HOWTOUSE.md`](HOWTOUSE.md): how to work with Dictastorm, alone or in a group, and what you can dictate.
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language. Code and prose use exactly these terms.
 - [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md): how a Statement becomes a diagram, and where each part lives.
 - [`SPEC.md`](docs/outdated/SPEC.md): the original spec, kept for its reasons. New work is planned in GitHub issues.
