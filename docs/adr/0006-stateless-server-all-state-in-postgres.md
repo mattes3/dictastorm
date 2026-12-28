@@ -22,6 +22,8 @@ Every change to a Model is a write with `WHERE version = $seen` that raises `ver
 
 _The rule that no row lock is held is superseded for the "process Model" job by [ADR 0019](0019-the-process-model-job-holds-the-model-while-it-writes.md). The Claude call is still never inside a transaction._
 
+_It is also superseded for closing, reopening and erasing, and for every change that needs its Room to stay open meanwhile, by [ADR 0021](0021-row-locks-keep-a-closed-or-erased-room-from-changing.md). The version check stays._
+
 ## Processing through pg-boss
 
 Dictating, retrying and removing a Statement each publish a pg-boss event (`statementDictated`, `statementRetried`, `statementRemoved`) carrying the Room and the Model. Each is published inside the transaction that changes the Statements, with `singletonKey = <room>/<model>`. One queue, "process Model", subscribes to all three. It has policy `stately`, so each Model has at most one job waiting and one running. The job works through the Model's queue as `kick()` does today, using `nextToProcess`.

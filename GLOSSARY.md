@@ -38,6 +38,10 @@ _Avoid_: Deleted, archived, locked, suspended
 Removes a Room, or a Model that was taken off, for good. Only the Admin can do it.
 _Avoid_: Delete, purge, destroy
 
+**Reopen**:
+Lets Modelers enter a closed Room again, with every Wall and Model as it was. A Modeler then pastes an API Key again. Only the Admin can do it, and only for 30 days after the Room was closed.
+_Avoid_: Restore, unlock, reactivate, recover
+
 **API Key**:
 The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it. Pages show only its hint, as the Claude Console does. Unused for 30 days, it is deleted.
 _Avoid_: Token, credential, secret, host key
@@ -55,7 +59,7 @@ A person who dictates Statements into a Model; several Modelers may work on the 
 _Avoid_: User, participant, member (Actor is an Element kind)
 
 **Admin**:
-The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close and erase Rooms. An Admin is not a Modeler, though one person may be both.
+The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, and remove API Keys. An Admin is not a Modeler, though one person may be both.
 _Avoid_: Host, operator, owner, superuser
 
 **Title**:
