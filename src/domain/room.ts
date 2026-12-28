@@ -127,6 +127,15 @@ export function wallOrder(raw: string): Result<WallOrder, InvalidWallOrder> {
 /** Compares Titles by the locale's rules, ignoring case. */
 const titles = new Intl.Collator(undefined, { sensitivity: "accent" });
 
+/** Compares two Models by Title. Those without one come last, and equal Titles stand oldest first. */
+export function byTitle(a: { number: number; title: string | null }, b: typeof a): number {
+    const oldestFirst = a.number - b.number;
+    if (a.title === null && b.title === null) return oldestFirst;
+    if (a.title === null) return 1;
+    if (b.title === null) return -1;
+    return titles.compare(a.title, b.title) || oldestFirst;
+}
+
 /**
  * The Models on a Wall in the Wall's order. A Model's number tells how old it is. Alphabetic
  * orders them by Title. Models without a Title come last, and equal Titles stand oldest first.
@@ -142,13 +151,9 @@ export function inWallOrder<M extends { number: number; model: { title: string |
         case "newestFirst":
             return models.toSorted((a, b) => b.number - a.number);
         case "alphabetic":
-            return models.toSorted((a, b) => {
-                const [x, y] = [a.model.title, b.model.title];
-                if (x === null && y === null) return oldestFirst(a, b);
-                if (x === null) return 1;
-                if (y === null) return -1;
-                return titles.compare(x, y) || oldestFirst(a, b);
-            });
+            return models.toSorted((a, b) =>
+                byTitle({ number: a.number, title: a.model.title }, { number: b.number, title: b.model.title }),
+            );
         default:
             return order satisfies never;
     }

@@ -42,7 +42,7 @@ import {
     wallName,
     wallRename,
 } from "../domain/room";
-import { emptyState, hasWork, retryKeyFailure } from "../domain/state";
+import { emptyState, hasWork, recordTimes, retryKeyFailure } from "../domain/state";
 import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
@@ -75,7 +75,7 @@ export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
-    /** The time a Model is taken off its Wall, or an API Key is pasted. */
+    /** The time a Model is taken off its Wall, an API Key is pasted, or a Statement is retried. */
     now?: () => Date;
     /** Checks a pasted API Key before it is kept. */
     changeProposer: Pick<ChangeProposer, "checkApiKey">;
@@ -132,7 +132,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
         return stopped.reduce(
             (done, stored) =>
                 done.andThen(() => {
-                    const next = retryKeyFailure(stored.state);
+                    const next = recordTimes(stored.state, retryKeyFailure(stored.state), now());
                     if (next === stored.state) return Ok.EMPTY.toAsyncResult();
                     const ref = { room: stored.room, model: stored.model };
                     return models.save(ref, next, stored.version).map(() => eventBus.fireStatementRetried(ref));

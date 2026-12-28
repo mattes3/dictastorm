@@ -5,6 +5,7 @@ import type { AsyncResult, Option } from "ts-results-es";
 import type { Model } from "./model";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
+import type { ModelOverview, RoomOverview } from "./room-overview";
 import type { State } from "./state";
 import type { Diagram, View } from "./views";
 
@@ -126,6 +127,15 @@ export interface RoomRepository {
     stateFileMovedTo(): AsyncResult<Option<string>, never>;
     /** Marks `state.json` as moved into the Room, so that it is never moved again. */
     markStateFileMoved(room: string): Promise<void>;
+}
+
+/** What the Admin sees of the Rooms. It knows a Room by its number, and gives no ID (ADR 0020). */
+export interface RoomOverviewRepository {
+    /** Every Room, in no particular order. */
+    rooms(): AsyncResult<RoomOverview[], never>;
+    room(number: number): AsyncResult<Option<RoomOverview>, never>;
+    /** The Models of the Room, on a Wall or taken off, in the order of their numbers. */
+    models(number: number): AsyncResult<ModelOverview[], never>;
 }
 
 /**

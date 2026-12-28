@@ -8,11 +8,13 @@ import type {
     DrawingRepository,
     ModelRef,
     ModelRepository,
+    RoomOverviewRepository,
     RoomRepository,
     StoredModel,
     WallRef,
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
+import type { RoomOverview } from "../domain/room-overview";
 import type { State } from "../domain/state";
 import { type Diagram, VIEWS } from "../domain/views";
 import type {
@@ -28,6 +30,8 @@ import type {
 
 interface Data {
     rooms: Map<string, Room>;
+    /** What only the Admin sees of a Room: its number and when it was created. */
+    created: Map<string, Pick<RoomOverview, "number" | "createdAt">>;
     walls: Map<string, Wall>;
     models: Map<string, StoredModel & Hanging>;
     drawings: Map<string, Drawing>;
@@ -49,6 +53,7 @@ const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
 const drawingKey = (ref: ModelRef, diagram: Diagram) => `${key(ref)}/${diagram}`;
 const copy = (data: Data): Data => ({
     rooms: new Map(data.rooms),
+    created: new Map(data.created),
     walls: new Map(data.walls),
     models: new Map(data.models),
     drawings: new Map(data.drawings),
@@ -74,9 +79,11 @@ const nameTaken = (d: Data, ref: WallRef, name: string) => {
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
 
-export function fakeDatabase() {
+/** `now`: the time a Room is created, for which Postgres has its own clock. */
+export function fakeDatabase(now: () => Date = () => new Date()) {
     let data: Data = {
         rooms: new Map(),
+        created: new Map(),
         walls: new Map(),
         models: new Map(),
         drawings: new Map(),
@@ -170,6 +177,7 @@ export function fakeDatabase() {
             ).toAsyncResult(),
         async create(room, walls) {
             d.rooms.set(room.id, room);
+            d.created.set(room.id, { number: d.created.size + 1, createdAt: now() });
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
         },
         // One transaction at a time runs here, so there is nothing to wait for.
@@ -209,6 +217,39 @@ export function fakeDatabase() {
             d.stateFileMovedTo = room;
         },
     });
+
+    const overviewsOf = (d: Data): RoomOverviewRepository => {
+        const modelsIn = (room: string) => [...d.models.values()].filter((m) => m.room === room);
+        const all = () =>
+            [...d.rooms.values()].map((room): RoomOverview => {
+                const models = modelsIn(room.id);
+                const statements = models.flatMap((m) => m.state.statements);
+                const times = statements.flatMap((s) => (s.since ? [s.since.getTime()] : []));
+                return {
+                    ...d.created.get(room.id)!,
+                    name: room.name,
+                    lastActivity: times.length > 0 ? new Date(Math.max(...times)) : null,
+                    modelCount: models.length,
+                    statementCount: statements.length,
+                };
+            });
+        return {
+            rooms: () => Ok(all()).toAsyncResult(),
+            room: (number) => found(all().find((r) => r.number === number)),
+            models: (number) => {
+                const id = [...d.created].find(([, c]) => c.number === number)?.[0] ?? "";
+                return Ok(
+                    modelsIn(id)
+                        .sort((a, b) => a.model - b.model)
+                        .map((m) => ({
+                            number: m.model,
+                            title: m.state.model.title,
+                            takenOff: m.takenOffAt !== null,
+                        })),
+                ).toAsyncResult();
+            },
+        };
+    };
 
     const drawingsOf = (d: Data): DrawingRepository => ({
         find: (ref, diagram) => found(d.drawings.get(drawingKey(ref, diagram))),
@@ -313,7 +354,13 @@ export function fakeDatabase() {
                     return error;
                 });
         },
-        read: (work) => work({ models: modelsOf(data), rooms: roomsOf(data), drawings: drawingsOf(data) }),
+        read: (work) =>
+            work({
+                models: modelsOf(data),
+                rooms: roomsOf(data),
+                drawings: drawingsOf(data),
+                overviews: overviewsOf(data),
+            }),
     };
 
     return {

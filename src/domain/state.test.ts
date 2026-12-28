@@ -12,6 +12,7 @@ import {
     modelerName,
     nextToProcess,
     processedStatements,
+    recordTimes,
     remove,
     retry,
     retryKeyFailure,
@@ -51,6 +52,32 @@ describe("submitting", () => {
     test("keeps the given ID and the Modeler who dictated it", () => {
         const s = submit(emptyState(), { id: "abc", text: " the customer books a ticket ", modeler: "Bea" });
         expect(s.statements[0]).toMatchObject({ id: "abc", text: "the customer books a ticket", modeler: "Bea" });
+    });
+});
+
+describe("since when a Statement has its status", () => {
+    const minute = (m: number) => new Date(Date.UTC(2026, 11, 8, 10, m));
+    const sinceOf = (state: State) => state.statements.map((s) => s.since);
+
+    test("is recorded for a new Statement, and again whenever its status changes", () => {
+        const empty = emptyState();
+        const waiting = recordTimes(empty, submit(empty, { id: "a", text: "first", modeler: "Ann" }), minute(1));
+        expect(sinceOf(waiting)).toEqual([minute(1)]);
+        const processing = recordTimes(waiting, startProcessing(waiting, "a"), minute(2));
+        expect(sinceOf(processing)).toEqual([minute(2)]);
+        const failed = recordTimes(processing, fail(processing, "a", { kind: "claudeBusy" }), minute(3));
+        expect(sinceOf(failed)).toEqual([minute(3)]);
+    });
+
+    test("stays while only another Statement changes, also when it was never recorded", () => {
+        const old = submit(emptyState(), { id: "old", text: "first", modeler: "Ann" });
+        const next = recordTimes(old, submit(old, { id: "new", text: "second", modeler: "Ann" }), minute(1));
+        expect(sinceOf(next)).toEqual([null, minute(1)]);
+    });
+
+    test("leaves a State that didn't change as it is", () => {
+        const state = withStatements("first");
+        expect(recordTimes(state, state, minute(1))).toBe(state);
     });
 });
 

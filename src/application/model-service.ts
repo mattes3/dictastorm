@@ -59,7 +59,7 @@ export interface ModelServiceDeps {
     changeProposer: ChangeProposer;
     diagramRenderer: DiagramRenderer;
     newStatementId: () => string;
-    /** The time a request to Claude uses the Room's API Key. */
+    /** The time a Statement gets its status, or a request to Claude uses the Room's API Key. */
     now?: () => Date;
 }
 
@@ -100,7 +100,7 @@ export function modelService({
                             .find(ref)
                             .andThen((found) => found.toResult(NOT_FOUND))
                             .andThen((found): AsyncResult<StoredModel, VersionConflict> => {
-                                const next = decide(found.state, inRoom);
+                                const next = S.recordTimes(found.state, decide(found.state, inRoom), now());
                                 if (next === found.state) return Ok(found).toAsyncResult();
                                 return models.save(ref, next, found.version).map(async (saved) => {
                                     await fire(eventBus, next, inRoom);

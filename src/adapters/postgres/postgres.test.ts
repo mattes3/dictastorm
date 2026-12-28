@@ -7,7 +7,7 @@ import { roomService } from "../../application/room-service";
 import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
-import { complete, emptyState, fail, type State, startProcessing, submit } from "../../domain/state";
+import { complete, emptyState, fail, recordTimes, type State, startProcessing, submit } from "../../domain/state";
 import { type Diagram, insideDiagram, VIEWS } from "../../domain/views";
 import { migrate } from "./migrate";
 import {
@@ -16,6 +16,7 @@ import {
     modelRepository,
     modelsWithoutDrawings,
     modelsWithWork,
+    roomOverviewRepository,
     roomRepository,
 } from "./repositories";
 import { testDatabase } from "./test-database";
@@ -46,7 +47,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(7);
+        expect(row.n).toBe(8);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -93,7 +94,87 @@ describe("the migrations", () => {
     });
 });
 
+describe("the migration for the admin pages", () => {
+    test("gives each Room that is already there a number, and its Statements no recorded time", async () => {
+        const old = await testDatabase({ upTo: 7 });
+        try {
+            const { sql } = old;
+            for (const room of ["r1", "r2"]) {
+                await sql`INSERT INTO rooms (id, name, next_wall, next_model) VALUES (${room}, ${room}, 2, 2)`;
+                await sql`INSERT INTO walls (room, number, name, position) VALUES (${room}, 1, 'default', 1)`;
+                await sql`INSERT INTO models (room, number, wall, position, model, version)
+                          VALUES (${room}, 1, 1, 1, ${emptyModel()}, 1)`;
+            }
+            await sql`INSERT INTO statements (room, model, id, position, text, modeler, status)
+                      VALUES ('r1', 1, 'a', 0, 'x', 'Ann', 'done')`;
+
+            await migrate(sql);
+
+            const { room, walls } = newRoom("r3", "r3");
+            await roomRepository(sql).create(room, walls);
+            const rooms = (await roomOverviewRepository(sql).rooms()).unwrap();
+            expect(rooms.map((r) => r.number).sort()).toEqual([1, 2, 3]);
+            expect(rooms.find((r) => r.name === "r1")).toMatchObject({ statementCount: 1, lastActivity: null });
+        } finally {
+            await old.drop();
+        }
+    });
+});
+
+describe("a Room as the Admin sees it", () => {
+    test("has its numbers, its last activity and its Models, but not its ID", async () => {
+        const own = await testDatabase();
+        try {
+            const rooms = roomRepository(own.sql);
+            const models = modelRepository(own.sql);
+            const overviews = roomOverviewRepository(own.sql);
+            const id = "x".repeat(22);
+            const { room, walls } = newRoom(id, "Pizza Shop");
+            await rooms.create(room, walls);
+            const empty = emptyState();
+            const titled = { ...empty, model: { ...empty.model, title: "Order a Pizza" } };
+            await models.create({ room: id, model: 1 }, 1, titled);
+            await models.create({ room: id, model: 2 }, 1, empty);
+            await models.saveHanging({ room: id, model: 2 }, { wall: 1, position: 2, takenOffAt: new Date() });
+            const [first, second] = [new Date(Date.UTC(2026, 11, 8, 10)), new Date(Date.UTC(2026, 11, 9, 11))];
+            const one = recordTimes(empty, dictated(empty, "a", "a pizza gets ordered"), first);
+            const two = recordTimes(one, dictated(one, "b", "it gets baked"), second);
+            (await models.save({ room: id, model: 2 }, two, 1)).unwrap();
+
+            const [overview, ...others] = (await overviews.rooms()).unwrap();
+            expect(others).toEqual([]);
+            expect(overview).toEqual({
+                number: 1,
+                name: "Pizza Shop",
+                createdAt: expect.any(Date),
+                lastActivity: second,
+                modelCount: 2,
+                statementCount: 2,
+            });
+            expect((await overviews.room(1)).unwrap()).toEqual(Some(overview!));
+            expect((await overviews.room(2)).unwrap()).toBe(None);
+            expect((await overviews.models(1)).unwrap()).toEqual([
+                { number: 1, title: "Order a Pizza", takenOff: false },
+                { number: 2, title: null, takenOff: true },
+            ]);
+        } finally {
+            await own.drop();
+        }
+    });
+});
+
 describe("a Model", () => {
+    test("comes back with since when each Statement has its status", async () => {
+        const ref = await aRoom();
+        const at = (minute: number) => new Date(Date.UTC(2026, 11, 8, 10, minute));
+        const empty = emptyState();
+        const waiting = recordTimes(empty, dictated(dictated(empty, "a", "first"), "b", "second"), at(1));
+        (await modelRepository(sql).save(ref, waiting, 1)).unwrap();
+        const processing = recordTimes(waiting, startProcessing(waiting, "a"), at(2));
+        (await modelRepository(sql).save(ref, processing, 2)).unwrap();
+        expect((await stored(ref)).state.statements.map((s) => s.since)).toEqual([at(2), at(1)]);
+    });
+
     test("comes back with the place each Statement was dictated in", async () => {
         const ref = await aRoom();
         const model = applyChanges(emptyModel(), [

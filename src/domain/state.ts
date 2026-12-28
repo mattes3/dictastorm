@@ -29,6 +29,8 @@ export interface Statement {
     failure: FailureKind | null;
     /** The Model as it was before this Statement was applied, for Undo. */
     modelBefore: Model | null;
+    /** Since when it has its status, or null if that was before Dictastorm recorded it (#114). */
+    since: Date | null;
 }
 
 export interface State {
@@ -75,8 +77,22 @@ export function submit(
         error: null,
         failure: null,
         modelBefore: null,
+        since: null,
     };
     return { ...state, statements: [...state.statements, statement] };
+}
+
+/**
+ * The State after a change made at `at`: each Statement that is new, or whose status changed, has its new
+ * status since then. Every change is saved through this, so none of the functions here needs the time.
+ */
+export function recordTimes(before: State, after: State, at: Date): State {
+    if (after === before) return before;
+    const statusBefore = new Map(before.statements.map((s) => [s.id, s.status]));
+    return {
+        ...after,
+        statements: after.statements.map((s) => (statusBefore.get(s.id) === s.status ? s : { ...s, since: at })),
+    };
 }
 
 /** The Element's ID, as long as the Model has it and a Modeler can step inside it. */

@@ -9,9 +9,9 @@ export const UNKNOWN_MODELER = "Unknown";
 
 /**
  * A Statement as `state.json` kept it: a file written before Modeler names has none, and none has
- * the kind of its failure, or the place it was dictated in.
+ * the kind of its failure, the place it was dictated in, or since when it has its status.
  */
-export type StatementInFile = Omit<Statement, "modeler" | "inside" | "failure"> & { modeler?: string };
+export type StatementInFile = Omit<Statement, "modeler" | "inside" | "failure" | "since"> & { modeler?: string };
 
 /** What `state.json` holds. `beforeNew` is what New kept for Undo, before New hung a new Model. */
 export interface StateFile {
@@ -34,6 +34,7 @@ export function stateFromFile(file: StateFile): State {
             modeler: s.modeler ?? UNKNOWN_MODELER,
             inside: null,
             failure: s.status === "failed" ? "statement" : null,
+            since: null,
         })),
     });
 }

@@ -9,6 +9,7 @@ import type {
     DrawingRepository,
     ModelRef,
     ModelRepository,
+    RoomOverviewRepository,
     RoomRepository,
 } from "../domain/repositories";
 
@@ -26,6 +27,7 @@ export interface ForReading {
     models: Pick<ModelRepository, "find" | "onWall" | "takenOff" | "inRoom">;
     rooms: Pick<RoomRepository, "find" | "findWall" | "walls">;
     drawings: Pick<DrawingRepository, "find" | "onWall">;
+    overviews: RoomOverviewRepository;
 }
 
 export interface Transactions {

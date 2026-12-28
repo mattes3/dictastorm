@@ -13,6 +13,7 @@ import type {
     ModelRef,
     ModelRepository,
     ModelTakenOff,
+    RoomOverviewRepository,
     RoomRepository,
     StoredDrawingOnWall,
     StoredModel,
@@ -28,6 +29,7 @@ import {
     type Wall,
     type WallNameTaken,
 } from "../../domain/room";
+import type { ModelOverview, RoomOverview } from "../../domain/room-overview";
 import type { State, Statement } from "../../domain/state";
 import { insideDiagram, VIEWS, type View } from "../../domain/views";
 
@@ -49,6 +51,7 @@ interface StatementRow {
     error: string | null;
     failure: Statement["failure"];
     model_before: Model | null;
+    since: Date | null;
 }
 
 /** A Room as `rooms` keeps it: what it shows of its API Key in columns of its own. */
@@ -62,7 +65,7 @@ function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<
 export function modelRepository(sql: SQL): ModelRepository {
     async function load(row: ModelRow): Promise<StoredModel> {
         const statements: StatementRow[] = await sql`
-            SELECT id, text, modeler, inside, status, summary, error, failure, model_before
+            SELECT id, text, modeler, inside, status, summary, error, failure, model_before, since
             FROM statements WHERE room = ${row.room} AND model = ${row.number}
             ORDER BY position`;
         return {
@@ -82,6 +85,7 @@ export function modelRepository(sql: SQL): ModelRepository {
                     error: s.error,
                     failure: s.failure,
                     modelBefore: s.model_before,
+                    since: s.since,
                 })),
             },
         };
@@ -103,6 +107,7 @@ export function modelRepository(sql: SQL): ModelRepository {
             error: s.error,
             failure: s.failure,
             model_before: s.modelBefore,
+            since: s.since,
         }));
         const ids = statements.map((s) => s.id);
         await sql`
@@ -112,18 +117,20 @@ export function modelRepository(sql: SQL): ModelRepository {
         if (rows.length === 0) return;
         await sql`
             INSERT INTO statements (room, model, id, position, text, modeler, inside, status, summary, error,
-                                    failure, model_before)
+                                    failure, model_before, since)
             SELECT ${ref.room}, ${ref.model}, x.id, x.position, x.text, x.modeler, x.inside, x.status, x.summary,
-                   x.error, x.failure, x.model_before
+                   x.error, x.failure, x.model_before, x.since
             FROM jsonb_to_recordset(${rows}::jsonb) AS x(
                 id text, position integer, text text, modeler text, inside text, status text, summary text,
-                error text, failure text, model_before jsonb)
+                error text, failure text, model_before jsonb, since timestamptz)
             ON CONFLICT (room, model, id) DO UPDATE SET
                 position = excluded.position, status = excluded.status, summary = excluded.summary,
-                error = excluded.error, failure = excluded.failure, model_before = excluded.model_before
-            WHERE (statements.position, statements.status, statements.summary, statements.error, statements.failure)
+                error = excluded.error, failure = excluded.failure, model_before = excluded.model_before,
+                since = excluded.since
+            WHERE (statements.position, statements.status, statements.summary, statements.error, statements.failure,
+                   statements.since)
                 IS DISTINCT FROM (excluded.position, excluded.status, excluded.summary, excluded.error,
-                                  excluded.failure)`;
+                                  excluded.failure, excluded.since)`;
     }
 
     return {
@@ -350,6 +357,28 @@ export function roomRepository(sql: SQL): RoomRepository {
                 RETURNING next_model - 1 AS number`;
             if (!row) throw new Error(`Room ${room} vanished while handing out a Model number`);
             return row.number;
+        },
+    };
+}
+
+export function roomOverviewRepository(sql: SQL): RoomOverviewRepository {
+    /** Every Room, or only the one with this number. It never selects the ID, which is the Room's link. */
+    const overviews = (number: number | null): Promise<RoomOverview[]> => sql`
+        SELECT r.admin_number AS number, r.name, r.created_at AS "createdAt",
+               (SELECT max(s.since) FROM statements s WHERE s.room = r.id) AS "lastActivity",
+               (SELECT count(*)::int FROM models m WHERE m.room = r.id) AS "modelCount",
+               (SELECT count(*)::int FROM statements s WHERE s.room = r.id) AS "statementCount"
+        FROM rooms r WHERE ${number}::int IS NULL OR r.admin_number = ${number}::int`;
+
+    return {
+        rooms: () => new AsyncResult(overviews(null).then((found) => Ok([...found]))),
+        room: (number) => first(overviews(number), (row) => row),
+        models(number) {
+            const rows: Promise<ModelOverview[]> = sql`
+                SELECT m.number, m.model->>'title' AS title, m.taken_off_at IS NOT NULL AS "takenOff"
+                FROM models m JOIN rooms r ON r.id = m.room
+                WHERE r.admin_number = ${number} ORDER BY m.number`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
         },
     };
 }
