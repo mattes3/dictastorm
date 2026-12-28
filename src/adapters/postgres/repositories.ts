@@ -3,6 +3,7 @@
 
 import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
 import { KINDS_WITH_INSIDE } from "../../domain/inside";
 import type { Model } from "../../domain/model";
 import {
@@ -399,6 +400,16 @@ export function roomOverviewRepository(sql: SQL): RoomOverviewRepository {
                 SELECT m.number, m.model->>'title' AS title, m.taken_off_at IS NOT NULL AS "takenOff"
                 FROM models m JOIN rooms r ON r.id = m.room
                 WHERE r.admin_number = ${number} ORDER BY m.number`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+        unfinishedStatements() {
+            const rows: Promise<UnfinishedStatement[]> = sql`
+                SELECT r.admin_number AS room, m.number AS model, m.model->>'title' AS title,
+                       s.status, s.failure, s.since
+                FROM statements s
+                JOIN models m ON m.room = s.room AND m.number = s.model
+                JOIN rooms r ON r.id = s.room
+                WHERE s.status <> 'done'`;
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
     };

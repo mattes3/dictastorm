@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Ok } from "ts-results-es";
+import type { FailedOrStuck } from "../domain/failed-and-stuck";
 import { type Change, emptyModel } from "../domain/model";
 import type { StateFile } from "../domain/state-file";
 import { adminService } from "./admin-service";
@@ -239,5 +240,22 @@ describe("removing a Room's API Key", () => {
     test("finds nothing under a number that no Room has", async () => {
         const { admin } = setUp();
         expect((await admin.removeApiKey(7)).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+});
+
+describe("the failed and stuck Statements as the Admin sees them", () => {
+    test("come from all Rooms: failed ones at once, waiting ones after 10 minutes, those behind a failed one never", async () => {
+        const { admin, models, aRoom, dictate } = setUp();
+        const pizza = await aRoom("Pizza Shop", 1);
+        await dictate(pizza, 2);
+        await dictate(pizza, 2);
+        // The Room has no API Key.
+        (await models.processModel(pizza)).unwrap();
+        await dictate(await aRoom("Cinema", 3), 4);
+
+        const failed = { room: { number: 1, name: "Pizza Shop" }, title: null, why: "noApiKey", since: at(2) };
+        const stuck = { room: { number: 2, name: "Cinema" }, title: null, why: "stuck", since: at(4) };
+        expect((await admin.failedAndStuck(at(14))).unwrap()).toEqual([failed] as FailedOrStuck[]);
+        expect((await admin.failedAndStuck(at(15))).unwrap()).toEqual([failed, stuck] as FailedOrStuck[]);
     });
 });

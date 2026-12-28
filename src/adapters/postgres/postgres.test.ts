@@ -164,6 +164,20 @@ describe("a Room as the Admin sees it", () => {
                 { number: 1, title: "Order a Pizza", takenOff: false },
                 { number: 2, title: null, takenOff: true },
             ]);
+
+            const failed = fail(startProcessing(two, "a"), "a", { kind: "claudeBusy" });
+            (await models.save({ room: id, model: 2 }, recordTimes(two, failed, second), 2)).unwrap();
+            // From before the time was recorded: one is done, one was interrupted.
+            const done = complete(dictated(titled, "c", "a pizza gets sliced"), "c", titled.model, "no change");
+            const interrupted = startProcessing(dictated(done, "d", "it gets eaten"), "d");
+            (await models.save({ room: id, model: 1 }, interrupted, 1)).unwrap();
+            const unfinished = (await overviews.unfinishedStatements()).unwrap();
+            const inPizzaShop = { room: 1, model: 2, title: null, since: second };
+            expect(unfinished.toSorted((x, y) => x.status.localeCompare(y.status))).toEqual([
+                { ...inPizzaShop, status: "failed", failure: "claudeBusy" },
+                { ...inPizzaShop, status: "pending", failure: null },
+                { room: 1, model: 1, title: "Order a Pizza", status: "processing", failure: null, since: null },
+            ]);
         } finally {
             await own.drop();
         }
@@ -177,8 +191,9 @@ describe("a Model", () => {
         const empty = emptyState();
         const waiting = recordTimes(empty, dictated(dictated(empty, "a", "first"), "b", "second"), at(1));
         (await modelRepository(sql).save(ref, waiting, 1)).unwrap();
-        const processing = recordTimes(waiting, startProcessing(waiting, "a"), at(2));
-        (await modelRepository(sql).save(ref, processing, 2)).unwrap();
+        const processing = startProcessing(waiting, "a");
+        const failed = recordTimes(waiting, fail(processing, "a", { kind: "claudeBusy" }), at(2));
+        (await modelRepository(sql).save(ref, failed, 2)).unwrap();
         expect((await stored(ref)).state.statements.map((s) => s.since)).toEqual([at(2), at(1)]);
     });
 

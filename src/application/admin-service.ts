@@ -1,9 +1,10 @@
 // The application service for the Admin (#113): the Rooms by name and numbers, one Room with its Models
-// by Title, erasing a Model that is taken off, and removing a Room's API Key. It knows a Room by its
-// number and never gives its ID away (ADR 0020).
+// by Title, the failed and stuck Statements, erasing a Model that is taken off, and removing a Room's
+// API Key. It knows a Room by its number and never gives its ID away (ADR 0020).
 
 import { type AsyncResult, Err, Ok } from "ts-results-es";
 import { isTitleTyped, type ModelToErase, modelToErase, type OnItsWall } from "../domain/erasing-models";
+import { type FailedOrStuck, failedAndStuck } from "../domain/failed-and-stuck";
 import { NOT_FOUND, type NotFound, type RoomRepository } from "../domain/repositories";
 import {
     type ActivityOrder,
@@ -109,6 +110,17 @@ export function adminService({ transactions }: AdminServiceDeps) {
         removeApiKey(number: number): AsyncResult<void, NotFound> {
             return transactions.run(({ rooms, apiKeys }) =>
                 roomIdOf(rooms, number).map((room) => apiKeys.remove(room)),
+            );
+        },
+
+        /** The Statements of all Rooms that failed, or are stuck at `now`, longest since first. */
+        failedAndStuck(now: Date): AsyncResult<FailedOrStuck[], never> {
+            return transactions.read(({ overviews }) =>
+                overviews
+                    .rooms()
+                    .andThen((rooms) =>
+                        overviews.unfinishedStatements().map((unfinished) => failedAndStuck(rooms, unfinished, now)),
+                    ),
             );
         },
     };

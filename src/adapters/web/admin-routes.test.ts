@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { Err } from "ts-results-es";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
@@ -14,14 +15,14 @@ const NOW = new Date(Date.UTC(2026, 11, 8, 10));
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
 
 /** A server with one Room, its API Key and one Statement; without `admin`, `ADMIN_SECRET` is unset. */
-async function setUp({ admin = true, isHttps = false } = {}) {
+async function setUp({ admin = true, isHttps = false, dictatedAt = NOW } = {}) {
     const { transactions } = fakeDatabase(() => NOW);
-    const changeProposer = fakeChangeProposer([]).proposer;
+    const changeProposer = fakeChangeProposer([Err({ kind: "statement", reason: "no calzone here" })]).proposer;
     const now = () => NOW;
     const rooms = roomService({ transactions, now, changeProposer, newRoomId: () => ROOM });
     const models = modelService({
         transactions,
-        now,
+        now: () => dictatedAt,
         changeProposer,
         diagramRenderer: fakeDiagramRenderer(),
         newStatementId: () => "s1",
@@ -46,7 +47,7 @@ async function setUp({ admin = true, isHttps = false } = {}) {
             body: new URLSearchParams(form),
             headers: { Cookie: `admin=${newLogin(SECRET, NOW)}` },
         });
-    return { app, get, post, logIn, rooms, models, ref };
+    return { app, get, post, logIn, rooms, models, ref, processModel: () => models.processModel(ref) };
 }
 
 const cookieOf = (res: Response) => res.headers.get("Set-Cookie") ?? "";
@@ -141,7 +142,13 @@ describe("every admin page", () => {
 
     test("holds no Room ID, API Key, secret or Statement, isn't tracked and isn't kept by the browser", async () => {
         const { get } = await setUp();
-        for (const path of ["/app/admin", "/app/admin/rooms/1", "/app/admin/login", "/app/admin/rooms/2"]) {
+        for (const path of [
+            "/app/admin",
+            "/app/admin/rooms/1",
+            "/app/admin/failed-and-stuck",
+            "/app/admin/login",
+            "/app/admin/rooms/2",
+        ]) {
             const res = await get(path);
             const html = await res.text();
             for (const secret of [ROOM, "/app/rooms", KEY, "sk-ant", SECRET, "calzone", "plausible"]) {
@@ -169,6 +176,20 @@ describe("the admin pages, logged in", () => {
         for (const path of ["rooms/2", "rooms/0", "rooms/x", `rooms/${ROOM}`, "no-such-page"]) {
             expect((await get(`/app/admin/${path}`)).status).toBe(404);
         }
+    });
+
+    test("list a stuck Statement, and once it failed, its Failure, but never its text", async () => {
+        const { get, processModel } = await setUp({ dictatedAt: hoursAgo(1) });
+        expect(await (await get("/app/admin")).text()).toContain("0 failed, 1 stuck");
+        const stuck = await get("/app/admin/failed-and-stuck");
+        expect(stuck.status).toBe(200);
+        expect(await stuck.text()).toContain("Stuck");
+        (await processModel()).unwrap();
+        expect(await (await get("/app/admin")).text()).toContain("1 failed, 0 stuck");
+        const failed = await (await get("/app/admin/failed-and-stuck")).text();
+        expect(failed).toContain("Pizza Shop");
+        expect(failed).toContain("own reason");
+        for (const secret of [ROOM, "/app/rooms", "calzone"]) expect(failed).not.toContain(secret);
     });
 
     test("are found with a slash at the end too", async () => {

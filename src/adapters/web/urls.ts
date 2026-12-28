@@ -91,3 +91,6 @@ export const adminEraseModelUrl = (number: number, model: number) => `${adminRoo
 
 /** Asks whether to remove the API Key of the Room with this number; the answer is posted here too. */
 export const adminRemoveApiKeyUrl = (number: number) => `${adminRoomUrl(number)}/api-key/remove`;
+
+/** The list of failed and stuck Statements. */
+export const adminFailedAndStuckUrl = `${adminUrl}/failed-and-stuck`;

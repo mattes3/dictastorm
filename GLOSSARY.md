@@ -46,6 +46,10 @@ _Avoid_: Token, credential, secret, host key
 Why a Statement failed: the Room has no API Key, Claude refused the API Key, the organization behind the API Key can't pay, Claude is busy, or the Statement's own reason. A failed Statement stops its Model's queue until a Modeler retries or removes it. Pasting an API Key retries the first three by itself.
 _Avoid_: Problem, issue, crash
 
+**Stuck**:
+Said of a Statement that has been waiting or processing for more than 10 minutes although nothing in its Model's queue failed. Only the Admin sees which Statements are stuck.
+_Avoid_: Hanging, blocked, stalled
+
 **Modeler**:
 A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
 _Avoid_: User, participant, member (Actor is an Element kind)

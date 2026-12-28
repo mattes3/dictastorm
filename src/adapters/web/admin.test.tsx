@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import type { FailedOrStuck } from "../../domain/failed-and-stuck";
 import type { RoomOverview } from "../../domain/room-overview";
-import { AdminEraseModelPage, AdminLoginPage, AdminRemoveApiKeyPage, AdminRoomPage, AdminRoomsPage } from "./admin";
+import {
+    AdminEraseModelPage,
+    AdminFailedAndStuckPage,
+    AdminLoginPage,
+    AdminRemoveApiKeyPage,
+    AdminRoomPage,
+    AdminRoomsPage,
+} from "./admin";
 
 const PIZZA: RoomOverview = {
     number: 4,
@@ -19,8 +27,26 @@ const textOf = (html: string) =>
         .replace(/<[^>]*>/g, " ")
         .replace(/\s+/g, " ");
 
-const rooms = (list: RoomOverview[], more: { order?: "newest"; search?: string } = {}) =>
-    String(<AdminRoomsPage rooms={list} order={more.order ?? "longestWithout"} search={more.search ?? ""} />);
+const rooms = (
+    list: RoomOverview[],
+    more: { order?: "newest"; search?: string; failedAndStuck?: FailedOrStuck[] } = {},
+) =>
+    String(
+        <AdminRoomsPage
+            rooms={list}
+            order={more.order ?? "longestWithout"}
+            search={more.search ?? ""}
+            failedAndStuck={more.failedAndStuck ?? []}
+        />,
+    );
+
+const failedOrStuck = (more: Partial<FailedOrStuck> = {}): FailedOrStuck => ({
+    room: { number: 4, name: "Pizza <Shop>" },
+    title: "Bake <it>",
+    why: "stuck",
+    since: new Date(Date.UTC(2026, 11, 8, 14, 5)),
+    ...more,
+});
 
 describe("the Admin's login page", () => {
     test("asks for the secret in a way that a password manager can fill in", () => {
@@ -75,6 +101,46 @@ describe("the Admin's list of Rooms", () => {
         const html = rooms([PIZZA]);
         expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1"');
         expect(html).toMatch(/<form method="post" action="\/app\/admin\/logout"/);
+    });
+});
+
+describe("the failed and stuck Statements", () => {
+    test("are counted in one line at the start of the first page, which opens their list", () => {
+        const failed = failedOrStuck({ why: "claudeBusy" });
+        const html = rooms([PIZZA], { failedAndStuck: [failed, failed, failed, failedOrStuck()] });
+        expect(html).toMatch(/<main><p><a href="\/app\/admin\/failed-and-stuck">3 failed, 1 stuck<\/a>/);
+    });
+
+    test("are none, as the first page says without a link", () => {
+        const html = rooms([PIZZA]);
+        expect(textOf(html)).toContain("Nothing failed or stuck");
+        expect(html).not.toContain("/app/admin/failed-and-stuck");
+    });
+
+    test("each show the Room, the Model, why and since when", () => {
+        const html = String(
+            <AdminFailedAndStuckPage
+                failedAndStuck={[
+                    failedOrStuck({ title: null, why: "noApiKey", since: null }),
+                    failedOrStuck(),
+                    failedOrStuck({ why: "statement" }),
+                ]}
+            />,
+        );
+        const [untitled, stuck, own] = html.split("<li>").slice(1).map(textOf);
+        expect(untitled).toContain("Untitled");
+        expect(untitled).toContain("Failed: the Room has no API Key");
+        expect(untitled).toContain("since before this version");
+        expect(stuck).toContain("Pizza &lt;Shop&gt;");
+        expect(stuck).toContain("Bake &lt;it&gt;");
+        expect(stuck).toContain("Stuck · since Dec 8, 2026, 2:05 PM UTC");
+        expect(own).toContain("Failed: the Statement&#39;s own reason");
+        expect(html).toContain('<a href="/app/admin/rooms/4">');
+        expect(html).not.toContain("/app/rooms");
+    });
+
+    test("have a page that says when there are none", () => {
+        expect(textOf(String(<AdminFailedAndStuckPage failedAndStuck={[]} />))).toContain("Nothing failed or stuck");
     });
 });
 

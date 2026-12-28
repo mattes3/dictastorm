@@ -12,6 +12,7 @@ import type { ActivityOrder } from "../../domain/room-overview";
 import {
     AdminEraseModelPage,
     AdminErrorPage,
+    AdminFailedAndStuckPage,
     AdminLoginPage,
     AdminRemoveApiKeyPage,
     AdminRoomPage,
@@ -100,7 +101,12 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 const order: ActivityOrder = c.req.query("order") === "newest" ? "newest" : "longestWithout";
                 const search = c.req.query("search")?.trim() ?? "";
                 const rooms = (await service.rooms({ order, search })).unwrap();
-                return c.html(AdminRoomsPage({ rooms, order, search }));
+                const failedAndStuck = (await service.failedAndStuck(now())).unwrap();
+                return c.html(AdminRoomsPage({ rooms, order, search, failedAndStuck }));
+            })
+            .get("/failed-and-stuck", async (c) => {
+                const failedAndStuck = (await service.failedAndStuck(now())).unwrap();
+                return c.html(AdminFailedAndStuckPage({ failedAndStuck }));
             })
             .get("/rooms/:number", async (c) => {
                 const found = await service.room(number(c.req.param("number")) ?? 0);

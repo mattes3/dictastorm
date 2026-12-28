@@ -2,6 +2,7 @@
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import type { UnfinishedStatement } from "../domain/failed-and-stuck";
 import {
     type ApiKeyRepository,
     type Drawing,
@@ -258,6 +259,25 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                         })),
                 ).toAsyncResult();
             },
+            unfinishedStatements: () =>
+                Ok(
+                    [...d.models.values()].flatMap((m) =>
+                        m.state.statements.flatMap(({ status, failure, since }): UnfinishedStatement[] =>
+                            status === "done"
+                                ? []
+                                : [
+                                      {
+                                          room: d.created.get(m.room)!.number,
+                                          model: m.model,
+                                          title: m.state.model.title,
+                                          status,
+                                          failure,
+                                          since,
+                                      },
+                                  ],
+                        ),
+                    ),
+                ).toAsyncResult(),
         };
     };
 
