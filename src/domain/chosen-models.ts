@@ -1,7 +1,6 @@
 // Which Models of a Room belong to an export (ADR 0016), and which a Modeler can choose. The choice is never stored.
 
-import type { Element } from "./model";
-import { isDesignLevel } from "./modules";
+import { type Element, isDesignLevel } from "./model";
 import { modelName, modelsReferringTo, type RoomModel, resolveReferences } from "./references";
 import type { ModelInRoom } from "./repositories";
 
@@ -19,7 +18,7 @@ export function choose(numbers: readonly number[], room: RoomModel[]): ChosenMod
     return {
         chosen: byNumber
             .filter((m) => numbers.includes(m.number))
-            .map((m) => ({ number: m.number, model: resolveReferences(m.model, room) })),
+            .map((m) => ({ number: m.number, model: resolveReferences(m.model, room, m.number) })),
         outside: byNumber.filter((m) => !numbers.includes(m.number)),
     };
 }

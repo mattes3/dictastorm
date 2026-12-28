@@ -17,12 +17,15 @@ import {
     dddElements,
     dddElementsOf,
     type FieldOwner,
+    type FieldPlace,
     fieldOwners,
+    isLinked,
     shownFields,
     shownLookup,
 } from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
+import { sameWord } from "./words";
 
 /** What an operation does with the aggregate it works on: make a new one, find one by its ID, or find or make it. */
 export const CREATIONS = ["creates", "changes", "creates_if_missing"] as const;
@@ -34,21 +37,22 @@ export interface DictatedCreation {
     creation: Creation;
 }
 
-/** Where Modelers said that the operation of a Command, or a Projection, takes a field from. */
+/** Where Modelers said that the operation of a Command or of a Policy, or a Projection, takes a field from. */
 export interface FieldOrigin extends Place {
     /**
-     * The ID of an outermost field: of the aggregate, of a Domain Event that results from the Command, or, for a
-     * Projection, of its Read Model.
+     * The ID of an outermost field: of the aggregate, of a Domain Event that results from the Command, for a
+     * Projection, of its Read Model, or, for a Policy, of a Command that it issues.
      */
     field: string;
     /**
      * The ID of a Read Model, of the Command, or of its Component, for the aggregate. For a Projection, that of its
-     * Domain Event or of a Read Model, which may be its own.
+     * Domain Event or of a Read Model, which may be its own; for a Policy, that of its Domain Event, of a Read Model, or
+     * its own.
      */
     from: string;
     /**
-     * The ID of the field there. Left out for the source as a whole; the aggregate, or the Projection's own Read
-     * Model, then works the value out.
+     * The ID of the field there. Left out for the source as a whole; the aggregate, the Policy, or the Projection's own
+     * Read Model, then works the value out.
      */
     fromField?: string;
 }
@@ -76,7 +80,9 @@ export interface KnownOrigin {
     field: Field;
     /** The Domain Event that has the field; left out for the aggregate. */
     event?: Element;
-    /** The Read Model, the Command, the Domain Event, or the Component, for its aggregate. */
+    /** The Command that has the field, if a Policy issues it. */
+    command?: Element;
+    /** The Read Model, the Command, the Domain Event, the Policy itself, or the Component, for its aggregate. */
     from: Element;
     /** Left out for the source as a whole. */
     fromField?: Field;
@@ -251,6 +257,10 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     }
 }
 
+/** The Commands that the Policy issues. */
+export const issuedBy = (model: Model, policy: Element): Element[] =>
+    model.elements.filter((e) => e.kind === "command" && isLinked(model, policy.id, e.id));
+
 /** The origin of the field that is dictated for this place, unless its source is gone. */
 export function dictatedOrigin(model: Model, place: Place, field: Field): Omit<KnownOrigin, "event"> | undefined {
     const origin = model.ddd?.origins?.find((o) => samePlace(o, place) && o.field === field.id);
@@ -279,10 +289,11 @@ export function readsAt(model: Model, place: Place, origins: Pick<KnownOrigin, "
 export const otherReads = (reads: Element[], origins: Pick<KnownOrigin, "from">[]): Element[] =>
     reads.filter((r) => !origins.some((o) => o.from.id === r.id));
 
-/** "takes lines from Shopping Cart", or "works out total" for what its own aggregate or Read Model gives as a whole. */
+/** "takes lines from Shopping Cart", or "works out total" for what its own aggregate, Policy or Read Model gives as a whole. */
 export function originInWords({ field, from, fromField }: KnownOrigin, projected?: Element): string {
-    if ((from.kind === "component" || from.id === projected?.id) && !fromField) return `works out ${field.name}`;
-    const there = fromField && fromField.name.toLowerCase() !== field.name.toLowerCase() ? `${fromField.name} of ` : "";
+    const isItself = from.kind === "component" || from.kind === "policy" || from.id === projected?.id;
+    if (isItself && !fromField) return `works out ${field.name}`;
+    const there = fromField && !sameWord(fromField.name, field.name) ? `${fromField.name} of ` : "";
     return `takes ${field.name} from ${there}${from.label}`;
 }
 
@@ -344,8 +355,6 @@ const idsIn = (
         return [...(isIt(f) ? [here] : []), ...idsIn(f.fields ?? [], isIt, here.many, here.optional)];
     });
 
-const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 /** The Commands whose operation makes a new aggregate each time now, and did not before. */
 export const createEachTimeNow = (before: Model, after: Model): { command: Element; component: Element }[] =>
     after.elements.flatMap((command) => {
@@ -383,15 +392,33 @@ export interface OriginDescription extends PlaceDescription {
     fromField?: string | null;
 }
 
+/** The outermost field with this ID or, of an original, this name in a Command that the Policy issues. */
+function fieldInCommands(
+    model: Model,
+    policy: Element,
+    field: string,
+    fieldsOf: (e: Element) => Field[] | undefined,
+): Field | undefined {
+    const commands = issuedBy(model, policy).map((e) => ({ e, fields: fieldsOf(e) ?? [] }));
+    return (
+        commands.flatMap(({ fields }) => fields).find((f) => f.id === field) ??
+        commands.flatMap(({ e, fields }) => (e.reference ? fields : [])).find((f) => sameWord(f.name, field))
+    );
+}
+
 /** Says where a field comes from. Whether it can come from there is settled after all changes, by `settleOrigins`. */
 export function setFieldOrigin(
     model: Model,
-    { field, from, fromField, ...described }: OriginDescription,
+    { from, fromField, ...described }: OriginDescription,
+    fieldsOf: (e: Element) => Field[] | undefined,
 ): Result<DddLayer, InvalidOrigin> {
-    if (!fieldOwners(model).some((o) => allFields(o.fields!).some((f) => f.id === field))) {
+    const place = placeIn(described);
+    const policy = model.elements.find((e) => e.id === place.of && e.kind === "policy");
+    // The field may be that of an original in another Model, which has no ID here, so Claude names it.
+    const field = (policy && fieldInCommands(model, policy, described.field, fieldsOf)?.id) ?? described.field;
+    if (!policy && !fieldOwners(model).some((o) => allFields(o.fields!).some((f) => f.id === field))) {
         return invalid(`there is no field with ID "${field}"`);
     }
-    const place = placeIn(described);
     const others = (model.ddd?.origins ?? []).filter((o) => !samePlace(o, place) || o.field !== field);
     return Ok({
         ...model.ddd,
@@ -427,14 +454,49 @@ export function removeRead(
 const isSameRead = (a: DictatedRead, b: DictatedRead) => samePlace(a, b) && a.readModel === b.readModel;
 
 /**
- * The layer after a Statement, and what is wrong with what the Statement itself said. What was dictated before goes
- * without a word when its place, its field or its source is gone: the Gap is back then. `fieldsOf` gives the fields
- * that an Element shows, also those of an original in another Model.
+ * The Model's layer in which every origin that leads to a field of this Element leads to `there(id)` instead, because the
+ * Element shows other fields from now on; and the origins that are lost, because it gives none. The same for the fields
+ * of a Command whose origin is dictated at a Policy that issues it.
+ */
+export function withOtherFields(
+    model: Model,
+    element: string,
+    there: (fromField: string) => string | undefined,
+): { layer: DddLayer; lost: FieldOrigin[] } {
+    const lost: FieldOrigin[] = [];
+    const layer = model.ddd ?? {};
+    const issuers = model.elements.filter(
+        (e) => e.kind === "policy" && issuedBy(model, e).some((c) => c.id === element),
+    );
+    const origins = layer.origins?.flatMap((o): FieldOrigin[] => {
+        if (issuers.some((p) => p.id === o.of)) return [{ ...o, field: there(o.field) ?? o.field }];
+        if (o.from !== element || o.fromField === undefined) return [o];
+        const fromField = there(o.fromField);
+        if (fromField !== undefined) return [{ ...o, fromField }];
+        lost.push(o);
+        return [];
+    });
+    return { layer: { ...layer, ...(origins && { origins }) }, lost };
+}
+
+/** Of these lost origins, the fields that are still there and whose origin nobody has said anew. */
+export const fieldsWithoutOrigin = (model: Model, lost: FieldOrigin[]): FieldPlace[] =>
+    lost.flatMap((o) => {
+        if (model.ddd?.origins?.some((other) => samePlace(other, o) && other.field === o.field)) return [];
+        const owner = fieldOwners(model).find(({ fields }) => fields!.some((f) => f.id === o.field));
+        return owner ? [{ name: owner.fields!.find((f) => f.id === o.field)!.name, of: owner.name }] : [];
+    });
+
+/**
+ * The layer after a Statement, and what is wrong with what the Statement itself said: `isSaid` tells for which origins it
+ * did. What was dictated before goes without a word when its place, its field or its source is gone: the Gap is back
+ * then. `fieldsOf` gives the fields that an Element shows, also those of an original in another Model.
  */
 export function settleOrigins(
     before: Model,
     model: Model,
     fieldsOf: (e: Element) => Field[] | undefined,
+    isSaid: (o: FieldOrigin) => boolean,
 ): { layer: DddLayer; problems: string[] } {
     const problems: string[] = [];
     const creations = model.ddd?.creations?.filter((c) => {
@@ -445,9 +507,12 @@ export function settleOrigins(
         return !problem || (isOld && handlerOf(model, c.command) !== undefined);
     });
     const origins = model.ddd?.origins?.flatMap((o): FieldOrigin[] => {
-        const isOld = !!before.ddd?.origins?.some(
-            (b) => samePlace(b, o) && b.field === o.field && b.from === o.from && b.fromField === o.fromField,
-        );
+        // One that only follows its source to another place is old too.
+        const isOld =
+            !isSaid(o) ||
+            !!before.ddd?.origins?.some(
+                (b) => samePlace(b, o) && b.field === o.field && b.from === o.from && b.fromField === o.fromField,
+            );
         const settled = settledOrigin(model, o, fieldsOf, isOld);
         if (settled.isOk()) return [settled.value];
         if (!isOld) problems.push(settled.error.reason);
@@ -512,11 +577,12 @@ function settledOrigin(
     const { of: command, on, field, from, fromField } = origin;
     const place = model.elements.find((e) => e.id === command);
     if (place?.kind === "read_model") return settledInProjection(model, place, origin, fieldsOf, isOld);
+    if (place?.kind === "policy") return settledInPolicy(model, place, origin, fieldsOf, isOld);
     const handler = on === undefined && handlerOf(model, command);
     if (!handler) {
         return invalid(
-            `"${command}" is no Command that a Component of this Model handles and no Read Model, so it has no origins ` +
-                'here; "on" is only for a Read Model',
+            `"${command}" is no Command that a Component of this Model handles, no Policy and no Read Model, so it has no ` +
+                'origins here; "on" is only for a Policy or a Read Model',
         );
     }
     const owner = fieldOwners(model).find((o) => allFields(o.fields!).some((f) => f.id === field));
@@ -578,6 +644,43 @@ function settledInProjection(
     }
     const whole = { of, on, field, from };
     if (isOld && source.reference) return Ok({ ...whole, ...(fromField && { fromField }) });
+    if (source.id === of) return Ok(whole);
+    return withFieldThere(whole, target, source, fieldsOf(source) ?? [], fromField);
+}
+
+/** The same for a field of a Command that a Policy issues when this Domain Event happens. */
+function settledInPolicy(
+    model: Model,
+    policy: Element,
+    { of, on, field, from, fromField }: FieldOrigin,
+    fieldsOf: (e: Element) => Field[] | undefined,
+    isOld: boolean,
+): Result<FieldOrigin, InvalidOrigin> {
+    if (on === undefined || !eventsAt(model, of).includes(on)) {
+        return invalid(
+            `the Policy "${of}" has one operation for each Domain Event that triggers it, and "${on ?? ""}" is none of ` +
+                'them; put the ID of one into "on"',
+        );
+    }
+    const whole = { of, on, field, from };
+    const target = fieldInCommands(model, policy, field, fieldsOf);
+    // The fields of an original are those of another Model, where an Undo may bring one back.
+    const isElsewhere = isOld && issuedBy(model, policy).some((c) => c.reference);
+    if (!target && !isElsewhere) {
+        return invalid(
+            `"${field}" is no outermost field of a Command that the Policy "${of}" issues; for a field in a group, give the ` +
+                "outermost group",
+        );
+    }
+    const source = model.elements.find((e) => e.id === from);
+    if (!source || (source.id !== on && source.id !== of && source.kind !== "read_model")) {
+        return invalid(
+            `"${target?.name ?? field}" can't come from "${from}": only from the Domain Event "${on}", from a Read Model, or ` +
+                `from "${of}" itself, which then works it out. If there is none, leave set_field_origin out and add a Hot ` +
+                "Spot that asks",
+        );
+    }
+    if (!target || (isOld && source.reference)) return Ok({ ...whole, ...(fromField && { fromField }) });
     if (source.id === of) return Ok(whole);
     return withFieldThere(whole, target, source, fieldsOf(source) ?? [], fromField);
 }

@@ -36,27 +36,27 @@ describe("the Platform Layer of the pizza example", () => {
         expect(web([MENU, ORDER])).toEqual({
             archetype: "web application",
             adapters: [
-                { kind: "HTTP adapter", actor: "m4/a1", parses: "m4/c1", calls: "m4/c1/operation", answersWith: [] },
+                { kind: "HTTP adapter", actor: "m4/a1", parses: "m4/c1", calls: ["m4/c1/operation"], answersWith: [] },
                 {
                     kind: "HTTP adapter",
                     actor: "m7/a1",
                     parses: "m7/c1",
-                    calls: "m7/c1/operation",
+                    calls: ["m7/c1/operation"],
                     answersWith: ["m7/r2"],
                 },
                 {
                     kind: "HTTP adapter",
                     actor: "m7/a1",
                     parses: "m7/c2",
-                    calls: "m7/c2/operation",
+                    calls: ["m7/c2/operation"],
                     answersWith: ["m7/r3"],
                 },
                 // Not in the prototype: there, Delivery only refers to Order Placed. Here its Policy issues Place Order.
-                { kind: "HTTP adapter", comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+                { kind: "HTTP adapter", comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: ["m7/c2/operation"] },
                 { kind: "HTTP answer", actor: "m7/a1", shows: "m4/r1" },
                 { kind: "HTTP answer", actor: "m7/a1", shows: "m7/r2" },
                 { kind: "HTTP answer", actor: "m7/a1", shows: "m7/r3" },
-                { kind: "event subscription adapter", domainEvent: "m7/e2", calls: "m7/p1/on-e2" },
+                { kind: "event subscription adapter", domainEvent: "m7/e2", calls: ["m7/p1/on-e2"] },
                 {
                     kind: "Inbound Event Adapter",
                     as: "HTTP endpoint",
@@ -128,7 +128,7 @@ describe("each crossing, for a web application", () => {
     test("a Policy in a Model outside the export that issues the Command: an HTTP adapter, but none for an Actor there", () => {
         const fromOutside = (room = ROOM) => ofKind("HTTP adapter", [ORDER], room).filter((a) => "comesFrom" in a);
         expect(fromOutside()).toEqual([
-            { kind: "HTTP adapter", comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+            { kind: "HTTP adapter", comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: ["m7/c2/operation"] },
         ]);
         const byActor = changed(DELIVERY, [
             { op: "remove_link", from: "p2", to: "c2" },
@@ -148,8 +148,8 @@ describe("each crossing, for a web application", () => {
     test("a Domain Event that triggers a Policy: an event subscription adapter for each Policy", () => {
         const room = changed(ORDER, [add("policy", "p3", "Thank the Customer"), link("e2", "p3")]);
         expect(ofKind("event subscription adapter", [ORDER], room)).toEqual([
-            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: "m7/p1/on-e2" },
-            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: "m7/p3/on-e2" },
+            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: ["m7/p1/on-e2"] },
+            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: ["m7/p3/on-e2"] },
         ]);
     });
 
@@ -254,17 +254,17 @@ describe("the Platform Layer for a CLI", () => {
         expect(cli([MENU, ORDER])).toEqual({
             archetype: "CLI",
             adapters: [
-                { ...stdin, actor: "m4/a1", parses: "m4/c1", calls: "m4/c1/operation", answersWith: [] },
-                { ...stdin, actor: "m7/a1", parses: "m7/c1", calls: "m7/c1/operation", answersWith: ["m7/r2"] },
-                { ...stdin, actor: "m7/a1", parses: "m7/c2", calls: "m7/c2/operation", answersWith: ["m7/r3"] },
-                { ...stdin, comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: "m7/c2/operation" },
+                { ...stdin, actor: "m4/a1", parses: "m4/c1", calls: ["m4/c1/operation"], answersWith: [] },
+                { ...stdin, actor: "m7/a1", parses: "m7/c1", calls: ["m7/c1/operation"], answersWith: ["m7/r2"] },
+                { ...stdin, actor: "m7/a1", parses: "m7/c2", calls: ["m7/c2/operation"], answersWith: ["m7/r3"] },
+                { ...stdin, comesFrom: DELIVERY_OUTSIDE, parses: "m7/c2", calls: ["m7/c2/operation"] },
                 { kind: "stdout", actor: "m7/a1", shows: "m4/r1" },
                 { kind: "stdout", actor: "m7/a1", shows: "m7/r2" },
                 { kind: "stdout", actor: "m7/a1", shows: "m7/r3" },
                 {
                     kind: "event subscription adapter",
                     domainEvent: "m7/e2",
-                    calls: "m7/p1/on-e2",
+                    calls: ["m7/p1/on-e2"],
                     finishedBeforeProgramEnds: true,
                 },
                 {
@@ -347,8 +347,8 @@ describe("an Element whose original is in another Model", () => {
 
     test("in the export, a Domain Event that triggers a Policy comes from the event bus", () => {
         expect(ofKind("event subscription adapter", BOTH)).toEqual([
-            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: "m7/p1/on-e2" },
-            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: "m9/p1/on-e1" },
+            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: ["m7/p1/on-e2"] },
+            { kind: "event subscription adapter", domainEvent: "m7/e2", calls: ["m9/p1/on-e1"] },
         ]);
         expect(ofKind("Inbound Event Adapter", BOTH).map((a) => "domainEvent" in a && a.domainEvent)).toEqual([
             "m7/e3",
@@ -371,7 +371,7 @@ describe("an Element whose original is in another Model", () => {
                 kind: "HTTP adapter",
                 actor: "m9/a1",
                 parses: "m7/c2",
-                calls: "m7/c2/operation",
+                calls: ["m7/c2/operation"],
                 answersWith: ["m7/r3"],
             },
             { kind: "HTTP answer", actor: "m9/a1", shows: "m7/r3" },

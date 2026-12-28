@@ -352,7 +352,7 @@ function referring(originals: Model) {
     ];
     const changes = [...add("c", "command", "c1"), ...add("e", "domain_event", "e2"), ...add("r", "read_model", "r1")];
     const model = applyChanges(emptyModel(), changes, { room: { number: 8, models } });
-    return alone(8, resolveReferences(model, [{ number: 7, model: originals }]));
+    return alone(8, resolveReferences(model, [{ number: 7, model: originals }], 8));
 }
 
 describe("an Element with its original in another Model, in a Blueprint", () => {

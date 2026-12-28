@@ -19,6 +19,11 @@ import { processedStatements, type State } from "./state";
 /** The Time-based View (the whole Model along the time line) or the Responsibility-based View (per Component). */
 export type View = "time" | "responsibility";
 
+export const VIEW_NAMES: Record<View, string> = {
+    time: "Time-based View",
+    responsibility: "Responsibility-based View",
+};
+
 export const VIEWS: readonly View[] = ["time", "responsibility"];
 
 /**

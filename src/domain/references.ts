@@ -21,6 +21,7 @@ import {
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { allFields, type Field, type Identifiable, type IdReference } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
+import { fieldsFromNowhere } from "./read-models";
 
 /** Where an original is: the number of its Model in the same Room, and its ID there. */
 export interface Reference {
@@ -42,6 +43,8 @@ export interface Original extends Reference {
     removed?: true;
     /** Read Model only: how it is found; left out while nobody has said it there. */
     lookup?: ShownLookup;
+    /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
+    fromNowhere?: string[];
 }
 
 /** The kinds of Elements that can refer to an original in another Model. */
@@ -126,12 +129,34 @@ export function idReferenceProblem(
 /**
  * The Model with the current name and fields of the original at each Element that refers to one, and with
  * what is known about that original in `original`; and with what each ID refers to in another Model. This is
- * what pages, diagrams, Gaps and the Blueprint are made from. It is never stored.
+ * what pages, diagrams, Gaps and the Blueprint are made from. It is never stored. `own` is the Model's number.
  */
-export function resolveReferences(model: Model, models: RoomModel[]): Model {
+export function resolveReferences(model: Model, models: RoomModel[], own: number): Model {
+    const shown = withOriginals(model, models, own);
+    // Where a field comes from depends on what the original's Model shows of others, but not on what is unknown there.
+    const theirs = new Map<number, Model>();
+    const modelWith = (number: number) => {
+        const its = theirs.get(number) ?? withOriginals(modelOf(number, models)!, models, number);
+        theirs.set(number, its);
+        return its;
+    };
+    const elements = shown.elements.map((e) => {
+        if (!e.original || e.original.removed) return e;
+        const { model: number, element: id } = e.original;
+        const its = modelWith(number);
+        const unknown = fieldsFromNowhere(its, its.elements.find((x) => x.id === id)!);
+        return unknown.length > 0 ? { ...e, original: { ...e.original, fromNowhere: unknown.map((f) => f.id) } } : e;
+    });
+    return elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown;
+}
+
+/** The same without `fromNowhere`. */
+function withOriginals(model: Model, models: RoomModel[], own: number): Model {
     if (!hasReferences(model)) return model;
     const elsewhere = new Set<FieldDetails>(idsElsewhere(model));
-    const resolved = (r: IdReference & Reference) => lookedUp(r, modelOf(r.model, models));
+    // An ID of an original may lead back into this Model, and then it names no Model, like this Model's own IDs.
+    const resolved = ({ model: number, element }: IdReference & Reference) =>
+        number === own ? lookedUp({ element }, model) : lookedUp({ model: number, element }, modelOf(number, models));
     return {
         ...model,
         ...(model.ddd?.fields && {
@@ -152,7 +177,7 @@ export function resolveReferences(model: Model, models: RoomModel[]): Model {
             }
             const { number, model: its } = found.model;
             const fields = shownFields(its, found.element);
-            // An ID there may refer to something in the Model that has it, so here every reference names its Model.
+            // An ID there may refer to something in the Model that has it, which is another one here.
             const fromHere = (fields: Field[]) =>
                 withReferences(fields, ({ model = number, element }) => resolved({ model, element }));
             const lookup = e.kind === "read_model" ? shownLookup(its, found.element) : undefined;
@@ -192,8 +217,8 @@ function placesShown(model: Model, models: RoomModel[]): Reference[] {
 
 /** The Model as stored, but with the current names of the originals: the names a Modeler sees and dictates. */
 export function withCurrentNames(model: Model, models: RoomModel[]): Model {
-    const shown = new Map(resolveReferences(model, models).elements.map((e) => [e.id, e.label]));
-    return { ...model, elements: model.elements.map((e) => (e.reference ? { ...e, label: shown.get(e.id)! } : e)) };
+    const shown = (e: Element) => (e.reference && originalOf(e.reference, e.kind, models)?.element.label) || e.label;
+    return { ...model, elements: model.elements.map((e) => (e.reference ? { ...e, label: shown(e) } : e)) };
 }
 
 /**
@@ -230,7 +255,7 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
         .map((m) => ({
             number: m.number,
             title: m.model.title,
-            elements: resolveReferences(m.model, models)
+            elements: resolveReferences(m.model, models, m.number)
                 .elements.filter((e) => REFERRING_KINDS.includes(e.kind))
                 .filter((e) => !e.original?.removed && e.original?.model !== number)
                 .map((e) => ({ id: e.id, kind: e.kind, name: e.label })),

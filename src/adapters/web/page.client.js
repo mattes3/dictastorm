@@ -121,13 +121,52 @@ document.addEventListener(
 // Copy .puml fetches the open diagram's .puml from the download route, and Copy in the Export dialog the
 // Blueprint from its own route. Both are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
-    copyOnClick(event, "data-copy-puml", "Copy .puml");
-    copyOnClick(event, "data-copy-blueprint", "Copy");
+    copyOnClick(event, "data-copy-puml", "Copy .puml")?.catch(() => {});
+    copyOnClick(event, "data-copy-blueprint", "Copy")?.catch(showExportAgain);
 });
+
+// Download in the Export dialog fetches the Blueprint first. A Model may have been taken off, or a Gap may be new, since
+// the dialog was drawn. Then there is no file, and the dialog says why, instead of a download that fails.
+document.addEventListener("click", (event) => {
+    if (event.target.closest?.("[data-open-export]")) sayExportFailed(false);
+    const link = event.target.closest?.("[data-blueprint-file]");
+    if (!link) return;
+    event.preventDefault();
+    sayExportFailed(false);
+    fetch(link.href)
+        .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const name = /filename="([^"]*)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
+            saveAs(await r.blob(), name ?? "blueprint.json");
+        })
+        .catch(showExportAgain);
+});
+document.addEventListener("change", (event) => {
+    if (event.isTrusted && event.target.closest?.("#export-dialog")) sayExportFailed(false);
+});
+
+function sayExportFailed(failed) {
+    const message = document.getElementById("export-failed");
+    if (message) message.hidden = !failed;
+}
+
+/** Fetches the dialog's body again for the same choice, which says what is no longer there and what is undecided. */
+function showExportAgain() {
+    sayExportFailed(true);
+    document.getElementById("export-dialog-body")?.dispatchEvent(new Event("change"));
+}
+
+function saveAs(blob, name) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
 
 /**
  * Copies the text at the URL in the clicked control's `attribute`. The ClipboardItem takes the
- * pending text, so that Safari still counts the click.
+ * pending text, so that Safari still counts the click. The promise fails if there is no text at the URL.
  */
 function copyOnClick(event, attribute, label) {
     const url = event.target.closest?.(`[${attribute}]`)?.getAttribute(attribute);
@@ -146,6 +185,7 @@ function copyOnClick(event, attribute, label) {
         () => showCopyResult(attribute, label, "Copied"),
         () => showCopyResult(attribute, label, "Copy failed"),
     );
+    return text;
 }
 
 /**

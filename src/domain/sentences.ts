@@ -5,15 +5,18 @@
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
 import { eventsAt } from "./business-rules";
-import { aggregateDetails, dddElements, dddElementsOf, type FieldOwner, fieldOwners } from "./ddd";
+import { aggregateDetails, dddElements, dddElementsOf, type FieldOwner, fieldOwners, withoutAggregate } from "./ddd";
 import type { DddKind } from "./ddd-kinds";
-import type { Field } from "./fields";
+import { type Field, wayTo } from "./fields";
 import { type Gap, type GapReason, gapsOf, withoutPart } from "./gaps";
 import { oneLine } from "./generator";
+import { type MissingInputs, missingInputsWith } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations, findersOf, operationsOf } from "./operations";
+import { reactionWith } from "./policies";
 import type { Original } from "./references";
 import { placeOfGap } from "./undecided";
+import { capitalized } from "./words";
 
 export const SENTENCE_LANGUAGES = ["en", "de"] as const;
 export type SentenceLanguage = (typeof SENTENCE_LANGUAGES)[number];
@@ -46,7 +49,9 @@ export function explainGap(model: Model, gap: Gap): Explained {
     const elsewhere = describedElsewhere(model, gap);
     if (elsewhere) return { what: inWords(model, gap), sentences: [], elsewhere };
     // What an Element shows of a Value Object is a Gap of the Value Object.
-    const own = gapsOf(model).find((g) => gap.field && g.field === gap.field && g.reason === gap.reason) ?? gap;
+    const isSame = (g: Gap) => gap.field && g.field === gap.field && g.reason === gap.reason;
+    const same = gapsOf(model).filter(isSame);
+    const own = same.find((g) => g.element === gap.element) ?? same[0] ?? gap;
     const language = sentenceLanguage(model);
     return {
         what: inWords(model, own),
@@ -60,7 +65,9 @@ const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.re
 /** The original that describes what is undecided: it can be said in its own Model only. */
 function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
     const isRemoval = reason === "original removed" && field === undefined;
-    return isRemoval ? undefined : model.elements.find((e) => e.id === withoutPart(element))?.original;
+    if (isRemoval) return undefined;
+    const describing = missingInputsWith(model, element)?.carrier ?? elementWith(model, withoutPart(element));
+    return describing?.original;
 }
 
 // ---------- What a sentence is about ----------
@@ -136,8 +143,11 @@ export function findThing(model: Model, id: string): Thing {
     };
 }
 
-function findPlace(model: Model, { element, field: id }: Gap): Place {
-    const thing = findThing(model, withoutPart(element).replace(/\/aggregate$/, ""));
+function findPlace(model: Model, { element: at, field: id }: Gap): Place {
+    // What a Policy doesn't know is a field of a Command it issues.
+    const issued = reactionWith(model, at)?.reaction.unknown.find((u) => u.field.id === id)?.command;
+    const element = issued?.id ?? at;
+    const thing = findThing(model, withoutAggregate(withoutPart(element)));
     if (id === undefined) return { thing, groups: [] };
     const described = elementWith(model, withoutPart(element));
     // Those of an original come with the Element, and their IDs count in the other Model.
@@ -161,16 +171,6 @@ function findPlace(model: Model, { element, field: id }: Gap): Place {
     return { thing, groups: [] };
 }
 
-/** The field with this ID, after the groups it is in. */
-function wayTo(fields: Field[], id: string): Field[] | undefined {
-    for (const field of fields) {
-        if (field.id === id) return [field];
-        const way = wayTo(field.fields ?? [], id);
-        if (way) return [field, ...way];
-    }
-    return undefined;
-}
-
 // ---------- Words ----------
 
 /** A part of a sentence that the Modeler replaces. */
@@ -183,8 +183,6 @@ export function say(texts: TemplateStringsArray, ...values: Sentence[number][]):
     if (first === undefined) return parts;
     return [typeof first === "string" ? capitalized(first) : replace(capitalized(first.replace)), ...rest];
 }
-
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "the operation Withdraw of the aggregate Account". */
 export const en = ({ noun, name, of }: Thing): string => `the ${noun.en} ${name}${of ? ` of ${en(of)}` : ""}`;
@@ -275,6 +273,10 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
     },
 
     "origin unknown": (model, gap, place) => {
+        const missing = missingInputsWith(model, gap.element);
+        if (missing) return carriedToFind(missing, gap);
+        const policy = reactionWith(model, gap.element)?.policy;
+        if (policy) return originsInPolicy(model, policy, place);
         const element = elementWith(model, withoutPart(gap.element));
         if (element?.kind === "read_model") return originsInReadModel(model, element, place);
         return element?.kind === "command"
@@ -287,10 +289,7 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
             en: say`${en(thing)} is found by ${replace("its ID")}.`,
             de: say`${de(thing)} wird über ${replace("seine ID")} gefunden.`,
         },
-        {
-            en: say`there is only one ${thing.noun.en} ${thing.name}.`,
-            de: say`es gibt nur ein einziges ${thing.noun.de} ${thing.name}.`,
-        },
+        onlyOne(thing),
     ],
 
     "origin undecided": (_model, _gap, { thing }) => [
@@ -366,7 +365,7 @@ function dataOf(model: Model, { element: id }: Gap, { thing }: Place): Both[] {
             { en: say`${en(thing)} takes nothing.`, de: say`${de(thing)} bekommt nichts.` },
         ];
     }
-    const component = elementWith(model, id.replace(/\/aggregate$/, ""));
+    const component = elementWith(model, withoutAggregate(id));
     return [
         hasFields(thing),
         ...(component && mayKeepNoData(model, component.id)
@@ -395,9 +394,9 @@ function shortRule(model: Model, id: string | undefined): string {
     const start = (text: string) => oneLine(text).split(" ").slice(0, RULE_WORDS).join(" ");
     const rules = model.ddd?.rules ?? [];
     const text = oneLine(rules.find((r) => r.id === id)?.text ?? "");
-    const isShort =
+    const isShortened =
         text.split(" ").length > RULE_WORDS && !rules.some((r) => r.id !== id && start(r.text) === start(text));
-    return isShort ? `${start(text)}…` : text.replace(/\.$/, "");
+    return isShortened ? `${start(text)}…` : text.replace(/\.$/, "");
 }
 
 /** Something that another Read Model shows, if this Model has one: without it, Claude could only ask which. */
@@ -425,22 +424,48 @@ function originsInEvent(model: Model, event: Element | undefined, place: Place):
     const command = elementWith(model, event?.resultsFrom);
     const component = elementWith(model, command?.handledBy);
     if (!command || !component) return [];
-    const worksItOut = aggregateOf(model, component);
     return [
-        {
-            en: say`${en(worksItOut)} works out ${field.en}.`,
-            de: say`${de(worksItOut)} berechnet ${field.de}.`,
-        },
+        workedOutBy(aggregateOf(model, component), field),
         ...takenBy(thingOf(command), field, otherReadModel(model)),
     ];
 }
 
-const takenBy = (command: Thing, field: Record<SentenceLanguage, string>, from: Thing | undefined): Both[] =>
+/** For a field of a Command that a Policy issues. */
+function originsInPolicy(model: Model, policy: Element, place: Place): Both[] {
+    const field = fieldWords(place);
+    return [workedOutBy(thingOf(policy), field), ...takenBy(thingOf(policy), field, otherReadModel(model))];
+}
+
+/** For an input that a Command or Domain Event doesn't carry, though something has to find a Read Model by it. */
+function carriedToFind({ carrier, readModel, inputs }: MissingInputs, gap: Gap): Both[] {
+    const name = oneLine(inputs.find((f) => f.id === gap.field)?.name ?? "");
+    const thing = thingOf(carrier);
+    return [
+        {
+            en: say`${en(thing)} also carries the field “${name}”.`,
+            de: say`${de(thing)} enthält auch das Feld „${name}“.`,
+        },
+        // How an original is found can be said in its own Model only.
+        ...(readModel.original ? [] : [onlyOne(thingOf(readModel))]),
+    ];
+}
+
+const onlyOne = ({ noun, name }: Thing): Both => ({
+    en: say`there is only one ${noun.en} ${name}.`,
+    de: say`es gibt nur ein einziges ${noun.de} ${name}.`,
+});
+
+const workedOutBy = (thing: Thing, field: Record<SentenceLanguage, string>): Both => ({
+    en: say`${en(thing)} works out ${field.en}.`,
+    de: say`${de(thing)} berechnet ${field.de}.`,
+});
+
+const takenBy = (by: Thing, field: Record<SentenceLanguage, string>, from: Thing | undefined): Both[] =>
     from
         ? [
               {
-                  en: say`${en(command)} takes ${field.en} from ${replace(en(from))}.`,
-                  de: say`${de(command)} nimmt ${field.de} aus ${replace(de(from, "dative"))}.`,
+                  en: say`${en(by)} takes ${field.en} from ${replace(en(from))}.`,
+                  de: say`${de(by)} nimmt ${field.de} aus ${replace(de(from, "dative"))}.`,
               },
           ]
         : [];

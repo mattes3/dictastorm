@@ -131,7 +131,10 @@ export function modelService({
         if (!hasReferences(model)) return Ok(stored).toAsyncResult();
         return transactions
             .read(({ models }) => models.inRoom(stored.room))
-            .map((models) => ({ ...stored, state: { ...stored.state, model: resolveReferences(model, models) } }));
+            .map((models) => ({
+                ...stored,
+                state: { ...stored.state, model: resolveReferences(model, models, stored.model) },
+            }));
     }
 
     /**
@@ -216,7 +219,7 @@ export function modelService({
             .andThen(({ proposal, applied }) =>
                 diagramRenderer
                     .render(
-                        generatePuml(resolveReferences(applied.model, inRoom.models), [
+                        generatePuml(resolveReferences(applied.model, inRoom.models, inRoom.number), [
                             ...earlierStatements,
                             statement.text,
                         ]),
@@ -328,12 +331,11 @@ export function modelService({
     }
 
     /** Draws every diagram, each on its own: one diagram's failure does not stop the others. */
-    async function drawDiagrams(stored: StoredModel, lastAttempt: boolean): Promise<Result<DrawnDiagram[], never>> {
-        const drawn = diagramsOf(stored.state.model).map(async (diagram) => ({
-            diagram,
-            drawn: await drawDiagram(stored, diagram, lastAttempt),
-        }));
-        return Ok(await Promise.all(drawn));
+    function drawDiagrams(stored: StoredModel, lastAttempt: boolean): AsyncResult<DrawnDiagram[], never> {
+        const draw = async (diagram: Diagram) => ({ diagram, drawn: await drawDiagram(stored, diagram, lastAttempt) });
+        return Ok(diagramsOf(stored.state.model))
+            .toAsyncResult()
+            .map((diagrams) => Promise.all(diagrams.map(draw)));
     }
 
     /**
@@ -341,21 +343,17 @@ export function modelService({
      * the drawings of the Components, Policies and Systems that are gone.
      */
     function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, never> {
-        return transactions.run(
-            ({ drawings }) =>
-                new AsyncResult(
-                    (async (): Promise<Result<void, never>> => {
-                        for (const { diagram, drawn } of diagrams) {
-                            if (drawn.isOk()) await drawings.save(stored, diagram, stored.version, drawn.value);
-                        }
-                        await drawings.keepOnly(
-                            stored,
-                            diagrams.map((d) => d.diagram),
-                            stored.version,
-                        );
-                        return Ok.EMPTY;
-                    })(),
-                ),
+        const { version } = stored;
+        const toSave = diagrams.flatMap(({ diagram, drawn }) =>
+            drawn.map((drawing) => [{ diagram, drawing }]).unwrapOr([]),
+        );
+        const drawnNow = diagrams.map((d) => d.diagram);
+        return transactions.run(({ drawings }) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(async () => {
+                    for (const { diagram, drawing } of toSave) await drawings.save(stored, diagram, version, drawing);
+                })
+                .map(() => drawings.keepOnly(stored, drawnNow, version)),
         );
     }
 
@@ -417,7 +415,7 @@ export function modelService({
          */
         drawModel(ref: ModelRef, { lastAttempt }: { lastAttempt: boolean }): AsyncResult<void, DrawError> {
             return read(ref).andThen((stored) =>
-                new AsyncResult(drawDiagrams(stored, lastAttempt))
+                drawDiagrams(stored, lastAttempt)
                     .andThen((diagrams) => store(stored, diagrams).map(() => diagrams))
                     .andThen((diagrams): Result<void, RenderError> => {
                         const failed = diagrams.find((d) => d.drawn.isErr())?.drawn;

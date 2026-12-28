@@ -32,6 +32,7 @@ import {
     withoutOperations,
 } from "./operations";
 import type { OriginLists } from "./origins";
+import { sameWord } from "./words";
 
 /** What a change says as the type of a field that holds an Entity or a Value Object. */
 export const DDD_ELEMENT = "ddd_element";
@@ -123,6 +124,10 @@ export function shownLookup(model: Model, readModel: Element): ShownLookup | und
     return inputs && { inputs: shownFields(model, { fields: inputs }) };
 }
 
+/** Whether a Link leads from the one Element to the other. */
+export const isLinked = (model: Model, from: string, to: string): boolean =>
+    model.links.some((l) => l.from === from && l.to === to);
+
 /**
  * The Component whose module has the Read Model: the first in the Model with a Domain Event that
  * updates it, so that a Read Model of several Components is in one module only.
@@ -131,7 +136,7 @@ export function componentShowing(model: Model, readModel: Element): Element | un
     const producers = new Set(
         model.elements
             .filter((e) => e.kind === "domain_event")
-            .filter((e) => model.links.some((l) => l.from === e.id && l.to === readModel.id))
+            .filter((e) => isLinked(model, e.id, readModel.id))
             .map((event) => model.elements.find((c) => c.id === event.resultsFrom)?.handledBy),
     );
     return model.elements.find((e) => e.kind === "component" && producers.has(e.id));
@@ -139,6 +144,14 @@ export function componentShowing(model: Model, readModel: Element): Element | un
 
 /** The ID of the computed aggregate of a Component. It stays when the Component is renamed. */
 export const aggregateId = (component: string): string => `${component}/aggregate`;
+
+/** The ID under which a Gap names the lookup of a Read Model. */
+export const lookupId = (readModel: string): string => `${readModel}${LOOKUP}`;
+export const LOOKUP = "/lookup";
+
+/** The ID of the operation that is computed from a Command. */
+export const commandOperationId = (command: string): string => `${command}${OPERATION}`;
+export const OPERATION = "/operation";
 
 /** The ID of the Component whose aggregate has this ID; any other ID stays as it is. */
 export const withoutAggregate = (id: string): string => id.replace(/\/aggregate$/, "");
@@ -368,9 +381,17 @@ export function moveDddElement(
             ...((from.onlyOne || to?.onlyOne) && { onlyOne: true as const }),
         },
     );
-    const { origins } = moved;
+    const { origins, fields: details } = moved;
     return Ok({
         ...withOperationsMoved(withRulesMoved(moved, id, belongsTo), id, belongsTo),
+        // The IDs of the one aggregate are those of the other from then on.
+        ...(details && {
+            fields: details.map((f) =>
+                f.refersTo && f.refersTo.model === undefined && withoutAggregate(f.refersTo.element) === id
+                    ? { ...f, refersTo: { element: aggregateId(belongsTo) } }
+                    : f,
+            ),
+        }),
         // What came from the one aggregate comes from the other from then on.
         ...(origins && { origins: origins.map((o) => (o.from === id ? { ...o, from: belongsTo } : o)) }),
     });
@@ -608,12 +629,14 @@ export function copyHeldFields(
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
     const { aggregates, lookups, fields, origins } = model.ddd ?? {};
+    // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
+    const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
     const left: DddLayer = {
         ...model.ddd,
         aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne),
         lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
-        origins: origins?.filter((o) => ids.has(o.field)),
+        origins: origins?.filter((o) => ids.has(o.field) || isAtPolicy(o)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;
@@ -807,5 +830,3 @@ function circleProblems(model: Model): string[] {
                 "Value Object, or leave that field undecided and add a Hot Spot that asks",
         );
 }
-
-const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

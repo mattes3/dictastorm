@@ -6,14 +6,24 @@ import type { Child } from "hono/jsx";
 import { shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
-import { type Gap, gapId, gapsInLookup, gapsInPanel, gapsShown, isOfEventStorming } from "../../domain/gaps";
-import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
+import {
+    type Gap,
+    gapId,
+    gapsInLookup,
+    gapsInMissing,
+    gapsInPanel,
+    gapsShown,
+    isOfEventStorming,
+} from "../../domain/gaps";
+import { missingInputs } from "../../domain/lookup-inputs";
+import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, otherReads } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
 import { modelName, type Original, placeOf } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
+import { capitalized, kindName } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
 import { otherModelUrl } from "./urls";
@@ -26,12 +36,6 @@ export function openElementOf(header: string | undefined): string | null {
     // Reads percent-encoding like a query does, and so never fails on a broken one.
     return header ? new URLSearchParams(`id=${header}`).get("id") || null : null;
 }
-
-const KIND_NAMES: Partial<Record<ElementKind, string>> = {
-    command: "Command",
-    domain_event: "Domain Event",
-    read_model: "Read Model",
-};
 
 /**
  * The panel of the open Element, or, with null, the closed one: hidden, and there only so that it
@@ -83,7 +87,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
             <div id="field-panel-body">
                 {shown ? (
                     <>
-                        {shown.original && <Origin {...where} of={shown} original={shown.original} />}
+                        {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
@@ -140,7 +144,7 @@ const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: C
 );
 
 /** Where the original of the Element is, with a link to its Model. */
-const Origin = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
+const OriginalLine = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
     const { base } = where;
     const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
     if (!original.removed) return <p>↗ {link}</p>;
@@ -153,7 +157,7 @@ const Origin = ({ of, original, ...where }: Where & { of: Element; original: Ori
 
 const Name = ({ of }: { of: Element }) => (
     <>
-        {of.label} <small>{KIND_NAMES[of.kind]}</small>
+        {of.label} <small>{kindName(of.kind)}</small>
     </>
 );
 
@@ -259,15 +263,21 @@ const ReadModel = ({ of, ...where }: Where & { of: Element }) => {
             {lookup?.inputs && <p>Found by</p>}
             <Fields {...where} fields={lookup?.inputs} gaps={gaps} />
             {projectionsOf(model, of).map((projection) => (
-                <ProjectionSteps of={of} projection={projection} />
+                <ProjectionSteps {...where} of={of} projection={projection} />
             ))}
         </>
     );
 };
 
-const ProjectionSteps = ({ of, projection }: { of: Element; projection: Projection }) => {
+const ProjectionSteps = ({ of, projection, ...where }: Where & { of: Element; projection: Projection }) => {
     const { event, reads, origins, steps } = projection;
     const others = otherReads(reads, origins).map((r) => r.label);
+    const missing = missingInputs(where.model, of)
+        .filter((m) => m.carrier.id === event.id)
+        .flatMap((m) =>
+            gapsInMissing(m).map((gap, i) => ({ gap, name: m.inputs[i]!.name, readModel: m.readModel.label })),
+        )
+        .filter(({ gap }) => where.isRed(gap));
     return (
         <>
             <h3>On {event.label}</h3>
@@ -275,6 +285,13 @@ const ProjectionSteps = ({ of, projection }: { of: Element; projection: Projecti
                 <p>{capitalized(originInWords(o, of))}</p>
             ))}
             {others.length > 0 && <p>Reads {others.join(", ")}</p>}
+            {missing.map(({ gap, name, readModel }) => (
+                <Unfolds {...where} gap={gap}>
+                    <span class="gap">
+                        {name} to find {readModel}: {gap.reason}
+                    </span>
+                </Unfolds>
+            ))}
             {steps ? (
                 <ol class="steps">
                     {steps.map(({ text }) => (
@@ -287,8 +304,6 @@ const ProjectionSteps = ({ of, projection }: { of: Element; projection: Projecti
         </>
     );
 };
-
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The Element each alias in a diagram opens: every copy of those that carry data, and no other. */
 export function openedBy(model: Model, aliases: Record<string, string[]>): Record<string, string> {

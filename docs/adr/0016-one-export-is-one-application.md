@@ -6,6 +6,7 @@ The Platform Layer describes how calls enter and leave the modules of the DDD La
 
 - The archetype (web application, CLI or both) is chosen per export. The Model doesn't store it.
 - A Domain Event from a Model in the same export arrives through the event bus. From a Model outside the export it arrives through an Inbound Event Adapter, as from any other System.
+- An Outcome that another System produces gets no Outbound Event Adapter. It is already outside, and handing it out again would announce it twice.
 - To get two applications, a Modeler makes two exports.
 - The answer to a Command can carry the updated Read Models. If a Projection fails, the Command fails too.
 - Aggregates and Read Models have to be stored in the same database. A developer who can't accept that chooses otherwise in the mapping rules.

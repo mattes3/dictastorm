@@ -189,6 +189,7 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 
 - That closes such a Gap. The source is a Read Model of this Model, the Command or its own aggregate. What another Component knows always comes from a Read Model. If you remove the source, the Gap is back.
 - "The balance starts at 0" or "the total is computed from the lines" closes it too: the aggregate works the value out.
+- A Command that a Policy issues takes its fields from the Domain Event or from a Read Model that the Policy uses, again by name and type. A required field that is in neither is a Gap too. You see it in red inside the Policy. Say where it comes from: "the Policy takes the size from the Menu", or "the Policy works out the size".
 - If a Command uses two aggregates of the same kind, such as the two Accounts of a transfer, say which one is meant: "the account ID of Money Withdrawn is the from account ID".
 
 ### How a Read Model is found and updated
@@ -196,6 +197,7 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 > The Shopping Cart is found by its ID. When a pizza is added, it gets a new line. The total uses the prices from the Menu.
 
 - Say how a Read Model is found: "the Order Status is found by the order ID", or "there is only one Menu". Until then it says "lookup undecided" in red. What you say last counts.
+- Whatever updates or reads a Read Model has to know what it is found by. If the Shopping Cart is found by its ID, "Pizza Added" has to carry a shopping cart ID, and a Command that uses the Shopping Cart too. Name and type have to be the same. Otherwise it says "shopping cart ID to find Shopping Cart: origin unknown" in red. Say "Pizza Added also carries the shopping cart ID", or "there is only one Shopping Cart".
 - Each Domain Event that updates a Read Model has a **Projection** of its own. Dictastorm adds it by itself, and you say its steps: "when the order is baked, set the status to baked". Without them it says "steps not described", which is not a Gap.
 - A Projection knows only its Domain Event, the Read Model itself and the other Read Models it reads. If a step needs more, such as something that happened earlier, a Hot Spot proposes a Component that remembers it.
 - Each field of a Read Model comes from one of its Domain Events or from what its Projections read, with the same name and type. Otherwise it says "origin unknown" in red. Say where it comes from: "Order Placed sets the status to placed", "the customer name is the name in Order Placed".
@@ -234,13 +236,14 @@ To get one, press **Export…** in a Model, make your choice, then press **Downl
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
-- What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed or its fields are undecided.
+- What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
 - The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't ticked counts as another System.
 - Tick the **archetype**, the sort of application: web application, CLI or both. The web application is ticked when the dialog opens. At least one must be. A CLI reads Commands from stdin, and also what a Read Model is found by, and answers on stdout. A point in time, or a Domain Event from outside, is a call of its own there. With both, the same application can be called in both ways, and only this part is in the Blueprint twice.
 - Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't ticked refers to it. An Actor or a System with the same name in two ticked Models counts as one.
 - Where a developer has to choose the technology, such as the database, the Blueprint says "mapping rule needed". This isn't a Gap and doesn't stop a strict Blueprint.
-- The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones.
+- The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't ticked counts too.
 - Tick **Strict** if the coding agent should have nothing to ask. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
+- If somebody took a ticked Model off its Wall, or a new Gap appeared, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
 
 ## Working alone
 

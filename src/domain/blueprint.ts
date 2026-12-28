@@ -5,11 +5,12 @@
 
 import type { BusinessRule, Dictated } from "./business-rules";
 import { type Application, applicationOf, type ChosenModels, idIn, type Referrer } from "./chosen-models";
-import { aggregateId, shownLookup, withHeld } from "./ddd";
+import { aggregateDetails, aggregateId, isLinked, lookupId, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import { type Field, type IdReference, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
-import { type GapReason, lookupId } from "./gaps";
+import type { GapReason } from "./gaps";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Role } from "./model";
 import {
     type AggregateOperation,
@@ -46,21 +47,21 @@ const ABOUT = [
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. The code goes on there and is marked.",
     "An empty list means 'deliberately nothing'. A list that is missing without a mark means that nobody has said anything about it. That is no gap: add nothing.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
-    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, and the fields of the original stand here. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
+    "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it adds the changed aggregates to the repository and runs the Projections of their Domain Events. If another call has changed one of these aggregates in between, that change must not be lost. After the transaction it publishes the Domain Events that the aggregates handed to it. All this is the same for every such operation. So one that calls the operation of the aggregate that was computed from the same Command has neither 'steps' nor the mark 'steps not described': see that one.",
-    "For a Policy, the operation issues the Commands in 'issues' instead. A Command that a Component in this Blueprint handles is then a direct call of that Component's Application Service. Every other one goes through a Gateway. The Command takes the fields with the same name and type from the Domain Event, also from inside a group, or from what the operation reads. If neither these nor the steps tell where a field comes from, that is a gap: ask.",
+    "For a Policy, the operation issues the Commands in 'issues' instead. A Command that a Component in this Blueprint handles is then a direct call of that Component's Application Service. Every other one goes through a Gateway. The Command takes the fields with the same name and type from the Domain Event, also from inside a group, or from what the operation reads. 'origins' lists what these names don't tell. What is still open there has the gap 'origin unknown'. It stands once, at the operation for the first Domain Event that triggers the Policy. If only another Domain Event of the Policy has a required field, ask. An optional field without a source is left out.",
     "Something without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its module. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.",
     "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.",
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, a Rejection or 'not found' is only logged.",
     "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, or 'creates if missing'. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. If an operation changes an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is exactly one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it.",
-    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its module as an object: another module gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. The gap 'origin unknown' means that nobody has said where a field comes from.",
-    "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type. If it doesn't have them, that is a gap: ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or one of its Projections reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.",
+    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its module as an object: another module gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. If 'from' there is the operation itself, that operation works the value out: it belongs to a Policy, or to a Component that keeps no data, so it has no aggregate. The gap 'origin unknown' means that nobody has said where a field comes from.",
+    "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type, also from inside a group. One that isn't there is listed in its 'origins', with the Read Model in 'of' and the gap 'origin unknown': ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or one of its Projections reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.",
     "Projections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. It runs in the same transaction that stores the aggregate. For a Domain Event that no Component publishes, the adapter that names the Projection in 'runs' runs it, in a transaction of its own and before it calls anything. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.",
     "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached. One with 'refersTo' says it at its original.",
-    "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operation in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
+    "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
     "The answer to a Command contains the 'result' of its operation, if it has one, and the Read Models in 'answersWith' as they are after the transaction. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.",
     "On the archetype 'CLI', everything that something outside starts is a call of its own: a Command, a Read Model on request, a Domain Event from outside, a point in time. A 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' reads the inputs of the 'lookup' from stdin in the same way, or nothing with 'onlyOne', and writes its Read Model to stdout. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.",
     "The whole application has one event bus. 'eventBus' lists what is published on it, and an 'event subscription adapter' takes a Domain Event from there and calls the operation of a Policy. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
@@ -141,6 +142,8 @@ export interface EventStormingSection {
         /** Left out for one with its original in another Model: only the original has these Links. */
         builtFrom?: string[];
         seenBy: { actor: string; toIssue?: string }[];
+        /** Only for one with its original in a Model that isn't in the Blueprint. */
+        lookup?: BlueprintLookup;
         fields?: BlueprintField[];
         marks?: Mark[];
     })[];
@@ -173,7 +176,7 @@ interface BlueprintOrigin {
     field: string;
     /** The aggregate or the Domain Event that has the field. */
     of: string;
-    /** A Read Model, the Command, or the aggregate. Left out, with a mark, while nobody has said it. */
+    /** A Read Model, the Command, the aggregate, or the operation itself if there is no aggregate. Left out, with a mark, while nobody has said it. */
     from?: string;
     /** The name of the field there. Left out for the source as a whole; the aggregate then works the value out. */
     fromField?: string;
@@ -245,7 +248,7 @@ interface BlueprintProjection {
     domainEvent: string;
     reads: string[];
     /** What Modelers said and the names don't tell; left out while there is none. */
-    origins?: Omit<BlueprintOrigin, "of" | "marks">[];
+    origins?: (Omit<BlueprintOrigin, "of"> & { of?: string })[];
     /** Left out, with a mark, while nobody has described them. */
     steps?: string[];
     marks?: Mark[];
@@ -364,7 +367,7 @@ type Owner = Pick<Element, "id" | "fields" | "original"> & { rules?: BusinessRul
 /** How the fields and the marks of the Model are written, on every Layer. */
 function dataIn({ number, model }: RoomModel, application: Application) {
     const modelId = `m${number}`;
-    const { gaps } = undecidedIn(model, application.has);
+    const { gaps } = undecidedIn(model, application.has, application.designLevel);
 
     /** The marks of an owner, or of one of its fields or rules. */
     const marks = (owner: Owner, { field, rule }: { field?: Field; rule?: BusinessRule } = {}): { marks?: Mark[] } => {
@@ -423,7 +426,14 @@ function dataIn({ number, model }: RoomModel, application: Application) {
             ...marks(owner),
         };
     };
-    return { data, called, fieldIn };
+
+    /** How a Read Model is found. */
+    const lookup = (e: Element): BlueprintLookup => {
+        const { onlyOne, inputs } = shownLookup(model, e) ?? {};
+        const { fields, marks } = data({ id: lookupId(e.id), fields: inputs, original: e.original });
+        return { ...(onlyOne && { onlyOne }), ...(fields && { inputs: fields }), ...(marks && { marks }) };
+    };
+    return { data, called, fieldIn, lookup };
 }
 
 const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRule => ({
@@ -438,14 +448,14 @@ const eventOrigin = (said: EventOrigin | undefined) =>
 function eventStorming({ number, model }: RoomModel, application: Application): EventStormingSection {
     const { elements, links } = model;
     const idOf = idIn(`m${number}`);
-    const { data } = dataIn({ number, model }, application);
+    const { data, lookup } = dataIn({ number, model }, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
-    const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
 
     /** The Elements of a kind that a Link leads to from `e`, or from which one leads to `e`. */
-    const to = (e: Element, kind: ElementKind) => idsOf((x) => x.kind === kind && isLinked(e.id, x.id));
-    const from = (e: Element, ...kinds: ElementKind[]) => idsOf((x) => kinds.includes(x.kind) && isLinked(x.id, e.id));
+    const to = (e: Element, kind: ElementKind) => idsOf((x) => x.kind === kind && isLinked(model, e.id, x.id));
+    const from = (e: Element, ...kinds: ElementKind[]) =>
+        idsOf((x) => kinds.includes(x.kind) && isLinked(model, x.id, e.id));
 
     const named = (e: Element): Named => ({
         id: idOf(e.id),
@@ -516,6 +526,7 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
             ...named(e),
             ...(!e.reference && { builtFrom: from(e, "domain_event") }),
             seenBy: seenBy(e),
+            ...(e.original && !e.original.removed && !application.has(e.original.model) && { lookup: lookup(e) }),
             ...data(e),
         })),
         components: ofKind("component").map((e) => ({ ...named(e), ...handled(e) })),
@@ -534,7 +545,7 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
 
 function ddd({ number, model }: RoomModel, application: Application): DddSection {
     const idOf = idIn(`m${number}`);
-    const { data, called, fieldIn } = dataIn({ number, model }, application);
+    const { data, called, fieldIn, lookup } = dataIn({ number, model }, application);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({
@@ -581,12 +592,18 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
         return idOf(kind === "component" ? aggregateId(id) : id);
     };
     const originUnknown: { marks: Mark[] } = { marks: [{ mark: "gap", reason: "origin unknown" }] };
+    /** What something needs to find a Read Model and doesn't have. */
+    const notThere = ({ readModel, inputs }: MissingInputs): BlueprintOrigin[] =>
+        inputs.map(({ name }) => ({ field: name, of: sourceId(readModel), ...originUnknown }));
 
     /**
      * What the operation creates and where its data comes from. What the inputs of the computed operation of the
      * aggregate say, isn't repeated here.
      */
-    const origins = ({ input, origins: known, calls }: ServiceOperation, isComputed: (id: string) => boolean) => {
+    const origins = (
+        { id, input, origins: known, calls, missing }: ServiceOperation,
+        isComputed: (id: string) => boolean,
+    ) => {
         if (!known) return {};
         const { creation, reads, result, dictated, inputs, unknown } = known;
         const hasInputs = inputs !== undefined && !!calls?.some(isComputed);
@@ -597,10 +614,12 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
                 .map(({ field, event, from, fromField }) => ({
                     field: field.name,
                     of: event ? idOf(event.id) : aggregate,
-                    from: sourceId(from),
+                    // A Component that keeps no data has no aggregate, so the operation itself works the value out.
+                    from: aggregateDetails(model, from.id)?.keepsNoData ? idOf(id) : sourceId(from),
                     ...(fromField && { fromField: fromField.name }),
                 })),
             ...(hasInputs ? [] : unknown.map(({ name }) => ({ field: name, of: aggregate, ...originUnknown }))),
+            ...missing.flatMap(notThere),
         ];
         return {
             ...(creation && { onAggregate: ON_AGGREGATE[creation] }),
@@ -611,6 +630,25 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
         };
     };
 
+    /** Where the fields of the Commands come from that a Policy issues, if names and types don't tell it. */
+    const issuedWith = ({ id, issuedWith: known, missing }: ServiceOperation) => {
+        if (!known) return {};
+        const listed: BlueprintOrigin[] = [
+            ...known.dictated.map((o) => ({
+                ...originIn(o),
+                of: sourceId(o.command!),
+                ...(o.from.kind === "policy" && { from: idOf(id) }),
+            })),
+            ...known.unknown.map(({ command, field }) => ({
+                field: field.name,
+                of: sourceId(command),
+                ...originUnknown,
+            })),
+            ...missing.flatMap(notThere),
+        ];
+        return listed.length > 0 && { origins: listed };
+    };
+
     /** Where a field comes from, apart from what has the field. */
     const originIn = ({ field, from, fromField }: KnownOrigin) => ({
         field: field.name,
@@ -618,18 +656,20 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
         ...(fromField && { fromField: fromField.name }),
     });
     const readModel = (e: Element): BlueprintReadModel => {
-        const lookup = shownLookup(model, e);
-        const { fields: inputs, marks } = data({ id: lookupId(e.id), fields: lookup?.inputs });
         return {
             from: idOf(e.id),
-            lookup: { ...(lookup?.onlyOne && { onlyOne: true }), ...(inputs && { inputs }), ...(marks && { marks }) },
-            projections: projectionsOf(model, e).map(({ id, event, reads, origins, steps }) => ({
-                id: idOf(id),
-                domainEvent: idOf(event.id),
-                reads: reads.map(sourceId),
-                ...(origins.length > 0 && { origins: origins.map(originIn) }),
-                ...details({ steps }),
-            })),
+            lookup: lookup(e),
+            projections: projectionsOf(model, e).map(({ id, event, reads, origins, steps }) => {
+                const missing = missingInputs(model, e).filter((m) => m.carrier.id === event.id);
+                const listed = [...origins.map(originIn), ...missing.flatMap(notThere)];
+                return {
+                    id: idOf(id),
+                    domainEvent: idOf(event.id),
+                    reads: reads.map(sourceId),
+                    ...(listed.length > 0 && { origins: listed }),
+                    ...details({ steps }),
+                };
+            }),
         };
     };
 
@@ -639,6 +679,7 @@ function ddd({ number, model }: RoomModel, application: Application): DddSection
         input: idOf(o.input.id),
         ...origins(o, (id) => computedOnes.has(id)),
         ...(o.reads?.length && { reads: o.reads.map(sourceId) }),
+        ...issuedWith(o),
         ...(o.calls && { calls: o.calls.map(idOf) }),
         ...(o.publishes && { publishes: idsOf(o.publishes) }),
         ...(o.issues && { issues: idsOf(o.issues) }),

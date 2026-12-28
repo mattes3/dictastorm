@@ -2,7 +2,7 @@
 
 import { type AsyncResult, Err, Ok } from "ts-results-es";
 import { blueprintFileName, blueprintOf, blueprintText } from "../domain/blueprint";
-import { type Choice, canChoose, choices, choose } from "../domain/chosen-models";
+import { applicationOf, type Choice, canChoose, choices, choose } from "../domain/chosen-models";
 import type { Archetype } from "../domain/platform";
 import { modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
@@ -37,6 +37,8 @@ export interface ExportOptions {
     /** The ticked ones. */
     archetypes: Archetype[];
     strict: boolean;
+    /** The names of the Models that were ticked and that it doesn't list any more. */
+    takenOff: string[];
     /** The ticked Models with a Gap or a Hot Spot, in the order of their numbers. */
     undecided: UndecidedModel[];
 }
@@ -53,17 +55,17 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
             .read(({ models }) => models.inRoom(open.room))
             .andThen((room) => (room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND)));
 
-    const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] =>
-        choose(numbers, room)
-            .chosen.map(({ number, model }) => ({
+    const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] => {
+        const models = choose(numbers, room);
+        const { has, designLevel } = applicationOf(models);
+        return models.chosen
+            .map(({ number, model }) => ({
                 number,
                 name: modelName(number, model.title),
-                places: undecidedPlaces(
-                    model,
-                    undecidedIn(model, (n) => numbers.includes(n)),
-                ),
+                places: undecidedPlaces(model, undecidedIn(model, has, designLevel)),
             }))
             .filter(({ places }) => places.length > 0);
+    };
 
     return {
         /**
@@ -77,6 +79,9 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
                     models: choices(open.model, ticked, room),
                     archetypes,
                     strict,
+                    takenOff: room
+                        .filter((m) => models.includes(m.number) && !ticked.includes(m.number))
+                        .map((m) => modelName(m.number, m.model.title)),
                     undecided: undecidedAmong(ticked, room),
                 };
             });

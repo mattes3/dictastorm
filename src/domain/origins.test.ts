@@ -176,14 +176,14 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
         const stored = pizzaRoom({
             order: [amount("k2", "price"), origin("c2", "k2-price", "r1", "price")],
         })[1]!;
-        const model = resolveReferences(stored.model, [menuModel!, stored]);
+        const model = resolveReferences(stored.model, [menuModel!, stored], ORDER);
         const placed = operations(model, "k2", ORDER);
         // Without the other Model in the Blueprint, the ID is that of the Element here.
         expect(placed.ofService[0]!.reads).toEqual(["m7/r1", "m7/r2"]);
         expect(placed.aggregate!.operations[0]!.inputs).toContainEqual({ field: "price", from: "m7/r1" });
         const changed = (change: Change) => {
             const other = { number: MENU, model: applyChanges(menuModel!.model, [change]) };
-            return unknownOrigins(resolveReferences(stored.model, [other, stored]));
+            return unknownOrigins(resolveReferences(stored.model, [other, stored], ORDER));
         };
         expect(changed({ op: "remove_field", id: "r1-pizzas-price" })).toEqual(["c2/operation k2-price"]);
         expect(changed({ op: "remove_element", id: "r1" })).toEqual(["c2/operation k2-price", "r2 r2-total"]);
@@ -407,6 +407,21 @@ describe("where a field comes from", () => {
         ]);
     });
 
+    test("is the operation itself in a Component that keeps no data, which has no aggregate", () => {
+        const none: Change = { op: "set_keeps_data", id: "account", keepsData: false };
+        const said = origin("c", "e-fee", "account");
+        const fee = account(field("c", "amount"), amount("e", "fee"));
+        for (const changes of [
+            [none, said],
+            [said, none],
+        ]) {
+            const model = changes.reduce((m, change) => applyChanges(m, [change]), fee);
+            expect(unknownOrigins(model)).toEqual([]);
+            const operation = ofService(model, "account");
+            expect(operation["origins"]).toEqual([{ field: "fee", of: "m1/e", from: operation["id"] }]);
+        }
+    });
+
     test("stands at the Application Service when the Command uses dictated operations", () => {
         const model = account(
             { op: "add_element", id: "rates", kind: "read_model", label: "Rates" },
@@ -480,6 +495,61 @@ describe("where a field comes from", () => {
             { of: "c", field: "e-rest", from: "savings", fromField: "account-balance" },
         ]);
         expect(unknownOrigins(moved)).not.toContain("e e-rest");
+    });
+});
+
+describe("an origin in a Read Model that is given a reference, or whose reference ends", () => {
+    const MENU_CARE = applyChanges(emptyModel(), [
+        { op: "set_title", title: "Menu Care" },
+        { op: "add_element", id: "r", kind: "read_model", label: "Menu" },
+        field("r", "pizzas", { type: "group", list: true }),
+        amount("r", "price"),
+    ]);
+    const room = (menu: Model) => ({ room: { number: 2, models: [{ number: 1, model: menu }] } });
+    const refer: Change = { op: "set_reference", id: "menu", model: 1, original: "r" };
+    const own = account(
+        field("c", "note"),
+        amount("account", "cost"),
+        { op: "add_element", id: "menu", kind: "read_model", label: "Menu" },
+        amount("menu", "price"),
+        amount("menu", "tax"),
+        { op: "set_only_one", id: "menu", onlyOne: true },
+        origin("c", "account-cost", "menu", "price"),
+    );
+    const notesOf = (notes: { kind: string }[]) => notes.filter((n) => n.kind === "originLost");
+
+    test("leads to the original's field of the same name, and back to the copy", () => {
+        const given = applyWithNotes(own, [refer], room(MENU_CARE));
+        expect(given.model.ddd!.origins).toEqual([
+            { of: "c", field: "account-cost", from: "menu", fromField: "r-price" },
+        ]);
+        const shown = (model: Model) => resolveReferences(model, [{ number: 1, model: MENU_CARE }], 2);
+        expect(unknownOrigins(shown(given.model))).toEqual([]);
+        const ended = applyWithNotes(given.model, [{ op: "end_reference", id: "menu" }], room(MENU_CARE));
+        expect(ended.model.ddd!.origins).toEqual([
+            { of: "c", field: "account-cost", from: "menu", fromField: "menu.r-price" },
+        ]);
+        expect(unknownOrigins(ended.model)).not.toContain("c/operation account-cost");
+        expect(notesOf([...given.notes, ...ended.notes])).toEqual([]);
+    });
+
+    test("is lost with a note if there is no such field", () => {
+        const lost = [{ kind: "originLost", fields: [{ name: "cost", of: "Account" }] }];
+        const other = applyChanges(MENU_CARE, [{ op: "remove_field", id: "r-price" }]);
+        const given = applyWithNotes(own, [refer], room(other));
+        expect(given.model.ddd!.origins).toBeUndefined();
+        expect(notesOf(given.notes)).toEqual(lost);
+        const { model } = applyWithNotes(own, [refer], room(MENU_CARE));
+        const ended = applyWithNotes(model, [{ op: "end_reference", id: "menu" }], room(emptyModel()));
+        expect(notesOf(ended.notes)).toEqual(lost);
+        // Said anew in the same Statement, it isn't lost.
+        const said = applyWithNotes(own, [refer, origin("c", "account-cost", "account")], room(other));
+        expect(notesOf(said.notes)).toEqual([]);
+    });
+
+    test("goes without a complaint if the same Statement also takes its Command away", () => {
+        const moved = applyChanges(own, [refer, { op: "remove_link", from: "c", to: "account" }], room(MENU_CARE));
+        expect(moved.ddd?.origins).toBeUndefined();
     });
 });
 

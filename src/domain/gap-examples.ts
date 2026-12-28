@@ -194,6 +194,27 @@ export const GAP_EXAMPLES: GapExample[] = [
         ONLY_ONE,
         ...MENU,
     ),
+    example(
+        "a field of a Command that a Policy issues",
+        "origin unknown",
+        ...ORDER,
+        ...MENU,
+        { op: "add_element", id: "always", kind: "policy", label: "Bake Every Order" },
+        { op: "add_element", id: "bake", kind: "command", label: "Bake Pizza" },
+        { op: "add_element", id: "kitchen", kind: "system", label: "Kitchen" },
+        { op: "add_link", from: "placed", to: "always" },
+        { op: "add_link", from: "always", to: "bake" },
+        { op: "add_link", from: "bake", to: "kitchen" },
+        quantity("bake"),
+        field("bake", "size", { type: "text" }),
+    ),
+    example(
+        "an input of a lookup that a Domain Event doesn't carry",
+        "origin unknown",
+        ...ORDER,
+        ...STATUS,
+        field("status", "customer ID", { part: "inputs", type: "id", identifies: "Customer" }),
+    ),
     example("a Read Model without a lookup", "lookup undecided", ...ORDER, ...STATUS),
     example(
         "a Domain Event that no Command produces",
@@ -228,7 +249,7 @@ export const GAP_EXAMPLES: GapExample[] = [
 
 /** The Model with its references resolved, as pages show it, and the Gap that the example is about. */
 export function gapIn({ models, number, reason }: GapExample): { model: Model; gap: Gap } {
-    const model = resolveReferences(models.find((m) => m.number === number)!.model, models);
+    const model = resolveReferences(models.find((m) => m.number === number)!.model, models, number);
     const gaps = gapsOf(model).filter((g) => g.reason === reason);
     if (gaps.length !== 1) throw new Error(`${gaps.length} Gaps with the reason "${reason}" in this Model`);
     return { model, gap: gaps[0]! };

@@ -166,7 +166,7 @@ describe("the field panel of an Element with its original in another Model", () 
         ],
         { room: { number: 3, models: [{ number: 12, model: order }] } },
     );
-    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }]), "a");
+    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }], 3), "a");
 
     test("shows the original's fields, undecided ones red, and links to its Model", () => {
         const html = shown(order);
@@ -218,6 +218,21 @@ describe("a Read Model or Domain Event in the field panel", () => {
         expect(words(html)).toContain("On Pizza Added Steps not described");
         const one = panel(pizza([{ op: "set_only_one", id: "view", onlyOne: true }]), "view");
         expect(words(one)).toContain("There is only one");
+    });
+
+    test("shows red what the Domain Event lacks to find it, and one gray line in a View", () => {
+        const model = pizza([
+            ...added,
+            { op: "set_carries_no_data", id: "view", carriesNoData: true },
+            { op: "set_carries_no_data", id: "added", carriesNoData: true },
+            field("id", { of: "view", part: "inputs", name: "cart ID", type: "id", identifies: "Cart" }),
+        ]);
+        const html = panel(model, "view");
+        expect(words(html)).toContain("On Pizza Added cart ID to find Cart &lt;View&gt;: origin unknown");
+        expect(html).toContain("The domain event Pizza Added also carries the field “cart ID”.</button>");
+        const inView = panelInView(model, "view");
+        expect(gaps(inView)).toEqual([]);
+        expect(words(inView)).toContain("1 more question for the design Domain Event “Pizza Added”, Lookup of");
     });
 
     test("shows where a Domain Event comes from that no Command produces", () => {
@@ -289,7 +304,7 @@ describe("a Gap in the field panel", () => {
             ],
             { room: { number: 3, models } },
         );
-        const html = panel(resolveReferences(kitchen, models), "a");
+        const html = panel(resolveReferences(kitchen, models, 3), "a");
         expect(html).toContain('Dictate it in <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
         expect(html.replace(/<details id="also-say">.*?<\/details>/, "")).not.toContain("data-sentence");
     });
@@ -306,7 +321,7 @@ describe("an ID in the field panel", () => {
     const order = applyChanges(pizza(), [field("pizza ID", reference)], {
         room: { number: 3, models: [{ number: 12, model: menu }] },
     });
-    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }]), "add");
+    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }], 3), "add");
 
     test("shows the Entity of another Model, with a link inside its Component there", () => {
         const html = shown(menu);

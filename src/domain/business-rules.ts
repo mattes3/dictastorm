@@ -9,6 +9,7 @@ import { Err, Ok, type Result } from "ts-results-es";
 import type { DddLayer } from "./ddd";
 import { DDD_KIND_NAMES, holdsData, isService } from "./ddd-kinds";
 import type { Element, Model } from "./model";
+import { kindName, sameWord } from "./words";
 
 /** What a Business Rule, a step or a Rejection is attached to. */
 export interface Place {
@@ -94,7 +95,6 @@ export function sentencesOf(model: Model, of: string): string[] {
 }
 
 export const samePlace = (a: Place, b: Place) => a.of === b.of && a.on === b.on;
-const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // ---------- Changing ----------
 
@@ -303,14 +303,12 @@ function placeProblem(model: Model, { of, on }: Place, isRule: boolean): string 
             return readModelProblem(model, e, on);
         default:
             return (
-                `${what} can't be on "${of}", which is a ${e!.kind.split("_").map(capitalized).join(" ")}. Only a ` +
+                `${what} can't be on "${of}", which is a ${kindName(e!.kind)}. Only a ` +
                 "Component (for its Aggregate), an Entity and a Value Object can have Business Rules, and only the " +
                 "operation of a Command or of a Policy, a dictated operation and a factory can have steps and Rejections too, and a Projection steps. Leave it out and say so in the summary"
             );
     }
 }
-
-const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /**
  * A Command has an operation in the Component that handles it. While it goes to the System under Design, what is

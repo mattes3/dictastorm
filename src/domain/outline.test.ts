@@ -146,7 +146,7 @@ describe("nothing is outlined", () => {
         );
         const renamed = applyChanges(order, [{ op: "rename_element", id: "placed", label: "Order Sent" }]);
         const now = applyChanges(stored, [{ op: "rename_element", id: "kitchen", label: "Oven" }]);
-        const state = processed(stored, resolveReferences(now, [{ number: 2, model: renamed }]));
+        const state = processed(stored, resolveReferences(now, [{ number: 2, model: renamed }], 1));
         expect(inside("bake", state)).toEqual({ aliases: [], insides: ["kitchen"] });
     });
 });

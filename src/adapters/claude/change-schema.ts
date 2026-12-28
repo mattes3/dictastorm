@@ -95,8 +95,8 @@ const CHANGE_VARIANTS = [
     variant("set_only_one", { id: str, onlyOne: bool }),
     variant("set_creation", { command: str, creation: oneOf(...CREATIONS, COMPUTED) }),
     // Where the operation of a Command takes a field from: "Place Order takes the lines from the Shopping Cart." Or, with
-    // a Read Model in `of` and a Domain Event in `on`, where a Projection does.
-    // `field`: the ID of a field of what has it. `fromField`: the ID or name of the field there.
+    // a Read Model or a Policy in `of` and a Domain Event in `on`, where a Projection or the Policy does.
+    // `field`: the ID of a field of what has it; of a Command with a reference, its name. `fromField`: the ID or name of the field there.
     variant("set_field_origin", { of: str, on: str, field: str, from: str, fromField: str }),
     // `of` and `on`: a Command, a Policy with its Domain Event, or a Read Model with the Domain Event of the Projection.
     variant("add_read", { of: str, on: str, readModel: str }),

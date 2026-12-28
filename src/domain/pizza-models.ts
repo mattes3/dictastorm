@@ -277,4 +277,4 @@ export function pizzaRoomWithDelivery({
 
 /** The Model of the Room with this number, with its references resolved. */
 export const resolvedIn = (models: RoomModel[], number: number): Model =>
-    resolveReferences(models.find((m) => m.number === number)!.model, models);
+    resolveReferences(models.find((m) => m.number === number)!.model, models, number);

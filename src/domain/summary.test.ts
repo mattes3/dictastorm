@@ -23,6 +23,14 @@ describe("what the backend adds to the summary", () => {
                 "en",
             ),
         ).toBe("Removed Order Placed. Still referring to “Order Placed”: “Kitchen”.");
+        const fields = [{ name: "pizza ID", of: "Add Pizza" }];
+        const own = { kind: "stillReferredTo" as const, element: "Pizza", fields, models: ["Kitchen"] };
+        expect(withNotes("Removed Pizza", [own], false, "en")).toBe(
+            "Removed Pizza. Still referring to “Pizza”: “pizza ID” of “Add Pizza”, “Kitchen”.",
+        );
+        expect(withNotes("Pizza entfernt", [own], false, "de")).toBe(
+            "Pizza entfernt. Darauf verweisen noch („Pizza“): „pizza ID“ von „Add Pizza“, „Kitchen“.",
+        );
         expect(
             withNotes(
                 "Order Placed comes from Order.",
@@ -50,6 +58,26 @@ describe("what the backend adds to the summary", () => {
         );
         expect(withNotes("Felder ergänzt", [note], false, "de")).toBe(
             "Felder ergänzt. „Add Pizza“ legt jedes Mal neu an: „Shopping Cart“.",
+        );
+    });
+
+    test("says what a Command lost when it moved", () => {
+        const note = { kind: "tiesLost" as const, element: "Place Order", to: ["Checkout", "Reserve"] };
+        expect(withNotes("Moved it", [note], false, "en")).toBe(
+            "Moved it. “Place Order” moved, so it no longer belongs to “Checkout”, “Reserve”.",
+        );
+        expect(withNotes("Verschoben", [note], false, "de")).toBe(
+            "Verschoben. „Place Order“ ist umgezogen und gehört nicht mehr zu „Checkout“, „Reserve“.",
+        );
+    });
+
+    test("says of which fields nobody knows the origin any more", () => {
+        const note = { kind: "originLost", fields: [{ name: "cost", of: "Order" }] } as const;
+        expect(withNotes("Menu comes from Menu Care", [{ ...note, fields: [...note.fields] }], false, "en")).toBe(
+            "Menu comes from Menu Care. It is open again where these come from: “cost” of “Order”.",
+        );
+        expect(withNotes("Verweis", [{ ...note, fields: [...note.fields] }], false, "de")).toBe(
+            "Verweis. Wieder offen ist, woher das kommt: „cost“ von „Order“.",
         );
     });
 

@@ -15,6 +15,7 @@ import {
     removeRejection,
     removeRule,
     removeStep,
+    samePlace,
     sentencesOf,
     withoutPlaces,
 } from "./business-rules";
@@ -71,12 +72,15 @@ import {
     changeOperation,
     type InvalidOperation,
     type OperationDescription,
+    tiesLost,
     withoutTiesOfMoved,
 } from "./operations";
 import {
     addRead,
     type Creation,
     createEachTimeNow,
+    type FieldOrigin,
+    fieldsWithoutOrigin,
     type InvalidOrigin,
     type OriginDescription,
     type ReadDescription,
@@ -84,6 +88,7 @@ import {
     setCreation,
     setFieldOrigin,
     settleOrigins,
+    withOtherFields,
 } from "./origins";
 import {
     idReferenceProblem,
@@ -97,6 +102,7 @@ import {
     type RoomModel,
     seenFrom,
 } from "./references";
+import { capitalized, kindName } from "./words";
 
 export const ELEMENT_KINDS = [
     "domain_event",
@@ -252,10 +258,14 @@ export type Note =
           valueObjects?: string[];
           sentences?: string[];
       }
-    /** An Element, aggregate or Entity was removed that these other Models refer to. */
-    | { kind: "stillReferredTo"; element: string; models: string[] }
+    /** An Element, aggregate or Entity was removed that these IDs in this Model, or these other Models, refer to. */
+    | { kind: "stillReferredTo"; element: string; fields?: FieldPlace[]; models: string[] }
     /** A Value Object or Entity was removed, so the fields that held it are undecided again. */
     | { kind: "undecidedAgain"; element: string; fields: FieldPlace[] }
+    /** A Command or Domain Event moved away from these dictated Application Services and operations. */
+    | { kind: "tiesLost"; element: string; to: string[] }
+    /** An Element shows other fields since it was given a reference or lost it, and these fields came from there. */
+    | { kind: "originLost"; fields: FieldPlace[] }
     /** The operation of the Command makes a new aggregate each time, and did not before. */
     | { kind: "createsEachTime"; command: string; aggregate: string };
 
@@ -296,6 +306,9 @@ export const isHandler = (kind: ElementKind) => HANDLER_KINDS.includes(kind);
 /** The kinds that carry data, described by fields. */
 const DATA_KINDS: ReadonlyArray<ElementKind> = ["command", "domain_event", "read_model"];
 export const carriesData = (kind: ElementKind) => DATA_KINDS.includes(kind);
+
+/** Whether the Model has a Component. Until then, it says nothing about how the application is built. */
+export const isDesignLevel = (model: Model): boolean => model.elements.some((e) => e.kind === "component");
 
 const ALLOWED_LINKS_TEXT =
     "Actor → Command, Command → System or Component, System or Component → Domain Event, Domain Event → Policy, " +
@@ -338,6 +351,10 @@ interface Applying {
     skippedFields: Map<string, Element>;
     /** The IDs of the fields that a change described: what they refer to is checked after all changes. */
     described: Set<string>;
+    /** What was dictated about where fields come from, and leads nowhere since a reference was given or ended. */
+    lostOrigins: FieldOrigin[];
+    /** The places and fields whose origin the Statement says. */
+    saidOrigins: Pick<FieldOrigin, "of" | "on" | "field">[];
 }
 
 /** `applyWithNotes` for a caller that needs only the new Model. */
@@ -363,6 +380,8 @@ export function applyWithNotes(
         skipped: new Set(),
         skippedFields: new Map(),
         described: new Set(),
+        lostOrigins: [],
+        saidOrigins: [],
     };
     changes.forEach((change, i) => {
         try {
@@ -383,19 +402,27 @@ export function applyWithNotes(
     if (language) m.dictationLanguage = language;
     checkOutcomeCommands(m);
     checkOutcomeDomainEvents(m);
-    m.ddd = withoutTiesOfMoved(model, m);
-    const origins = settleOrigins(model, m, (e) =>
-        e.reference ? originalFields(e, applying.others) : shownFields(m, e),
+    const ties = withoutTiesOfMoved(model, m);
+    const lostTies = tiesLost(m, ties);
+    m.ddd = ties;
+    const origins = settleOrigins(
+        model,
+        m,
+        (e) => fieldsAnywhere(m, e, applying),
+        (o) => applying.saidOrigins.some((said) => said.field === o.field && samePlace(said, o)),
     );
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
     tidyDddLayer(m);
     checkDddLayer(m, [...origins.problems, ...eventOrigins.problems, ...settleIdReferences(model, m, applying)]);
+    const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
     return {
         model: m,
         notes: [
             ...applying.notes,
+            ...lostTies.map((note): Note => ({ kind: "tiesLost", ...note })),
+            ...(withoutOrigin.length > 0 ? [{ kind: "originLost" as const, fields: withoutOrigin }] : []),
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
             ...createEachTimeNow(model, m).map(
@@ -438,12 +465,17 @@ function settleIdReferences(before: Model, m: Model, { described, others }: Appl
 }
 
 /**
- * For each Element, aggregate and Entity that `after` no longer has: the other Models of the Room that refer to it,
- * if any do.
+ * For each Element, aggregate and Entity that `after` no longer has: the IDs in `after` and the other Models of the
+ * Room that refer to it, if any do.
  */
 function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]): Note[] {
-    if (!room) return [];
-    const { number, models } = room;
+    const ids = (after.ddd?.fields ?? []).filter((f) => f.refersTo && f.refersTo.model === undefined);
+    const referringIds = (id: string): FieldPlace[] => {
+        const those = new Set(ids.filter((f) => f.refersTo!.element === id).map((f) => f.field));
+        return fieldOwners(after).flatMap(({ name: of, fields }) =>
+            allFields(fields!).flatMap(({ id, name }) => (those.has(id) ? [{ name, of }] : [])),
+        );
+    };
     const referable = (m: Model) => [
         ...m.elements.map(({ id, kind, label: name }) => ({ id, kind, name })),
         ...identifiables(m),
@@ -452,9 +484,17 @@ function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]
     return referable(before)
         .filter((e) => !kept.has(`${e.kind} ${e.id}`))
         .flatMap((e): Note[] => {
-            const referring = modelsReferringTo({ model: number, element: e.id }, models);
-            if (referring.length === 0) return [];
-            return [{ kind: "stillReferredTo", element: e.name, models: referring.map((n) => nameOf(n, models)) }];
+            const fields = referringIds(e.id);
+            const referring = room ? modelsReferringTo({ model: room.number, element: e.id }, room.models) : [];
+            if (fields.length + referring.length === 0) return [];
+            return [
+                {
+                    kind: "stillReferredTo",
+                    element: e.name,
+                    ...(fields.length > 0 && { fields }),
+                    models: referring.map((n) => nameOf(n, room!.models)),
+                },
+            ];
         });
 }
 
@@ -495,6 +535,10 @@ function originalFields(e: Element, others: RoomModel[]): Field[] | undefined {
     const original = e.reference && originalOf(e.reference, e.kind, others);
     return original ? shownFields(original.model.model, original.element) : undefined;
 }
+
+/** The fields that the Element shows, also those of an original in another Model. */
+const fieldsAnywhere = (m: Model, e: Element, { others }: Applying): Field[] | undefined =>
+    e.reference ? originalFields(e, others) : shownFields(m, e);
 
 /**
  * The fields that the Element shows of its original, as this Model can have them for its own. What a field holds
@@ -626,7 +670,9 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(setCreation(m, change));
             return;
         case "set_field_origin":
-            m.ddd = checked(setFieldOrigin(m, change));
+            m.ddd = checked(setFieldOrigin(m, change, (e) => fieldsAnywhere(m, e, applying)));
+            // The new one is the last.
+            if (change.from) applying.saidOrigins.push(...(m.ddd.origins ?? []).slice(-1));
             return;
         case "add_read":
             m.ddd = checked(addRead(m, change));
@@ -699,16 +745,20 @@ function setDetails(
     m.ddd = withFieldDetails(m, { field, holds, refersTo: reference });
 }
 
-/** Adds copies of these fields after those of `to`, under IDs that are free in the Model. */
-function copyInto(m: Model, to: FieldOwner, from: Field[]): void {
+/** Adds copies of these fields after those of `to`, under IDs that are free in the Model. Returns the ID of each copy. */
+function copyInto(m: Model, to: FieldOwner, from: Field[]): ReadonlyMap<string, string> {
+    const copies = new Map<string, string>();
     const taken = new Set(fieldOwners(m).flatMap((owner) => allFields(owner.fields ?? []).map((f) => f.id)));
     const { fields, details } = copyHeldFields(from, to.fields ?? [], (id) => {
         const copy = firstFree(`${to.id}.${id}`, (free) => taken.has(free));
         taken.add(copy);
+        // What two fields hold is copied twice, and either copy will do.
+        if (!copies.has(id)) copies.set(id, copy);
         return copy;
     });
     setFields(m, to, fields);
     for (const copied of details) m.ddd = withFieldDetails(m, copied);
+    return copies;
 }
 
 /** Gives something these fields; undefined when none are described any more. */
@@ -760,7 +810,7 @@ const withHeldInside = (m: Model, owner: FieldOwner) => allFields(withHeld(m, ow
 function setReference(
     m: Model,
     c: Extract<Change, { op: "set_reference" }>,
-    { number, others, notes }: Applying,
+    { number, others, notes, lostOrigins }: Applying,
 ): void {
     const e = find(m, c.id);
     const insteadAsk = "leave the reference out and add a Hot Spot that asks";
@@ -794,12 +844,20 @@ function setReference(
     if (same) throw new ValidationError(`"${same.id}" already refers to that original; reuse that Element`);
     checkUniqueLabel(m, e.kind, original.element.label, e.id, others);
 
+    const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
-    const links = dropOriginLinks(m, e);
+    const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
     delete e.fields;
-    m.ddd = removeDddElementsOf(m, e.id);
+    const there = shownFields(original.model.model, original.element) ?? [];
+    const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, (id) => {
+        const name = shownBefore.find((f) => f.id === id)?.name.toLowerCase();
+        // An outermost field first, as when an origin names a field.
+        return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
+    });
+    m.ddd = followed.layer;
+    lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;
     e.label = original.element.label;
@@ -818,7 +876,7 @@ function setReference(
 }
 
 /** Takes away the Links that say how the Element is produced or handled, and gives the names at their other ends. */
-function dropOriginLinks(m: Model, e: Element): string[] {
+function dropLinksToHandlerOrProducer(m: Model, e: Element): string[] {
     const labels = (wanted: (x: Element) => boolean) => m.elements.filter(wanted).map((x) => x.label);
     switch (e.kind) {
         case "command": {
@@ -853,11 +911,15 @@ function endReference(m: Model, id: string, applying: Applying): void {
     checkUniqueLabel(m, e.kind, label, e.id, others);
     delete e.reference;
     e.label = label;
-    if (fields) copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
+    const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
+    const followed = withOtherFields(m, id, (field) => copies?.get(field));
+    m.ddd = followed.layer;
+    tidyDddLayer(m);
+    applying.lostOrigins.push(...followed.lost);
 }
 
 /** Refuses a Link that says how an Element is produced or handled which has its original in another Model. */
-function checkOriginIsHere(e: Element, how: "handled" | "produced"): void {
+function checkOriginalIsHere(e: Element, how: "handled" | "produced"): void {
     if (!e.reference) return;
     throw new ValidationError(
         `"${e.id}" has its original in Model ${e.reference.model}, and only there it is modeled how it is ${how}; ` +
@@ -917,7 +979,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     const to = find(m, toId);
 
     if (from.kind === "command" && isHandler(to.kind)) {
-        checkOriginIsHere(from, "handled");
+        checkOriginalIsHere(from, "handled");
         if (from.handledBy && from.handledBy !== to.id) {
             throw new ValidationError(
                 `Command "${from.id}" already goes to "${from.handledBy}"; every Command goes to exactly one System or Component, ` +
@@ -929,7 +991,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     }
 
     if (isHandler(from.kind) && to.kind === "domain_event") {
-        checkOriginIsHere(to, "produced");
+        checkOriginalIsHere(to, "produced");
         const handler = kindName(from.kind);
         if (!commandId) {
             throw new ValidationError(
@@ -938,7 +1000,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
         }
         const command = find(m, commandId);
         if (command.kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
-        checkOriginIsHere(command, "handled");
+        checkOriginalIsHere(command, "handled");
         if (command.handledBy && command.handledBy !== from.id) {
             throw new ValidationError(`Command "${commandId}" goes to "${command.handledBy}", not to "${from.id}"`);
         }
@@ -958,7 +1020,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
                 "Hot Spots are attached, not linked",
         );
     }
-    if (from.kind === "domain_event" && to.kind === "read_model") checkOriginIsHere(to, "produced");
+    if (from.kind === "domain_event" && to.kind === "read_model") checkOriginalIsHere(to, "produced");
     if (commandId) {
         if (from.kind !== "read_model" || to.kind !== "actor") {
             throw new ValidationError(
@@ -1027,7 +1089,7 @@ function checkRoleKind(kind: ElementKind, role: Role): void {
     if (role !== "trigger" && role !== "outcome") throw new ValidationError(`unknown role "${role}"`);
     if (!ROLE_KINDS[role].includes(kind)) {
         const allowed = ROLE_KINDS[role].map(kindName).join(", ");
-        throw new ValidationError(`a ${kindName(kind)} cannot be a ${capitalize(role)}; allowed: ${allowed}`);
+        throw new ValidationError(`a ${kindName(kind)} cannot be a ${capitalized(role)}; allowed: ${allowed}`);
     }
 }
 
@@ -1280,12 +1342,4 @@ function requireLabel(label: string): string {
     const trimmed = typeof label === "string" ? label.trim() : "";
     if (!trimmed) throw new ValidationError("an Element needs a non-empty label");
     return trimmed;
-}
-
-export function kindName(kind: ElementKind): string {
-    return kind.split("_").map(capitalize).join(" ");
-}
-
-function capitalize(s: string): string {
-    return s.charAt(0).toUpperCase() + s.slice(1);
 }

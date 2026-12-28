@@ -362,6 +362,9 @@ const WORDS: Record<string, { field: string; fields: string; undecided: string; 
 };
 const wordsIn = (language: string | undefined) => WORDS[language ?? "en"] ?? WORDS.en!;
 
+/** What is undecided or gone. */
+export const RED = "#B00020";
+
 /** The font size of what a sticky says below its label. */
 const SMALL = 10;
 const small = (line: string) => `<size:${SMALL}>${line}</size>`;
@@ -376,7 +379,7 @@ function originLines({ kind, original }: Element, language: string | undefined):
     const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
     if (!original.removed) return wrap(`↗ ${model}`, perLine).map(small);
     return wrap(`${wordsIn(language).noLongerIn} ${model}`, perLine).map((line) =>
-        small(`<color:#B00020>${line}</color>`),
+        small(`<color:${RED}>${line}</color>`),
     );
 }
 

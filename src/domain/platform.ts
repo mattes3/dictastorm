@@ -6,24 +6,25 @@
 // Nothing is computed for what is undecided or whose original was removed: that is a Gap, and it stands at the Element.
 
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
+import { isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
-import type { Element, ElementKind, Model } from "./model";
+import type { Element, ElementKind } from "./model";
 import { modulesOf } from "./modules";
 import { projectionsOf } from "./read-models";
 import { modelName, type RoomModel, resolveReferences } from "./references";
 
 /**
  * A place where something enters or leaves a module. Apart from `crossing` and `topic`, the properties are written into
- * the Blueprint as they are. All IDs are those of the Blueprint. An Element that refers to an original in the export
+ * the Blueprint as they are. `calls` is a list everywhere, so that a reader needn't know how many there can be. All IDs are those of the Blueprint. An Element that refers to an original in the export
  * has the ID of the original.
  */
 export type Crossing =
     /** Once for each Actor. Actors with the same name in several Models are one. */
-    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string; answersWith: string[] }
+    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string[]; answersWith: string[] }
     /** Policies in Models outside the export issue it. */
-    | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string }
+    | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string[] }
     | { crossing: "Actor sees Read Model"; actor: string; shows: string }
-    | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string }
+    | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string[] }
     | { crossing: "Domain Event updates Read Model"; runs: string }
     | { crossing: "Component publishes Domain Event"; domainEvent: string }
     | ({
@@ -297,7 +298,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     // What is outside refers to our Commands from there, so its references are resolved here.
     const outsideResolved = outside.map((m) => ({
         number: m.number,
-        model: resolveReferences(m.model, [...chosen, ...outside]),
+        model: resolveReferences(m.model, [...chosen, ...outside], m.number),
     }));
     /** The Models outside with a Policy that issues this Command. */
     const issuersOutside = ({ in: { number }, element: { id } }: Shown) =>
@@ -342,7 +343,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     crossing: "Actor issues Command",
                     actor: idOf(actor),
                     parses: c.id,
-                    calls: operationOf(c, handlerOf(c)!),
+                    calls: [operationOf(c, handlerOf(c)!)],
                     answersWith: answersFor(c, actor.element),
                 }),
             ),
@@ -350,7 +351,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         ...commands.filter(isHandledHere).flatMap((c): Crossing[] => {
             const comesFrom = issuersOutside(c);
             if (comesFrom.length === 0) return [];
-            const calls = operationOf(c, handlerOf(c)!);
+            const calls = [operationOf(c, handlerOf(c)!)];
             return [{ crossing: "outside Model issues Command", comesFrom, parses: c.id, calls }];
         }),
         ...readModels
@@ -367,7 +368,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     (operation): Crossing => ({
                         crossing: "Domain Event triggers Policy",
                         domainEvent: id,
-                        calls: operation,
+                        calls: [operation],
                     }),
                 ),
             ),
@@ -463,11 +464,9 @@ function originalIn(chosen: RoomModel[], { model, element }: { model: number; el
 
 /** The Elements of a kind that a Link leads to from the place, or from which one leads to it, in the order of the Model. */
 function linked({ in: m, element }: Place, kind: ElementKind, direction: "from" | "to"): Place[] {
-    const { elements, links }: Model = m.model;
-    const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
-    return elements
+    return m.model.elements
         .filter((e) => e.kind === kind)
-        .filter((e) => (direction === "to" ? isLinked(element.id, e.id) : isLinked(e.id, element.id)))
+        .filter((e) => (direction === "to" ? isLinked(m.model, element.id, e.id) : isLinked(m.model, e.id, element.id)))
         .map((found) => ({ in: m, element: found }));
 }
 

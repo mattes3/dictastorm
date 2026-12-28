@@ -57,7 +57,7 @@ describe("referring to an Element of another Model", () => {
             { op: "rename_element", id: "placed", label: "Order Submitted" },
             { op: "remove_field", id: "f2" },
         ]);
-        const shown = elementOf(resolveReferences(kitchen, room(changed, kitchen)), "start");
+        const shown = elementOf(resolveReferences(kitchen, room(changed, kitchen), KITCHEN), "start");
         expect(shown.label).toBe("Order Submitted");
         expect(shown.fields?.map((f) => f.name)).toEqual(["order ID"]);
         expect(shown.original).toEqual({ model: ORDER, element: "placed", title: "Order" });
@@ -70,10 +70,10 @@ describe("referring to an Element of another Model", () => {
 
     test("is broken while the original is removed, and works again once Undo brings it back", () => {
         const removed = applyChanges(order, [{ op: "remove_element", id: "placed" }]);
-        const broken = resolveReferences(kitchen, room(removed, kitchen));
+        const broken = resolveReferences(kitchen, room(removed, kitchen), KITCHEN);
         expect(elementOf(broken, "start")).toMatchObject({ label: "Order Placed", original: { removed: true } });
         expect(gapsOf(broken)).toEqual([{ element: "start", reason: "original removed" }]);
-        expect(gapsOf(resolveReferences(kitchen, room(order, kitchen)))).toEqual([]);
+        expect(gapsOf(resolveReferences(kitchen, room(order, kitchen), KITCHEN))).toEqual([]);
     });
 
     test("is broken while the original's ID belongs to an Element of another kind", () => {
@@ -81,7 +81,9 @@ describe("referring to an Element of another Model", () => {
             { op: "remove_element", id: "placed" },
             { op: "add_element", id: "placed", kind: "command", label: "Order Placed" },
         ]);
-        expect(elementOf(resolveReferences(kitchen, room(other, kitchen)), "start").original?.removed).toBe(true);
+        expect(elementOf(resolveReferences(kitchen, room(other, kitchen), KITCHEN), "start").original?.removed).toBe(
+            true,
+        );
     });
 
     test("leads to the original when the Model named only refers to it", () => {
@@ -101,7 +103,7 @@ describe("referring to an Element of another Model", () => {
         const all = room(order, kitchen, sales);
         const moved = applyChanges(order, [refer("placed", "sold", 3)], { room: { number: ORDER, models: all } });
         const now = room(moved, kitchen, sales);
-        expect(elementOf(resolveReferences(kitchen, now), "start")).toMatchObject({
+        expect(elementOf(resolveReferences(kitchen, now, KITCHEN), "start")).toMatchObject({
             label: "Pizza Sold",
             original: { model: 3, title: "Sales" },
         });
@@ -112,8 +114,8 @@ describe("referring to an Element of another Model", () => {
         const circle = structuredClone(order);
         elementOf(circle, "placed").reference = { model: KITCHEN, element: "start" };
         const now = room(circle, kitchen);
-        expect(elementOf(resolveReferences(kitchen, now), "start").original?.removed).toBe(true);
-        expect(elementOf(resolveReferences(circle, now), "placed").original?.removed).toBe(true);
+        expect(elementOf(resolveReferences(kitchen, now, KITCHEN), "start").original?.removed).toBe(true);
+        expect(elementOf(resolveReferences(circle, now, ORDER), "placed").original?.removed).toBe(true);
     });
 
     test("works in both directions between two Models", () => {
@@ -124,8 +126,8 @@ describe("referring to an Element of another Model", () => {
             { room: { number: ORDER, models: room(order, back) } },
         );
         const now = room(both, back);
-        expect(gapsOf(resolveReferences(back, now)).filter((g) => g.element === "start")).toEqual([]);
-        expect(elementOf(resolveReferences(both, now), "b").original).toMatchObject({ model: KITCHEN });
+        expect(gapsOf(resolveReferences(back, now, KITCHEN)).filter((g) => g.element === "start")).toEqual([]);
+        expect(elementOf(resolveReferences(both, now, ORDER), "b").original).toMatchObject({ model: KITCHEN });
     });
 
     test("is never made because names are equal", () => {
@@ -171,7 +173,7 @@ describe("an Element with a reference", () => {
     test("as a Command goes to no System under Design, is no Gap, and may be an Outcome", () => {
         const { model } = withCommand({ op: "set_role", id: "c", role: "outcome" });
         expect(model.elements.map((e) => e.id)).toEqual(["c"]);
-        expect(gapsOf(resolveReferences(model, room(order, model)))).toEqual([]);
+        expect(gapsOf(resolveReferences(model, room(order, model), KITCHEN))).toEqual([]);
     });
 
     test("takes no Link that says how it is produced or handled, and every other", () => {
@@ -257,7 +259,9 @@ describe("an Element with a reference", () => {
             "Added Cook",
         );
         const renamed = applyChanges(order, [{ op: "rename_element", id: "placed", label: "Order Submitted" }]);
-        expect(changedElements({ ...done, model: resolveReferences(next, room(renamed, next)) })).toEqual(["n"]);
+        expect(changedElements({ ...done, model: resolveReferences(next, room(renamed, next), KITCHEN) })).toEqual([
+            "n",
+        ]);
     });
 });
 

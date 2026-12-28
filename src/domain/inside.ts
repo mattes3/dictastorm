@@ -3,20 +3,21 @@
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
 import type { BusinessRule, Dictated } from "./business-rules";
-import { shownFields, shownLookup, withHeld } from "./ddd";
+import { commandOperationId, isLinked, shownFields, shownLookup, withHeld } from "./ddd";
 import { eventOriginInWords } from "./event-origins";
 import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
 import {
-    commandOperationId,
     type Gap,
     gapId,
     gapsInFields,
     gapsInLookup,
+    gapsInMissing,
     gapsInOperation,
     gapsInRules,
     gapsShown,
 } from "./gaps";
-import { KIND_COLORS, oneLine, wrap } from "./generator";
+import { KIND_COLORS, oneLine, RED, wrap } from "./generator";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import {
     type Aggregate,
@@ -32,6 +33,7 @@ import {
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads } from "./origins";
 import { projectionsOf } from "./read-models";
 import { modelName, placeOf } from "./references";
+import { kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
 export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
@@ -53,7 +55,7 @@ function insideOf(model: Model, element: Element): Inside {
     const { services } = module.application;
     // A Policy's Commands are read from the Model, because it may issue them before it reacts to anything.
     const issued = model.elements.filter(
-        (e) => element.kind === "policy" && e.kind === "command" && isLinked(model, element, e),
+        (e) => element.kind === "policy" && e.kind === "command" && isLinked(model, element.id, e.id),
     );
     const served = services.map((service, i) => ({
         service,
@@ -74,7 +76,9 @@ function insideOf(model: Model, element: Element): Inside {
             ...served.flatMap((s) => s.inputs.map((input): Inside["arrows"][number] => [input, s.service])),
             ...served.flatMap((s) => s.results.map((result): Inside["arrows"][number] => [s.service, result])),
             ...results.flatMap((event) =>
-                readModels.filter((r) => isLinked(model, event, r)).map((r): Inside["arrows"][number] => [event, r]),
+                readModels
+                    .filter((r) => isLinked(model, event.id, r.id))
+                    .map((r): Inside["arrows"][number] => [event, r]),
             ),
         ],
     };
@@ -93,9 +97,6 @@ function insideOfSystem(model: Model, system: Element): Inside {
 
 /** How many a field holds, beside the arrow to it. */
 const howMany = ({ list, optional }: Field) => (list ? "*" : optional ? "0..1" : "1");
-
-const isLinked = (model: Model, from: Element, to: Element) =>
-    model.links.some((l) => l.from === from.id && l.to === to.id);
 
 /** The Commands, Domain Events and Read Models that the inside of the Element shows. */
 export const insideElements = (model: Model, element: Element): Element[] => insideOf(model, element).around;
@@ -192,7 +193,6 @@ const STYLE = [
     "hide empty members",
 ];
 
-const RED = "#B00020";
 /** A link is as red as the text it stands for. */
 const LINK_STYLE = [`skinparam hyperlinkColor ${RED}`, "skinparam hyperlinkUnderline false"];
 
@@ -202,12 +202,6 @@ const SERVICE_COLORS: Partial<Record<ElementKind, string>> = { component: "#FFF6
 const REPOSITORY_COLOR = "#EEEEEE";
 const DICTATED_COLOR = "#FFFFFF";
 
-const STEREOTYPES: Partial<Record<ElementKind, string>> = {
-    command: "Command",
-    domain_event: "Domain Event",
-    read_model: "Read Model",
-};
-
 /**
  * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
  * then what is undecided about it as a whole, and then its details.
@@ -215,7 +209,7 @@ const STEREOTYPES: Partial<Record<ElementKind, string>> = {
 function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
     const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
     const own = gaps.filter((g) => g.field === undefined).map((g) => gapLink(g));
-    return box(alias, e.label, STEREOTYPES[e.kind]!, KIND_COLORS[e.kind][1], [originLines(e), fields, own, ...details]);
+    return box(alias, e.label, kindName(e.kind), KIND_COLORS[e.kind][1], [originLines(e), fields, own, ...details]);
 }
 
 /** How a Read Model is found, and then each of its Projections; or where a Domain Event comes from. */
@@ -236,6 +230,9 @@ function detailLines(model: Model, e: Element): string[][] {
         ...projectionsOf(model, e).map(({ event, reads, origins, steps }) => [
             ...nameLines(`On ${event.label}`),
             ...sourceLines(origins, reads, e),
+            ...missingInputs(model, e)
+                .filter((m) => m.carrier.id === event.id)
+                .flatMap(missingLines),
             ...dictatedLines({ steps }),
         ]),
     ];
@@ -420,7 +417,8 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
                 ? named("service", { ...service, from })
                 : dictatedBox("application_service", service, operationsIn(service.ownOperations));
             for (const operation of service.operations) {
-                const { id, input, name, dictated, origins, reads = origins?.reads ?? [] } = operation;
+                const { id, input, name, dictated, reads = operation.origins?.reads ?? [] } = operation;
+                const origins = operation.origins ?? operation.issuedWith;
                 const called = calledIn(operation, calledNames);
                 // What is computed changes only with the fields, which are outlined themselves.
                 const creation = dictatedCreation(model, input.id);
@@ -469,20 +467,33 @@ const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, s
 const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
 
 const operationLines = (
-    { name, input, dictated, origins, reads = origins?.reads ?? [] }: ServiceOperation,
+    { id, name, input, dictated, origins, issuedWith, reads = origins?.reads ?? [], missing }: ServiceOperation,
     called: string[],
     aggregate: string | undefined,
 ): string[] => [
     ...nameLines(name),
     ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
-    ...sourceLines(origins?.dictated ?? [], reads),
+    ...sourceLines((origins ?? issuedWith)?.dictated ?? [], reads),
     ...(origins?.unknown ?? []).flatMap((f) => {
         const gap: Gap = { element: commandOperationId(input.id), field: f.id, reason: "origin unknown" };
         return lines(`${f.name}: origin unknown`).map((line) => gapLink(gap, line));
     }),
+    ...(issuedWith?.unknown ?? []).flatMap(({ command, field }) => {
+        const gap: Gap = { element: id, field: field.id, reason: "origin unknown" };
+        return lines(`${field.name} of ${command.label}: origin unknown`).map((line) => gapLink(gap, line));
+    }),
+    ...missing.flatMap(missingLines),
     ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
     ...dictatedLines(dictated),
 ];
+
+/** "customer ID to find Shopping Cart: origin unknown", in red. */
+const missingLines = (missing: MissingInputs): string[] =>
+    gapsInMissing(missing).flatMap((gap, i) =>
+        lines(`${missing.inputs[i]!.name} to find ${missing.readModel.label}: ${gap.reason}`).map((line) =>
+            gapLink(gap, line),
+        ),
+    );
 
 /** What the operation creates and returns; nothing if it changes an aggregate that is there. */
 function creationLines({ creation, result }: Origins, aggregate: string): string[] {
