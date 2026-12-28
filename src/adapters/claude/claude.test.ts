@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ChangeProposer, ProposeInput } from "../../application/ports";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
-import { claudeChangeProposer } from "./claude";
+import { claudeChangeProposer, INSTRUCTIONS } from "./claude";
 import { answerEvents, brokenOff, recordingFetch, sse, streamed } from "./fake-stream";
 
 const KEY = "sk-ant-api03-R2D-the-rest-of-the-key-igAA";
@@ -25,6 +25,13 @@ const hostKey = process.env.ANTHROPIC_API_KEY;
 afterEach(() => {
     if (hostKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = hostKey;
+});
+
+test("Claude is told everything that the backend refuses beside a Component that keeps no data", () => {
+    const line = INSTRUCTIONS.split("\n").find((l) => l.includes("don't use set_keeps_data"));
+    for (const detail of ["fields", "Entities", "Invariants", "operations", "Finders", "factory", "only one"]) {
+        expect(line).toContain(detail);
+    }
 });
 
 describe("checking an API Key", () => {

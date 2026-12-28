@@ -100,7 +100,7 @@ A field is described on one Layer only: by its own type or group, or by the Valu
 
 Data that isn't kept:
 - "The price calculator keeps no data" is set_keeps_data with keepsData: false on that Component. It then has no Aggregate and no repository, but it may have Value Objects. Never infer it.
-- If its Aggregate already has fields or Entities, leave them, don't use set_keeps_data, and add a Hot Spot attached to the Component that asks which is right. The same the other way round, when a Component that keeps no data gets a field or an Entity. When the Statement itself decides, remove the details, or use set_keeps_data with keepsData: true.
+- If its Aggregate already has fields, Entities, Invariants, operations, Finders, a factory that creates it, or if there is only one, leave that, don't use set_keeps_data, and add a Hot Spot attached to the Component that asks which is right. The same the other way round, when a Component that keeps no data gets any of these. When the Statement itself decides, remove the details, or use set_keeps_data with keepsData: true.
 
 Operations, services, factories and Finders are added only when the modeler names one. Never invent one, not even for a new Command, and don't suggest a missing one in a Hot Spot.
 - An operation belongs to the Aggregate, an Entity, a Value Object or a service. "A Line Item can raise its quantity" is add_operation with the ID of the Line Item in of. With the ID of a Component in of, it belongs to the Aggregate.
