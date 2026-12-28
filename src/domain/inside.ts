@@ -3,20 +3,21 @@
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
 import type { BusinessRule, Dictated } from "./business-rules";
-import { shownFields, shownLookup, withHeld } from "./ddd";
+import { commandOperationId, shownFields, shownLookup, withHeld } from "./ddd";
 import { eventOriginInWords } from "./event-origins";
 import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
 import {
-    commandOperationId,
     type Gap,
     gapId,
     gapsInFields,
     gapsInLookup,
+    gapsInMissing,
     gapsInOperation,
     gapsInRules,
     gapsShown,
 } from "./gaps";
 import { KIND_COLORS, oneLine, wrap } from "./generator";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import {
     type Aggregate,
@@ -236,6 +237,9 @@ function detailLines(model: Model, e: Element): string[][] {
         ...projectionsOf(model, e).map(({ event, reads, origins, steps }) => [
             ...nameLines(`On ${event.label}`),
             ...sourceLines(origins, reads, e),
+            ...missingInputs(model, e)
+                .filter((m) => m.carrier.id === event.id)
+                .flatMap(missingLines),
             ...dictatedLines({ steps }),
         ]),
     ];
@@ -470,7 +474,7 @@ const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, s
 const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
 
 const operationLines = (
-    { id, name, input, dictated, origins, issuedWith, reads = origins?.reads ?? [] }: ServiceOperation,
+    { id, name, input, dictated, origins, issuedWith, reads = origins?.reads ?? [], missing }: ServiceOperation,
     called: string[],
     aggregate: string | undefined,
 ): string[] => [
@@ -485,9 +489,18 @@ const operationLines = (
         const gap: Gap = { element: id, field: field.id, reason: "origin unknown" };
         return lines(`${field.name} of ${command.label}: origin unknown`).map((line) => gapLink(gap, line));
     }),
+    ...missing.flatMap(missingLines),
     ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
     ...dictatedLines(dictated),
 ];
+
+/** "customer ID to find Shopping Cart: origin unknown", in red. */
+const missingLines = (missing: MissingInputs): string[] =>
+    gapsInMissing(missing).flatMap((gap, i) =>
+        lines(`${missing.inputs[i]!.name} to find ${missing.readModel.label}: ${gap.reason}`).map((line) =>
+            gapLink(gap, line),
+        ),
+    );
 
 /** What the operation creates and returns; nothing if it changes an aggregate that is there. */
 function creationLines({ creation, result }: Origins, aggregate: string): string[] {

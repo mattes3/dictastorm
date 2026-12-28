@@ -140,6 +140,14 @@ export function componentShowing(model: Model, readModel: Element): Element | un
 /** The ID of the computed aggregate of a Component. It stays when the Component is renamed. */
 export const aggregateId = (component: string): string => `${component}/aggregate`;
 
+/** The ID under which a Gap names the lookup of a Read Model. */
+export const lookupId = (readModel: string): string => `${readModel}${LOOKUP}`;
+export const LOOKUP = "/lookup";
+
+/** The ID of the operation that is computed from a Command. */
+export const commandOperationId = (command: string): string => `${command}${OPERATION}`;
+export const OPERATION = "/operation";
+
 /** The ID of the Component whose aggregate has this ID; any other ID stays as it is. */
 export const withoutAggregate = (id: string): string => id.replace(/\/aggregate$/, "");
 

@@ -6,7 +6,16 @@ import type { Child } from "hono/jsx";
 import { shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
-import { type Gap, gapId, gapsInLookup, gapsInPanel, gapsShown, isOfEventStorming } from "../../domain/gaps";
+import {
+    type Gap,
+    gapId,
+    gapsInLookup,
+    gapsInMissing,
+    gapsInPanel,
+    gapsShown,
+    isOfEventStorming,
+} from "../../domain/gaps";
+import { missingInputs } from "../../domain/lookup-inputs";
 import { carriesData, type Element, type ElementKind, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, otherReads } from "../../domain/origins";
@@ -259,15 +268,21 @@ const ReadModel = ({ of, ...where }: Where & { of: Element }) => {
             {lookup?.inputs && <p>Found by</p>}
             <Fields {...where} fields={lookup?.inputs} gaps={gaps} />
             {projectionsOf(model, of).map((projection) => (
-                <ProjectionSteps of={of} projection={projection} />
+                <ProjectionSteps {...where} of={of} projection={projection} />
             ))}
         </>
     );
 };
 
-const ProjectionSteps = ({ of, projection }: { of: Element; projection: Projection }) => {
+const ProjectionSteps = ({ of, projection, ...where }: Where & { of: Element; projection: Projection }) => {
     const { event, reads, origins, steps } = projection;
     const others = otherReads(reads, origins).map((r) => r.label);
+    const missing = missingInputs(where.model, of)
+        .filter((m) => m.carrier.id === event.id)
+        .flatMap((m) =>
+            gapsInMissing(m).map((gap, i) => ({ gap, name: m.inputs[i]!.name, readModel: m.readModel.label })),
+        )
+        .filter(({ gap }) => where.isRed(gap));
     return (
         <>
             <h3>On {event.label}</h3>
@@ -275,6 +290,13 @@ const ProjectionSteps = ({ of, projection }: { of: Element; projection: Projecti
                 <p>{capitalized(originInWords(o, of))}</p>
             ))}
             {others.length > 0 && <p>Reads {others.join(", ")}</p>}
+            {missing.map(({ gap, name, readModel }) => (
+                <Unfolds {...where} gap={gap}>
+                    <span class="gap">
+                        {name} to find {readModel}: {gap.reason}
+                    </span>
+                </Unfolds>
+            ))}
             {steps ? (
                 <ol class="steps">
                     {steps.map(({ text }) => (

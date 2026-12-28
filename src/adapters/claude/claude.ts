@@ -127,6 +127,7 @@ What an operation creates and where its data comes from is computed by the backe
 How a Read Model is found (its lookup):
 - "The Shopping Cart is found by its ID" is add_field with the ID of the Read Model in of and part "inputs": here "shopping cart ID", an id that identifies "Shopping Cart". These inputs are not the fields that the Read Model carries, so add none of those for them.
 - "There is only one Menu" is set_only_one on the Read Model. The later of the two applies: an input takes the place of "only one", and "only one" that of the inputs.
+- Whatever updates or reads a Read Model finds it by fields of its Domain Event or Command with the same name and type as these inputs. "Pizza Added also carries the shopping cart ID" is add_field for that Domain Event, with the name, the type, and what the input identifies and refers to. Never add such a field unasked: the backend shows that it is missing.
 - Infer the lookup only if it is obvious from the Statement, e.g. "each customer sees their own Shopping Cart" (by the customer ID), and name it in the summary as inferred. Otherwise leave it out: the backend shows that it is undecided, so never add a Hot Spot for it.
 
 How a Read Model is updated:

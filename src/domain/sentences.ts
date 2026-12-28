@@ -10,6 +10,7 @@ import type { DddKind } from "./ddd-kinds";
 import type { Field } from "./fields";
 import { type Gap, type GapReason, gapsOf, withoutPart } from "./gaps";
 import { oneLine } from "./generator";
+import { type MissingInputs, missingInputsWith } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations, findersOf, operationsOf } from "./operations";
 import { reactionWith } from "./policies";
@@ -63,7 +64,9 @@ const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.re
 /** The original that describes what is undecided: it can be said in its own Model only. */
 function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
     const isRemoval = reason === "original removed" && field === undefined;
-    return isRemoval ? undefined : model.elements.find((e) => e.id === withoutPart(element))?.original;
+    if (isRemoval) return undefined;
+    const describing = missingInputsWith(model, element)?.carrier ?? elementWith(model, withoutPart(element));
+    return describing?.original;
 }
 
 // ---------- What a sentence is about ----------
@@ -281,6 +284,8 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
     },
 
     "origin unknown": (model, gap, place) => {
+        const missing = missingInputsWith(model, gap.element);
+        if (missing) return carriedToFind(missing, gap);
         const policy = reactionWith(model, gap.element)?.policy;
         if (policy) return originsInPolicy(model, policy, place);
         const element = elementWith(model, withoutPart(gap.element));
@@ -295,10 +300,7 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
             en: say`${en(thing)} is found by ${replace("its ID")}.`,
             de: say`${de(thing)} wird über ${replace("seine ID")} gefunden.`,
         },
-        {
-            en: say`there is only one ${thing.noun.en} ${thing.name}.`,
-            de: say`es gibt nur ein einziges ${thing.noun.de} ${thing.name}.`,
-        },
+        onlyOne(thing),
     ],
 
     "origin undecided": (_model, _gap, { thing }) => [
@@ -444,6 +446,25 @@ function originsInPolicy(model: Model, policy: Element, place: Place): Both[] {
     const field = fieldWords(place);
     return [workedOutBy(thingOf(policy), field), ...takenBy(thingOf(policy), field, otherReadModel(model))];
 }
+
+/** For an input that a Command or Domain Event doesn't carry, though something has to find a Read Model by it. */
+function carriedToFind({ carrier, readModel, inputs }: MissingInputs, gap: Gap): Both[] {
+    const name = oneLine(inputs.find((f) => f.id === gap.field)?.name ?? "");
+    const thing = thingOf(carrier);
+    return [
+        {
+            en: say`${en(thing)} also carries the field “${name}”.`,
+            de: say`${de(thing)} enthält auch das Feld „${name}“.`,
+        },
+        // How an original is found can be said in its own Model only.
+        ...(readModel.original ? [] : [onlyOne(thingOf(readModel))]),
+    ];
+}
+
+const onlyOne = ({ noun, name }: Thing): Both => ({
+    en: say`there is only one ${noun.en} ${name}.`,
+    de: say`es gibt nur ein einziges ${noun.de} ${name}.`,
+});
 
 const workedOutBy = (thing: Thing, field: Record<SentenceLanguage, string>): Both => ({
     en: say`${en(thing)} works out ${field.en}.`,

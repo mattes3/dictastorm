@@ -175,7 +175,7 @@
                         "point in time not described",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At an origin with a Read Model in 'of': the field is an input of its 'lookup', and the Command or Domain Event has none of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 },
                 "topic": {
                     "type": "string",
@@ -827,7 +827,7 @@
                     "items": {
                         "$ref": "#/$defs/field"
                     },
-                    "description": "What it is found by, such as an ID, in the order of the dictation. A Projection and an operation take them from their Domain Event or Command, by the same name and type; if that doesn't have them, that is a gap: ask. They are stored with the Read Model, also if they aren't among its fields. If there is none for these inputs, that is 'not found', but a Projection makes it. Missing: there is only one, or it is unknown."
+                    "description": "What it is found by, such as an ID, in the order of the dictation. A Projection and an operation take them from their Domain Event or Command, by the same name and type; if one isn't there, it stands in the 'origins' of that Projection or operation, with the gap 'origin unknown'. They are stored with the Read Model, also if they aren't among its fields. If there is none for these inputs, that is 'not found', but a Projection makes it. Missing: there is only one, or it is unknown."
                 },
                 "marks": {
                     "type": "array",
@@ -887,19 +887,28 @@
                     "items": {
                         "type": "object",
                         "description": "The origin of one field.",
-                        "required": ["field", "from"],
+                        "required": ["field"],
                         "properties": {
                             "field": {
                                 "type": "string",
-                                "description": "The name of the field of the Read Model."
+                                "description": "The name of the field of the Read Model. With 'of', the name of an input of a 'lookup'."
+                            },
+                            "of": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Read Model whose 'lookup' has the input: this one or one in 'reads'. The Projection needs it to find that Read Model, and the Domain Event doesn't have it. Only with the mark 'origin unknown'. Missing: 'field' is a field of this Read Model."
                             },
                             "from": {
                                 "$ref": "#/$defs/id",
-                                "description": "Where it comes from: the Domain Event, a Read Model in 'reads', or the Read Model itself. Then the Projection works the value out, and its steps say how."
+                                "description": "Where it comes from: the Domain Event, a Read Model in 'reads', or the Read Model itself. Then the Projection works the value out, and its steps say how. Missing, with the mark 'origin unknown': unknown."
                             },
                             "fromField": {
                                 "type": "string",
                                 "description": "The name of the field there. Missing: it comes from the source as a whole."
+                            },
+                            "marks": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/mark" },
+                                "description": "What is unknown about this origin. Missing: nothing."
                             }
                         }
                     }
@@ -1005,7 +1014,7 @@
                             },
                             "of": {
                                 "$ref": "#/$defs/id",
-                                "description": "What has the field: the aggregate, a Domain Event that the operation publishes, or a Command that the Policy issues."
+                                "description": "What has the field: the aggregate, a Domain Event that the operation publishes, or a Command that the Policy issues. A Read Model in 'reads': the field is an input of its 'lookup', which the operation needs to find it."
                             },
                             "from": {
                                 "$ref": "#/$defs/id",

@@ -6,9 +6,13 @@ import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business
 import {
     aggregateDetails,
     aggregateId,
+    commandOperationId,
     dddElements,
     dddFieldOwners,
+    LOOKUP,
+    lookupId,
     lookupOf,
+    OPERATION,
     type ShownLookup,
     shownFields,
     shownLookup,
@@ -16,6 +20,7 @@ import {
 } from "./ddd";
 import { eventOriginOf, needsOrigin } from "./event-origins";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import { carriesData, type Element, isDesignLevel, type Model } from "./model";
 import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
@@ -41,7 +46,8 @@ export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
      * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
-     * for a field of a Command it issues, or the lookup of a Read Model (`lookupId`).
+     * for a field of a Command it issues, or the lookup of a Read Model (`lookupId`), also where something has to find
+     * that Read Model (`MissingInputs`).
      */
     element: string;
     /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
@@ -75,12 +81,16 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
                 ...(e.reference ? [] : inFields(e.id, e.fields)),
                 ...gapsInOrigins(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
+                ...missingInputs(model, e).flatMap(gapsInMissing),
             ]),
         ...(designLevel ? model.elements : []).flatMap((policy) =>
             reactionsOf(model, policy).flatMap(({ id, unknown }) =>
                 unknown.map(({ field }) => ({ element: id, field: field.id, reason: "origin unknown" as const })),
             ),
         ),
+        ...(designLevel ? model.elements : [])
+            .filter((e) => e.kind === "policy")
+            .flatMap((policy) => missingInputs(model, policy).flatMap(gapsInMissing)),
         ...aggregates.flatMap((e) => [
             ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
             ...inRules(aggregateId(e.id), e.id),
@@ -103,14 +113,6 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
     ];
 }
 
-/** The ID under which a Gap names the lookup of a Read Model. */
-export const lookupId = (readModel: string): string => `${readModel}${LOOKUP}`;
-const LOOKUP = "/lookup";
-
-/** The ID under which a Gap names the computed operation of a Command, for a field of the aggregate it creates. */
-export const commandOperationId = (command: string): string => `${command}${OPERATION}`;
-const OPERATION = "/operation";
-
 /** The ID of what a Gap names without what it says about it: of the Read Model, Command or Component. */
 export const withoutPart = (id: string): string =>
     [LOOKUP, OPERATION].reduce((left, part) => (left.endsWith(part) ? left.slice(0, -part.length) : left), id);
@@ -120,6 +122,10 @@ export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined)
     lookup
         ? gapsInFields(lookupId(readModel), lookup.inputs ?? [])
         : [{ element: lookupId(readModel), reason: "lookup undecided" }];
+
+/** One for each input that is missing where something has to find a Read Model. */
+export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
+    inputs.map((f) => ({ element: id, field: f.id, reason: "origin unknown" }));
 
 /** The Gaps of an Element that are not about its data. */
 function ownGaps(model: Model, e: Element): Gap[] {
@@ -216,10 +222,11 @@ export const gapId = ({ element, field, rule, reason }: Gap): string =>
         .digest("hex")
         .slice(0, 12)}`;
 
-/** What is undecided about an Element and, for a Read Model, about how it is found: all that its field panel shows. */
+/** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
     ...(e.original?.removed ? [{ element: e.id, reason: "original removed" as const }] : gapsShown(model, e)),
     ...(e.kind === "read_model" && !e.original?.removed ? gapsInLookup(e.id, shownLookup(model, e)) : []),
+    ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),
 ];
 
 /** The Gap with this ID, as `gapsOf` lists it or as an Element shows it, or undefined once it is closed. */

@@ -2,10 +2,19 @@
 // `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
 
 import { dictatedOn } from "./business-rules";
-import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, shownLookup } from "./ddd";
+import {
+    aggregateDetails,
+    aggregateId,
+    commandOperationId,
+    dddElements,
+    dddFieldOwners,
+    lookupId,
+    shownLookup,
+} from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import type { Field } from "./fields";
-import { type Gap, type GapReason, gapsInPanel, gapsOf, lookupId } from "./gaps";
+import { type Gap, type GapReason, gapsInPanel, gapsOf } from "./gaps";
+import { missingInputsWith } from "./lookup-inputs";
 import { type Element, type ElementKind, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { reactionWith } from "./policies";
@@ -88,10 +97,15 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
             return { name: `Lookup of ${named(e)}`, fields: shownLookup(model, e)?.inputs };
         }
         // What a Command creates: the fields are those of the aggregate.
-        if (e.kind === "command" && `${e.id}/operation` === id) {
+        if (e.kind === "command" && commandOperationId(e.id) === id) {
             const fields = e.handledBy ? aggregateDetails(model, e.handledBy)?.fields : undefined;
             return { name: `Operation of ${inWords(e)}`, fields };
         }
+    }
+    const missing = missingInputsWith(model, id);
+    if (missing) {
+        const { by, readModel, inputs } = missing;
+        return { name: `${named(by)}, Lookup of ${named(readModel)}`, fields: inputs };
     }
     const { policy, reaction } = reactionWith(model, id) ?? {};
     const command = reaction?.unknown.find((u) => u.field.id === field)?.command;

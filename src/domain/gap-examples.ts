@@ -208,6 +208,13 @@ export const GAP_EXAMPLES: GapExample[] = [
         quantity("bake"),
         field("bake", "size", { type: "text" }),
     ),
+    example(
+        "an input of a lookup that a Domain Event doesn't carry",
+        "origin unknown",
+        ...ORDER,
+        ...STATUS,
+        field("status", "customer ID", { part: "inputs", type: "id", identifies: "Customer" }),
+    ),
     example("a Read Model without a lookup", "lookup undecided", ...ORDER, ...STATUS),
     example(
         "a Domain Event that no Command produces",

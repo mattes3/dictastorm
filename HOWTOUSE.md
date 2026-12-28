@@ -197,6 +197,7 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 > The Shopping Cart is found by its ID. When a pizza is added, it gets a new line. The total uses the prices from the Menu.
 
 - Say how a Read Model is found: "the Order Status is found by the order ID", or "there is only one Menu". Until then it says "lookup undecided" in red. What you say last counts.
+- Whatever updates or reads a Read Model has to know what it is found by. If the Shopping Cart is found by its ID, "Pizza Added" has to carry a shopping cart ID, and a Command that uses the Shopping Cart too. Name and type have to be the same. Otherwise it says "shopping cart ID to find Shopping Cart: origin unknown" in red. Say "Pizza Added also carries the shopping cart ID", or "there is only one Shopping Cart".
 - Each Domain Event that updates a Read Model has a **Projection** of its own. Dictastorm adds it by itself, and you say its steps: "when the order is baked, set the status to baked". Without them it says "steps not described", which is not a Gap.
 - A Projection knows only its Domain Event, the Read Model itself and the other Read Models it reads. If a step needs more, such as something that happened earlier, a Hot Spot proposes a Component that remembers it.
 - Each field of a Read Model comes from one of its Domain Events or from what its Projections read, with the same name and type. Otherwise it says "origin unknown" in red. Say where it comes from: "Order Placed sets the status to placed", "the customer name is the name in Order Placed".

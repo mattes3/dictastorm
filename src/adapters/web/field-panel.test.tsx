@@ -220,6 +220,21 @@ describe("a Read Model or Domain Event in the field panel", () => {
         expect(words(one)).toContain("There is only one");
     });
 
+    test("shows red what the Domain Event lacks to find it, and one gray line in a View", () => {
+        const model = pizza([
+            ...added,
+            { op: "set_carries_no_data", id: "view", carriesNoData: true },
+            { op: "set_carries_no_data", id: "added", carriesNoData: true },
+            field("id", { of: "view", part: "inputs", name: "cart ID", type: "id", identifies: "Cart" }),
+        ]);
+        const html = panel(model, "view");
+        expect(words(html)).toContain("On Pizza Added cart ID to find Cart &lt;View&gt;: origin unknown");
+        expect(html).toContain("The domain event Pizza Added also carries the field “cart ID”.</button>");
+        const inView = panelInView(model, "view");
+        expect(gaps(inView)).toEqual([]);
+        expect(words(inView)).toContain("1 more question for the design Domain Event “Pizza Added”, Lookup of");
+    });
+
     test("shows where a Domain Event comes from that no Command produces", () => {
         const from = (...changes: Change[]) => panel(pizza([...added, ...changes]), "added");
         expect(gaps(from())).toEqual(["Origin undecided", "No fields described"]);

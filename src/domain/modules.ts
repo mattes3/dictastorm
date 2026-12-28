@@ -3,9 +3,17 @@
 // Blueprint and the diagrams take it from here.
 
 import { type BusinessRule, type Dictated, dictatedOn } from "./business-rules";
-import { aggregateDetails, aggregateId, componentShowing, type DddElement, dddElementsOf } from "./ddd";
+import {
+    aggregateDetails,
+    aggregateId,
+    commandOperationId,
+    componentShowing,
+    type DddElement,
+    dddElementsOf,
+} from "./ddd";
 import { holdsData } from "./ddd-kinds";
 import type { Field } from "./fields";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
 import {
     type DictatedOperation,
@@ -71,6 +79,8 @@ export interface ServiceOperation extends Operation {
     reads?: Element[];
     /** For a Domain Event: where the fields of the Commands that the Policy issues come from. */
     issuedWith?: { dictated: KnownOrigin[]; unknown: UnknownInCommand[] };
+    /** What it needs to find the Read Models it uses and doesn't have. */
+    missing: MissingInputs[];
 }
 
 export interface ApplicationService {
@@ -186,7 +196,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
     const commandOperation = (command: Element): ServiceOperation => {
         const used = operationsUsedBy(model, command.id).map((o) => o.id);
         return {
-            id: `${command.id}/operation`,
+            id: commandOperationId(command.id),
             from: command,
             name: command.label,
             input: command,
@@ -194,6 +204,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
             ...(!keepsNoData && { calls: used.length > 0 ? used : [operationId(command)] }),
             publishes: resultsOf(model, command),
             origins: originsOf(model, command),
+            missing: missingInputs(model, command),
         };
     };
 
@@ -255,6 +266,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
 function moduleOfPolicy(model: Model, policy: Element, designLevel: boolean): Module {
     const { id, label: name } = policy;
     const issues = issuedBy(model, policy);
+    const missing = missingInputs(model, policy);
     return {
         id: `${id}/module`,
         from: policy,
@@ -274,6 +286,7 @@ function moduleOfPolicy(model: Model, policy: Element, designLevel: boolean): Mo
                         reads,
                         // Before there is a Component, an unknown one is no Gap.
                         issuedWith: { dictated: origins, unknown: designLevel ? unknown : [] },
+                        missing: designLevel ? missing.filter((m) => m.carrier.id === event.id) : [],
                     },
                 })),
             ),
