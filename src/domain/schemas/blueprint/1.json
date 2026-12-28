@@ -175,7 +175,7 @@
                         "point in time not described",
                         "original removed"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
                 },
                 "topic": {
                     "type": "string",
@@ -993,7 +993,7 @@
                 "origins": {
                     "type": "array",
                     "minItems": 1,
-                    "description": "Where fields of the aggregate or of the Domain Events come from, as far as neither the same name and type nor the 'inputs' of the operation it calls tell it. Missing: there is nothing more to say.",
+                    "description": "Where fields of the aggregate, of the Domain Events or, for a Policy, of the Commands it issues come from, as far as neither the same name and type nor the 'inputs' of the operation it calls tell it. Missing: there is nothing more to say.",
                     "items": {
                         "type": "object",
                         "description": "The origin of one field.",
@@ -1005,11 +1005,11 @@
                             },
                             "of": {
                                 "$ref": "#/$defs/id",
-                                "description": "What has the field: the aggregate, or a Domain Event that the operation publishes."
+                                "description": "What has the field: the aggregate, a Domain Event that the operation publishes, or a Command that the Policy issues."
                             },
                             "from": {
                                 "$ref": "#/$defs/id",
-                                "description": "Where it comes from: the Command, a Read Model, the aggregate, or this operation itself, which then works the value out, because its Component keeps no data. Missing, with the mark 'origin unknown': unknown."
+                                "description": "Where it comes from: the Command, for a Policy the Domain Event, a Read Model, the aggregate, or this operation itself, which then works the value out, because it belongs to a Policy or its Component keeps no data. Missing, with the mark 'origin unknown': unknown."
                             },
                             "fromField": {
                                 "type": "string",
@@ -1044,7 +1044,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Commands that the Policy issues. Their fields come from the Domain Event and from what 'reads' lists, by the same name and type; the steps say the rest. Missing: it belongs to a Component."
+                    "description": "The Commands that the Policy issues. Their fields come from the Domain Event and from what 'reads' lists, by the same name and type; 'origins' and the steps say the rest. Missing: it belongs to a Component."
                 },
                 "rules": {
                     "type": "array",

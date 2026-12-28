@@ -616,12 +616,14 @@ export function copyHeldFields(
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
     const { aggregates, lookups, fields, origins } = model.ddd ?? {};
+    // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
+    const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
     const left: DddLayer = {
         ...model.ddd,
         aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne),
         lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
-        origins: origins?.filter((o) => ids.has(o.field)),
+        origins: origins?.filter((o) => ids.has(o.field) || isAtPolicy(o)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;

@@ -139,7 +139,7 @@ describe("what is undecided in a Model", () => {
         test("are at the original only, if both Models are chosen", () => {
             const both = wordsFor(roomWith(), [1, 2]);
             expect(both).toContain("Domain Event “Rate Changed”, field “old rate”: origin unknown");
-            expect(both.filter((words) => words && words.includes("from “Rates”"))).toEqual([]);
+            expect(both.filter((words) => words !== false && words.includes("from “Rates”"))).toEqual([]);
         });
 
         test("are marked in the Blueprint, which shows the lookup of the original", () => {

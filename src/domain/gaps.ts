@@ -16,9 +16,10 @@ import {
 } from "./ddd";
 import { eventOriginOf, needsOrigin } from "./event-origins";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
-import { carriesData, type Element, type Model } from "./model";
+import { carriesData, type Element, isDesignLevel, type Model } from "./model";
 import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
+import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
@@ -39,8 +40,8 @@ export type GapReason = (typeof GAP_REASONS)[number];
 export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
-     * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or the lookup
-     * of a Read Model (`lookupId`).
+     * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
+     * for a field of a Command it issues, or the lookup of a Read Model (`lookupId`).
      */
     element: string;
     /** The ID of the field, when only this field of the Element is undecided; it may be inside a group. */
@@ -51,11 +52,12 @@ export interface Gap {
 }
 
 /**
- * Every Gap of the Model, in the order of its Elements, then those of the aggregates, of the dictated DDD Elements
+ * Every Gap of the Model, in the order of its Elements, then those of the Policies, of the aggregates, of the dictated DDD Elements
  * and of the dictated operations; those of fields and then of rules follow the owner's own. The Model's references
  * are resolved, or an original that was removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
+ * Policies have operations, and so Gaps in them, only if the application is `designLevel`.
  */
-export function gapsOf(model: Model): Gap[] {
+export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] {
     const aggregates = model.elements.filter(
         (e) => e.kind === "component" && !aggregateDetails(model, e.id)?.keepsNoData,
     );
@@ -74,6 +76,11 @@ export function gapsOf(model: Model): Gap[] {
                 ...gapsInOrigins(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
             ]),
+        ...(designLevel ? model.elements : []).flatMap((policy) =>
+            reactionsOf(model, policy).flatMap(({ id, unknown }) =>
+                unknown.map(({ field }) => ({ element: id, field: field.id, reason: "origin unknown" as const })),
+            ),
+        ),
         ...aggregates.flatMap((e) => [
             ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
             ...inRules(aggregateId(e.id), e.id),

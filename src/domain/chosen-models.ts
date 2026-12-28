@@ -1,7 +1,6 @@
 // Which Models of a Room belong to an export (ADR 0016), and which a Modeler can choose. The choice is never stored.
 
-import type { Element } from "./model";
-import { isDesignLevel } from "./modules";
+import { type Element, isDesignLevel } from "./model";
 import { modelName, modelsReferringTo, type RoomModel, resolveReferences } from "./references";
 import type { ModelInRoom } from "./repositories";
 

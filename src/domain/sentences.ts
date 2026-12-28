@@ -12,6 +12,7 @@ import { type Gap, type GapReason, gapsOf, withoutPart } from "./gaps";
 import { oneLine } from "./generator";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations, findersOf, operationsOf } from "./operations";
+import { reactionWith } from "./policies";
 import type { Original } from "./references";
 import { placeOfGap } from "./undecided";
 
@@ -46,7 +47,9 @@ export function explainGap(model: Model, gap: Gap): Explained {
     const elsewhere = describedElsewhere(model, gap);
     if (elsewhere) return { what: inWords(model, gap), sentences: [], elsewhere };
     // What an Element shows of a Value Object is a Gap of the Value Object.
-    const own = gapsOf(model).find((g) => gap.field && g.field === gap.field && g.reason === gap.reason) ?? gap;
+    const isSame = (g: Gap) => gap.field && g.field === gap.field && g.reason === gap.reason;
+    const same = gapsOf(model).filter(isSame);
+    const own = same.find((g) => g.element === gap.element) ?? same[0] ?? gap;
     const language = sentenceLanguage(model);
     return {
         what: inWords(model, own),
@@ -136,7 +139,10 @@ export function findThing(model: Model, id: string): Thing {
     };
 }
 
-function findPlace(model: Model, { element, field: id }: Gap): Place {
+function findPlace(model: Model, { element: at, field: id }: Gap): Place {
+    // What a Policy doesn't know is a field of a Command it issues.
+    const issued = reactionWith(model, at)?.reaction.unknown.find((u) => u.field.id === id)?.command;
+    const element = issued?.id ?? at;
     const thing = findThing(model, withoutPart(element).replace(/\/aggregate$/, ""));
     if (id === undefined) return { thing, groups: [] };
     const described = elementWith(model, withoutPart(element));
@@ -275,6 +281,8 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
     },
 
     "origin unknown": (model, gap, place) => {
+        const policy = reactionWith(model, gap.element)?.policy;
+        if (policy) return originsInPolicy(model, policy, place);
         const element = elementWith(model, withoutPart(gap.element));
         if (element?.kind === "read_model") return originsInReadModel(model, element, place);
         return element?.kind === "command"
@@ -425,22 +433,29 @@ function originsInEvent(model: Model, event: Element | undefined, place: Place):
     const command = elementWith(model, event?.resultsFrom);
     const component = elementWith(model, command?.handledBy);
     if (!command || !component) return [];
-    const worksItOut = aggregateOf(model, component);
     return [
-        {
-            en: say`${en(worksItOut)} works out ${field.en}.`,
-            de: say`${de(worksItOut)} berechnet ${field.de}.`,
-        },
+        workedOutBy(aggregateOf(model, component), field),
         ...takenBy(thingOf(command), field, otherReadModel(model)),
     ];
 }
 
-const takenBy = (command: Thing, field: Record<SentenceLanguage, string>, from: Thing | undefined): Both[] =>
+/** For a field of a Command that a Policy issues. */
+function originsInPolicy(model: Model, policy: Element, place: Place): Both[] {
+    const field = fieldWords(place);
+    return [workedOutBy(thingOf(policy), field), ...takenBy(thingOf(policy), field, otherReadModel(model))];
+}
+
+const workedOutBy = (thing: Thing, field: Record<SentenceLanguage, string>): Both => ({
+    en: say`${en(thing)} works out ${field.en}.`,
+    de: say`${de(thing)} berechnet ${field.de}.`,
+});
+
+const takenBy = (by: Thing, field: Record<SentenceLanguage, string>, from: Thing | undefined): Both[] =>
     from
         ? [
               {
-                  en: say`${en(command)} takes ${field.en} from ${replace(en(from))}.`,
-                  de: say`${de(command)} nimmt ${field.de} aus ${replace(de(from, "dative"))}.`,
+                  en: say`${en(by)} takes ${field.en} from ${replace(en(from))}.`,
+                  de: say`${de(by)} nimmt ${field.de} aus ${replace(de(from, "dative"))}.`,
               },
           ]
         : [];

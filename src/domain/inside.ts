@@ -420,7 +420,8 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
                 ? named("service", { ...service, from })
                 : dictatedBox("application_service", service, operationsIn(service.ownOperations));
             for (const operation of service.operations) {
-                const { id, input, name, dictated, origins, reads = origins?.reads ?? [] } = operation;
+                const { id, input, name, dictated, reads = operation.origins?.reads ?? [] } = operation;
+                const origins = operation.origins ?? operation.issuedWith;
                 const called = calledIn(operation, calledNames);
                 // What is computed changes only with the fields, which are outlined themselves.
                 const creation = dictatedCreation(model, input.id);
@@ -469,16 +470,20 @@ const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, s
 const nameLines = (name: string): string[] => wrapped(name).map((line) => `<b>${line}</b>`);
 
 const operationLines = (
-    { name, input, dictated, origins, reads = origins?.reads ?? [] }: ServiceOperation,
+    { id, name, input, dictated, origins, issuedWith, reads = origins?.reads ?? [] }: ServiceOperation,
     called: string[],
     aggregate: string | undefined,
 ): string[] => [
     ...nameLines(name),
     ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
-    ...sourceLines(origins?.dictated ?? [], reads),
+    ...sourceLines((origins ?? issuedWith)?.dictated ?? [], reads),
     ...(origins?.unknown ?? []).flatMap((f) => {
         const gap: Gap = { element: commandOperationId(input.id), field: f.id, reason: "origin unknown" };
         return lines(`${f.name}: origin unknown`).map((line) => gapLink(gap, line));
+    }),
+    ...(issuedWith?.unknown ?? []).flatMap(({ command, field }) => {
+        const gap: Gap = { element: id, field: field.id, reason: "origin unknown" };
+        return lines(`${field.name} of ${command.label}: origin unknown`).map((line) => gapLink(gap, line));
     }),
     ...(called.length > 0 ? lines(`calls ${called.join(", ")}`).map(gray) : []),
     ...dictatedLines(dictated),

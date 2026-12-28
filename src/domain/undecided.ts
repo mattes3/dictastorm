@@ -6,8 +6,9 @@ import { aggregateDetails, aggregateId, dddElements, dddFieldOwners, shownLookup
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import type { Field } from "./fields";
 import { type Gap, type GapReason, gapsInPanel, gapsOf, lookupId } from "./gaps";
-import type { Element, ElementKind, Model } from "./model";
+import { type Element, type ElementKind, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
+import { reactionWith } from "./policies";
 import { modelName } from "./references";
 
 export interface Undecided {
@@ -19,11 +20,16 @@ export interface Undecided {
  * The Gaps and Hot Spots of a Model whose references are resolved. What is undecided about the fields and the lookup of
  * an original counts too, because the Model shows them, unless the original's Model `isChosen` for the same export: then
  * it counts there.
+ * `designLevel`: a Model of the same export has a Component.
  */
-export function undecidedIn(model: Model, isChosen: (model: number) => boolean = () => false): Undecided {
+export function undecidedIn(
+    model: Model,
+    isChosen: (model: number) => boolean = () => false,
+    designLevel = isDesignLevel(model),
+): Undecided {
     const originals = model.elements.filter((e) => e.original && !e.original.removed && !isChosen(e.original.model));
     return {
-        gaps: [...gapsOf(model), ...originals.flatMap((e) => gapsInPanel(model, e))],
+        gaps: [...gapsOf(model, designLevel), ...originals.flatMap((e) => gapsInPanel(model, e))],
         hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
     };
 }
@@ -62,14 +68,14 @@ const named = (e: Element) =>
 
 /** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
 export function placeOfGap(model: Model, gap: Gap): string {
-    const { name, fields = [], rulesOf } = ownerOf(model, gap.element);
+    const { name, fields = [], rulesOf } = ownerOf(model, gap);
     const path = gap.field === undefined ? undefined : pathTo(fields, gap.field);
     const rule = rulesOf && dictatedOn(model, { of: rulesOf }).rules?.find((r) => r.id === gap.rule);
     return [name, path && `field ${quoted(path)}`, rule && `rule ${quoted(rule.text)}`].filter(Boolean).join(", ");
 }
 
 /** What a Gap names by this ID, with its fields. `rulesOf` is the ID its Business Rules are dictated on. */
-function ownerOf(model: Model, id: string): { name: string; fields?: Field[]; rulesOf?: string } {
+function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fields?: Field[]; rulesOf?: string } {
     for (const e of model.elements) {
         if (e.id === id) {
             return { name: named(e), fields: e.fields };
@@ -87,6 +93,9 @@ function ownerOf(model: Model, id: string): { name: string; fields?: Field[]; ru
             return { name: `Operation of ${inWords(e)}`, fields };
         }
     }
+    const { policy, reaction } = reactionWith(model, id) ?? {};
+    const command = reaction?.unknown.find((u) => u.field.id === field)?.command;
+    if (policy && command) return { name: `${inWords(policy)}, ${named(command)}`, fields: command.fields };
     const fields = dddFieldOwners(model, id).flatMap((owner) => owner.fields ?? []);
     const dictated = dddElements(model).find((d) => d.id === id);
     if (dictated) return { name: `${DDD_KIND_NAMES[dictated.kind]} ${quoted(dictated.name)}`, fields, rulesOf: id };

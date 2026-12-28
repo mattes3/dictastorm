@@ -64,6 +64,13 @@ describe("the example sentences of a Gap", () => {
             "With the command Place Order, the field “price” of the aggregate Order starts at [0].",
             "The command Place Order takes the field “price” of the aggregate Order from [the read model Menu].",
         ]);
+        expect(about("a field of a Command that a Policy issues")).toEqual([
+            "The policy Bake Every Order works out the field “size” of the command Bake Pizza.",
+            "The policy Bake Every Order takes the field “size” of the command Bake Pizza from [the read model Menu].",
+        ]);
+        expect(about("a field of a Command that a Policy issues", "de")[0]).toBe(
+            "Die Policy Bake Every Order berechnet das Feld „size“ des Commands Bake Pizza.",
+        );
         const { model, gap } = gapIn(GAP_EXAMPLES.find((e) => e.about === "a field of a Domain Event")!);
         const alone = applyChanges(model, [{ op: "remove_element", id: "menu" }]);
         expect(said(alone, gap)).toEqual([

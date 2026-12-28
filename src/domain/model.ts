@@ -11,7 +11,6 @@ import {
     type InvalidRule,
     moveStep,
     type PlaceDescription,
-    placeIn,
     type RuleDescription,
     removeRejection,
     removeRule,
@@ -89,7 +88,7 @@ import {
     setCreation,
     setFieldOrigin,
     settleOrigins,
-    withSourceFields,
+    withOtherFields,
 } from "./origins";
 import {
     idReferenceProblem,
@@ -307,6 +306,9 @@ export const isHandler = (kind: ElementKind) => HANDLER_KINDS.includes(kind);
 const DATA_KINDS: ReadonlyArray<ElementKind> = ["command", "domain_event", "read_model"];
 export const carriesData = (kind: ElementKind) => DATA_KINDS.includes(kind);
 
+/** Whether the Model has a Component. Until then, it says nothing about how the application is built. */
+export const isDesignLevel = (model: Model): boolean => model.elements.some((e) => e.kind === "component");
+
 const ALLOWED_LINKS_TEXT =
     "Actor → Command, Command → System or Component, System or Component → Domain Event, Domain Event → Policy, " +
     "Policy → Command, Domain Event → Read Model, Read Model → Actor";
@@ -350,6 +352,8 @@ interface Applying {
     described: Set<string>;
     /** What was dictated about where fields come from, and leads nowhere since a reference was given or ended. */
     lostOrigins: FieldOrigin[];
+    /** The places and fields whose origin the Statement says. */
+    saidOrigins: Pick<FieldOrigin, "of" | "on" | "field">[];
 }
 
 /** `applyWithNotes` for a caller that needs only the new Model. */
@@ -376,6 +380,7 @@ export function applyWithNotes(
         skippedFields: new Map(),
         described: new Set(),
         lostOrigins: [],
+        saidOrigins: [],
     };
     changes.forEach((change, i) => {
         try {
@@ -402,8 +407,8 @@ export function applyWithNotes(
     const origins = settleOrigins(
         model,
         m,
-        (e) => (e.reference ? originalFields(e, applying.others) : shownFields(m, e)),
-        (o) => changes.some((c) => c.op === "set_field_origin" && c.field === o.field && samePlace(placeIn(c), o)),
+        (e) => fieldsAnywhere(m, e, applying),
+        (o) => applying.saidOrigins.some((said) => said.field === o.field && samePlace(said, o)),
     );
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
@@ -529,6 +534,10 @@ function originalFields(e: Element, others: RoomModel[]): Field[] | undefined {
     const original = e.reference && originalOf(e.reference, e.kind, others);
     return original ? shownFields(original.model.model, original.element) : undefined;
 }
+
+/** The fields that the Element shows, also those of an original in another Model. */
+const fieldsAnywhere = (m: Model, e: Element, { others }: Applying): Field[] | undefined =>
+    e.reference ? originalFields(e, others) : shownFields(m, e);
 
 /**
  * The fields that the Element shows of its original, as this Model can have them for its own. What a field holds
@@ -660,7 +669,9 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(setCreation(m, change));
             return;
         case "set_field_origin":
-            m.ddd = checked(setFieldOrigin(m, change));
+            m.ddd = checked(setFieldOrigin(m, change, (e) => fieldsAnywhere(m, e, applying)));
+            // The new one is the last.
+            if (change.from) applying.saidOrigins.push(...(m.ddd.origins ?? []).slice(-1));
             return;
         case "add_read":
             m.ddd = checked(addRead(m, change));
@@ -839,7 +850,7 @@ function setReference(
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
     delete e.fields;
     const there = shownFields(original.model.model, original.element) ?? [];
-    const followed = withSourceFields(removeDddElementsOf(m, e.id), e.id, (id) => {
+    const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, (id) => {
         const name = shownBefore.find((f) => f.id === id)?.name.toLowerCase();
         // An outermost field first, as when an origin names a field.
         return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
@@ -900,7 +911,7 @@ function endReference(m: Model, id: string, applying: Applying): void {
     delete e.reference;
     e.label = label;
     const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
-    const followed = withSourceFields(m.ddd ?? {}, id, (field) => copies?.get(field));
+    const followed = withOtherFields(m, id, (field) => copies?.get(field));
     m.ddd = followed.layer;
     tidyDddLayer(m);
     applying.lostOrigins.push(...followed.lost);

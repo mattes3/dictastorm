@@ -6,7 +6,7 @@ import { type BusinessRule, type Dictated, dictatedOn } from "./business-rules";
 import { aggregateDetails, aggregateId, componentShowing, type DddElement, dddElementsOf } from "./ddd";
 import { holdsData } from "./ddd-kinds";
 import type { Field } from "./fields";
-import type { Element, Model } from "./model";
+import { type Element, isDesignLevel, type Model } from "./model";
 import {
     type DictatedOperation,
     findersOf,
@@ -15,7 +15,8 @@ import {
     REPOSITORY_OPERATIONS,
     serviceWith,
 } from "./operations";
-import { type Input, type Origins, originsOf, readsAt } from "./origins";
+import { type Input, issuedBy, type KnownOrigin, type Origins, originsOf } from "./origins";
+import { reactionsOf, type UnknownInCommand } from "./policies";
 
 /**
  * Something computed. Its ID is made from the IDs of Event Storming Elements, never from their
@@ -68,6 +69,8 @@ export interface ServiceOperation extends Operation {
     issues?: Element[];
     /** For a Domain Event: the Read Models that the Policy uses. For a Command, `origins` has them. */
     reads?: Element[];
+    /** For a Domain Event: where the fields of the Commands that the Policy issues come from. */
+    issuedWith?: { dictated: KnownOrigin[]; unknown: UnknownInCommand[] };
 }
 
 export interface ApplicationService {
@@ -153,9 +156,6 @@ export interface Module extends Computed {
 /** A dictated Entity or Value Object with its operations, and its Invariants, which are left out while there are none. */
 export type DictatedElement = DddElement & { rules?: BusinessRule[]; ownOperations: OwnOperation[] };
 
-/** Whether the Model has a Component. Until then, it says nothing about how the application is built. */
-export const isDesignLevel = (model: Model): boolean => model.elements.some((e) => e.kind === "component");
-
 /**
  * The modules of the Model: one per Component and one per Policy, in the order of its Elements. There are none, not
  * even for its Policies, while the application isn't design-level. If the application consists of several Models, a
@@ -163,16 +163,16 @@ export const isDesignLevel = (model: Model): boolean => model.elements.some((e) 
  */
 export function modulesOf(model: Model, designLevel = isDesignLevel(model)): Module[] {
     if (!designLevel) return [];
-    return model.elements.flatMap((e) => moduleOf(model, e) ?? []);
+    return model.elements.flatMap((e) => moduleOf(model, e, designLevel) ?? []);
 }
 
 /**
  * The module of a Component or a Policy; other Elements have none. A Policy has one in every Model,
  * because a Modeler can step inside it before there is a Component.
  */
-export function moduleOf(model: Model, element: Element): Module | undefined {
+export function moduleOf(model: Model, element: Element, designLevel = isDesignLevel(model)): Module | undefined {
     if (element.kind === "component") return moduleOfComponent(model, element);
-    if (element.kind === "policy") return moduleOfPolicy(model, element);
+    if (element.kind === "policy") return moduleOfPolicy(model, element, designLevel);
     return undefined;
 }
 
@@ -252,10 +252,9 @@ function moduleOfComponent(model: Model, component: Element): Module {
     };
 }
 
-function moduleOfPolicy(model: Model, policy: Element): Module {
+function moduleOfPolicy(model: Model, policy: Element, designLevel: boolean): Module {
     const { id, label: name } = policy;
-    const issues = model.elements.filter((e) => e.kind === "command" && isLinked(model, policy, e));
-    const reactsTo = model.elements.filter((e) => e.kind === "domain_event" && isLinked(model, e, policy));
+    const issues = issuedBy(model, policy);
     return {
         id: `${id}/module`,
         from: policy,
@@ -264,15 +263,17 @@ function moduleOfPolicy(model: Model, policy: Element): Module {
             services: applicationServices(
                 model,
                 policy,
-                reactsTo.map((event) => ({
+                reactionsOf(model, policy).map(({ id: operation, event, reads, origins, unknown }) => ({
                     operation: {
-                        id: `${id}/on-${event.id}`,
+                        id: operation,
                         from: policy,
                         name: `On ${event.label}`,
                         dictated: dictatedOn(model, { of: id, on: event.id }),
                         input: event,
                         issues,
-                        reads: readsAt(model, { of: id, on: event.id }),
+                        reads,
+                        // Before there is a Component, an unknown one is no Gap.
+                        issuedWith: { dictated: origins, unknown: designLevel ? unknown : [] },
                     },
                 })),
             ),
@@ -388,6 +389,3 @@ const dictatedIn = (model: Model, owner: Element) => {
 /** The Domain Events that result from the Command. */
 const resultsOf = (model: Model, command: Element) =>
     model.elements.filter((e) => e.kind === "domain_event" && e.resultsFrom === command.id);
-
-const isLinked = (model: Model, from: Element, to: Element) =>
-    model.links.some((l) => l.from === from.id && l.to === to.id);
