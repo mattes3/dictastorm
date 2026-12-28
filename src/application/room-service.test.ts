@@ -368,8 +368,33 @@ describe("the Models on a Wall", () => {
                 (await rooms.modelsOnWall(WALL, "oldestFirst", { withCounts: true }))
                     .unwrap()
                     .find((m) => m.number === number)?.counts;
-            return { rooms, write, counts };
+            return { db, rooms, write, counts };
         }
+
+        test("read the Room's Models with one query per poll, however many hang here", async () => {
+            const { db } = await withPizzaModels();
+            const queries: string[] = [];
+            /** Notes the name of each query on its way through. */
+            const counting = <T extends object>(repository: T): T =>
+                new Proxy(repository, {
+                    get(target, name, receiver) {
+                        queries.push(String(name));
+                        return Reflect.get(target, name, receiver);
+                    },
+                });
+            const rooms = roomService({
+                transactions: {
+                    ...db.transactions,
+                    read: (work) => db.transactions.read((r) => work({ ...r, models: counting(r.models) })),
+                },
+                newRoomId: () => ROOM_ID,
+                changeProposer: fakeChangeProposer([]).proposer,
+            });
+            const onWall = (await rooms.modelsOnWall(WALL, "oldestFirst", { withCounts: true })).unwrap();
+            expect(onWall.every((m) => m.counts)).toBe(true);
+            expect(onWall.length).toBeGreaterThan(2);
+            expect(queries).toEqual(["onWall", "inRoom"]);
+        });
 
         test("say how many Components, Gaps and Hot Spots each Model has", async () => {
             const { rooms, counts } = await withPizzaModels();
