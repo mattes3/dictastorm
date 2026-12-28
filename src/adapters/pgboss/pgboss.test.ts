@@ -363,7 +363,8 @@ describe("a draw Model job", () => {
     test("throws while PlantUML fails before the last attempt, so that pg-boss retries it", async () => {
         const ref = await aRoom();
         const job = { data: ref, retryCount: 1, retryLimit: 3 };
-        await expect(drawModelJob(failsUntilTheLastAttempt, job)).rejects.toThrow("PlantUML server: timeout");
+        const failed = drawModelJob(failsUntilTheLastAttempt, job);
+        await expect(failed).rejects.toThrow("Drawing a Model failed: PlantUML server: timeout");
     });
 
     test("tells the last attempt so, which stores the failure instead", async () => {
@@ -378,6 +379,16 @@ describe("a draw Model job", () => {
         const gone = () => Err({ kind: "notFound" as const }).toAsyncResult();
         expect(await drawModelJob(gone, job)).toBeUndefined();
         expect(warned.mock.calls).toEqual([["Drawing a Model stopped: it is gone"]]);
+        warned.mockRestore();
+    });
+});
+
+describe("a process Model job", () => {
+    test("whose Model kept changing ends with a warning, without its Room's ID", async () => {
+        const warned = spyOn(console, "warn").mockImplementation(() => {});
+        const changing = () => Err({ kind: "versionConflict" as const }).toAsyncResult();
+        expect(await processModelJob(changing, { room: "changing", model: 1 })).toBeUndefined();
+        expect(warned.mock.calls).toEqual([["Processing a Model stopped: it kept changing at the same moment"]]);
         warned.mockRestore();
     });
 });

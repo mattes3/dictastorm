@@ -19,6 +19,7 @@ import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
+import { forLog } from "../for-log";
 import { type AdminDeps, adminRoutes } from "./admin-routes";
 import { diagramOf, type Open, openOf } from "./diagram-link";
 import { ExportDialogBody, notDecidedText } from "./export-dialog";
@@ -36,7 +37,7 @@ import {
     type Where,
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
-import { notFound, number, textOf } from "./requests";
+import { notFound, number, routeOf, textOf } from "./requests";
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
@@ -646,7 +647,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             .notFound(notFound)
             .onError((err, c) => {
                 // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
-                console.error(`${c.req.method} ${c.req.path} failed:`, err);
+                console.error(`${routeOf(c)} failed:`, forLog(err));
                 if (c.req.header("HX-Request")) return intoStatusLine(c, 500, BROKEN);
                 return c.html(<ErrorPage message={BROKEN} plausibleScriptUrl={plausibleScriptUrl} />, 500);
             })

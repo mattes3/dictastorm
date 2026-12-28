@@ -12,6 +12,7 @@ import type { EventBus } from "../../application/ports";
 import type { RoomService } from "../../application/room-service";
 import type { ModelRef } from "../../domain/repositories";
 import { DAILY_JOBS_HOUR } from "../../domain/room";
+import { forLog } from "../for-log";
 import type { EventBusFor } from "../postgres/transactions";
 
 export const PROCESS_MODEL = "process-model";
@@ -37,7 +38,7 @@ export const singletonKey = (ref: ModelRef) => `${ref.room}/${ref.model}`;
  */
 export async function startPgBoss(sql: SQL): Promise<PgBoss> {
     const boss = new PgBoss({ db: fromBunSql(sql), useListenNotify: true });
-    boss.on("error", (e) => console.error("pg-boss:", e));
+    boss.on("error", (e) => console.error("pg-boss:", forLog(e)));
     await boss.start();
     await boss.createQueue(PROCESS_MODEL, {
         policy: "stately",
@@ -111,10 +112,10 @@ type ProcessModel = ModelService["processModel"];
 export async function processModelJob(processModel: ProcessModel, ref: ModelRef): Promise<void> {
     const processed = await processModel(ref);
     if (processed.isOk()) return;
-    const key = singletonKey(ref);
+    // No line here names the Room: its ID is its link.
     switch (processed.error.kind) {
         case "notFound":
-            // Without its Room's ID, which is a link: the Admin may have erased the Model (#116).
+            // The Admin may have erased the Model (#116).
             console.warn("Processing a Model stopped: it is gone");
             return;
         case "roomClosed":
@@ -123,7 +124,7 @@ export async function processModelJob(processModel: ProcessModel, ref: ModelRef)
             return;
         case "versionConflict":
             // The Statements stay queued: the next event picks them up again.
-            console.warn(`Processing ${key} stopped: the Model kept changing at the same moment`);
+            console.warn("Processing a Model stopped: it kept changing at the same moment");
             return;
         default:
             return processed.error satisfies never;
@@ -178,7 +179,7 @@ export async function drawModelJob(drawModel: DrawModel, job: DrawJob): Promise<
             console.warn("Drawing a Model stopped: the Admin closed its Room");
             return;
         case "renderFailed":
-            throw new Error(`Drawing ${singletonKey(ref)} failed: ${drawn.error.message}`);
+            throw new Error(`Drawing a Model failed: ${drawn.error.message}`);
         default:
             return drawn.error satisfies never;
     }

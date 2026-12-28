@@ -375,7 +375,7 @@ export function roomRepository(sql: SQL): RoomRepository {
             const [row]: { number: number }[] = await sql`
                 UPDATE rooms SET next_wall = next_wall + 1 WHERE id = ${room}
                 RETURNING next_wall - 1 AS number`;
-            if (!row) throw new Error(`Room ${room} vanished while handing out a Wall number`);
+            if (!row) throw new Error("The Room vanished while handing out a Wall number");
             return row.number;
         },
 
@@ -403,7 +403,7 @@ export function roomRepository(sql: SQL): RoomRepository {
             const [row]: { number: number }[] = await sql`
                 UPDATE rooms SET next_model = next_model + 1 WHERE id = ${room}
                 RETURNING next_model - 1 AS number`;
-            if (!row) throw new Error(`Room ${room} vanished while handing out a Model number`);
+            if (!row) throw new Error("The Room vanished while handing out a Model number");
             return row.number;
         },
     };

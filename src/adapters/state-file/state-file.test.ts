@@ -40,6 +40,23 @@ describe("moving state.json on start-up", () => {
         expect(await readdir(dataDir)).toEqual([`state.json.moved-to-${ROOM_ID}`]);
     });
 
+    test("still gives the Room when the file can't be renamed, and the log says so without the Room's ID", async () => {
+        const { rooms } = setUp();
+        const path = join(dataDir, "state.json");
+        await Bun.write(path, JSON.stringify({ model: PIZZA_SHOP, statements: [] }));
+        // A folder stands where the file would go.
+        await Bun.write(join(dataDir, `state.json.moved-to-${ROOM_ID}`, "x"), "x");
+        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            expect(await moveStateFile(dataDir, rooms)).toEqual(Some(ROOM_ID));
+            expect(warn.mock.calls).toHaveLength(1);
+            expect(warn.mock.calls[0]![0]).toStartWith(`${path} was moved into First Room Ever, but can't be renamed`);
+            expect(Bun.inspect(warn.mock.calls)).not.toContain(ROOM_ID);
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     test("a second time finds no state.json and changes nothing", async () => {
         const { db, rooms } = setUp();
         await Bun.write(join(dataDir, "state.json"), JSON.stringify({ model: PIZZA_SHOP, statements: [] }));
@@ -61,8 +78,8 @@ describe("moving state.json on start-up", () => {
 
             expect(warn.mock.calls).toEqual([
                 [
-                    `${join(dataDir, "state.json")} was not imported, because First Room Ever already exists ` +
-                        `(Room ${ROOM_ID}). It stays where it is.`,
+                    `${join(dataDir, "state.json")} was not imported, because First Room Ever already exists. ` +
+                        "It stays where it is.",
                 ],
             ]);
         } finally {

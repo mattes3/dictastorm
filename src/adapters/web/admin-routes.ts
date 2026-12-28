@@ -10,6 +10,7 @@ import type { OnItsWall } from "../../domain/erasing-models";
 import type { NotFound } from "../../domain/repositories";
 import { ERASED_AFTER_DAYS, type NotErasable } from "../../domain/room";
 import type { ActivityOrder } from "../../domain/room-overview";
+import { forLog } from "../for-log";
 import {
     AdminCloseRoomPage,
     AdminEraseModelPage,
@@ -21,7 +22,7 @@ import {
     AdminRoomPage,
     AdminRoomsPage,
 } from "./admin";
-import { notFound, number, textOf } from "./requests";
+import { notFound, number, routeOf, textOf } from "./requests";
 import { adminLoginUrl, adminRoomUrl, adminUrl } from "./urls";
 
 export interface AdminDeps {
@@ -210,7 +211,7 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
             })
             .all("*", (c) => (c.req.path === `${adminUrl}/` ? c.redirect(adminUrl, 302) : notFound(c)))
             .onError((err, c) => {
-                console.error(`${c.req.method} ${c.req.path} failed:`, err);
+                console.error(`${routeOf(c)} failed:`, forLog(err));
                 return c.html(AdminErrorPage({ message: broken }), 500);
             })
     );
