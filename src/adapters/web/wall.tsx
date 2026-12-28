@@ -47,14 +47,16 @@ import {
 const Shell = ({
     title,
     htmx = false,
+    fitsPhone = false,
     plausibleScriptUrl,
     children,
-}: { title: string; htmx?: boolean; children: unknown } & Tracked) => (
+}: { title: string; htmx?: boolean; fitsPhone?: boolean; children: unknown } & Tracked) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
             <head>
                 <meta charset="utf-8" />
+                {fitsPhone && <meta name="viewport" content="width=device-width, initial-scale=1" />}
                 <title>{title}</title>
                 {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
                 {htmx && <script src={scriptUrl("wall.js")} defer></script>}
@@ -117,7 +119,7 @@ const MINUTE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeStyle: 
 
 /** What every link of a closed Room shows at `now`, without the Room's name (#115). */
 export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt: Date; now: Date } & Tracked) => (
-    <Shell title="Closed Room – Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
+    <Shell title="Closed Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>This Room is closed</h1>
             <p>{`The Admin closed this Room on ${DAY.format(closedAt)}. It will be erased on ${DAY.format(erasedAt(closedAt, now))}.`}</p>

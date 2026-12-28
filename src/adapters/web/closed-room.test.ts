@@ -94,6 +94,13 @@ describe("every URL of a closed Room", () => {
         }
     });
 
+    test("fits a phone, because a link is often opened there", async () => {
+        const { app, close } = await setUp();
+        await close();
+        const html = await (await app.request(`/app/rooms/${ROOM}`)).text();
+        expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1"');
+    });
+
     test("doesn't say that it can be reopened once that is over", async () => {
         const { app, time, close } = await setUp();
         await close();

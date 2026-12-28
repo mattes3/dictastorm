@@ -477,10 +477,11 @@ header button { background: #fff; color: #2f6690; }
 .orders { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 8px 0; }
 .orders a[aria-current] { color: inherit; font-weight: 600; text-decoration: none; }
 ul { margin: 0; padding: 0; list-style: none; }
-.rooms li { padding: 4px 0 12px; border-top: 1px solid #dcdcdc; }
+.rooms li { padding: 8px 0 12px; border-top: 1px solid #dcdcdc; }
 .rooms h2 { margin: 0; }
 main p { margin: 2px 0; }
-.models li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid #dcdcdc; }
+time { white-space: nowrap; }
+.models li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; border-top: 1px solid #dcdcdc; }
 .untitled { font-style: italic; }
 .taken-off { flex: none; color: #6b6b6b; font-size: .875rem; }
 `;
