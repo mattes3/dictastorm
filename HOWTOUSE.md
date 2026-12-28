@@ -2,14 +2,21 @@
 
 This page explains how Dictastorm is organised and how to work with it: on your own, or as a small group in a video call. The words in capitals (Room, Wall, Model, Statement, …) mean exactly what [`GLOSSARY.md`](GLOSSARY.md) says.
 
+If you are new, read the first four sections, up to [Working as a small group](#working-as-a-small-group-in-a-video-call). The rest is for looking things up:
+
+- **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call)
+- **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
+- **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
+- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-several-models)
+
 ## The mental model
 
 Think of a building with exhibition rooms.
 
 - A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
 - A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day or per subdomain.
-- A **Model** is one event storming model of one process. It hangs on exactly one Wall. On the Wall you see its Title, how many Statements it has, and both Views in small. A line such as "5 Components · 3 Gaps · 1 Hot Spot" says how far it has come and what is still undecided; what it has none of is left out. The Export dialog lists the same Gaps and Hot Spots. Click the Model to work on it.
-- A **Statement** is one sentence you dictate into a Model, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
+- A **Model** is one event storming model of one process. It hangs on exactly one Wall.
+- A **Statement** is what you dictate into a Model at one time, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
 
 ```
 Room ── API Key, invite link
@@ -25,28 +32,152 @@ A few rules follow from this:
 - **Statements are processed one at a time**, in the order they arrive. If one fails, its Model's queue stops until someone presses Retry or Remove.
 - **Everyone sees the same thing.** Pages refresh by themselves within a few seconds, so each Modeler sees what the others dictate.
 - **Undo takes back the Model's last Statement**, whoever dictated it.
-- **Nothing is ever deleted.** "Take off" moves a Model to the "Taken off" list at the foot of its Wall, and "Hang back" puts it back. Its link keeps working.
-- **The API Key belongs to the Room.** Every Model in the Room uses it, and its owner pays for the AI. An API Key unused for 30 days is deleted.
+- **No Model is ever deleted.** You can take it off its Wall and hang it back.
+- **The API Key belongs to the Room.** Every Model in the Room uses it, and its owner pays for the AI.
 
-Each Model has two Views. The **Time-based View** shows the process along the time line, from its Triggers on the left to its Outcomes on the right. The **Responsibility-based View** shows each Component with the Commands it handles and the Domain Events that result. It fills only once you dictate Components.
+### From a rough process to a Blueprint
 
-Click a **Component, Policy or System** in either View to step inside it. You see one diagram of it, with its Commands on the left and its Domain Events on the right, each with its fields:
+A Model grows from rough to fine, and you can stop at any point:
 
-- Inside a Component are the parts of its module: a service, an aggregate and a repository. Dictastorm computes them, so their border is dashed. What you dictate inside, such as a Value Object, has a solid border.
-- Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
-- Inside a System are only its Commands and Domain Events.
-
-What is still undecided is red. Click a red text to see what you can say about it. The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
+1. **Process level.** You tell what happens, and who or what makes it happen. You get Domain Events, Commands, Actors, Policies, Read Models, Systems and Hot Spots.
+2. **Design level.** You split the System under Design into Components that handle its Commands.
+3. **The inside.** You say which data there is, and what each Component consists of. Dictastorm computes the module, the services, the aggregate and the repository, and you add only what it can't know.
+4. **The Blueprint.** You export one or more Models as one file, from which a coding agent builds the application.
 
 ## Getting started
 
 1. Open [dictastorm.de](https://dictastorm.de), type a Room name and press **Start a Room**.
 2. Open **Room…**, paste an [Anthropic API key](https://console.anthropic.com/) and press **Save**.
 3. Press **New Model** on the Wall.
-4. Click into the field at the top and dictate your first Statement with your OS or keyboard dictation. Press Enter.
-5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements.
+4. Click into the field at the top and dictate your first Statement with your OS or keyboard dictation. Press Enter. You can also type it.
+5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements. To change it, click ✎ next to it.
 
 Bookmark the Room's link. It is the only way back in.
+
+Dictate in the language you like. The names in the Model and the summaries follow it. The buttons and dialogs are in English.
+
+## Working alone
+
+Go from rough to fine, just like on a paper wall.
+
+1. **Say how it starts, then tell the story.** Begin with "the process starts when …". Then dictate what happens, in order, as short stories or as single Domain Events in the past tense: "the order was placed", "the pizza was baked", "the pizza was delivered". Don't worry about structure yet.
+2. **Add who does what.** "The customer places the order." This brings in Actors and Commands. Name other Systems where they act: "the payment provider charges the card".
+3. **Add reactions and information.** Policies: "whenever the order is placed, the kitchen starts baking". Read Models: "the driver sees the delivery address".
+4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
+5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
+6. **Describe the data and the inside.** "Place Order carries a delivery address." Then step inside a Component and say what it consists of and which rules hold.
+7. **Close the Gaps.** Everything red is still undecided. Click it to see what you can say.
+8. **Take it with you.** **Download** and **Copy .puml** give the PlantUML source of the open diagram. **Export…** gives a Blueprint for a coding agent.
+
+Tips:
+
+- Keep each Statement short. Short Statements give better results and are easier to Undo.
+- Read the summary and the diagram after each Statement. Dictastorm outlines what the last Statement changed.
+- If the AI got it wrong, say what's wrong ("Seat Reserved comes before Payment Received") or press Undo.
+- Start a new Model for a new process instead of growing one huge Model. Models can [refer to each other](#an-element-of-another-model).
+- If you don't know what to say, press **+ What can I say?**.
+
+## Working as a small group in a video call
+
+Dictastorm works best with about two to six people. Everyone joins the call, and everyone opens the Room in their own browser.
+
+**Before the call**, the facilitator starts the Room, pastes the API Key, adds a Wall for the session if needed, and creates the first Model.
+
+**At the start**, the facilitator opens **Room…**, presses **Copy invite link** and pastes it into the call's chat. Each person opens it, clicks the Model, and gives their name with their first Statement.
+
+**Then choose how to dictate.** Two ways work well:
+
+- **One scribe.** The group talks, and one person dictates what the group agrees on. This is calm and works well for groups new to event storming. The facilitator can share their screen, but everyone sees the Model in their own browser anyway.
+- **Everyone dictates.** Each person dictates their own Statements into the same Model. Statements queue up and are processed in order, so nothing gets lost. Agree on one rule: before pressing Undo, say so out loud, since Undo takes back the last Statement, whoever dictated it.
+
+**Split up for bigger topics.** Give each pair or breakout room its own Model on the same Wall, e.g. "Ordering", "Kitchen", "Delivery". Later, everyone meets at the Wall and walks through the Models together.
+
+**Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
+
+**After the call**, the Room stays as it is. Share the link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+
+## The Model page
+
+![The inside of the Component Shopping Cart: its service, aggregate, repository and Value Object, and example sentences for a field whose type is undecided.](docs/images/inside-a-component.png)
+
+From top to bottom:
+
+- **The line above the field** leads back to the Wall. The Room's name opens the Room dialog.
+- **The field** takes your Statement. After every click the cursor goes back to it, so you can go on dictating.
+- **The status line** says whether your Statement is queued or being processed, and then what the AI changed. Read it: the AI also says there what it inferred or left out.
+- **The button bar** has all actions. On its right is the key to the colors in the open diagram; **Key** shows it for all kinds of Elements. **New** starts another Model on the same Wall. The open one stays.
+- **The tabs** switch between the two Views.
+- **The Statements** are at the right, each with its Modeler and its summary. Click **Statements** to hide or show them.
+
+### The two Views
+
+The **Time-based View** shows the process along the time line, from its Triggers on the left to its Outcomes on the right. The **Responsibility-based View** shows each Component with the Commands it handles and the Domain Events that result. It fills only once you dictate Components.
+
+### Step inside
+
+Click a **Component, Policy or System** in either View to step inside it. You see one diagram of it, with its Commands on the left and its Domain Events on the right, each with its fields. A Policy has its Domain Events on the left and its Commands on the right.
+
+- Inside a Component are the parts of its module: a service, an aggregate and a repository. What Dictastorm computes has a dashed border. What you dictated has a solid one.
+- Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
+- Inside a System are only its Commands and Domain Events.
+
+The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
+
+### The field panel
+
+Click a **Command, Domain Event or Read Model** in any diagram. Its fields take the place of the Statements, with their types. The panel also shows:
+
+- which Component or System handles the Command or produces the Domain Event, with a link inside it
+- where a Domain Event comes from that no Command produces
+- how a Read Model is found and updated
+- in red, what is undecided. Click a red line to unfold example sentences.
+
+You can go on dictating meanwhile. ✕ or **Esc** brings the Statements back.
+
+### What the last Statement changed
+
+Dictastorm outlines it until the next Statement. In a View, it outlines a Component if only its inside changed; step inside to see what. Inside a Component, the bar marks the others that changed.
+
+### Zoom, menu and shortcuts
+
+**Fit** shows the whole diagram, and **100%** its real size. Your browser remembers the choice. **Menu** lists what you can do right now; type to filter it.
+
+| Keys                           | What they do                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| Enter                          | sends the Statement                                                              |
+| Ctrl+K                         | opens the menu                                                                   |
+| Ctrl+Z                         | Undo; while there is text in the field, it undoes your typing                    |
+| Ctrl+S                         | downloads the `.puml` of the open diagram                                        |
+| Alt+1, Alt+2                   | Time-based View, Responsibility-based View                                       |
+| Esc                            | closes what is open: example sentences, then the field panel, then the Component |
+| Ctrl + scroll over the diagram | zooms                                                                            |
+
+On a Mac, press ⌘ for Ctrl and ⌥ for Alt.
+
+## The Wall and the Room
+
+On the **Wall** you see each Model's Title, how many Statements it has, and both Views in small. A line such as "5 Components · 3 Gaps · 1 Hot Spot" says how far it has come and what is still undecided; what it has none of is left out. Click the Title or one of the Views to work on the Model.
+
+- **+** next to the Walls adds a Wall.
+- **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
+- **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. Its link keeps working.
+
+The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, and save or remove the API Key. Anyone in the Room can do all of this.
+
+Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
+
+## When a Statement fails
+
+The status line says why, and offers **Retry** and **Remove**. Until you press one of them, the Model's other Statements wait, and Undo is switched off.
+
+| What happened                                        | What to do                                                                                                     |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| The Room has no API Key, or Claude refused it        | Paste one in the Room dialog. The Statements that failed for this reason are retried by themselves.            |
+| The organization behind the API Key can't pay        | Raise its limit in the [Claude Console](https://console.anthropic.com/) and press Retry, or paste another key. |
+| Claude is busy                                       | Wait a minute and press Retry.                                                                                 |
+| Something is wrong with this Statement in particular | Press Retry once. If it fails again, press Remove and say it differently, or in smaller steps.                 |
+
+A failed Statement changes nothing in the Model.
 
 ## Tell little stories
 
@@ -96,6 +227,8 @@ An Outcome is a Domain Event (the result for other Systems), a Read Model (the r
 
 Keep each story short: one to three steps. If the AI gets a part wrong, correct just that part with the next Statement.
 
+## Describe the data and the inside
+
 ### The data of a Command, Domain Event or Read Model
 
 A field has a name and a type: text, whole number, decimal number, yes/no, date, time of day, date and time, amount of money, a choice, or an ID.
@@ -106,27 +239,7 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - A field can be a list, and it can be a group with fields of its own: "the Shopping Cart shows its lines, each with pizza name, quantity and price". The sticky counts the fields inside a group, not the group itself: "3 fields".
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
-- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. They take the place of the Statements, with everything undecided in red. Click a red line to unfold example sentences. Below the fields of a Read Model, you see how it is found and updated. You can go on dictating meanwhile. A Command or Domain Event also has a link to the Component or System that handles or produces it. ✕ or Esc brings the Statements back.
-
-### What can I say?
-
-Everything red is a Gap, and each one tells you how to close it. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
-
-> The field “special wishes” of the command Add Pizza is **a text**.
-
-- Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
-- Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
-- The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- In a View, only what matters for event storming is red: a Command without a Component, data that nobody has described, and an Element whose Original was removed. The rest is one gray line in the field panel, e.g. "2 more questions for the design". Click it if you want to see them.
-- If the Original is in another Model, the box leads you there.
-
-Business Rules, Rejections, finders and the like are optional, so nothing is red without them. You find them in three places:
-
-- **+ What can I say?** at the right end of the tabs is about the open diagram. In a View it shows how to add a Policy, a Read Model, a Component or a Hot Spot. Inside a Component it shows what concerns the whole Component, such as a Domain Service, a factory or "keeps no data". It is in the menu too.
-- **+** on a box inside a Component or Policy is about that box, e.g. a field, an Invariant and an operation for the aggregate, or steps, a Business Rule and a Rejection for the service.
-- **You can also say…** in the field panel is about that Command, Domain Event or Read Model. There you also find how to refer to another Model.
-
-You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
+- To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. That opens [the field panel](#the-field-panel).
 
 ### What is inside a Component
 
@@ -153,7 +266,7 @@ Say in plain sentences what must hold and how something works. Dictastorm keeps 
 > A Shopping Cart holds at most 20 pizzas. Otherwise it is rejected with Cart Full.
 
 - A **Business Rule** about an aggregate, an Entity or a Value Object is an **Invariant**: it always holds. One about a Command applies only there: "a pizza can only be added while the shop is open". Inside the Component, each starts with "§".
-- An Invariant of an aggregate or an Entity needs the name of its **Rejection**. Until then it says in red "rejection not named", and the Blueprint marks a Gap. If nothing can break the rule, say so: "this rule can't be broken, because the quantity is increased". An Invariant of a Value Object needs no Rejection.
+- An Invariant of an aggregate or an Entity needs the name of its **Rejection**. Until then it says in red "rejection not named", and the Blueprint marks a Gap. If nothing can break the rule, say so and why: "this rule can't be broken, because the quantity is increased". The AI checks your reason against the Model. If the Model contradicts it, your rule is kept as you said it, and a Hot Spot names the contradiction. An Invariant of a Value Object needs no Rejection.
 - **Steps** say how a Command is handled, or what a Policy does when its Domain Event happens: "to add a pizza, first find its Line Item, then raise its quantity". They are numbered. Change one at a time: "before that, check the pizza ID", "do the third step first", "remove the last step".
 - A Rejection can also stand on its own: "Add Pizza is rejected with Pizza Sold Out". If someone should react to the refusal, dictate a Domain Event instead.
 - All of this is optional. No rules and no Rejections are not a Gap. A Command without steps only says "steps not described".
@@ -214,7 +327,7 @@ A Domain Event that no Command produces is a point in time, or it comes from out
 - "The bank reports that the invoice was paid" comes from outside.
 - The AI works it out only if it is obvious, and says so in its summary. Otherwise the field panel says "origin undecided", or "point in time not described" while nobody has said when: in red inside a Component or Policy, and among the questions for the design in a View.
 
-### An Element of another Model
+## An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
 
@@ -228,11 +341,50 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
 
-### Exporting several Models
+## Gaps, and what can I say?
+
+A **Gap** is a place where the structure is still undecided. Dictastorm finds the Gaps by itself. A **Hot Spot**, in contrast, is a question that you or the AI put there. It goes away once a Statement answers it, or if you dictate "remove the Hot Spot".
+
+These are all the Gaps, each with a sentence that closes it:
+
+| It says                      | What is missing                                                   | For example, say                                               |
+| ---------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------- |
+| not assigned to a Component  | a Command still goes to the System under Design                   | "the Order component handles Place Order"                      |
+| no fields described          | nobody has said which data there is                               | "Place Order carries a delivery address", or "carries no data" |
+| undecided                    | a field has no type                                               | "the size is a choice of small, medium and large"              |
+| rejection not named          | an Invariant doesn't say with what it is rejected                 | "otherwise it is rejected with Cart Full"                      |
+| sort of service undecided    | nobody has said which sort of service it is                       | "Pricing is a Domain Service"                                  |
+| origin unknown               | a field comes from nowhere                                        | "Place Order takes the lines from the Shopping Cart"           |
+| lookup undecided             | nobody has said how a Read Model is found                         | "the Order Status is found by the order ID"                    |
+| origin undecided             | nobody has said where a Domain Event without a Command comes from | "it comes from outside"                                        |
+| point in time not described  | nobody has said when it is                                        | "the last day of the month at midnight"                        |
+| no longer in the other Model | the Original was removed                                          | "Order Placed now belongs to this Model"                       |
+
+You needn't know this by heart. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
+
+> The field “special wishes” of the command Add Pizza is **a text**.
+
+- Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
+- Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
+- The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- If the Original is in another Model, the box leads you there.
+
+Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:
+
+- **+ What can I say?** at the right end of the tabs is about the open diagram. In a View it shows how to add a Policy, a Read Model, a Component or a Hot Spot. Inside a Component it shows what concerns the whole Component, such as a Domain Service, a factory or "keeps no data". Inside a System it shows how to add a Command or a Domain Event. It is in the menu too.
+- **+** on a box inside a Component or Policy is about that box, e.g. a field, an Invariant and an operation for the aggregate, or steps, a Business Rule and a Rejection for the service.
+- **You can also say…** in the field panel is about that Command, Domain Event or Read Model. There you also find how to refer to another Model.
+
+You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
+
+## Exporting several Models
 
 A Blueprint is for a coding agent that builds the application. It says what happens, which modules and objects do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
 To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
+
+The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/1.json).
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
@@ -244,42 +396,3 @@ To get one, press **Export…** in a Model, make your choice, then press **Downl
 - The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't ticked counts too.
 - Tick **Strict** if the coding agent should have nothing to ask. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
 - If somebody took a ticked Model off its Wall, or a new Gap appeared, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
-
-## Working alone
-
-Go from rough to fine, just like on a paper wall.
-
-1. **Say how it starts, then tell the story.** Begin with "the process starts when …". Then dictate what happens, in order, as short stories or as single Domain Events in the past tense: "the order was placed", "the pizza was baked", "the pizza was delivered". Don't worry about structure yet.
-2. **Add who does what.** "The customer places the order." This brings in Actors and Commands. Name other Systems where they act: "the payment provider charges the card".
-3. **Add reactions and information.** Policies: "whenever the order is placed, the kitchen starts baking". Read Models: "the driver sees the delivery address".
-4. **Mark what you don't know.** "Hot Spot: what happens when the customer is not at home?" Hot Spots keep open questions visible without stopping you.
-5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
-6. **Take it with you.** Use **Download** or **Copy .puml** to get the PlantUML source of the open diagram: a View, or the inside of a Component.
-7. **Hand it to a coding agent.** Press **Export…**, tick the Models that belong to the application, then press **Download** or **Copy**. You get one Blueprint: a JSON file from which a coding agent builds one application. More about the choice is in [Exporting several Models](#exporting-several-models). The Blueprint contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, the Blueprint also says which module each Component and each Policy becomes, with its services and operations. Dictastorm computes these, and renaming a Component or a Command renames them too. What you dictated about them, and services and operations of your own, are in it as well. What is still undecided is marked in it as a Gap, e.g. a Command that no Component handles yet, a Command, Domain Event or Read Model whose fields nobody has described, a field without a type, an Invariant without a named Rejection, a service whose sort is undecided, a field whose origin is unknown, a Read Model of which nobody has said how it is found, a Domain Event of which nobody has said where it comes from, or an Element whose Original was removed from its Model. The Blueprint has each Model as it is after the last finished Statement.
-
-Tips:
-
-- Say one thing per Statement. Short Statements give better results and are easier to Undo.
-- Read the diagram after each Statement. Dictastorm outlines what the last Statement changed. In a View, it outlines a Component if only its inside changed; step inside to see what. Inside another Component, the bar marks the one that changed.
-- If the AI got it wrong, say what's wrong ("Seat Reserved comes before Payment Received") or press Undo.
-- Start a new Model for a new process instead of growing one huge Model.
-- Press the menu button to find every action, and filter it by typing.
-
-## Working as a small group in a video call
-
-Dictastorm works best with about two to six people. Everyone joins the call, and everyone opens the Room in their own browser.
-
-**Before the call**, the facilitator starts the Room, pastes the API Key, adds a Wall for the session if needed, and creates the first Model.
-
-**At the start**, the facilitator opens **Room…**, presses **Copy invite link** and pastes it into the call's chat. Each person opens it, clicks the Model, and gives their name with their first Statement.
-
-**Then choose how to dictate.** Two ways work well:
-
-- **One scribe.** The group talks, and one person dictates what the group agrees on. This is calm and works well for groups new to event storming. The facilitator can share their screen, but everyone sees the Model in their own browser anyway.
-- **Everyone dictates.** Each person dictates their own Statements into the same Model. Statements queue up and are processed in order, so nothing gets lost. Agree on one rule: before pressing Undo, say so out loud, since Undo takes back the last Statement, whoever dictated it.
-
-**Split up for bigger topics.** Give each pair or breakout room its own Model on the same Wall, e.g. "Ordering", "Kitchen", "Delivery". Later, everyone meets at the Wall and walks through the Models together.
-
-**Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
-
-**After the call**, the Room stays as it is. Share the link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.

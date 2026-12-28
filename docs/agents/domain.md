@@ -5,6 +5,7 @@ How the engineering skills should consume this repo's domain documentation when 
 ## Before exploring, read these
 
 - **`GLOSSARY.md`** at the repo root: the domain language. Each entry's _Avoid_ list names words to replace.
+- **`HOWTOUSE.md`**: what Modelers can see, press and dictate, as it is now.
 - **`docs/adr/`**: read ADRs that touch the area you're about to work in.
 - **`docs/architecture/ARCHITECTURE.md`**: when deciding where code goes.
 - **`docs/outdated/SPEC.md`**: the original spec, frozen. Read it to learn why existing behaviour is the way it is. Changes since then are described in GitHub issues, not in the spec. Never edit it.
@@ -18,11 +19,14 @@ Single-context repo:
 ```
 /
 ├── GLOSSARY.md
+├── HOWTOUSE.md
 ├── docs/
 │   ├── adr/
 │   │   ├── 0001-claude-returns-structured-model-backend-generates-plantuml.md
-│   │   └── 0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md
+│   │   ├── 0002-hono-serves-the-page-and-hono-jsx-writes-the-markup.md
+│   │   └── …
 │   ├── architecture/ARCHITECTURE.md
+│   ├── examples/          Blueprints of the pizza example
 │   └── outdated/SPEC.md
 └── src/
 ```
