@@ -24,7 +24,7 @@ import {
     type ServiceOperation,
 } from "./modules";
 import type { Creation, KnownOrigin } from "./origins";
-import { ARCHETYPES, type Archetype, crossingsOf, type Platform, platformOf } from "./platform";
+import { ARCHETYPES, type Archetype, crossingsOf, type Platform, platformOf, publishedIn } from "./platform";
 import { projectionsOf, readModelsWithoutModule } from "./read-models";
 import { modelName, type RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
@@ -65,9 +65,9 @@ const ABOUT = [
     "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
     "The answer to a Command contains the 'result' of its operation, if it has one, and the Read Models in 'answersWith' as they are after the transaction. Only Read Models of the module that handles the Command are there, because others may not be up to date yet. The Actor sees those on request. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.",
     "On the archetype 'CLI', everything that something outside starts is a call of its own: a Command, a Read Model on request, a Domain Event from outside, a point in time. A 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' reads the inputs of the 'lookup' from stdin in the same way, or nothing with 'onlyOne', and writes its Read Model to stdout. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.",
-    "The whole application has one event bus. 'eventBus' lists what is published on it: only the Domain Events that a Read Model outside the module, a Policy or something outside the application needs. An 'event subscription adapter' takes a Domain Event from there and either calls the operation of a Policy or runs the Projection of a Read Model outside the module. Once its change is stored, a published Domain Event must not be lost, and a Projection must apply it only once, also if it arrives twice. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation or the Projection is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
+    "The whole application has one event bus. 'eventBus' lists what is published on it: only the Domain Events that a Read Model outside the module, a Policy or something outside the application needs. An 'event subscription adapter' takes a Domain Event from there and either calls the operation of a Policy or runs the Projection of a Read Model outside the module. If its Domain Event isn't in 'eventBus', nobody has decided yet which Component handles the Command that leads to it. Once its change is stored, a published Domain Event must not be lost, and a Projection must apply it only once, also if it arrives twice. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation or the Projection is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
     "A 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed.",
-    "Left to the mapping rules, without a mark: the paths of a web application and the names of the calls of a CLI, the names in JSON and in messages, the names in the database, the format of an ID, the interfaces for transactions and for storing Read Models, where the code goes that several modules share (such as the type of an ID, or a Gateway), sign-in and permissions, and how it is made sure that no published Domain Event is lost and that a Projection applies each only once.",
+    "Left to the mapping rules, without a mark: the paths of a web application and the names of the calls of a CLI, the names in JSON and in messages, the names in the database, the format of an ID, the interfaces for transactions and for storing Read Models, where the code goes that several modules share (such as the type of an ID, or a Gateway), sign-in and permissions, how to keep a published Domain Event from getting lost, and how a Projection applies each only once.",
     "Adding to a repository replaces an aggregate with the same ID. Removing one that is gone is no error.",
     "An aggregate never gets a Command, only its fields.",
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
@@ -342,9 +342,7 @@ export interface Blueprint {
 export function blueprintOf(models: ChosenModels, archetypes: Archetype[] = ["web application"]): Blueprint {
     const application = applicationOf(models);
     const crossings = crossingsOf(models);
-    const published = new Set(
-        crossings.flatMap((c) => (c.crossing === "Component publishes Domain Event" ? [c.domainEvent] : [])),
-    );
+    const published = new Set(publishedIn(crossings));
     return {
         $schema: SCHEMA_ADDRESS,
         schemaVersion: SCHEMA_VERSION,
@@ -686,7 +684,7 @@ function ddd({ number, model }: RoomModel, application: Application, published: 
         ...(o.reads?.length && { reads: o.reads.map(sourceId) }),
         ...issuedWith(o),
         ...(o.calls && { calls: o.calls.map(idOf) }),
-        ...(o.results && { publishes: idsOf(o.results).filter((id) => published.has(id)) }),
+        ...(o.resultingEvents && { publishes: idsOf(o.resultingEvents).filter((id) => published.has(id)) }),
         ...(o.issues && { issues: idsOf(o.issues) }),
         // The one computed from the same Command has the same dictated on it, and each fact stands in one place. What
         // the Application Service does around it is described in `about`, so its steps are never unknown.

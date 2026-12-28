@@ -27,7 +27,7 @@ export type Crossing =
     | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string[] }
     /** One for each Projection, wherever it runs. */
     | { crossing: "Domain Event updates Read Model"; runs: string }
-    /** The Read Model isn't in the module that produces the Domain Event, so the event bus brings it there (ADR 0022). */
+    /** The Read Model isn't in the module that produces the Domain Event, or nobody knows yet which one that is. So its Projection takes the Domain Event from the event bus (ADR 0022). */
     | { crossing: "Domain Event updates Read Model outside its module"; domainEvent: string; calls: []; runs: [string] }
     /** Only a Domain Event that something outside its module needs. */
     | { crossing: "Component publishes Domain Event"; domainEvent: string }
@@ -159,6 +159,10 @@ export interface Platform {
     errors: Errors;
 }
 
+/** The IDs of the Domain Events that Components publish. */
+export const publishedIn = (crossings: Crossing[]): string[] =>
+    crossings.flatMap((c) => (c.crossing === "Component publishes Domain Event" ? [c.domainEvent] : []));
+
 export function platformOf(crossings: Crossing[], archetype: Archetype): Platform {
     const { elements, eventBus, errors } = TABLES[archetype];
     return {
@@ -179,9 +183,7 @@ export function platformOf(crossings: Crossing[], archetype: Archetype): Platfor
             ];
         }),
         eventBus: {
-            publishes: crossings.flatMap((c) =>
-                c.crossing === "Component publishes Domain Event" ? [c.domainEvent] : [],
-            ),
+            publishes: publishedIn(crossings),
             ...eventBus,
         },
         projections: crossings.flatMap((c) => (c.crossing === "Domain Event updates Read Model" ? [c.runs] : [])),

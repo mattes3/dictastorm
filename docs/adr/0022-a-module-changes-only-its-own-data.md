@@ -16,11 +16,11 @@ No Projection in the pizza example crosses a module boundary, so no Read Model s
 - A Read Model that several Components update belongs to the first of them. The Domain Events of the others reach it through the event bus.
 - A Read Model outside the module lags behind a little. It isn't in the answer to the Command, and a Policy that reacts to the same Domain Event may still read the old one.
 - If the Projection of such a Read Model fails, the Command has already succeeded. Within a module, the Command still fails too.
-- A lost Domain Event does more harm than before: a Read Model outside the module stays wrong, not just late. If the event arrives twice, a step such as "raise the quantity" counts twice. So a published Domain Event must not be lost once its change is stored, and a Projection must apply it only once. The Blueprint says so and leaves the way to the mapping rules. One way is an outbox: store the event in the transaction of the aggregate and publish it from there.
+- A lost Domain Event does more harm than before: a Read Model outside the module stays wrong, not just late. If it arrives twice, a step such as "raise the quantity" counts twice. So a published Domain Event must not be lost once its change is stored, and a Projection must apply it only once. The Blueprint says so and leaves the way to the mapping rules. One way is an outbox: store the Domain Event in the transaction of the aggregate and publish it from there.
 - Aggregates and Read Models need the same database only within a module.
 - Something that wants to listen to every Domain Event, such as an audit log, has to be in the Model.
 - What an operation produces is still in `handsOver` and `resultsFrom`, whether it is published or not.
-- The Blueprints of existing Models change. Existing readers don't break, so `schemaVersion` stays 1 ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)). An event subscription adapter that runs a Projection keeps `calls`, as an empty list, as an Inbound Event Adapter does.
+- The Blueprints of existing Models change. `schemaVersion` stays 1 ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)), with one exception we accept: an event subscription adapter that runs a Projection has an empty `calls`, as an Inbound Event Adapter may. Until now, the schema promised exactly one entry there. No name changes, and the list is still always there.
 
 ## Considered Options
 

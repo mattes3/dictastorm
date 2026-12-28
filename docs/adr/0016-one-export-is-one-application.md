@@ -2,7 +2,7 @@
 
 The Platform Layer describes how calls enter and leave the modules of the DDD Layer. It needs to know where the application ends. We decided that all Models in one export form one application with one event bus, and that everything outside the export counts as another System. Inside the application, a Projection updates a Read Model in the same transaction that stores the aggregate. Policies react after that transaction, through the event bus. We chose this so that an Actor always sees the result of their own Command, and so that a reference to another Model needs no Platform Elements of its own. Decided in #65.
 
-_The sentences about updating Read Models are superseded by [ADR 0022](0022-a-module-changes-only-its-own-data.md): a Projection runs in the transaction of the aggregate only if its Read Model is in the same module. Otherwise the event bus brings the Domain Event there. So an Actor always sees the result of their own Command only within a module. That one export is one application stays._
+_The sentences about updating Read Models are superseded by [ADR 0022](0022-a-module-changes-only-its-own-data.md): a Projection runs in the transaction of the aggregate only if its Read Model is in the same module. Otherwise the event bus brings the Domain Event there. So an Actor always sees the result of their own Command only within a module. The main decision stays: one export is one application._
 
 ## Consequences
 

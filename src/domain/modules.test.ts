@@ -137,9 +137,9 @@ describe("the module of a Component", () => {
                         name: "Add Pizza",
                         input: { id: "c1" },
                         calls: ["k1/aggregate/c1"],
-                        results: [{ id: "e1" }],
+                        resultingEvents: [{ id: "e1" }],
                     },
-                    { id: "c2/operation", name: "Empty Cart", calls: ["k1/aggregate/c2"], results: [] },
+                    { id: "c2/operation", name: "Empty Cart", calls: ["k1/aggregate/c2"], resultingEvents: [] },
                 ],
             },
         ]);
