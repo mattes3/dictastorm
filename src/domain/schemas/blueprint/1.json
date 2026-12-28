@@ -932,7 +932,7 @@
         },
         "applicationService": {
             "type": "object",
-            "description": "An Application Service, through which the module is called. It finds the aggregates, calls them, stores them, updates the Read Models of its module and publishes the Domain Events that others need.",
+            "description": "An Application Service, through which the module is called. It finds the aggregates, calls them, stores them and publishes their Domain Events.",
             "required": ["id", "name", "operations"],
             "properties": {
                 "id": {
@@ -1014,7 +1014,7 @@
                             },
                             "of": {
                                 "$ref": "#/$defs/id",
-                                "description": "What has the field: the aggregate, a Domain Event that results from the Command of the operation, or a Command that the Policy issues. A Read Model in 'reads': the field is an input of its 'lookup', which the operation needs to find it."
+                                "description": "What has the field: the aggregate, a Domain Event that the operation publishes, or a Command that the Policy issues. A Read Model in 'reads': the field is an input of its 'lookup', which the operation needs to find it."
                             },
                             "from": {
                                 "$ref": "#/$defs/id",
@@ -1046,7 +1046,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Domain Events it publishes after the transaction, handed to it by the aggregate, if there is one: only those that a Read Model outside the module, a Policy or something outside the application needs. All that result from its Command name it in 'resultsFrom'. Empty: nothing outside the module needs any. Missing: it belongs to a Policy."
+                    "description": "The Domain Events it publishes, handed to it by the aggregate, if there is one. Missing: it belongs to a Policy."
                 },
                 "issues": {
                     "type": "array",
@@ -1296,7 +1296,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The Domain Events that it hands to the Application Service, which updates the Read Models of its module with them and publishes those in its 'publishes'."
+                    "description": "The Domain Events that it hands to the Application Service, which publishes them."
                 },
                 "rules": {
                     "type": "array",
@@ -1393,7 +1393,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "Only at an operation of an aggregate, and always there: the Domain Events that it hands to the Application Service, which updates the Read Models of its module with them and publishes those in its 'publishes'. If a Domain Event that results from the Command is at none of the operations that the Application Service calls for it, nobody has said yet which one hands it over."
+                    "description": "Only at an operation of an aggregate, and always there: the Domain Events that it hands to the Application Service, which publishes them. If a Domain Event that the Application Service publishes is at none of the operations it calls, nobody has said yet which one hands it over."
                 },
                 "rules": {
                     "type": "array",
@@ -1565,7 +1565,7 @@
                             "items": {
                                 "$ref": "#/$defs/id"
                             },
-                            "description": "The Domain Events that the Application Services of Components publish, after the transaction: only those that a Read Model outside the module, a Policy or something outside the application needs. Once its change is stored, none of them may be lost. Empty: nothing needs any."
+                            "description": "The Domain Events that the Application Services of Components publish, after the transaction."
                         },
                         "inTheSameProcess": {
                             "const": true,
@@ -1578,7 +1578,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "All Projections that the application runs. The DDD Layer describes them, at the 'readModels' of a module or of 'ddd'. One that an adapter has in 'runs' is run by that adapter. Every other one runs in the transaction of the operation that produces its Domain Event, because its Read Model is in the same module."
+                    "description": "All Projections that the application runs. The DDD Layer describes them, at the 'readModels' of a module or of 'ddd'. One runs in the transaction of the operation that publishes its Domain Event, or is run by the adapter that has it in 'runs'."
                 },
                 "errors": {
                     "type": "object",
@@ -1643,7 +1643,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "Always there beside 'actor': the Read Models in the answer, besides the 'result' of the operation. Each is in the module that handles the Command, is built from a Domain Event of this Command and leads to this Actor. The Command or the 'result' has the inputs of its 'lookup'. Empty: there are none. The answer then has only the 'result', or says that the Command is done. Missing, with 'comesFrom': the same as empty."
+                    "description": "Always there beside 'actor': the Read Models in the answer, besides the 'result' of the operation. Each is built from a Domain Event of this Command and leads to this Actor. The Command or the 'result' has the inputs of its 'lookup'. Empty: there are none. The answer then has only the 'result', or says that the Command is done. Missing, with 'comesFrom': the same as empty."
                 }
             },
             "oneOf": [
@@ -1676,7 +1676,7 @@
         },
         "subscriptionAdapter": {
             "type": "object",
-            "description": "Takes a Domain Event from the event bus. It either calls a Policy, or runs the Projection of a Read Model that is outside the module of the Domain Event.",
+            "description": "Takes a Domain Event from the event bus and calls a Policy.",
             "required": ["kind", "domainEvent", "calls"],
             "properties": {
                 "kind": {
@@ -1692,19 +1692,12 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "The operation of the Policy's Application Service that it calls, always exactly one. Empty: it calls no Policy, but has 'runs'."
-                },
-                "runs": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/$defs/id"
-                    },
                     "minItems": 1,
-                    "description": "The Projection that it runs, always exactly one, in a transaction of its own. It must apply each Domain Event only once, also if that arrives twice. Missing: it calls a Policy."
+                    "description": "The operation of the Policy's Application Service that it calls. It is always exactly one."
                 },
                 "finishedBeforeProgramEnds": {
                     "const": true,
-                    "description": "The program ends only after the operation or the Projection is done. Missing: the application goes on running, so it needn't wait."
+                    "description": "The program ends only after the operation is done. Missing: the application goes on running, so it needn't wait."
                 }
             }
         },

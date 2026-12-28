@@ -390,7 +390,7 @@ A Blueprint is for a coding agent that builds the application. It says what happ
 
 To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
-The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/1.json).
+The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/2.json).
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.

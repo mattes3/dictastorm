@@ -20,7 +20,7 @@ No Projection in the pizza example crosses a module boundary, so no Read Model s
 - Aggregates and Read Models need the same database only within a module.
 - Something that wants to listen to every Domain Event, such as an audit log, has to be in the Model.
 - What an operation produces is still in `handsOver` and `resultsFrom`, whether it is published or not.
-- The Blueprints of existing Models change. `schemaVersion` stays 1 ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)), with one exception we accept: an event subscription adapter that runs a Projection has an empty `calls`, as an Inbound Event Adapter may. Until now, the schema promised exactly one entry there. No name changes, and the list is still always there.
+- The Blueprints of existing Models change, and `schemaVersion` rises to 2 ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)). An event subscription adapter that runs a Projection has an empty `calls`, as an Inbound Event Adapter may. Version 1 promised exactly one entry there, so a reader that relies on it would break. #120 first planned to stay at version 1.
 
 ## Considered Options
 

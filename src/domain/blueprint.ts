@@ -1,5 +1,5 @@
 // The Blueprint (ADR 0017): one or more Models as one JSON file from which a coding agent builds one
-// application. It is a format of its own, described by `schemas/blueprint/1.json`. A property added
+// application. It is a format of its own, described by `schemas/blueprint/2.json`. A property added
 // here is added and explained there too. The Models are in the order of their numbers, and every
 // other list has a fixed order too, so the same Models and archetypes give a byte-identical file.
 
@@ -30,10 +30,10 @@ import { modelName, type RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
 
 /**
- * Version 1 is stable since #105: a name that is in it never changes. The version rises only when existing readers would
- * break; an addition keeps it (ADR 0017).
+ * Version 2 is stable, as version 1 was: a name that is in it never changes. The version rises only when existing readers
+ * would break; an addition keeps it (ADR 0017).
  */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /** Always the address at dictastorm.de, whichever server made the Blueprint. */
 const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VERSION}.json`;

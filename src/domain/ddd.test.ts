@@ -10,7 +10,7 @@ import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } fro
 import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/1.json";
+import SCHEMA from "./schemas/blueprint/2.json";
 import { complete, emptyState, startProcessing, submit, undo } from "./state";
 import { withNotes } from "./summary";
 
