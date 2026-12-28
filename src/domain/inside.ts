@@ -61,7 +61,7 @@ function insideOf(model: Model, element: Element): Inside {
         service,
         inputs: service.operations.map((o) => o.input),
         results: [
-            ...service.operations.flatMap((o) => o.publishes ?? []),
+            ...service.operations.flatMap((o) => o.results ?? []),
             // The first one reacts to the Domain Events, or is the only one there is before that.
             ...(i === 0 ? issued : []),
         ],

@@ -124,7 +124,7 @@ describe("the modules of a Model", () => {
 describe("the module of a Component", () => {
     const cart = moduleFrom(PIZZA, "k1");
 
-    test("has an Application Service with one operation per Command, which calls the aggregate and publishes", () => {
+    test("has an Application Service with one operation per Command, which calls the aggregate", () => {
         expect(cart.application.services).toMatchObject([
             {
                 id: "k1/service",
@@ -137,9 +137,9 @@ describe("the module of a Component", () => {
                         name: "Add Pizza",
                         input: { id: "c1" },
                         calls: ["k1/aggregate/c1"],
-                        publishes: [{ id: "e1" }],
+                        results: [{ id: "e1" }],
                     },
-                    { id: "c2/operation", name: "Empty Cart", calls: ["k1/aggregate/c2"], publishes: [] },
+                    { id: "c2/operation", name: "Empty Cart", calls: ["k1/aggregate/c2"], results: [] },
                 ],
             },
         ]);

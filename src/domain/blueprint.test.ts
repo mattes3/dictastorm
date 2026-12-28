@@ -73,8 +73,11 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
         expect(blueprint.about).toContain("The code goes on there and is marked.");
         expect(blueprint.about).toContain("Follow the developer's mapping rules.");
-        // ADR 0016: an Actor always sees the result of their own Command.
-        expect(blueprint.about).toContain("It runs in the same transaction that stores the aggregate.");
+        // ADR 0022: within a module, an Actor always sees the result of their own Command.
+        expect(blueprint.about).toContain("it runs in the same transaction that stores the aggregate.");
+        expect(blueprint.about).toContain("A module changes only its own data.");
+        expect(blueprint.about).toContain("a published Domain Event must not be lost");
+        expect(blueprint.about).toContain("a Projection must apply it only once");
     });
 
     test("has every Element by kind, with its Links written at both ends and the Model's number in every ID", () => {
@@ -453,6 +456,13 @@ describe("the Blueprint's schema", () => {
             expect(problems(blueprintOf(chosen))).toEqual([]);
             expect(problems(blueprintOf(chosen, ["web application", "CLI"]))).toEqual([]);
         }
+        // A Read Model outside the module of its Domain Event.
+        const delivery: Change[] = [
+            { op: "add_element", id: "r1", kind: "read_model", label: "Open Deliveries" },
+            { op: "add_link", from: "e1", to: "r1" },
+        ];
+        const lagging = choose([ORDER, DELIVERY], pizzaRoomWithDelivery({ delivery }));
+        expect(problems(blueprintOf(lagging, ["web application", "CLI"]))).toEqual([]);
         expect(problems(referring(ORDERING))).toEqual([]);
         const toAggregate: Change = {
             op: "add_field",

@@ -576,7 +576,8 @@ describe("the Blueprint", () => {
                         name: "Transfer Money",
                         input: "m7/transfer",
                         calls: ["m7/withdraw", "m7/deposit"],
-                        publishes: ["m7/withdrawn", "m7/deposited"],
+                        // A Policy reacts to it; nothing uses "Money Deposited".
+                        publishes: ["m7/withdrawn"],
                         marks: notDescribed,
                     },
                     { id: "m7/reopen", name: "Reopen", inputs: [], marks: notDescribed },

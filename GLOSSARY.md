@@ -167,7 +167,7 @@ What a Component or a Policy becomes on this Layer. It has an application part a
 _Avoid_: Package, bounded context, Component (for this Layer)
 
 **Application Service**:
-The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
+The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and updates the Read Models of its module. It publishes only the Domain Events that others need: a Read Model outside the module, a Policy, or something outside the application. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
 
 **Domain Service**:
