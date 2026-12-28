@@ -166,16 +166,21 @@ The **Room dialog** opens with **Room…** on the Wall, or with the Room's name 
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 
+### If the Room is closed
+
+The Admin, who runs the installation, can close a Room. Nobody can enter it then, and its API Key is deleted. Every link into the Room says that the Admin closed it, when, and when it will be erased, and a page that is still open says so at its next action or refresh. For 30 days, the Admin can reopen the Room, and all its Walls and Models are back. Paste an API Key again to go on. If nobody reopens it, the Room is erased with everything in it, and its links say "Not found". Only the Admin can close, reopen or erase a Room.
+
 ## When a Statement fails
 
 The status line says why, and offers **Retry** and **Remove**. Until you press one of them, the Model's other Statements wait, and Undo is switched off.
 
-| What happened                                        | What to do                                                                                                     |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| The Room has no API Key, or Claude refused it        | Paste one in the Room dialog. The Statements that failed for this reason are retried by themselves.            |
-| The organization behind the API Key can't pay        | Raise its limit in the [Claude Console](https://console.anthropic.com/) and press Retry, or paste another key. |
-| Claude is busy                                       | Wait a minute and press Retry.                                                                                 |
-| Something is wrong with this Statement in particular | Press Retry once. If it fails again, press Remove and say it differently, or in smaller steps.                 |
+| What happened                                                                              | What to do                                                                                                     |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| The Room has no API Key, or Claude refused it                                              | Paste one in the Room dialog. The Statements that failed for this reason are retried by themselves.            |
+| The organization behind the API Key can't pay                                              | Raise its limit in the [Claude Console](https://console.anthropic.com/) and press Retry, or paste another key. |
+| Claude is busy                                                                             | Wait a minute and press Retry.                                                                                 |
+| The Admin closed the Room while Claude was working on the Statement, and reopened it later | Paste an API Key in the Room dialog and press Retry, or press Remove.                                          |
+| Something is wrong with this Statement in particular                                       | Press Retry once. If it fails again, press Remove and say it differently, or in smaller steps.                 |
 
 A failed Statement changes nothing in the Model.
 

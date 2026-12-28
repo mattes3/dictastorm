@@ -24,8 +24,11 @@ import {
     deleteUnusedApiKeysDaily,
     drawModelJob,
     drawModelsWithoutDrawings,
+    ERASE_CLOSED_ROOMS,
+    eraseClosedRoomsDaily,
     PROCESS_MODEL,
     pgBossEventBus,
+    processModelJob,
     processModelsWithWork,
     singletonKey,
     startPgBoss,
@@ -139,6 +142,51 @@ describe("the EventBus", () => {
         expect((await drawJobsFor(ref)).map((j) => j.data)).toEqual([ref]);
         expect(await jobsFor(ref)).toEqual([]);
         expect(await drawJobsFor(other)).toEqual([]);
+    });
+});
+
+describe("a Room that is reopened", () => {
+    test("gets one job for each of its Models in both queues, for what waited while it was closed", async () => {
+        const ref = await aRoom();
+        await transactions.run(({ eventBus }) => Ok.EMPTY.toAsyncResult().map(() => eventBus.fireRoomReopened(ref)));
+        expect((await jobsFor(ref)).map((j) => j.data)).toEqual([ref]);
+        expect((await drawJobsFor(ref)).map((j) => j.data)).toEqual([ref]);
+    });
+});
+
+describe("a Room that is erased", () => {
+    /** Every job of the Room, waiting, running or done. */
+    const allJobsOf = async ({ room }: ModelRef) =>
+        (await Promise.all([PROCESS_MODEL, DRAW_MODEL].map((q) => boss.findJobs(q, { data: { room } })))).flat();
+    const forget = (ref: ModelRef, outcome: "commit" | "rollback" = "commit") =>
+        transactions.run(({ eventBus }) =>
+            new AsyncResult(eventBus.forgetRoom(ref.room).then(() => Ok.EMPTY)).andThen(() =>
+                outcome === "commit" ? Ok.EMPTY : Err({ kind: "notFound" as const }),
+            ),
+        );
+
+    test("leaves no job behind, whether it waits, runs or is done, and those of other Rooms stay", async () => {
+        const ref = await aRoom();
+        const other = await aRoom();
+        await fireDictated(ref);
+        const [done] = await boss.fetch<ModelRef>(PROCESS_MODEL);
+        await boss.complete(PROCESS_MODEL, done!.id);
+        await fireDictated(ref);
+        const [running] = await boss.fetch<ModelRef>(PROCESS_MODEL);
+        await fireDictated(ref);
+        await fireChanged(ref);
+        await fireChanged(other);
+        expect(await allJobsOf(ref)).toHaveLength(4);
+
+        await forget(ref, "rollback");
+        expect(await allJobsOf(ref)).toHaveLength(4);
+        await forget(ref);
+
+        expect(await allJobsOf(ref)).toEqual([]);
+        expect(await allJobsOf(other)).toHaveLength(1);
+        // The worker of the running job finishes without an error, and brings nothing back.
+        await boss.complete(PROCESS_MODEL, running!.id);
+        expect(await allJobsOf(ref)).toEqual([]);
     });
 });
 
@@ -332,6 +380,43 @@ describe("a draw Model job", () => {
         expect(warned.mock.calls).toEqual([["Drawing a Model stopped: it is gone"]]);
         warned.mockRestore();
     });
+});
+
+describe("a job of a closed Room", () => {
+    test("ends quietly, without the Room's ID in the log", async () => {
+        const warned = spyOn(console, "warn").mockImplementation(() => {});
+        const closed = () => Err({ kind: "roomClosed" as const, closedAt: new Date() }).toAsyncResult();
+        const job = { data: { room: "closed", model: 1 }, retryCount: 0, retryLimit: 3 };
+        expect(await drawModelJob(closed, job)).toBeUndefined();
+        expect(await processModelJob(closed, job.data)).toBeUndefined();
+        expect(warned.mock.calls).toEqual([
+            ["Drawing a Model stopped: the Admin closed its Room"],
+            ["Processing a Model stopped: the Admin closed its Room"],
+        ]);
+        warned.mockRestore();
+    });
+});
+
+describe("the daily erasing of closed Rooms", () => {
+    test("is scheduled once a day, gets the time it runs at, and records the number of each erased Room", async () => {
+        const logged = spyOn(console, "log").mockImplementation(() => {});
+        const asked: Date[] = [];
+        await eraseClosedRoomsDaily(boss, (now) => {
+            asked.push(now);
+            return Ok([4, 7]).toAsyncResult();
+        });
+        expect((await boss.getSchedule(ERASE_CLOSED_ROOMS))?.cron).toBe("0 3 * * *");
+
+        const before = Date.now();
+        await boss.send(ERASE_CLOSED_ROOMS);
+        await eventually(async () => logged.mock.calls.length >= 2);
+        expect(asked[0]!.getTime()).toBeGreaterThanOrEqual(before);
+        expect(logged.mock.calls).toEqual([
+            ["Erased Room 4, closed for 30 days"],
+            ["Erased Room 7, closed for 30 days"],
+        ]);
+        logged.mockRestore();
+    }, 20_000);
 });
 
 describe("the daily cleanup of API Keys", () => {

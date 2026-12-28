@@ -1,11 +1,11 @@
 // Why a Statement failed, and what the status line says about it (#31). Pure.
 
 /**
- * The five kinds of failure. `noApiKey`, `apiKeyRefused` and `outOfCredit` are the Room's API
- * Key's failures: a new key may cure them. `claudeBusy` passes by itself. `statement` is this
- * Statement's own.
+ * The six kinds of failure. `noApiKey`, `apiKeyRefused` and `outOfCredit` are the Room's API
+ * Key's failures: a new key may cure them. `claudeBusy` passes by itself. `roomClosed`: the
+ * Admin closed the Room while Claude was working on the Statement. `statement` is this Statement's own.
  */
-export type FailureKind = "noApiKey" | "apiKeyRefused" | "outOfCredit" | "claudeBusy" | "statement";
+export type FailureKind = "noApiKey" | "apiKeyRefused" | "outOfCredit" | "claudeBusy" | "roomClosed" | "statement";
 
 /** A failure with what its message needs. */
 export type Failure =
@@ -16,6 +16,7 @@ export type Failure =
     /** `tierSpendCap`: the usage tier's monthly spend cap, which lifts on the 1st of the month. */
     | { kind: "outOfCredit"; tierSpendCap: boolean }
     | { kind: "claudeBusy" }
+    | { kind: "roomClosed" }
     | { kind: "statement"; reason: string };
 
 const KEY_FAILURES: ReadonlySet<FailureKind> = new Set(["noApiKey", "apiKeyRefused", "outOfCredit"]);
@@ -47,6 +48,8 @@ export function failureMessage(failure: Failure): string {
             );
         case "claudeBusy":
             return "Claude is busy. Try again in a minute.";
+        case "roomClosed":
+            return "The Admin closed this Room while Claude was working on it. Retry or remove it.";
         case "statement":
             return failure.reason;
         default:

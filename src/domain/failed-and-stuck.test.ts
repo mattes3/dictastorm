@@ -10,7 +10,9 @@ const room = (number: number, name: string): RoomOverview => ({
     number,
     name,
     createdAt: ago(9 * TEN_MINUTES),
+    closedAt: null,
     lastActivity: null,
+    wallCount: 1,
     modelCount: 1,
     statementCount: 1,
     hasApiKey: false,
@@ -70,5 +72,11 @@ describe("the failed and stuck Statements", () => {
 
     test("leave out those of a Room that is not listed", () => {
         expect(whys(failed({ room: 7 }), waiting({ room: 7 }))).toEqual([]);
+    });
+
+    test("leave out those of a closed Room, where nobody can do anything about them", () => {
+        const closed = { ...room(3, "Theatre"), closedAt: ago(TEN_MINUTES) };
+        const statements = [failed({ room: 3 }), waiting({ room: 3 }), failed()];
+        expect(failedAndStuck([...ROOMS, closed], statements, NOW).map((s) => s.room.number)).toEqual([1]);
     });
 });

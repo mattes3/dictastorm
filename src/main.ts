@@ -1,6 +1,6 @@
 // The composition root (ADR 0007): runs the migrations, starts pg-boss, wires the adapters to the
 // application services by hand, moves `state.json`, works on Models, schedules the daily cleanup of
-// API Keys and serves HTTP. Every process does all of it. Nothing starts on import. Each Room
+// API Keys and the daily erasing of closed Rooms, and serves HTTP. Every process does all of it. Nothing starts on import. Each Room
 // brings its own API Key: nothing here reads a key of the host's (ADR 0004).
 
 import { SQL } from "bun";
@@ -8,6 +8,7 @@ import { claudeChangeProposer } from "./adapters/claude/claude";
 import {
     deleteUnusedApiKeysDaily,
     drawModelsWithoutDrawings,
+    eraseClosedRoomsDaily,
     pgBossEventBus,
     processModelsWithWork,
     startPgBoss,
@@ -53,6 +54,9 @@ export async function main(): Promise<void> {
     await workOnModels(boss, models.processModel);
     await workOnDrawings(boss, models.drawModel);
     await deleteUnusedApiKeysDaily(boss, rooms.deleteUnusedApiKeys);
+    // Also without ADMIN_SECRET: a Room closed before it was taken away is still erased when it is due.
+    const admin = adminService({ transactions });
+    await eraseClosedRoomsDaily(boss, admin.eraseDueRooms);
     const port = Number(process.env.PORT || 3000);
     const url = publicUrl(process.env.PUBLIC_URL, port);
     const firstRoom = await moveStateFile(process.env.DATA_DIR || "./data", rooms);
@@ -72,7 +76,7 @@ export async function main(): Promise<void> {
             blueprints: blueprintService({ transactions }),
             admin: secret.value
                 .map((secret) => ({
-                    service: adminService({ transactions }),
+                    service: admin,
                     secret,
                     isHttps: url.startsWith("https:"),
                 }))

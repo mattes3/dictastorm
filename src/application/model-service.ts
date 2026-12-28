@@ -18,7 +18,6 @@ import {
     type Drawn,
     type ModelRef,
     NOT_FOUND,
-    type NotFound,
     type StoredModel,
     type VersionConflict,
 } from "../domain/repositories";
@@ -26,9 +25,10 @@ import { apiKeyHint } from "../domain/room";
 import * as S from "../domain/state";
 import { summaryProblem, withNotes } from "../domain/summary";
 import { type Diagram, diagramsOf, drawingSource, drawsNothing } from "../domain/views";
+import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
 import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
 
-export type ModelError = NotFound | VersionConflict;
+export type ModelError = NotOpen | VersionConflict;
 
 /** Claude's changes broke a rule of the Model, also after the one retry with the error. */
 export type InvalidChanges = { kind: "invalidChanges"; reason: string };
@@ -39,8 +39,8 @@ type StatementError = Failure | InvalidChanges | RenderError;
 /** A diagram and what drawing it gave. */
 type DrawnDiagram = { diagram: Diagram; drawn: Result<Drawn, RenderError> };
 
-/** Why drawing a Model stopped: it is gone, or PlantUML failed before the last attempt. */
-export type DrawError = NotFound | RenderError;
+/** Why drawing a Model stopped: it is gone, its Room is closed, or PlantUML failed before the last attempt. */
+export type DrawError = NotOpen | RenderError;
 
 /** The Model after a Statement, and the summary of its changes. */
 type Applied = { model: Model; summary: string };
@@ -81,7 +81,8 @@ export function modelService({
      * a Model that just referred to this one could keep its old drawing. A change of the "process Model"
      * job says `holding`: the Model is held while it is decided and saved, so it has no conflict, and
      * Claude's answer, which was paid for, is never lost to one (ADR 0019). The Room's turn comes first,
-     * then the Model, everywhere: otherwise two transactions could wait for each other.
+     * then the Model, everywhere: otherwise two transactions could wait for each other. In a closed Room
+     * nothing changes, and it stays open until the change is saved.
      */
     function change(
         ref: ModelRef,
@@ -91,8 +92,7 @@ export function modelService({
     ): AsyncResult<StoredModel, ModelError> {
         return transactions
             .run(({ models, rooms, eventBus }) =>
-                Ok.EMPTY.toAsyncResult()
-                    .map(() => (inTurn ? rooms.takeTurn(ref.room) : undefined))
+                (inTurn ? enterInTurn : enter)(rooms, ref.room)
                     .map(() => (holding ? models.hold(ref) : undefined))
                     .andThen(() => (inTurn ? models.inRoom(ref.room) : Ok<RoomModel[]>([])))
                     .andThen((inRoom) =>
@@ -230,7 +230,7 @@ export function modelService({
 
     /**
      * Writes the outcome for a Statement claimed from `claimed`. It is dropped if the Statement is
-     * no longer being processed. If the Model changed meanwhile, the Statement is queued again,
+     * no longer being processed, e.g. because the Admin closed the Room, which failed it. If the Model changed meanwhile, the Statement is queued again,
      * because Claude's changes were made for the old Model. A Statement dictated meanwhile
      * changes neither.
      */
@@ -341,17 +341,18 @@ export function modelService({
     /**
      * Stores the diagrams that were drawn or stayed the same, with the Model's version, and deletes
      * the drawings of the Components, Policies and Systems that are gone. If the Admin erased the Model
-     * meanwhile, there is nothing to store.
+     * meanwhile, there is nothing to store. If they closed the Room, nothing is stored either: reopening
+     * it has the Model drawn again.
      */
-    function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, NotFound> {
+    function store(stored: StoredModel, diagrams: DrawnDiagram[]): AsyncResult<void, NotOpen> {
         const { version } = stored;
         const toSave = diagrams.flatMap(({ diagram, drawn }) =>
             drawn.map((drawing) => [{ diagram, drawing }]).unwrapOr([]),
         );
         const drawnNow = diagrams.map((d) => d.diagram);
-        return transactions.run(({ models, drawings }) =>
-            models
-                .keepFromErasing(stored)
+        return transactions.run(({ rooms, models, drawings }) =>
+            enter(rooms, stored.room)
+                .andThen(() => models.keepFromErasing(stored))
                 .map(async () => {
                     for (const { diagram, drawing } of toSave) await drawings.save(stored, diagram, version, drawing);
                 })
@@ -359,9 +360,13 @@ export function modelService({
         );
     }
 
-    function read(ref: ModelRef): AsyncResult<StoredModel, NotFound> {
+    function read(ref: ModelRef): AsyncResult<StoredModel, NotOpen> {
         return transactions
-            .read(({ models }) => models.find(ref).andThen((found) => found.toResult(NOT_FOUND)))
+            .read(({ rooms, models }) =>
+                openRoom(rooms, ref.room)
+                    .andThen(() => models.find(ref))
+                    .andThen((found) => found.toResult(NOT_FOUND)),
+            )
             .andThen(shown);
     }
 
@@ -429,7 +434,8 @@ export function modelService({
         /**
          * Works through the Model's queue, one Statement at a time, strictly in order. Each takes
          * two short transactions with Claude between them, never inside one. Only one run per Model
-         * may be going on at a time, so a Statement left `processing` is queued again first.
+         * may be going on at a time, so a Statement left `processing` is queued again first. It stops when
+         * the Room is closed.
          */
         processModel(ref: ModelRef): AsyncResult<void, ModelError> {
             return change(ref, S.requeueInterrupted, fireNothing, { holding: true }).andThen(() => processNext(ref));

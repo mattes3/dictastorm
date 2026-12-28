@@ -39,8 +39,10 @@ interface Data {
     drawings: Map<string, Drawing>;
     /** Each Room's API Key, kept apart from the Room, as in Postgres. */
     apiKeys: Map<string, StoredApiKey>;
-    /** The Room `state.json` was moved into, if it was. */
-    stateFileMovedTo: string | null;
+    /** The Room `state.json` was moved into, if it was: null once that is erased. */
+    stateFileMovedTo: { room: string | null } | null;
+    /** The number the next Room gets on the admin pages. An erased Room's number is never given again. */
+    nextRoomNumber: number;
 }
 
 /** A Room's API Key and when it was last used. */
@@ -49,7 +51,7 @@ export interface StoredApiKey {
     lastUsedAt: Date;
 }
 
-export type FiredEvent = { name: keyof EventBus; ref: ModelRef };
+export type FiredEvent = { name: Exclude<keyof EventBus, "forgetRoom">; ref: ModelRef };
 
 const key = (ref: ModelRef) => `${ref.room}/${ref.model}`;
 const drawingKey = (ref: ModelRef, diagram: Diagram) => `${key(ref)}/${diagram}`;
@@ -61,6 +63,7 @@ const copy = (data: Data): Data => ({
     drawings: new Map(data.drawings),
     apiKeys: new Map(data.apiKeys),
     stateFileMovedTo: data.stateFileMovedTo,
+    nextRoomNumber: data.nextRoomNumber,
 });
 
 /** The Models hanging on the Wall, in the order they were made. */
@@ -91,6 +94,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         drawings: new Map(),
         apiKeys: new Map(),
         stateFileMovedTo: null,
+        nextRoomNumber: 1,
     };
     /** Events published by committed transactions, in order. */
     const fired: FiredEvent[] = [];
@@ -131,6 +135,12 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             Ok(
                 [...d.models.values()]
                     .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "failed"))
+                    .sort((a, b) => a.model - b.model),
+            ).toAsyncResult(),
+        processingInRoom: (room) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room && m.state.statements.some((s) => s.status === "processing"))
                     .sort((a, b) => a.model - b.model),
             ).toAsyncResult(),
         inRoom: (room) =>
@@ -187,11 +197,32 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             ).toAsyncResult(),
         async create(room, walls) {
             d.rooms.set(room.id, room);
-            d.created.set(room.id, { number: d.created.size + 1, createdAt: now() });
+            d.created.set(room.id, { number: d.nextRoomNumber++, createdAt: now() });
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
         },
         // One transaction at a time runs here, so there is nothing to wait for.
         async takeTurn() {},
+        async hold() {},
+        enter: (id) => found(d.rooms.get(id)),
+        async setClosedAt(id, closedAt) {
+            d.rooms.set(id, { ...d.rooms.get(id)!, closedAt });
+        },
+        closedBy: (by) =>
+            Ok(
+                [...d.rooms.values()]
+                    .flatMap(({ id, closedAt }) => (closedAt && closedAt <= by ? [{ id, closedAt }] : []))
+                    .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime())
+                    .map(({ id }) => d.created.get(id)!.number),
+            ).toAsyncResult(),
+        async erase(id) {
+            d.rooms.delete(id);
+            d.created.delete(id);
+            d.apiKeys.delete(id);
+            for (const kept of [d.walls, d.models, d.drawings] as Map<string, unknown>[]) {
+                for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
+            }
+            if (d.stateFileMovedTo?.room === id) d.stateFileMovedTo = { room: null };
+        },
         async takeModelNumber(id) {
             const room = d.rooms.get(id)!;
             d.rooms.set(id, { ...room, nextModel: room.nextModel + 1 });
@@ -224,7 +255,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         // One transaction at a time runs here, so there is nothing to wait for.
         stateFileMovedTo: () => found(d.stateFileMovedTo ?? undefined),
         async markStateFileMoved(room) {
-            d.stateFileMovedTo = room;
+            d.stateFileMovedTo = { room };
         },
     });
 
@@ -238,6 +269,8 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 return {
                     ...d.created.get(room.id)!,
                     name: room.name,
+                    closedAt: room.closedAt,
+                    wallCount: [...d.walls.keys()].filter((k) => k.startsWith(`${room.id}/`)).length,
                     lastActivity: times.length > 0 ? new Date(Math.max(...times)) : null,
                     modelCount: models.length,
                     statementCount: statements.length,
@@ -353,8 +386,9 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         run(work) {
             const draft = copy(data);
             const events: FiredEvent[] = [];
+            const forgotten: string[] = [];
             const record =
-                (name: keyof EventBus) =>
+                (name: FiredEvent["name"]) =>
                 async (ref: ModelRef): Promise<void> => {
                     events.push({ name, ref });
                 };
@@ -364,6 +398,10 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 fireStatementRemoved: record("fireStatementRemoved"),
                 fireModelChanged: record("fireModelChanged"),
                 fireOriginalChanged: record("fireOriginalChanged"),
+                fireRoomReopened: record("fireRoomReopened"),
+                async forgetRoom(room) {
+                    forgotten.push(room);
+                },
             };
             // Only an `Ok` commits: the draft replaces the data and the events are published.
             return work({
@@ -376,6 +414,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 .map((value) => {
                     data = draft;
                     fired.push(...events);
+                    fired.splice(0, fired.length, ...fired.filter((e) => !forgotten.includes(e.ref.room)));
                     release();
                     return value;
                 })

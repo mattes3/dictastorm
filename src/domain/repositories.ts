@@ -83,6 +83,8 @@ export interface ModelRepository {
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
     stoppedInRoom(room: string): AsyncResult<StoredModel[], never>;
+    /** The Room's Models, on a Wall or taken off, of which a Statement is being processed. */
+    processingInRoom(room: string): AsyncResult<StoredModel[], never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
     saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
@@ -111,10 +113,28 @@ export interface RoomRepository {
     create(room: Room, walls: Wall[]): Promise<void>;
     rename(room: string, name: string): Promise<void>;
     /**
+     * The Room, which nobody can close, reopen or erase until this transaction ends. Any number of
+     * transactions may be in the Room at once, also while another has its turn. One that changes the Room
+     * itself takes a turn instead: doing both could wait for one that holds the Room.
+     */
+    enter(id: string): AsyncResult<Option<Room>, never>;
+    /**
      * Waits until no other transaction that took a turn in the Room is open. Models of a Room refer to each
-     * other, so changes to them are decided one after the other, each knowing the one before.
+     * other, so changes to them are decided one after the other, each knowing the one before. Like `enter`,
+     * it keeps the Room from being closed, reopened or erased.
      */
     takeTurn(room: string): Promise<void>;
+    /**
+     * Waits until no other transaction that entered the Room or took a turn is open, and lets none in until
+     * this one ends: for closing, reopening and erasing it.
+     */
+    hold(room: string): Promise<void>;
+    /** Closes the Room at `closedAt`, or reopens it with null. */
+    setClosedAt(room: string, closedAt: Date | null): Promise<void>;
+    /** The numbers, on the admin pages, of the Rooms closed at `by` or earlier, the one closed first coming first. */
+    closedBy(by: Date): AsyncResult<number[], never>;
+    /** Deletes the Room with everything in it: its Walls, Models, Statements, drawings and API Key. */
+    erase(room: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
     /** Hands out the Room's next Wall number. */
@@ -131,11 +151,11 @@ export interface RoomRepository {
     renameWall(ref: WallRef, name: string): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
     /**
-     * The Room `state.json` was moved into, if it was. Until its transaction ends, another
-     * transaction that asks waits, so that only one moves it.
+     * Whether `state.json` was moved, and into which Room: null once that Room is erased. Until its
+     * transaction ends, another transaction that asks waits, so that only one moves it.
      */
-    stateFileMovedTo(): AsyncResult<Option<string>, never>;
-    /** Marks `state.json` as moved into the Room, so that it is never moved again. */
+    stateFileMovedTo(): AsyncResult<Option<{ room: string | null }>, never>;
+    /** Marks `state.json` as moved into the Room, so that it is never moved again, also after that Room is erased. */
     markStateFileMoved(room: string): Promise<void>;
 }
 

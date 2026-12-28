@@ -283,3 +283,77 @@ describe("Remove API Key", () => {
         expect((await post("/app/admin/rooms/9/api-key/remove")).status).toBe(404);
     });
 });
+
+describe("Close Room, Reopen and Erase now", () => {
+    const logged = spyOn(console, "log").mockImplementation(() => {});
+    afterEach(() => {
+        logged.mockClear();
+    });
+    const PAGE = "/app/admin/rooms/1";
+    const LINK = `/app/rooms/${ROOM}/walls/1`;
+
+    test("asks, closes the Room at once and records it, then reopens it", async () => {
+        const { app, get, post } = await setUp();
+        expect(await (await get(`${PAGE}/close`)).text()).toContain("Close “Pizza Shop”?");
+        const closed = await post(`${PAGE}/close`);
+        expect([closed.status, closed.headers.get("Location")]).toEqual([303, PAGE]);
+        expect((await app.request(LINK)).status).toBe(403);
+        expect(await (await get("/app/admin")).text()).toContain("will be erased on");
+        // A second click changes nothing, and neither the question nor the log repeats it.
+        await post(`${PAGE}/close`);
+        expect((await get(`${PAGE}/close`)).headers.get("Location")).toBe(PAGE);
+
+        const reopened = await post(`${PAGE}/reopen`);
+        expect([reopened.status, reopened.headers.get("Location")]).toEqual([303, PAGE]);
+        await post(`${PAGE}/reopen`);
+        expect((await app.request(LINK)).status).toBe(200);
+        expect(logged.mock.calls).toEqual([["The Admin closed Room 1"], ["The Admin reopened Room 1"]]);
+    });
+
+    test("erases a closed Room once its name is typed, and its link is not found", async () => {
+        const { app, get, post } = await setUp();
+        await post(`${PAGE}/close`);
+        logged.mockClear();
+        const asked = await (await get(`${PAGE}/erase`)).text();
+        expect(asked).toContain("1 Wall, 1 Model, 1 Statement");
+        for (const secret of [ROOM, "/app/rooms", KEY, "calzone"]) expect(asked).not.toContain(secret);
+        const wrong = await post(`${PAGE}/erase`, { name: "Cinema" });
+        expect(wrong.status).toBe(422);
+        expect(await wrong.text()).toContain("That is not the Room’s name.");
+        expect((await app.request(LINK)).status).toBe(403);
+
+        const erased = await post(`${PAGE}/erase`, { name: "pizza  shop" });
+        expect([erased.status, erased.headers.get("Location")]).toEqual([303, "/app/admin"]);
+        expect((await app.request(LINK)).status).toBe(404);
+        expect(logged.mock.calls).toEqual([["The Admin erased Room 1"]]);
+    });
+
+    test("refuses to erase an open Room, also by a request made by hand", async () => {
+        const { app, get, post } = await setUp();
+        for (const res of [await get(`${PAGE}/erase`), await post(`${PAGE}/erase`, { name: "Pizza Shop" })]) {
+            expect(res.status).toBe(409);
+            expect(await res.text()).toContain("This Room is open. Only a closed one can be erased.");
+        }
+        expect((await app.request(LINK)).status).toBe(200);
+        expect(logged.mock.calls).toEqual([]);
+    });
+
+    test("refuses to remove the API Key of a closed Room, which has none", async () => {
+        const { get, post } = await setUp();
+        await post(`${PAGE}/close`);
+        logged.mockClear();
+        for (const res of [await get(`${PAGE}/api-key/remove`), await post(`${PAGE}/api-key/remove`)]) {
+            expect(res.status).toBe(409);
+            expect(await res.text()).toContain("This Room is closed, so it has no API Key.");
+        }
+        expect(logged.mock.calls).toEqual([]);
+    });
+
+    test("of an unknown Room is not found", async () => {
+        const { get, post } = await setUp();
+        for (const what of ["close", "erase"]) expect((await get(`/app/admin/rooms/9/${what}`)).status).toBe(404);
+        for (const what of ["close", "reopen", "erase"]) {
+            expect((await post(`/app/admin/rooms/9/${what}`, { name: "Pizza Shop" })).status).toBe(404);
+        }
+    });
+});

@@ -1,6 +1,6 @@
 // Moves `DATA_DIR/state.json`, kept from before Rooms, into First Room Ever: a start-up step
 // (#46). The file is renamed, never deleted, so the host still has it. A `state.json` that shows
-// up once First Room Ever exists is left where it is.
+// up once First Room Ever exists, or did until it was erased, is left where it is.
 
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,15 +21,15 @@ export async function moveStateFile(
     const file = Bun.file(path);
     if (!(await file.exists())) return None;
     // Moved once only, however many processes get here (RoomService.importFirstRoom).
-    const { room, moved } = (await rooms.importFirstRoom((await file.json()) as StateFile)).unwrap();
-    if (!moved) {
+    const first = (await rooms.importFirstRoom((await file.json()) as StateFile)).unwrap();
+    if (!first.moved) {
         // Another process starting at the same moment moved it and renamed the file: nothing to say.
         if (!(await file.exists())) return None;
-        console.warn(
-            `${path} was not imported, because First Room Ever already exists (Room ${room}). It stays where it is.`,
-        );
+        const why = first.room ? `already exists (Room ${first.room})` : "existed already and was erased";
+        console.warn(`${path} was not imported, because First Room Ever ${why}. It stays where it is.`);
         return None;
     }
+    const { room } = first;
     try {
         await rename(path, `${path}.moved-to-${room}`);
         return Some(room);

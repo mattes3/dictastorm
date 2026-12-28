@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { inActivityOrder, namedLike, type RoomOverview } from "./room-overview";
+import { closedRooms, inActivityOrder, namedLike, type RoomOverview } from "./room-overview";
 
 const day = (d: number) => new Date(Date.UTC(2026, 11, d));
 
@@ -7,7 +7,9 @@ const overview = (number: number, more: Partial<RoomOverview> = {}): RoomOvervie
     number,
     name: `Room ${number}`,
     createdAt: day(1),
+    closedAt: null,
     lastActivity: null,
+    wallCount: 1,
     modelCount: 1,
     statementCount: 1,
     hasApiKey: false,
@@ -45,5 +47,12 @@ describe("searching Rooms by name", () => {
 
     test("for nothing finds all", () => {
         expect(namedLike(rooms, "  ")).toEqual(rooms);
+    });
+});
+
+describe("the closed Rooms", () => {
+    test("are apart from the others, and the one erased next comes first", () => {
+        const rooms = [overview(1, { closedAt: day(9) }), overview(2), overview(3, { closedAt: day(4) })];
+        expect(closedRooms(rooms).map((r) => r.number)).toEqual([3, 1]);
     });
 });

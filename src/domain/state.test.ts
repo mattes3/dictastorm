@@ -7,6 +7,7 @@ import {
     complete,
     emptyState,
     fail,
+    failInterrupted,
     firstFailed,
     insideAsHint,
     modelerName,
@@ -378,5 +379,23 @@ describe("a Modeler's name", () => {
 
     test("is not empty", () => {
         expect(modelerName("   ").unwrapErr()).toEqual({ kind: "invalidModelerName", reason: "empty" });
+    });
+});
+
+describe("failing what is being processed", () => {
+    test("fails that Statement with its text, and leaves those that wait and the Model as they are", () => {
+        const waiting = withStatements("first", "second");
+        const state = startProcessing(waiting, waiting.statements[0]!.id);
+        const failed = failInterrupted(state, { kind: "roomClosed" });
+        expect(failed.statements.map((s) => [s.text, s.status, s.failure])).toEqual([
+            ["first", "failed", "roomClosed"],
+            ["second", "pending", null],
+        ]);
+        expect(failed.model).toBe(state.model);
+    });
+
+    test("changes nothing when no Statement is being processed", () => {
+        const state = withStatements("first");
+        expect(failInterrupted(state, { kind: "roomClosed" })).toBe(state);
     });
 });

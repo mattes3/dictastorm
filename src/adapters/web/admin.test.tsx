@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import type { FailedOrStuck } from "../../domain/failed-and-stuck";
 import type { RoomOverview } from "../../domain/room-overview";
 import {
+    AdminCloseRoomPage,
     AdminEraseModelPage,
+    AdminEraseRoomPage,
     AdminFailedAndStuckPage,
     AdminLoginPage,
     AdminRemoveApiKeyPage,
@@ -14,11 +16,15 @@ const PIZZA: RoomOverview = {
     number: 4,
     name: "Pizza <Shop>",
     createdAt: new Date(Date.UTC(2026, 10, 2, 9)),
+    closedAt: null,
     lastActivity: new Date(Date.UTC(2026, 11, 8, 14, 5)),
+    wallCount: 3,
     modelCount: 1,
     statementCount: 240,
     hasApiKey: true,
 };
+
+const CLOSED = { ...PIZZA, closedAt: new Date(Date.UTC(2026, 11, 9, 10)), hasApiKey: false };
 
 /** What a reader sees of the page's body: its text without tags, with single spaces. */
 const textOf = (html: string) =>
@@ -239,4 +245,64 @@ describe("asking before a Room's API Key is removed", () => {
         expect(html).toMatch(/<form method="post" action="\/app\/admin\/rooms\/4\/api-key\/remove"/);
         expect(html).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4"[^>]*>Cancel<\/a>/);
     });
+});
+
+describe("closed Rooms in the Admin's list", () => {
+    test("have a section of their own at the foot, each with the date it will be erased, the next one first", () => {
+        const later = { ...CLOSED, number: 5, name: "Cinema", closedAt: new Date(Date.UTC(2026, 11, 20)) };
+        const text = textOf(rooms([later, CLOSED, { ...PIZZA, number: 6, name: "Theatre" }]));
+        expect(text).toMatch(/Theatre.*Closed Rooms.*Pizza.*will be erased on Jan 8, 2027.*Cinema.*on Jan 19, 2027/);
+    });
+
+    test("don't have a section while there is none, and it says so when no Room is open", () => {
+        expect(rooms([PIZZA])).not.toContain("Closed Rooms");
+        expect(textOf(rooms([CLOSED]))).toContain("No open Room.");
+        expect(rooms([CLOSED])).not.toContain("There is no Room yet.");
+    });
+});
+
+describe("closing, reopening and erasing on a Room's page", () => {
+    const page = (room: RoomOverview) => String(<AdminRoomPage room={room} models={[]} />);
+
+    test("an open Room offers only Close Room", () => {
+        expect(page(PIZZA)).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4\/close"[^>]*>Close Room…<\/a>/);
+        expect(page(PIZZA)).not.toContain("Reopen");
+        expect(page(PIZZA)).not.toContain("Erase now");
+    });
+
+    test("a closed Room says since when and until when, and offers Reopen and Erase now", () => {
+        const html = page(CLOSED);
+        expect(textOf(html)).toContain("Closed Dec 9, 2026 · will be erased on Jan 8, 2027");
+        expect(html).toMatch(/<form method="post" action="\/app\/admin\/rooms\/4\/reopen"/);
+        expect(html).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4\/erase"[^>]*>Erase now…<\/a>/);
+        expect(html).not.toContain("Close Room");
+    });
+
+    test("closing asks a simple question that names the Room", () => {
+        const html = String(<AdminCloseRoomPage room={PIZZA} />);
+        expect(textOf(html)).toContain("Close “Pizza &lt;Shop&gt;”?");
+        expect(html).toMatch(/<form method="post" action="\/app\/admin\/rooms\/4\/close"/);
+        expect(html).not.toContain("<input");
+        expect(html).toMatch(/<a [^>]*href="\/app\/admin\/rooms\/4"[^>]*>Cancel<\/a>/);
+    });
+
+    test("erasing says what will be lost, and wants the Room's name typed", () => {
+        const html = String(<AdminEraseRoomPage room={{ ...CLOSED, modelCount: 12 }} />);
+        expect(textOf(html)).toContain(
+            "“Pizza &lt;Shop&gt;” will be lost for good: 3 Walls, 12 Models, 240 Statements.",
+        );
+        expect(textOf(html)).toContain("Type “Pizza &lt;Shop&gt;” to erase it");
+        expect(html).toMatch(/<form method="post" action="\/app\/admin\/rooms\/4\/erase"/);
+        expect(html).toMatch(/<input [^>]*name="name"[^>]*required/);
+        expect(html).not.toContain("That is not the Room’s name.");
+        expect(String(<AdminEraseRoomPage room={CLOSED} isWrongName />)).toContain("That is not the Room’s name.");
+    });
+});
+
+test("a Statement that failed because its Room was closed says so after a Reopen", () => {
+    const failedAndStuck: FailedOrStuck[] = [
+        { room: { number: 4, name: "Pizza" }, title: "Order", why: "roomClosed", since: null },
+    ];
+    const html = String(<AdminFailedAndStuckPage failedAndStuck={failedAndStuck} />);
+    expect(html).toContain("Failed: the Room was closed meanwhile");
 });

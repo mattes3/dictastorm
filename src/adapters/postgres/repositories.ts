@@ -93,6 +93,17 @@ export function modelRepository(sql: SQL): ModelRepository {
         };
     }
 
+    /** The Room's Models that have a Statement with this status. */
+    function inRoomWith(room: string, status: Statement["status"]): AsyncResult<StoredModel[], never> {
+        const rows: Promise<ModelRow[]> = sql`
+            SELECT m.room, m.number, m.wall, m.model, m.version FROM models m
+            WHERE m.room = ${room}
+              AND EXISTS (SELECT 1 FROM statements s
+                          WHERE s.room = m.room AND s.model = m.number AND s.status = ${status})
+            ORDER BY m.number`;
+        return new AsyncResult(rows.then(async (found) => Ok(await Promise.all(found.map(load)))));
+    }
+
     /**
      * Writes the Statements: removes those that are gone, adds new ones, and rewrites only those
      * that changed, in one statement each.
@@ -179,15 +190,9 @@ export function modelRepository(sql: SQL): ModelRepository {
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
-        stoppedInRoom(room) {
-            const rows: Promise<ModelRow[]> = sql`
-                SELECT m.room, m.number, m.wall, m.model, m.version FROM models m
-                WHERE m.room = ${room}
-                  AND EXISTS (SELECT 1 FROM statements s
-                              WHERE s.room = m.room AND s.model = m.number AND s.status = 'failed')
-                ORDER BY m.number`;
-            return new AsyncResult(rows.then(async (found) => Ok(await Promise.all(found.map(load)))));
-        },
+        stoppedInRoom: (room) => inRoomWith(room, "failed"),
+
+        processingInRoom: (room) => inRoomWith(room, "processing"),
 
         inRoom(room) {
             const rows: Promise<ModelInRoom[]> = sql`
@@ -257,6 +262,20 @@ const UNIQUE_VIOLATION = "23505";
 const STATE_FILE_LOCK = 7_204_118_904;
 
 export function roomRepository(sql: SQL): RoomRepository {
+    /** The Room, read under `lock`, which may be empty. */
+    function find(id: string, lock: SQL.Query<unknown>): AsyncResult<Option<Room>, never> {
+        // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
+        const rows: Promise<RoomRow[]> = sql`
+            SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
+                   api_key_hint AS "hint", api_key_deleted_at AS "deletedAt",
+                   api_key_refused AS "refused", closed_at AS "closedAt"
+            FROM rooms WHERE id = ${id} ${lock}`;
+        return first(
+            rows,
+            ({ hint, deletedAt, refused, ...room }): Room => ({ ...room, apiKey: { hint, deletedAt, refused } }),
+        );
+    }
+
     /**
      * Adds a Wall. RoomService checks its name first; when another Modeler added the same name at
      * the same moment, the unique index refuses it, and the name is taken.
@@ -281,20 +300,28 @@ export function roomRepository(sql: SQL): RoomRepository {
     }
 
     return {
-        find(id) {
-            // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
-            const rows: Promise<RoomRow[]> = sql`
-                SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
-                       api_key_hint AS "hint", api_key_deleted_at AS "deletedAt",
-                       api_key_refused AS "refused"
-                FROM rooms WHERE id = ${id}`;
-            return first(
-                rows,
-                ({ hint, deletedAt, refused, ...room }): Room => ({
-                    ...room,
-                    apiKey: { hint, deletedAt, refused },
-                }),
-            );
+        find: (id) => find(id, sql``),
+
+        // `takeTurn` doesn't wait for this lock, but `hold` does. Whoever waited reads the Room as it is then.
+        enter: (id) => find(id, sql`FOR KEY SHARE`),
+
+        async hold(room) {
+            await sql`SELECT 1 FROM rooms WHERE id = ${room} FOR UPDATE`;
+        },
+
+        async setClosedAt(room, closedAt) {
+            await sql`UPDATE rooms SET closed_at = ${closedAt} WHERE id = ${room}`;
+        },
+
+        closedBy(by) {
+            const rows: Promise<{ number: number }[]> = sql`
+                SELECT admin_number AS number FROM rooms WHERE closed_at <= ${by} ORDER BY closed_at, admin_number`;
+            return new AsyncResult(rows.then((found) => Ok(found.map((r) => r.number))));
+        },
+
+        async erase(room) {
+            // Everything else in the Room goes with it, by its foreign keys. The marker of `state.json` stays.
+            await sql`DELETE FROM rooms WHERE id = ${room}`;
         },
 
         idOf(adminNumber) {
@@ -358,9 +385,9 @@ export function roomRepository(sql: SQL): RoomRepository {
 
         stateFileMovedTo() {
             // Held until the transaction ends: a second process waits here, then finds the marker.
-            const rows: Promise<{ room: string }[]> = sql`
+            const rows: Promise<{ room: string | null }[]> = sql`
                 SELECT pg_advisory_xact_lock(${STATE_FILE_LOCK})`.then(() => sql`SELECT room FROM state_file_moved`);
-            return first(rows, (row) => row.room);
+            return first(rows, ({ room }) => ({ room }));
         },
 
         async markStateFileMoved(room) {
@@ -385,8 +412,9 @@ export function roomRepository(sql: SQL): RoomRepository {
 export function roomOverviewRepository(sql: SQL): RoomOverviewRepository {
     /** Every Room, or only the one with this number. It never selects the ID, which is the Room's link. */
     const overviews = (number: number | null): Promise<RoomOverview[]> => sql`
-        SELECT r.admin_number AS number, r.name, r.created_at AS "createdAt",
+        SELECT r.admin_number AS number, r.name, r.created_at AS "createdAt", r.closed_at AS "closedAt",
                (SELECT max(s.since) FROM statements s WHERE s.room = r.id) AS "lastActivity",
+               (SELECT count(*)::int FROM walls w WHERE w.room = r.id) AS "wallCount",
                (SELECT count(*)::int FROM models m WHERE m.room = r.id) AS "modelCount",
                (SELECT count(*)::int FROM statements s WHERE s.room = r.id) AS "statementCount",
                r.api_key_hint IS NOT NULL AS "hasApiKey"
@@ -450,6 +478,11 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
         },
 
         async deleteUnused(unusedSince, at) {
+            // The Rooms first, then their keys, as everywhere: closing a Room at this moment would otherwise
+            // wait for this transaction while this one waits for it.
+            await sql`
+                SELECT 1 FROM rooms WHERE id IN (SELECT room FROM api_keys WHERE last_used_at < ${unusedSince})
+                ORDER BY id FOR NO KEY UPDATE`;
             const rows: { room: string }[] = await sql`
                 WITH deleted AS (DELETE FROM api_keys WHERE last_used_at < ${unusedSince} RETURNING room)
                 UPDATE rooms SET api_key_hint = NULL, api_key_deleted_at = ${at}, api_key_refused = false
@@ -521,24 +554,25 @@ export function drawingRepository(sql: SQL): DrawingRepository {
 }
 
 /**
- * The Models with a Statement waiting or left `processing`. A job for them may be missing: it
+ * The Models of open Rooms with a Statement waiting or left `processing`. A job for them may be missing: it
  * failed for good, or the Statements came before pg-boss did.
  */
 export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
     const rows: { room: string; model: number }[] = await sql`
-        SELECT DISTINCT room, model FROM statements WHERE status IN ('pending', 'processing')`;
+        SELECT DISTINCT s.room, s.model FROM statements s JOIN rooms r ON r.id = s.room
+        WHERE s.status IN ('pending', 'processing') AND r.closed_at IS NULL`;
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }
 
 /**
- * The Models with a diagram no drawing was stored for yet: a View, or the inside of an Element. A
+ * The Models of open Rooms with a diagram no drawing was stored for yet: a View, or the inside of an Element. A
  * Model that existed before such drawings did, or whose "draw Model" job got lost, would show
  * "Drawing…" until its next change.
  */
 export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
     const rows: { room: string; model: number }[] = await sql`
-        SELECT m.room, m.number AS model FROM models m
-        WHERE (
+        SELECT m.room, m.number AS model FROM models m JOIN rooms r ON r.id = m.room
+        WHERE r.closed_at IS NULL AND ((
             SELECT count(*) FROM drawings d
             WHERE d.room = m.room AND d.model = m.number AND d.diagram IN ${sql(VIEWS)}
         ) < ${VIEWS.length}
@@ -548,6 +582,6 @@ export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
                 SELECT 1 FROM drawings d
                 WHERE d.room = m.room AND d.model = m.number AND d.diagram = ${insideDiagram("")} || (e->>'id')
             )
-        )`;
+        ))`;
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }

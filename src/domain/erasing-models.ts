@@ -3,6 +3,7 @@
 import { Err, Ok, type Result } from "ts-results-es";
 import { modelName, modelsReferringTo } from "./references";
 import { type ModelInRoom, NOT_FOUND, type NotFound } from "./repositories";
+import { isTyped } from "./words";
 
 /** A Model that may be erased, and the other Models of its Room whose references to it would then break. */
 export interface ModelToErase {
@@ -32,8 +33,5 @@ export function modelToErase(number: number, models: ModelInRoom[]): Result<Mode
 /** What the Admin types to erase a Model: its Title, or this word if it has none. */
 export const titleToType = (title: string | null): string => title ?? "Untitled";
 
-/** Whether the Model's Title was typed. Case and extra spaces don't count, because a phone changes those by itself. */
-export function isTitleTyped(typed: string, title: string | null): boolean {
-    const plain = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
-    return plain(typed) === plain(titleToType(title));
-}
+/** Whether the Model's Title was typed. */
+export const isTitleTyped = (typed: string, title: string | null): boolean => isTyped(typed, titleToType(title));

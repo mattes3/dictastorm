@@ -119,6 +119,7 @@ describe("finding a Wall", () => {
                 nextWall: 2,
                 nextModel: 1,
                 apiKey: { hint: null, deletedAt: null, refused: false },
+                closedAt: null,
             },
             wall: { number: 1, name: "default", position: 1, order: "alphabetic" },
         });

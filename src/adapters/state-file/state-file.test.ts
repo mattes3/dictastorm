@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { None, Some } from "ts-results-es";
+import { adminService } from "../../application/admin-service";
 import { fakeChangeProposer, fakeDatabase } from "../../application/fakes";
 import { roomService } from "../../application/room-service";
 import { emptyModel } from "../../domain/model";
@@ -69,6 +70,30 @@ describe("moving state.json on start-up", () => {
         }
         expect(db.room("another")).toBeUndefined();
         expect(db.model({ room: ROOM_ID, model: 1 })?.state.model).toEqual(PIZZA_SHOP);
+        expect(await readdir(dataDir)).toEqual(["state.json"]);
+    });
+
+    test("showing up after First Room Ever is erased, is not imported either", async () => {
+        const { db, rooms } = setUp();
+        const admin = adminService({ transactions: db.transactions });
+        await rooms.importFirstRoom({ model: PIZZA_SHOP, statements: [] });
+        (await admin.closeRoom(1, new Date())).unwrap();
+        (await admin.eraseRoom(1, "First Room Ever")).unwrap();
+        await Bun.write(join(dataDir, "state.json"), JSON.stringify({ model: emptyModel(), statements: [] }));
+        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            expect(await moveStateFile(dataDir, rooms)).toEqual(None);
+
+            expect(warn.mock.calls).toEqual([
+                [
+                    `${join(dataDir, "state.json")} was not imported, because First Room Ever existed already and ` +
+                        "was erased. It stays where it is.",
+                ],
+            ]);
+        } finally {
+            warn.mockRestore();
+        }
+        expect(db.room("another")).toBeUndefined();
         expect(await readdir(dataDir)).toEqual(["state.json"]);
     });
 });

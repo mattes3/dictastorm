@@ -8,11 +8,12 @@ import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import { type AsyncResult, None, type Option, Some } from "ts-results-es";
 import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
+import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
 import { findGap } from "../../domain/gaps";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
-import type { ModelRef, NotFound, StoredModel, WallRef } from "../../domain/repositories";
+import type { ModelRef, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
 import { sentenceLanguage } from "../../domain/sentences";
@@ -40,7 +41,7 @@ import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import { APP, adminUrl, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
-import { ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
+import { ClosedRoomPage, ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
 export interface WebDeps {
@@ -87,17 +88,6 @@ const BLUEPRINT_SCHEMA_TEXT = `${JSON.stringify(BLUEPRINT_SCHEMA, null, 4)}\n`;
 const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
 const TRY_AGAIN = "Someone changed this Model at the same moment. Please try again.";
-
-/** Answers a lookup that failed. A switch, so that a new kind of error must be answered here too. */
-function notFoundFor(c: Context, error: NotFound) {
-    switch (error.kind) {
-        case "notFound":
-            return notFound(c);
-        default:
-            // A single kind narrows only `kind`, not the error.
-            return error.kind satisfies never;
-    }
-}
 
 /** The numbers of the Models chosen for an export, or `otherwise` if the query names none. A broken one is 0, which no Model has. */
 function chosenModels(c: Context, otherwise: number[]): number[] {
@@ -147,6 +137,26 @@ const SVG_FILES = new Map<string, View>([
 
 export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }: WebDeps) {
     /**
+     * Answers a request that got into no Room, Wall or Model: the 404, or that the Admin closed the Room. A
+     * request from an open page has that page load again, and then it says so. A switch, so that a new kind
+     * of error must be answered here too.
+     */
+    function notOpen(c: Context, error: NotOpen) {
+        switch (error.kind) {
+            case "notFound":
+                return notFound(c);
+            case "roomClosed":
+                return c.html(
+                    <ClosedRoomPage closedAt={error.closedAt} plausibleScriptUrl={plausibleScriptUrl} />,
+                    403,
+                    c.req.header("HX-Request") ? { "HX-Refresh": "true" } : {},
+                );
+            default:
+                return error satisfies never;
+        }
+    }
+
+    /**
      * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
      * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
      */
@@ -160,7 +170,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
         }: { refused?: RefusedName; notKept?: ApiKeyNotKept; changed?: boolean } = {},
     ) {
         const found = await rooms.read(id);
-        if (found.isErr()) return notFoundFor(c, found.error);
+        if (found.isErr()) return notOpen(c, found.error);
         const walls = (await rooms.walls(id)).unwrap();
         return c.html(
             <RoomDialogBody room={found.value} walls={walls} refused={refused} notKept={notKept} />,
@@ -173,14 +183,15 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
     async function answerRenamed<R>(
         c: Context,
         id: string,
-        renamed: AsyncResult<unknown, NotFound | NameRefused<R>>,
+        renamed: AsyncResult<unknown, NotOpen | NameRefused<R>>,
         refusedAs: (reason: R) => RefusedName,
     ) {
         const result = await renamed;
         if (result.isOk()) return answerFromRoomDialog(c, id, { changed: true });
         switch (result.error.kind) {
             case "notFound":
-                return notFound(c);
+            case "roomClosed":
+                return notOpen(c, result.error);
             case "invalidRoomName":
             case "invalidWallName":
                 return answerFromRoomDialog(c, id, { refused: refusedAs(result.error.reason) });
@@ -207,11 +218,11 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
     /** Answers taking a Model off its Wall or hanging it back: the Models on its Wall, or a 404. */
     async function answerWithItsWall(
         c: Context,
-        moved: AsyncResult<WallRef, NotFound>,
+        moved: AsyncResult<WallRef, NotOpen>,
         shown: { tookOff?: { number: number; title: string | null } } = {},
     ) {
         const found = await moved.andThen((ref) => rooms.wall(ref));
-        if (found.isErr()) return notFoundFor(c, found.error);
+        if (found.isErr()) return notOpen(c, found.error);
         const onWall = await shownOn(found.value.room, found.value.wall);
         return c.html(<WallUpdate {...onWall} {...shown} />);
     }
@@ -258,7 +269,8 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
         if (result.isOk()) return fragment(c, result.value, answers, named);
         switch (result.error.kind) {
             case "notFound":
-                return notFound(c);
+            case "roomClosed":
+                return notOpen(c, result.error);
             case "versionConflict":
                 return intoStatusLine(c, 409, TRY_AGAIN);
             default:
@@ -276,7 +288,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
             const found = await models
                 .read(ref)
                 .andThen((stored) => rooms.wall({ room, wall: stored.wall }).map((where) => ({ stored, ...where })));
-            if (found.isErr()) return notFoundFor(c, found.error);
+            if (found.isErr()) return notOpen(c, found.error);
             const { stored, wall } = found.value;
             const itsWall = { room, wall: wall.number };
             c.set("ref", ref);
@@ -410,7 +422,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
             const models = chosenModels(c, isOpening ? [c.var.ref.model] : []);
             const archetypes = chosenArchetypes(c, isOpening ? ["web application"] : []);
             const options = await blueprints.options(c.var.ref, { models, archetypes, strict: isStrict(c) });
-            if (options.isErr()) return notFoundFor(c, options.error);
+            if (options.isErr()) return notOpen(c, options.error);
             return c.html(<ExportDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
         })
         // The chosen Models as one Blueprint; without a choice, the open one for a web application. `?inline`
@@ -422,7 +434,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
             if (file.isErr()) {
                 return file.error.kind === "notDecided"
                     ? c.text(notDecidedText(file.error.undecided), 409)
-                    : notFoundFor(c, file.error);
+                    : notOpen(c, file.error);
             }
             const { name, text } = file.value;
             return c.body(text, 200, {
@@ -437,7 +449,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
         const num = number(c.req.param("wall"));
         if (!isRoomId(id) || num === null) return notFound(c);
         const found = await rooms.wall({ room: id, wall: num });
-        if (found.isErr()) return notFoundFor(c, found.error);
+        if (found.isErr()) return notOpen(c, found.error);
         c.set("room", found.value.room);
         c.set("wall", found.value.wall);
         await next();
@@ -473,7 +485,8 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
                     case "invalidWallOrder":
                         return c.text("Bad request", 400);
                     case "notFound":
-                        return notFoundFor(c, set.error);
+                    case "roomClosed":
+                        return notOpen(c, set.error);
                     default:
                         return set.error satisfies never;
                 }
@@ -494,7 +507,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
         // New: hangs a new, empty Model on the Wall and sends the browser to it.
         .post("/models", async (c) => {
             const created = await rooms.newModel(wallRefOf(c));
-            if (created.isErr()) return notFoundFor(c, created.error);
+            if (created.isErr()) return notOpen(c, created.error);
             return c.redirect(modelUrl(created.value), 303);
         });
 
@@ -525,7 +538,8 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
             if (set.isOk()) return answerFromRoomDialog(c, id, { changed: true });
             switch (set.error.kind) {
                 case "notFound":
-                    return notFoundFor(c, set.error);
+                case "roomClosed":
+                    return notOpen(c, set.error);
                 case "invalidApiKey":
                     return answerFromRoomDialog(c, id, { notKept: set.error.reason });
                 case "apiKeyRefused":
@@ -541,14 +555,14 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
         // Removes the Room's API Key from the Room dialog, and answers with the dialog's body.
         .post("/api-key/remove", async (c) => {
             const removed = await rooms.removeApiKey(c.var.id);
-            if (removed.isErr()) return notFoundFor(c, removed.error);
+            if (removed.isErr()) return notOpen(c, removed.error);
             return answerFromRoomDialog(c, c.var.id, { changed: true });
         })
         // A Room's link opens its first Wall, which every Room has.
         .get("/", async (c) => {
             const { id } = c.var;
             const found = await rooms.read(id);
-            if (found.isErr()) return notFoundFor(c, found.error);
+            if (found.isErr()) return notOpen(c, found.error);
             return c.redirect(wallUrl({ room: id, wall: FIRST_WALL }), 302);
         })
         // Adds a Wall. The + tab opens it, or shows the Wall it was asked on again with why a name
@@ -565,13 +579,14 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl }:
             }
             switch (added.error.kind) {
                 case "notFound":
-                    return notFoundFor(c, added.error);
+                case "roomClosed":
+                    return notOpen(c, added.error);
                 case "invalidWallName": {
                     const reason = added.error.reason;
                     if (fromDialog) return answerFromRoomDialog(c, id, { refused: { what: "newWall", name, reason } });
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
-                    if (found.isErr()) return notFoundFor(c, found.error);
+                    if (found.isErr()) return notOpen(c, found.error);
                     const shown = await shownOn(found.value.room, found.value.wall, { withCounts: false });
                     return c.html(
                         <WallPage {...shown} addWall={{ name, reason }} plausibleScriptUrl={plausibleScriptUrl} />,

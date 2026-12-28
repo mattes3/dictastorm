@@ -3,11 +3,15 @@ import {
     API_KEY_UNUSED_DAYS,
     apiKeyHint,
     apiKeyUnusedSince,
+    dueIfClosedBy,
+    erasedAt,
     hangBack,
     inWallOrder,
     isRoomId,
+    mayErase,
     newRoom,
     newWall,
+    opened,
     pastedApiKey,
     roomName,
     takeOff,
@@ -64,6 +68,7 @@ describe("a new Room", () => {
             nextWall: 2,
             nextModel: 1,
             apiKey: { hint: null, deletedAt: null, refused: false },
+            closedAt: null,
         });
     });
 });
@@ -216,5 +221,38 @@ describe("an API Key unused for 30 days", () => {
         const now = new Date("2026-12-31T12:00:00Z");
         expect(API_KEY_UNUSED_DAYS).toBe(30);
         expect(apiKeyUnusedSince(now)).toEqual(new Date("2026-12-01T12:00:00Z"));
+    });
+});
+
+describe("a closed Room", () => {
+    const CLOSED_AT = new Date(Date.UTC(2026, 11, 8, 10));
+    const { room } = newRoom("AbCdEfGhIjKlMnOpQr-_09", "Pizza  Shop");
+
+    test("lets nobody in, and says when it was closed", () => {
+        expect(opened(room).unwrap()).toBe(room);
+        expect(opened({ ...room, closedAt: CLOSED_AT }).unwrapErr()).toEqual({
+            kind: "roomClosed",
+            closedAt: CLOSED_AT,
+        });
+    });
+
+    test("is due for erasing 30 days after it was closed, and not a moment earlier", () => {
+        const due = Date.UTC(2027, 0, 7, 10);
+        expect(erasedAt(CLOSED_AT)).toEqual(new Date(due));
+        const isDue = (at: number) => CLOSED_AT <= dueIfClosedBy(new Date(at));
+        expect(isDue(due - 1)).toBe(false);
+        expect(isDue(due)).toBe(true);
+        expect(isDue(due + 1)).toBe(true);
+    });
+
+    test("can be erased by typing its name, ignoring case and extra spaces", () => {
+        const closed = { ...room, closedAt: CLOSED_AT };
+        expect(mayErase(closed, " pizza Shop ").isOk()).toBe(true);
+        expect(mayErase(closed, "Pizza").unwrapErr()).toEqual({ kind: "wrongName" });
+        expect(mayErase(closed, "").unwrapErr()).toEqual({ kind: "wrongName" });
+    });
+
+    test("only: one that isn't closed can't be erased", () => {
+        expect(mayErase(room, "Pizza Shop").unwrapErr()).toEqual({ kind: "roomNotClosed" });
     });
 });

@@ -8,11 +8,14 @@ export interface RoomOverview {
     number: number;
     name: string;
     createdAt: Date;
+    /** Since when the Room is closed, or null while it is open. */
+    closedAt: Date | null;
     /**
      * When a Statement last got the status it has. Null when no such time was recorded: the Room has no
      * Statement, or only some from before Dictastorm recorded it.
      */
     lastActivity: Date | null;
+    wallCount: number;
     /** On a Wall or taken off. */
     modelCount: number;
     /** Those of all Models, whatever their status. */
@@ -49,6 +52,12 @@ export function namedLike(rooms: readonly RoomOverview[], search: string): RoomO
     const wanted = search.trim().toLowerCase();
     return rooms.filter((r) => r.name.toLowerCase().includes(wanted));
 }
+
+/** The closed Rooms among these, the one that is erased next first. */
+export const closedRooms = (rooms: readonly RoomOverview[]): (RoomOverview & { closedAt: Date })[] =>
+    rooms
+        .flatMap((room) => (room.closedAt ? [{ ...room, closedAt: room.closedAt }] : []))
+        .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime() || a.number - b.number);
 
 /** The Models by Title, those without one last. */
 export const inTitleOrder = (models: readonly ModelOverview[]): ModelOverview[] => models.toSorted(byTitle);

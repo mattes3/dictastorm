@@ -48,7 +48,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(8);
+        expect(row.n).toBe(9);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -148,7 +148,9 @@ describe("a Room as the Admin sees it", () => {
                 number: 1,
                 name: "Pizza Shop",
                 createdAt: expect.any(Date),
+                closedAt: null,
                 lastActivity: second,
+                wallCount: 1,
                 modelCount: 2,
                 statementCount: 2,
                 hasApiKey: false,
@@ -264,6 +266,7 @@ describe("a Room", () => {
                 nextWall: 2,
                 nextModel: 2,
                 apiKey: { hint: null, deletedAt: null, refused: false },
+                closedAt: null,
             }),
         );
         expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(
@@ -583,6 +586,8 @@ describe("two Statements dictated into one Model at the same moment", () => {
             fireStatementRemoved: quiet,
             fireModelChanged: quiet,
             fireOriginalChanged: quiet,
+            fireRoomReopened: quiet,
+            forgetRoom: quiet,
         };
         let ids = 0;
         const models = modelService({
@@ -839,6 +844,8 @@ describe("moving state.json into First Room Ever", () => {
         fireStatementRemoved: quiet,
         fireModelChanged: quiet,
         fireOriginalChanged: quiet,
+        fireRoomReopened: quiet,
+        forgetRoom: quiet,
     };
     const file = { model: { ...emptyModel(), title: "Pizza Shop" }, statements: [] };
 
@@ -863,7 +870,7 @@ describe("moving state.json into First Room Ever", () => {
         expect(new Set(results.map((r) => r.room)).size).toBe(1);
         const rows = await own.sql`SELECT id, name FROM rooms`;
         expect([...rows]).toEqual([{ id: results[0]?.room, name: "First Room Ever" }]);
-        const room = results[0]!.room;
+        const room = results[0]!.room!;
         expect((await modelRepository(own.sql).find({ room, model: 1 })).unwrap().unwrap()).toMatchObject({
             wall: 1,
             version: 1,

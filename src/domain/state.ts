@@ -186,6 +186,12 @@ export function requeueInterrupted(state: State): State {
     };
 }
 
+/** Fails the Statement that is being processed, if there is one. Those that wait go on waiting. */
+export function failInterrupted(state: State, failure: Failure): State {
+    const interrupted = state.statements.find((s) => s.status === "processing");
+    return interrupted ? fail(state, interrupted.id, failure) : state;
+}
+
 /** The newest processed Statement, the one whose changes are outlined, or null before the first. */
 export const lastProcessed = (state: State): Statement | null =>
     state.statements.findLast((s) => s.status === "done") ?? null;

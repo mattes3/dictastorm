@@ -8,9 +8,12 @@ import type { AdminService, WrongTitle } from "../../application/admin-service";
 import { isLoggedIn, isSecret, LOGIN_HOURS, newLogin } from "../../domain/admin-login";
 import type { OnItsWall } from "../../domain/erasing-models";
 import type { NotFound } from "../../domain/repositories";
+import type { NotErasable } from "../../domain/room";
 import type { ActivityOrder } from "../../domain/room-overview";
 import {
+    AdminCloseRoomPage,
     AdminEraseModelPage,
+    AdminEraseRoomPage,
     AdminErrorPage,
     AdminFailedAndStuckPage,
     AdminLoginPage,
@@ -38,6 +41,9 @@ const modelIn = (c: Context): [room: number, model: number] => [
     number(c.req.param("number")) ?? 0,
     number(c.req.param("model")) ?? 0,
 ];
+
+/** The Room's number in the URL. */
+const roomIn = (c: Context): number => modelIn(c)[0];
 
 /** `broken`: what a page says when Dictastorm can't reach its database. */
 export function adminRoutes({ service, secret, isHttps, now = () => new Date() }: AdminDeps, broken: string) {
@@ -70,6 +76,31 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 return error satisfies never;
         }
     }
+
+    /** The page that asks for the Room's name, or why the Room can't be erased. */
+    async function askToEraseRoom(c: Context, { isWrongName = false } = {}): Promise<Response> {
+        const found = await service.room(roomIn(c));
+        if (found.isErr()) return notFound(c);
+        const { room } = found.value;
+        if (!room.closedAt) return roomNotErased(c, { kind: "roomNotClosed" });
+        return c.html(AdminEraseRoomPage({ room, isWrongName }), isWrongName ? 422 : 200);
+    }
+
+    function roomNotErased(c: Context, error: NotFound | NotErasable): Response | Promise<Response> {
+        switch (error.kind) {
+            case "notFound":
+                return notFound(c);
+            case "roomNotClosed":
+                return c.html(AdminErrorPage({ message: "This Room is open. Only a closed one can be erased." }), 409);
+            case "wrongName":
+                return askToEraseRoom(c, { isWrongName: true });
+            default:
+                return error satisfies never;
+        }
+    }
+
+    const noApiKeyInClosedRoom = (c: Context) =>
+        c.html(AdminErrorPage({ message: "This Room is closed, so it has no API Key." }), 409);
 
     return (
         new Hono()
@@ -127,14 +158,47 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 return c.redirect(adminRoomUrl(room), 303);
             })
             .get("/rooms/:number/api-key/remove", async (c) => {
-                const found = await service.room(number(c.req.param("number")) ?? 0);
-                return found.isOk() ? c.html(AdminRemoveApiKeyPage({ room: found.value.room })) : notFound(c);
+                const found = await service.room(roomIn(c));
+                if (found.isErr()) return notFound(c);
+                const { room } = found.value;
+                return room.closedAt ? noApiKeyInClosedRoom(c) : c.html(AdminRemoveApiKeyPage({ room }));
             })
             .post("/rooms/:number/api-key/remove", async (c) => {
-                const room = number(c.req.param("number")) ?? 0;
-                if ((await service.removeApiKey(room)).isErr()) return notFound(c);
+                const room = roomIn(c);
+                const removed = await service.removeApiKey(room);
+                if (removed.isErr()) return removed.error.kind === "roomClosed" ? noApiKeyInClosedRoom(c) : notFound(c);
                 console.log(`The Admin removed the API Key of Room ${room}`);
                 return c.redirect(adminRoomUrl(room), 303);
+            })
+            .get("/rooms/:number/close", async (c) => {
+                const found = await service.room(roomIn(c));
+                if (found.isErr()) return notFound(c);
+                const { room } = found.value;
+                return room.closedAt
+                    ? c.redirect(adminRoomUrl(room.number), 303)
+                    : c.html(AdminCloseRoomPage({ room }));
+            })
+            .post("/rooms/:number/close", async (c) => {
+                const room = roomIn(c);
+                const closed = await service.closeRoom(room, now());
+                if (closed.isErr()) return notFound(c);
+                if (closed.value) console.log(`The Admin closed Room ${room}`);
+                return c.redirect(adminRoomUrl(room), 303);
+            })
+            .post("/rooms/:number/reopen", async (c) => {
+                const room = roomIn(c);
+                const reopened = await service.reopenRoom(room);
+                if (reopened.isErr()) return notFound(c);
+                if (reopened.value) console.log(`The Admin reopened Room ${room}`);
+                return c.redirect(adminRoomUrl(room), 303);
+            })
+            .get("/rooms/:number/erase", (c) => askToEraseRoom(c))
+            .post("/rooms/:number/erase", async (c) => {
+                const room = roomIn(c);
+                const erased = await service.eraseRoom(room, textOf((await c.req.formData()).get("name")));
+                if (erased.isErr()) return roomNotErased(c, erased.error);
+                console.log(`The Admin erased Room ${room}`);
+                return c.redirect(adminUrl, 303);
             })
             .all("*", (c) => (c.req.path === `${adminUrl}/` ? c.redirect(adminUrl, 302) : notFound(c)))
             .onError((err, c) => {

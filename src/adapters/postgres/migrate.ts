@@ -10,6 +10,7 @@ import m005 from "./migrations/005-failure-kinds.sql" with { type: "text" };
 import m006 from "./migrations/006-drawing-hash.sql" with { type: "text" };
 import m007 from "./migrations/007-statement-inside.sql" with { type: "text" };
 import m008 from "./migrations/008-admin-pages.sql" with { type: "text" };
+import m009 from "./migrations/009-closed-rooms.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
@@ -21,6 +22,7 @@ const MIGRATIONS: [version: number, sql: string][] = [
     [6, m006],
     [7, m007],
     [8, m008],
+    [9, m009],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */

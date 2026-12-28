@@ -42,8 +42,9 @@ export function failedAndStuck(
     unfinished: readonly UnfinishedStatement[],
     now: Date,
 ): FailedOrStuck[] {
-    // The one place that says which Rooms count: Statements of a Room left out here are not listed.
-    const listed = new Map(rooms.map((r) => [r.number, r]));
+    // The one place that says which Rooms count: Statements of a Room left out here are not listed. In a
+    // closed Room nothing is processed, and nobody can retry or remove anything.
+    const listed = new Map(rooms.filter((r) => !r.closedAt).map((r) => [r.number, r]));
     const modelOf = (s: UnfinishedStatement) => `${s.room}/${s.model}`;
     const stopped = new Set(unfinished.filter((s) => s.status === "failed").map(modelOf));
     return unfinished

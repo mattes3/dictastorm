@@ -7,13 +7,17 @@ import { raw } from "hono/html";
 import type { ErasingAsked } from "../../application/admin-service";
 import { titleToType } from "../../domain/erasing-models";
 import type { FailedOrStuck } from "../../domain/failed-and-stuck";
-import type { ActivityOrder, ModelOverview, RoomOverview } from "../../domain/room-overview";
+import { ERASED_AFTER_DAYS, erasedAt } from "../../domain/room";
+import { type ActivityOrder, closedRooms, type ModelOverview, type RoomOverview } from "../../domain/room-overview";
 import {
+    adminCloseRoomUrl,
     adminEraseModelUrl,
+    adminEraseRoomUrl,
     adminFailedAndStuckUrl,
     adminLoginUrl,
     adminLogoutUrl,
     adminRemoveApiKeyUrl,
+    adminReopenRoomUrl,
     adminRoomsUrl,
     adminRoomUrl,
     adminUrl,
@@ -105,9 +109,17 @@ const LastActivity = ({ room }: { room: RoomOverview }) => {
     return <>{room.statementCount === 0 ? "no Statements yet" : "no activity since before this version"}</>;
 };
 
+/** A day, as text and for a machine. */
+const Day = ({ at }: { at: Date }) => <time datetime={at.toISOString()}>{DAY.format(at)}</time>;
+
 /** A Room's numbers and dates, the same in the list and on its page. */
 const RoomNumbers = ({ room }: { room: RoomOverview }) => (
     <>
+        {room.closedAt && (
+            <p class="closed">
+                Closed <Day at={room.closedAt} /> · will be erased on <Day at={erasedAt(room.closedAt)} />
+            </p>
+        )}
         <p>
             {amount(room.modelCount, "Model")} · {amount(room.statementCount, "Statement")}
         </p>
@@ -115,7 +127,7 @@ const RoomNumbers = ({ room }: { room: RoomOverview }) => (
             <LastActivity room={room} />
         </p>
         <p>
-            Created <time datetime={room.createdAt.toISOString()}>{DAY.format(room.createdAt)}</time>
+            Created <Day at={room.createdAt} />
         </p>
     </>
 );
@@ -141,7 +153,30 @@ const FailedAndStuckLine = ({ failedAndStuck }: { failedAndStuck: FailedOrStuck[
     );
 };
 
-/** The first page: the Rooms in the order asked for, with the search for a name. */
+/** Rooms with their numbers, or `none` when there is none to list. */
+const RoomList = ({ rooms, none }: { rooms: RoomOverview[]; none?: string }) =>
+    rooms.length === 0 ? (
+        <p>{none}</p>
+    ) : (
+        <ul class="rooms">
+            {rooms.map((room) => (
+                <li>
+                    <h2>
+                        <a href={adminRoomUrl(room.number)}>{room.name}</a>
+                    </h2>
+                    <RoomNumbers room={room} />
+                </li>
+            ))}
+        </ul>
+    );
+
+/** What the list says when no Room of those found is open. */
+function noOpenRoom(found: RoomOverview[], search: string): string {
+    if (found.length > 0) return "No open Room.";
+    return search ? `No Room has “${search}” in its name.` : "There is no Room yet.";
+}
+
+/** The first page: the Rooms in the order asked for, with the search for a name, and the closed ones at the foot. */
 export const AdminRoomsPage = ({
     rooms,
     order,
@@ -171,19 +206,12 @@ export const AdminRoomsPage = ({
                 </a>
             ))}
         </nav>
-        {rooms.length === 0 ? (
-            <p>{search ? `No Room has “${search}” in its name.` : "There is no Room yet."}</p>
-        ) : (
-            <ul class="rooms">
-                {rooms.map((room) => (
-                    <li>
-                        <h2>
-                            <a href={adminRoomUrl(room.number)}>{room.name}</a>
-                        </h2>
-                        <RoomNumbers room={room} />
-                    </li>
-                ))}
-            </ul>
+        <RoomList rooms={rooms.filter((r) => !r.closedAt)} none={noOpenRoom(rooms, search)} />
+        {closedRooms(rooms).length > 0 && (
+            <>
+                <h2>Closed Rooms</h2>
+                <RoomList rooms={closedRooms(rooms)} />
+            </>
         )}
     </AdminShell>
 );
@@ -193,6 +221,20 @@ export const AdminRoomPage = ({ room, models }: { room: RoomOverview; models: Mo
     <AdminShell title={room.name}>
         <h1>{room.name}</h1>
         <RoomNumbers room={room} />
+        {room.closedAt ? (
+            <form method="post" action={adminReopenRoomUrl(room.number)} class="actions">
+                <button type="submit">Reopen</button>
+                <a href={adminEraseRoomUrl(room.number)} class="action">
+                    Erase now…
+                </a>
+            </form>
+        ) : (
+            <p>
+                <a href={adminCloseRoomUrl(room.number)} class="action">
+                    Close Room…
+                </a>
+            </p>
+        )}
         {room.hasApiKey && (
             <p>
                 <a href={adminRemoveApiKeyUrl(room.number)} class="action">
@@ -223,6 +265,48 @@ export const AdminRoomPage = ({ room, models }: { room: RoomOverview; models: Mo
     </AdminShell>
 );
 
+/** The form of a page that asks the Admin before it does something; for good only once `typed` is typed. */
+const Confirm = ({
+    action,
+    button,
+    room,
+    typed,
+}: {
+    action: string;
+    button: string;
+    room: RoomOverview;
+    /** The field's name, what to type into it, and why what was typed is refused, if it is. */
+    typed?: { field: string; toType: string; refused?: string };
+}) => (
+    <form method="post" action={action} class="confirm">
+        {typed && (
+            <>
+                <label for={typed.field}>Type “{typed.toType}” to erase it</label>
+                <input
+                    id={typed.field}
+                    type="text"
+                    name={typed.field}
+                    autocomplete="off"
+                    required
+                    aria-invalid={typed.refused ? "true" : undefined}
+                    aria-describedby={typed.refused ? `${typed.field}-refused` : undefined}
+                />
+                {typed.refused && (
+                    <p id={`${typed.field}-refused`} class="error">
+                        {typed.refused}
+                    </p>
+                )}
+            </>
+        )}
+        <button type="submit" class="danger">
+            {button}
+        </button>
+        <a href={adminRoomUrl(room.number)} class="action">
+            Cancel
+        </a>
+    </form>
+);
+
 /** Asks before a Model is erased: says what will be lost, and wants its Title typed. */
 export const AdminEraseModelPage = ({
     room,
@@ -241,29 +325,16 @@ export const AdminEraseModelPage = ({
                 {model.referring.map((m) => `“${m.name}”`).join(", ")}.
             </p>
         )}
-        <form method="post" action={adminEraseModelUrl(room.number, model.number)} class="confirm">
-            <label for="title">Type “{titleToType(model.title)}” to erase it</label>
-            <input
-                id="title"
-                type="text"
-                name="title"
-                autocomplete="off"
-                required
-                aria-invalid={isWrongTitle ? "true" : undefined}
-                aria-describedby={isWrongTitle ? "title-refused" : undefined}
-            />
-            {isWrongTitle && (
-                <p id="title-refused" class="error">
-                    That is not the Title.
-                </p>
-            )}
-            <button type="submit" class="danger">
-                Erase Model
-            </button>
-            <a href={adminRoomUrl(room.number)} class="action">
-                Cancel
-            </a>
-        </form>
+        <Confirm
+            action={adminEraseModelUrl(room.number, model.number)}
+            button="Erase Model"
+            room={room}
+            typed={{
+                field: "title",
+                toType: titleToType(model.title),
+                refused: isWrongTitle ? "That is not the Title." : undefined,
+            }}
+        />
     </AdminShell>
 );
 
@@ -272,14 +343,40 @@ export const AdminRemoveApiKeyPage = ({ room }: { room: RoomOverview }) => (
     <AdminShell title="Remove API Key">
         <h1>Remove API Key</h1>
         <p>Remove the API Key of “{room.name}”? Its Statements fail until a Modeler pastes another one.</p>
-        <form method="post" action={adminRemoveApiKeyUrl(room.number)} class="confirm">
-            <button type="submit" class="danger">
-                Remove API Key
-            </button>
-            <a href={adminRoomUrl(room.number)} class="action">
-                Cancel
-            </a>
-        </form>
+        <Confirm action={adminRemoveApiKeyUrl(room.number)} button="Remove API Key" room={room} />
+    </AdminShell>
+);
+
+/** Asks before a Room is closed. */
+export const AdminCloseRoomPage = ({ room }: { room: RoomOverview }) => (
+    <AdminShell title="Close Room">
+        <h1>Close Room</h1>
+        <p>
+            Close “{room.name}”? Nobody can enter it any more, and its API Key is deleted. You can reopen it for{" "}
+            {ERASED_AFTER_DAYS} days. Then it is erased.
+        </p>
+        <Confirm action={adminCloseRoomUrl(room.number)} button="Close Room" room={room} />
+    </AdminShell>
+);
+
+/** Asks before a closed Room is erased: says what will be lost, and wants its name typed. */
+export const AdminEraseRoomPage = ({ room, isWrongName = false }: { room: RoomOverview; isWrongName?: boolean }) => (
+    <AdminShell title="Erase Room">
+        <h1>Erase Room</h1>
+        <p>
+            “{room.name}” will be lost for good: {amount(room.wallCount, "Wall")}, {amount(room.modelCount, "Model")},{" "}
+            {amount(room.statementCount, "Statement")}.
+        </p>
+        <Confirm
+            action={adminEraseRoomUrl(room.number)}
+            button="Erase now"
+            room={room}
+            typed={{
+                field: "name",
+                toType: room.name,
+                refused: isWrongName ? "That is not the Room’s name." : undefined,
+            }}
+        />
     </AdminShell>
 );
 
@@ -289,6 +386,7 @@ const WHY: Record<FailedOrStuck["why"], string> = {
     apiKeyRefused: "Failed: Claude refused the API Key",
     outOfCredit: "Failed: the organization behind the API Key can't pay",
     claudeBusy: "Failed: Claude is busy",
+    roomClosed: "Failed: the Room was closed meanwhile",
     statement: "Failed: the Statement's own reason",
     stuck: "Stuck",
 };
@@ -341,6 +439,8 @@ header button { background: #fff; color: #2f6690; }
 .login { display: grid; gap: 8px; }
 .confirm { display: grid; gap: 8px; margin-top: 16px; justify-items: start; }
 .confirm input { width: 100%; }
+.actions { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 8px 0; }
+.closed { color: #b00020; }
 .danger { border-color: #b00020; background: #b00020; }
 .action { display: inline-flex; align-items: center; min-height: 44px; }
 .search { display: flex; gap: 8px; }

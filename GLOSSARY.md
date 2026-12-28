@@ -43,7 +43,7 @@ The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Mo
 _Avoid_: Token, credential, secret, host key
 
 **Failure**:
-Why a Statement failed: the Room has no API Key, Claude refused the API Key, the organization behind the API Key can't pay, Claude is busy, or the Statement's own reason. A failed Statement stops its Model's queue until a Modeler retries or removes it. Pasting an API Key retries the first three by itself.
+Why a Statement failed: the Room has no API Key, Claude refused the API Key, the organization behind the API Key can't pay, Claude is busy, the Admin closed the Room while Claude was working on the Statement, or the Statement's own reason. A failed Statement stops its Model's queue until a Modeler retries or removes it. Pasting an API Key retries the first three by itself.
 _Avoid_: Problem, issue, crash
 
 **Stuck**:

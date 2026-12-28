@@ -86,6 +86,15 @@ export function adminRoomsUrl({ order, search }: { order: ActivityOrder; search:
 /** A Room's page for the Admin, under the Room's number. */
 export const adminRoomUrl = (number: number) => `${adminUrl}/rooms/${number}`;
 
+/** Asks whether to close the Room with this number; the answer is posted here too. */
+export const adminCloseRoomUrl = (number: number) => `${adminRoomUrl(number)}/close`;
+
+/** Reopens the Room with this number. */
+export const adminReopenRoomUrl = (number: number) => `${adminRoomUrl(number)}/reopen`;
+
+/** Asks whether to erase the closed Room with this number; the name typed is posted here too. */
+export const adminEraseRoomUrl = (number: number) => `${adminRoomUrl(number)}/erase`;
+
 /** Asks whether to erase a Model of the Room with this number; the Title typed is posted here too. */
 export const adminEraseModelUrl = (number: number, model: number) => `${adminRoomUrl(number)}/models/${model}/erase`;
 

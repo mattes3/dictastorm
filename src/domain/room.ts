@@ -1,6 +1,7 @@
 // Rooms and their Walls (#18). All functions here are pure: the Room ID comes in as an argument.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { isTyped } from "./words";
 
 export interface Room {
     /** 22 base64url characters, from 128 random bits: whoever has the link may enter. */
@@ -11,6 +12,8 @@ export interface Room {
     /** The number the next new Model gets. */
     nextModel: number;
     apiKey: RoomApiKey;
+    /** Since when the Room is closed, or null while Modelers may enter it. */
+    closedAt: Date | null;
 }
 
 /** What a Room shows of its API Key: never the key itself (ADR 0004). */
@@ -84,6 +87,7 @@ export function newRoom(id: string, name: string): { room: Room; walls: [Wall] }
             nextWall: FIRST_WALL + 1,
             nextModel: 1,
             apiKey: NO_API_KEY,
+            closedAt: null,
         },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
     };
@@ -208,4 +212,30 @@ export const API_KEY_UNUSED_DAYS = 30;
 /** The time before which an API Key's last use makes it unused for 30 days, at `now`. */
 export function apiKeyUnusedSince(now: Date): Date {
     return new Date(now.getTime() - API_KEY_UNUSED_DAYS * 24 * 60 * 60 * 1000);
+}
+
+/** The Admin closed the Room at `closedAt`: nobody may enter it. */
+export type RoomClosed = { kind: "roomClosed"; closedAt: Date };
+
+/** The Room, if Modelers may enter it. */
+export const opened = (room: Room): Result<Room, RoomClosed> =>
+    room.closedAt ? Err({ kind: "roomClosed", closedAt: room.closedAt }) : Ok(room);
+
+/** A closed Room is erased after this many days, unless the Admin reopens it (#113). Fixed, with no setting. */
+export const ERASED_AFTER_DAYS = 30;
+
+const ERASED_AFTER_MS = ERASED_AFTER_DAYS * 24 * 60 * 60 * 1000;
+
+/** From when a Room closed at `closedAt` is due for erasing. The daily job erases it on its next run. */
+export const erasedAt = (closedAt: Date): Date => new Date(closedAt.getTime() + ERASED_AFTER_MS);
+
+/** The Rooms closed at this time or earlier are due for erasing at `now`. */
+export const dueIfClosedBy = (now: Date): Date => new Date(now.getTime() - ERASED_AFTER_MS);
+
+export type NotErasable = { kind: "roomNotClosed" } | { kind: "wrongName" };
+
+/** Whether the Admin may erase the Room now: it is closed, and they typed its name. */
+export function mayErase(room: Room, typedName: string): Result<Room, NotErasable> {
+    if (!room.closedAt) return Err({ kind: "roomNotClosed" });
+    return isTyped(typedName, room.name) ? Ok(room) : Err({ kind: "wrongName" });
 }

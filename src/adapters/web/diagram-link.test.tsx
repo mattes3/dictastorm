@@ -25,6 +25,7 @@ const AT = {
         id: ROOM,
         name: "Pizza Shop",
         nextWall: 2,
+        closedAt: null,
         nextModel: 2,
         apiKey: { hint: null, deletedAt: null, refused: false },
     },
