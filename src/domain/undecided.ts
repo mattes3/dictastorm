@@ -12,13 +12,14 @@ import {
     shownLookup,
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
-import type { Field } from "./fields";
+import { type Field, wayTo } from "./fields";
 import { type Gap, type GapReason, gapsInPanel, gapsOf } from "./gaps";
 import { missingInputsWith } from "./lookup-inputs";
-import { type Element, type ElementKind, isDesignLevel, type Model } from "./model";
+import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { reactionWith } from "./policies";
 import { modelName } from "./references";
+import { kindName } from "./words";
 
 export interface Undecided {
     gaps: Gap[];
@@ -49,17 +50,6 @@ export type UndecidedPlace =
     /** `where` is what it is attached to; null for one on its own. */
     | { kind: "hotSpot"; where: string | null; text: string };
 
-const KIND_NAMES: Record<ElementKind, string> = {
-    actor: "Actor",
-    command: "Command",
-    component: "Component",
-    domain_event: "Domain Event",
-    hot_spot: "Hot Spot",
-    policy: "Policy",
-    read_model: "Read Model",
-    system: "System",
-};
-
 /** Each of them with the Element it is at: the Gaps, then the Hot Spots. */
 export const undecidedPlaces = (model: Model, { gaps, hotSpots }: Undecided): UndecidedPlace[] => [
     ...gaps.map((gap) => ({ kind: "gap" as const, where: placeOfGap(model, gap), reason: gap.reason })),
@@ -70,7 +60,7 @@ export const undecidedPlaces = (model: Model, { gaps, hotSpots }: Undecided): Un
 ];
 
 const quoted = (name: string) => `“${name}”`;
-const inWords = (e: Element) => `${KIND_NAMES[e.kind]} ${quoted(e.label)}`;
+const inWords = (e: Element) => `${kindName(e.kind)} ${quoted(e.label)}`;
 /** The same with the Model of its original, if that is another one. */
 const named = (e: Element) =>
     `${inWords(e)}${e.original ? ` from ${quoted(modelName(e.original.model, e.original.title))}` : ""}`;
@@ -78,7 +68,12 @@ const named = (e: Element) =>
 /** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
 export function placeOfGap(model: Model, gap: Gap): string {
     const { name, fields = [], rulesOf } = ownerOf(model, gap);
-    const path = gap.field === undefined ? undefined : pathTo(fields, gap.field);
+    const path =
+        gap.field === undefined
+            ? undefined
+            : wayTo(fields, gap.field)
+                  ?.map((f) => f.name)
+                  .join(" › ");
     const rule = rulesOf && dictatedOn(model, { of: rulesOf }).rules?.find((r) => r.id === gap.rule);
     return [name, path && `field ${quoted(path)}`, rule && `rule ${quoted(rule.text)}`].filter(Boolean).join(", ");
 }
@@ -116,14 +111,4 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
     const operation = dictatedOperations(model).find((o) => o.id === id);
     if (!operation) return { name: id, fields };
     return { name: `${operation.finder ? "Finder" : "Operation"} ${quoted(operation.name)}`, fields };
-}
-
-/** The names of the groups around the field with this ID, and its own. */
-function pathTo(fields: Field[], id: string): string | undefined {
-    for (const field of fields) {
-        if (field.id === id) return field.name;
-        const inside = pathTo(field.fields ?? [], id);
-        if (inside !== undefined) return `${field.name} › ${inside}`;
-    }
-    return undefined;
 }

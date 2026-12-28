@@ -5,7 +5,7 @@
 
 import type { BusinessRule, Dictated } from "./business-rules";
 import { type Application, applicationOf, type ChosenModels, idIn, type Referrer } from "./chosen-models";
-import { aggregateDetails, aggregateId, lookupId, shownLookup, withHeld } from "./ddd";
+import { aggregateDetails, aggregateId, isLinked, lookupId, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import { type Field, type IdReference, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
@@ -451,11 +451,11 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
     const { data, lookup } = dataIn({ number, model }, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
-    const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
 
     /** The Elements of a kind that a Link leads to from `e`, or from which one leads to `e`. */
-    const to = (e: Element, kind: ElementKind) => idsOf((x) => x.kind === kind && isLinked(e.id, x.id));
-    const from = (e: Element, ...kinds: ElementKind[]) => idsOf((x) => kinds.includes(x.kind) && isLinked(x.id, e.id));
+    const to = (e: Element, kind: ElementKind) => idsOf((x) => x.kind === kind && isLinked(model, e.id, x.id));
+    const from = (e: Element, ...kinds: ElementKind[]) =>
+        idsOf((x) => kinds.includes(x.kind) && isLinked(model, x.id, e.id));
 
     const named = (e: Element): Named => ({
         id: idOf(e.id),

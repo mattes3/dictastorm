@@ -102,6 +102,7 @@ import {
     type RoomModel,
     seenFrom,
 } from "./references";
+import { capitalized, kindName } from "./words";
 
 export const ELEMENT_KINDS = [
     "domain_event",
@@ -845,7 +846,7 @@ function setReference(
 
     const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
-    const links = dropOriginLinks(m, e);
+    const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
     delete e.fields;
@@ -875,7 +876,7 @@ function setReference(
 }
 
 /** Takes away the Links that say how the Element is produced or handled, and gives the names at their other ends. */
-function dropOriginLinks(m: Model, e: Element): string[] {
+function dropLinksToHandlerOrProducer(m: Model, e: Element): string[] {
     const labels = (wanted: (x: Element) => boolean) => m.elements.filter(wanted).map((x) => x.label);
     switch (e.kind) {
         case "command": {
@@ -918,7 +919,7 @@ function endReference(m: Model, id: string, applying: Applying): void {
 }
 
 /** Refuses a Link that says how an Element is produced or handled which has its original in another Model. */
-function checkOriginIsHere(e: Element, how: "handled" | "produced"): void {
+function checkOriginalIsHere(e: Element, how: "handled" | "produced"): void {
     if (!e.reference) return;
     throw new ValidationError(
         `"${e.id}" has its original in Model ${e.reference.model}, and only there it is modeled how it is ${how}; ` +
@@ -978,7 +979,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     const to = find(m, toId);
 
     if (from.kind === "command" && isHandler(to.kind)) {
-        checkOriginIsHere(from, "handled");
+        checkOriginalIsHere(from, "handled");
         if (from.handledBy && from.handledBy !== to.id) {
             throw new ValidationError(
                 `Command "${from.id}" already goes to "${from.handledBy}"; every Command goes to exactly one System or Component, ` +
@@ -990,7 +991,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
     }
 
     if (isHandler(from.kind) && to.kind === "domain_event") {
-        checkOriginIsHere(to, "produced");
+        checkOriginalIsHere(to, "produced");
         const handler = kindName(from.kind);
         if (!commandId) {
             throw new ValidationError(
@@ -999,7 +1000,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
         }
         const command = find(m, commandId);
         if (command.kind !== "command") throw new ValidationError(`"${commandId}" is not a Command`);
-        checkOriginIsHere(command, "handled");
+        checkOriginalIsHere(command, "handled");
         if (command.handledBy && command.handledBy !== from.id) {
             throw new ValidationError(`Command "${commandId}" goes to "${command.handledBy}", not to "${from.id}"`);
         }
@@ -1019,7 +1020,7 @@ function addLink(m: Model, fromId: string, toId: string, commandId: string | nul
                 "Hot Spots are attached, not linked",
         );
     }
-    if (from.kind === "domain_event" && to.kind === "read_model") checkOriginIsHere(to, "produced");
+    if (from.kind === "domain_event" && to.kind === "read_model") checkOriginalIsHere(to, "produced");
     if (commandId) {
         if (from.kind !== "read_model" || to.kind !== "actor") {
             throw new ValidationError(
@@ -1088,7 +1089,7 @@ function checkRoleKind(kind: ElementKind, role: Role): void {
     if (role !== "trigger" && role !== "outcome") throw new ValidationError(`unknown role "${role}"`);
     if (!ROLE_KINDS[role].includes(kind)) {
         const allowed = ROLE_KINDS[role].map(kindName).join(", ");
-        throw new ValidationError(`a ${kindName(kind)} cannot be a ${capitalize(role)}; allowed: ${allowed}`);
+        throw new ValidationError(`a ${kindName(kind)} cannot be a ${capitalized(role)}; allowed: ${allowed}`);
     }
 }
 
@@ -1341,12 +1342,4 @@ function requireLabel(label: string): string {
     const trimmed = typeof label === "string" ? label.trim() : "";
     if (!trimmed) throw new ValidationError("an Element needs a non-empty label");
     return trimmed;
-}
-
-export function kindName(kind: ElementKind): string {
-    return kind.split("_").map(capitalize).join(" ");
-}
-
-function capitalize(s: string): string {
-    return s.charAt(0).toUpperCase() + s.slice(1);
 }

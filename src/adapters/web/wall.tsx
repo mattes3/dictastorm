@@ -15,7 +15,7 @@ import {
     type WallNameError,
     type WallOrder,
 } from "../../domain/room";
-import { VIEWS, type View } from "../../domain/views";
+import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
 import { DIALOG_STYLE } from "./dialog";
 import { counted } from "./export-dialog";
 import { diagramHint } from "./page";
@@ -391,11 +391,6 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
             </button>
         </li>
     );
-};
-
-const VIEW_NAMES: Record<View, string> = {
-    time: "Time-based View",
-    responsibility: "Responsibility-based View",
 };
 
 /**

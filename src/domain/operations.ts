@@ -10,6 +10,7 @@ import type { DddElement, DddLayer } from "./ddd";
 import { DDD_KIND_NAMES, isService } from "./ddd-kinds";
 import type { Field } from "./fields";
 import type { Element, Model } from "./model";
+import { sameWord } from "./words";
 
 export interface DictatedOperation {
     /** Unique among all Elements and operations of the Model. */
@@ -335,5 +336,3 @@ function assignmentProblem(model: Model, { command, service }: CommandAssignment
         "handle. Link the Command to that one first, or leave the assignment out"
     );
 }
-
-const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

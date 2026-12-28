@@ -2,6 +2,7 @@
 // (ADR 0013). `applyChanges` in `model.ts` calls this module and stays the only way in.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { sameWord } from "./words";
 
 export const FIELD_TYPES = [
     "text",
@@ -278,6 +279,14 @@ function sameField(a: Field, b: Field): boolean {
     );
 }
 
-const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 const trimmed = (text: unknown): string => (typeof text === "string" ? text.trim() : "");
+
+/** The field with this ID, after the groups it is in. */
+export function wayTo(fields: Field[], id: string): Field[] | undefined {
+    for (const field of fields) {
+        if (field.id === id) return [field];
+        const way = wayTo(field.fields ?? [], id);
+        if (way) return [field, ...way];
+    }
+    return undefined;
+}

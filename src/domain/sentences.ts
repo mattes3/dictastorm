@@ -5,9 +5,9 @@
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
 import { eventsAt } from "./business-rules";
-import { aggregateDetails, dddElements, dddElementsOf, type FieldOwner, fieldOwners } from "./ddd";
+import { aggregateDetails, dddElements, dddElementsOf, type FieldOwner, fieldOwners, withoutAggregate } from "./ddd";
 import type { DddKind } from "./ddd-kinds";
-import type { Field } from "./fields";
+import { type Field, wayTo } from "./fields";
 import { type Gap, type GapReason, gapsOf, withoutPart } from "./gaps";
 import { oneLine } from "./generator";
 import { type MissingInputs, missingInputsWith } from "./lookup-inputs";
@@ -16,6 +16,7 @@ import { dictatedOperations, findersOf, operationsOf } from "./operations";
 import { reactionWith } from "./policies";
 import type { Original } from "./references";
 import { placeOfGap } from "./undecided";
+import { capitalized } from "./words";
 
 export const SENTENCE_LANGUAGES = ["en", "de"] as const;
 export type SentenceLanguage = (typeof SENTENCE_LANGUAGES)[number];
@@ -146,7 +147,7 @@ function findPlace(model: Model, { element: at, field: id }: Gap): Place {
     // What a Policy doesn't know is a field of a Command it issues.
     const issued = reactionWith(model, at)?.reaction.unknown.find((u) => u.field.id === id)?.command;
     const element = issued?.id ?? at;
-    const thing = findThing(model, withoutPart(element).replace(/\/aggregate$/, ""));
+    const thing = findThing(model, withoutAggregate(withoutPart(element)));
     if (id === undefined) return { thing, groups: [] };
     const described = elementWith(model, withoutPart(element));
     // Those of an original come with the Element, and their IDs count in the other Model.
@@ -170,16 +171,6 @@ function findPlace(model: Model, { element: at, field: id }: Gap): Place {
     return { thing, groups: [] };
 }
 
-/** The field with this ID, after the groups it is in. */
-function wayTo(fields: Field[], id: string): Field[] | undefined {
-    for (const field of fields) {
-        if (field.id === id) return [field];
-        const way = wayTo(field.fields ?? [], id);
-        if (way) return [field, ...way];
-    }
-    return undefined;
-}
-
 // ---------- Words ----------
 
 /** A part of a sentence that the Modeler replaces. */
@@ -192,8 +183,6 @@ export function say(texts: TemplateStringsArray, ...values: Sentence[number][]):
     if (first === undefined) return parts;
     return [typeof first === "string" ? capitalized(first) : replace(capitalized(first.replace)), ...rest];
 }
-
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "the operation Withdraw of the aggregate Account". */
 export const en = ({ noun, name, of }: Thing): string => `the ${noun.en} ${name}${of ? ` of ${en(of)}` : ""}`;
@@ -376,7 +365,7 @@ function dataOf(model: Model, { element: id }: Gap, { thing }: Place): Both[] {
             { en: say`${en(thing)} takes nothing.`, de: say`${de(thing)} bekommt nichts.` },
         ];
     }
-    const component = elementWith(model, id.replace(/\/aggregate$/, ""));
+    const component = elementWith(model, withoutAggregate(id));
     return [
         hasFields(thing),
         ...(component && mayKeepNoData(model, component.id)
@@ -405,9 +394,9 @@ function shortRule(model: Model, id: string | undefined): string {
     const start = (text: string) => oneLine(text).split(" ").slice(0, RULE_WORDS).join(" ");
     const rules = model.ddd?.rules ?? [];
     const text = oneLine(rules.find((r) => r.id === id)?.text ?? "");
-    const isShort =
+    const isShortened =
         text.split(" ").length > RULE_WORDS && !rules.some((r) => r.id !== id && start(r.text) === start(text));
-    return isShort ? `${start(text)}…` : text.replace(/\.$/, "");
+    return isShortened ? `${start(text)}…` : text.replace(/\.$/, "");
 }
 
 /** Something that another Read Model shows, if this Model has one: without it, Claude could only ask which. */

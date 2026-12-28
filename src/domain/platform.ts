@@ -6,8 +6,9 @@
 // Nothing is computed for what is undecided or whose original was removed: that is a Gap, and it stands at the Element.
 
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
+import { isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
-import type { Element, ElementKind, Model } from "./model";
+import type { Element, ElementKind } from "./model";
 import { modulesOf } from "./modules";
 import { projectionsOf } from "./read-models";
 import { modelName, type RoomModel, resolveReferences } from "./references";
@@ -463,11 +464,9 @@ function originalIn(chosen: RoomModel[], { model, element }: { model: number; el
 
 /** The Elements of a kind that a Link leads to from the place, or from which one leads to it, in the order of the Model. */
 function linked({ in: m, element }: Place, kind: ElementKind, direction: "from" | "to"): Place[] {
-    const { elements, links }: Model = m.model;
-    const isLinked = (from: string, to: string) => links.some((l) => l.from === from && l.to === to);
-    return elements
+    return m.model.elements
         .filter((e) => e.kind === kind)
-        .filter((e) => (direction === "to" ? isLinked(element.id, e.id) : isLinked(e.id, element.id)))
+        .filter((e) => (direction === "to" ? isLinked(m.model, element.id, e.id) : isLinked(m.model, e.id, element.id)))
         .map((found) => ({ in: m, element: found }));
 }
 

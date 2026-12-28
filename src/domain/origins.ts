@@ -19,11 +19,13 @@ import {
     type FieldOwner,
     type FieldPlace,
     fieldOwners,
+    isLinked,
     shownFields,
     shownLookup,
 } from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
+import { sameWord } from "./words";
 
 /** What an operation does with the aggregate it works on: make a new one, find one by its ID, or find or make it. */
 export const CREATIONS = ["creates", "changes", "creates_if_missing"] as const;
@@ -257,9 +259,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
 
 /** The Commands that the Policy issues. */
 export const issuedBy = (model: Model, policy: Element): Element[] =>
-    model.elements.filter(
-        (e) => e.kind === "command" && model.links.some((l) => l.from === policy.id && l.to === e.id),
-    );
+    model.elements.filter((e) => e.kind === "command" && isLinked(model, policy.id, e.id));
 
 /** The origin of the field that is dictated for this place, unless its source is gone. */
 export function dictatedOrigin(model: Model, place: Place, field: Field): Omit<KnownOrigin, "event"> | undefined {
@@ -293,7 +293,7 @@ export const otherReads = (reads: Element[], origins: Pick<KnownOrigin, "from">[
 export function originInWords({ field, from, fromField }: KnownOrigin, projected?: Element): string {
     const isItself = from.kind === "component" || from.kind === "policy" || from.id === projected?.id;
     if (isItself && !fromField) return `works out ${field.name}`;
-    const there = fromField && fromField.name.toLowerCase() !== field.name.toLowerCase() ? `${fromField.name} of ` : "";
+    const there = fromField && !sameWord(fromField.name, field.name) ? `${fromField.name} of ` : "";
     return `takes ${field.name} from ${there}${from.label}`;
 }
 
@@ -354,8 +354,6 @@ const idsIn = (
         const here = { many: many || !!f.list, optional: optional || !!f.optional };
         return [...(isIt(f) ? [here] : []), ...idsIn(f.fields ?? [], isIt, here.many, here.optional)];
     });
-
-const sameWord = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The Commands whose operation makes a new aggregate each time now, and did not before. */
 export const createEachTimeNow = (before: Model, after: Model): { command: Element; component: Element }[] =>

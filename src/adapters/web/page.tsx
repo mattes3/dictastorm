@@ -32,6 +32,7 @@ import {
     drawsNothing,
     elementsWithInside,
     hasDiagram,
+    VIEW_NAMES,
     type View,
 } from "../../domain/views";
 import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
@@ -812,8 +813,6 @@ const Tabs = ({ base, state, open, oob = false }: { base: string; state: State; 
         </nav>
     );
 };
-
-const VIEW_NAMES: Record<View, string> = { time: "Time-based View", responsibility: "Responsibility-based View" };
 
 /**
  * The bar above the diagram while a Modeler is inside an Element: back to the View whose tab is open,
