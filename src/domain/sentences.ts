@@ -16,7 +16,7 @@ import { dictatedOperations, findersOf, operationsOf } from "./operations";
 import { reactionWith } from "./policies";
 import type { Original } from "./references";
 import { placeOfGap } from "./undecided";
-import { capitalized } from "./words";
+import { capitalized, sameWord } from "./words";
 
 export const SENTENCE_LANGUAGES = ["en", "de"] as const;
 export type SentenceLanguage = (typeof SENTENCE_LANGUAGES)[number];
@@ -284,13 +284,16 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
             : originsInEvent(model, element, place);
     },
 
-    "lookup undecided": (_model, _gap, { thing }) => [
-        {
-            en: say`${en(thing)} is found by ${replace("its ID")}.`,
-            de: say`${de(thing)} wird über ${replace("seine ID")} gefunden.`,
-        },
-        onlyOne(thing),
-    ],
+    "lookup undecided": (model, gap, { thing }) => {
+        const id = idToFind(model, withoutPart(gap.element));
+        return [
+            {
+                en: say`${en(thing)} is found by ${replace(id ? `the ${id}` : "its ID")}.`,
+                de: say`${de(thing)} wird über ${replace(id ? `„${id}“` : "seine ID")} gefunden.`,
+            },
+            onlyOne(thing),
+        ];
+    },
 
     "origin undecided": (_model, _gap, { thing }) => [
         {
@@ -434,6 +437,20 @@ function originsInEvent(model: Model, event: Element | undefined, place: Place):
 function originsInPolicy(model: Model, policy: Element, place: Place): Both[] {
     const field = fieldWords(place);
     return [workedOutBy(thingOf(policy), field), ...takenBy(thingOf(policy), field, otherReadModel(model))];
+}
+
+/**
+ * The name of the ID by which a Read Model can be found, because every Domain Event that updates it carries it: its own
+ * ID, or else the only one there is.
+ */
+function idToFind(model: Model, readModel: string): string | undefined {
+    const [first = [], ...others] = eventsAt(model, readModel).map((id) =>
+        (elementWith(model, id)?.fields ?? []).filter((f) => f.type === "id" && !f.list && !f.optional),
+    );
+    const ids = first.filter((f) => others.every((fields) => fields.some((o) => sameWord(o.name, f.name))));
+    const label = elementWith(model, readModel)?.label ?? "";
+    const own = ids.find((f) => sameWord(f.identifies ?? "", label));
+    return (own ?? (ids.length === 1 ? ids[0] : undefined))?.name;
 }
 
 /** For an input that a Command or Domain Event doesn't carry, though something has to find a Read Model by it. */

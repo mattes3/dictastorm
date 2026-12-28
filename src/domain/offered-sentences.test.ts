@@ -52,7 +52,7 @@ describe("the sentences for what is optional", () => {
         expect(offeredInDiagram(shown, null).about).toBeUndefined();
         expect(saidAbout("a View")).toEqual([
             "Whenever [the domain event Pizza Added happens], [the kitchen bakes the pizza].",
-            "The actor Customer sees [the status of the order].",
+            "The actor Customer sees [a list of past orders].",
             "The component [Delivery] handles [Assign Driver].",
             "Hot Spot: [what happens when the oven breaks down]?",
         ]);
@@ -130,6 +130,19 @@ describe("the sentences for what is optional", () => {
         const offered = said(offeredInPanel(model, find(model, "c2")));
         expect(offered[0]).toBe("The command Place Order may also carry [a note (text)].");
         expect(offered[3]).toBe("The command Place Order is rejected with [Shop Closed 2].");
+    });
+
+    test("say nothing that the Model has already", () => {
+        // It has a Read Model "Order Status", and its Line Item a rule and the operation "Increase Quantity".
+        expect(saidAbout("a View", "de")[1]).toBe("Der Akteur Customer sieht [eine Liste früherer Bestellungen].");
+        expect(saidAbout("a View of an empty Model")[1]).toBe("[The customer] sees [the status of the order].");
+        expect(saidAbout("a Value Object")).toContain(
+            "The value object Line Item always has [a quantity of at most 10].",
+        );
+        // A name is taken in German too if the Model has it in English.
+        expect(saidAbout("a Value Object", "de")).toContain(
+            "Das Value Object Line Item hat eine Operation [Menge erhöhen 2].",
+        );
     });
 
     test("offer the fields of its Command to a Domain Event only while it lacks some", () => {

@@ -5,7 +5,7 @@
 // Only what `applyChanges` allows at that place is offered. `offer-examples.ts` says for each sentence which changes it
 // means, and the tests apply them.
 
-import { type Dictated, dictatedOn, eventsAt } from "./business-rules";
+import { type BusinessRule, type Dictated, dictatedOn, eventsAt } from "./business-rules";
 import { aggregateDetails, dddElementsOf } from "./ddd";
 import { eventOriginOf } from "./event-origins";
 import type { Field } from "./fields";
@@ -101,6 +101,10 @@ function inView(model: Model): Offer[] {
     const command = waiting
         ? naming(thingOf(waiting))
         : unused("Assign Driver", "Fahrer zuweisen", labelsOf(model, "command"));
+    // The status of the order is there already in most Models that have a Read Model.
+    const seen: Words = model.elements.some((e) => e.kind === "read_model")
+        ? { en: "a list of past orders", de: "eine Liste früherer Bestellungen" }
+        : { en: "the status of the order", de: "den Status der Bestellung" };
     return [
         whenever(
             event
@@ -109,8 +113,8 @@ function inView(model: Model): Offer[] {
             replace,
         ),
         offer("Read Model", {
-            en: say`${actor ? en(thingOf(actor)) : replace("the customer")} sees ${replace("the status of the order")}.`,
-            de: say`${actor ? de(thingOf(actor)) : replace("der Kunde")} sieht ${replace("den Status der Bestellung")}.`,
+            en: say`${actor ? en(thingOf(actor)) : replace("the customer")} sees ${replace(seen.en)}.`,
+            de: say`${actor ? de(thingOf(actor)) : replace("der Kunde")} sieht ${replace(seen.de)}.`,
         }),
         offer("Component", {
             en: say`the component ${replace("Delivery")} handles ${replace(command.en)}.`,
@@ -263,11 +267,7 @@ function boxesOf(model: Model, { application, undecidedServices, domain, from }:
         ...[...domain.entities, ...domain.valueObjects].map((d) =>
             box(d.id, [
                 ...another(d.fields, findThing(model, d.id), HAS),
-                invariant(
-                    findThing(model, d.id),
-                    d.kind === "entity",
-                    d.rules?.flatMap((r) => r.rejection ?? []),
-                ),
+                invariant(findThing(model, d.id), d.kind === "entity", d.rules),
                 ownOperation(model, d.id, d.ownOperations, "Increase Quantity", "Menge erhöhen"),
                 ...aboutOperations(owned(model, d.ownOperations)),
             ]),
@@ -293,11 +293,7 @@ function aboutAggregate(
     const its = findThing(model, component.id);
     return [
         ...another(fields, its, HAS),
-        invariant(
-            its,
-            true,
-            rules?.flatMap((r) => r.rejection ?? []),
-        ),
+        invariant(its, true, rules),
         ownOperation(model, component.id, ownOperations, "Change Quantity", "Menge ändern"),
         ...aboutOperations(owned(model, ownOperations)),
         ...(onlyOne
@@ -331,13 +327,17 @@ function aboutRepository(component: Element, finders: OwnOperation[]): Offer[] {
 }
 
 /** An Invariant of a Value Object needs no Rejection. */
-function invariant(its: Thing, isRejected: boolean, rejections: string[] = []): Offer {
+function invariant(its: Thing, isRejected: boolean, rules: BusinessRule[] = []): Offer {
     if (!isRejected) {
+        // The first one may be there already.
+        const limit =
+            rules.length > 0 ? { en: "at most 10", de: "höchstens 10" } : { en: "at least 1", de: "mindestens 1" };
         return offer("Invariant", {
-            en: say`${en(its)} always has ${replace("a quantity of at least 1")}.`,
-            de: say`${de(its)} hat immer ${replace("eine Menge von mindestens 1")}.`,
+            en: say`${en(its)} always has ${replace(`a quantity of ${limit.en}`)}.`,
+            de: say`${de(its)} hat immer ${replace(`eine Menge von ${limit.de}`)}.`,
         });
     }
+    const rejections = rules.flatMap((r) => r.rejection ?? []);
     const name = unused("Too Many Lines", "Zu viele Zeilen", rejections);
     return offer("Invariant", {
         en: say`${en(its)} always has ${replace("at most 20 lines")}, otherwise reject with ${replace(name.en)}.`,
@@ -596,15 +596,15 @@ function another(fields: Field[] | undefined, its: Thing, sentence: FieldSentenc
 
 // ---------- Names that are free ----------
 
-/** The name in each language, with a number behind it where it is taken: the same name twice is not allowed. */
+/**
+ * The name in each language, with a number behind it if it is taken: the same name twice is not allowed. It is taken in
+ * both languages if it is in one, because to Claude "Menge erhöhen" is the "Increase Quantity" that the Model has.
+ */
 function unused(english: string, german: string, taken: string[]): Words {
     const isTaken = (name: string) => taken.some((t) => t.toLowerCase() === name.toLowerCase());
-    const firstFree = (name: string) => {
-        let found = name;
-        for (let n = 2; isTaken(found); n++) found = `${name} ${n}`;
-        return found;
-    };
-    return { en: firstFree(english), de: firstFree(german) };
+    let free: Words = { en: english, de: german };
+    for (let n = 2; isTaken(free.en) || isTaken(free.de); n++) free = { en: `${english} ${n}`, de: `${german} ${n}` };
+    return free;
 }
 
 const labelsOf = (model: Model, kind: Element["kind"]) =>

@@ -88,6 +88,31 @@ describe("the example sentences of a Gap", () => {
         expect(about("a Read Model without a lookup")).toEqual(english);
     });
 
+    test("find a Read Model by the ID that its Domain Events carry, if only one fits", () => {
+        const { model, gap } = gapIn(GAP_EXAMPLES.find((e) => e.about === "a Read Model without a lookup")!);
+        const carrying = (...names: string[]) =>
+            applyChanges(
+                model,
+                names.map((name): Change => {
+                    const identifies = name.replace(" ID", "");
+                    return { op: "add_field", id: name, of: "placed", name: name, type: "id", identifies };
+                }),
+            );
+        const order = carrying("order ID");
+        expect(said(order, gap)[0]).toBe("The read model Order Status is found by [the order ID].");
+        expect(said({ ...order, dictationLanguage: "de" }, gap)[0]).toBe(
+            "Das Read Model Order Status wird über [„order ID“] gefunden.",
+        );
+        expect(said(carrying("order ID", "pizza ID"), gap)[0]).toContain("[its ID]");
+        expect(said(carrying("pizza ID", "order status ID"), gap)[0]).toContain("[the order status ID]");
+        // Another Domain Event updates it too and doesn't carry the ID.
+        const updatedTwice = applyChanges(order, [
+            { op: "add_element", id: "baked", kind: "domain_event", label: "Order Baked" },
+            { op: "add_link", from: "baked", to: "status" },
+        ]);
+        expect(said(updatedTwice, gap)[0]).toContain("[its ID]");
+    });
+
     test("don't say that a Component keeps no data once its aggregate has something", () => {
         expect(about("an aggregate without fields")[1]).toBe("The component Order keeps no data.");
         const { model, gap } = gapIn(GAP_EXAMPLES.find((e) => e.about === "an aggregate without fields")!);
