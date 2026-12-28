@@ -14,6 +14,7 @@ import {
     processedStatements,
     recordTimes,
     remove,
+    requeueInterrupted,
     retry,
     retryKeyFailure,
     type State,
@@ -64,9 +65,19 @@ describe("since when a Statement has its status", () => {
         const waiting = recordTimes(empty, submit(empty, { id: "a", text: "first", modeler: "Ann" }), minute(1));
         expect(sinceOf(waiting)).toEqual([minute(1)]);
         const processing = recordTimes(waiting, startProcessing(waiting, "a"), minute(2));
-        expect(sinceOf(processing)).toEqual([minute(2)]);
         const failed = recordTimes(processing, fail(processing, "a", { kind: "claudeBusy" }), minute(3));
         expect(sinceOf(failed)).toEqual([minute(3)]);
+        const retried = recordTimes(failed, retry(failed, "a"), minute(4));
+        expect(sinceOf(retried)).toEqual([minute(4)]);
+    });
+
+    test("goes on from the dictation while it waits and is processed, also when it is interrupted and queued again", () => {
+        const empty = emptyState();
+        const waiting = recordTimes(empty, submit(empty, { id: "a", text: "first", modeler: "Ann" }), minute(1));
+        const processing = recordTimes(waiting, startProcessing(waiting, "a"), minute(2));
+        expect(sinceOf(processing)).toEqual([minute(1)]);
+        const again = recordTimes(processing, requeueInterrupted(processing), minute(3));
+        expect(sinceOf(again)).toEqual([minute(1)]);
     });
 
     test("stays while only another Statement changes, also when it was never recorded", () => {

@@ -7,7 +7,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { AdminService } from "../../application/admin-service";
 import { isLoggedIn, isSecret, LOGIN_HOURS, newLogin } from "../../domain/admin-login";
 import type { ActivityOrder } from "../../domain/room-overview";
-import { AdminErrorPage, AdminLoginPage, AdminRoomPage, AdminRoomsPage } from "./admin";
+import { AdminErrorPage, AdminFailedAndStuckPage, AdminLoginPage, AdminRoomPage, AdminRoomsPage } from "./admin";
 import { notFound, number, textOf } from "./requests";
 import { adminLoginUrl, adminUrl } from "./urls";
 
@@ -60,7 +60,12 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 const order: ActivityOrder = c.req.query("order") === "newest" ? "newest" : "longestWithout";
                 const search = c.req.query("search")?.trim() ?? "";
                 const rooms = (await service.rooms({ order, search })).unwrap();
-                return c.html(AdminRoomsPage({ rooms, order, search }));
+                const failedAndStuck = (await service.failedAndStuck(now())).unwrap();
+                return c.html(AdminRoomsPage({ rooms, order, search, failedAndStuck }));
+            })
+            .get("/failed-and-stuck", async (c) => {
+                const failedAndStuck = (await service.failedAndStuck(now())).unwrap();
+                return c.html(AdminFailedAndStuckPage({ failedAndStuck }));
             })
             .get("/rooms/:number", async (c) => {
                 const found = await service.room(number(c.req.param("number")) ?? 0);

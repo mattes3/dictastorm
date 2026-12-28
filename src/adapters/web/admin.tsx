@@ -1,10 +1,12 @@
-// The admin pages (#113): the login, the list of Rooms and one Room. Pure, like page.tsx. They show
+// The admin pages (#113): the login, the list of Rooms, one Room, and the failed
+// and stuck Statements. Pure, like page.tsx. They show
 // names, numbers and dates only: no Room ID, no text of a Statement, no diagram, and no link into a
 // Room (ADR 0020). They load no script, and Plausible never tracks them.
 
 import { raw } from "hono/html";
+import type { FailedOrStuck } from "../../domain/failed-and-stuck";
 import type { ActivityOrder, ModelOverview, RoomOverview } from "../../domain/room-overview";
-import { adminLoginUrl, adminLogoutUrl, adminRoomsUrl, adminRoomUrl, adminUrl } from "./urls";
+import { adminFailedAndStuckUrl, adminLoginUrl, adminLogoutUrl, adminRoomsUrl, adminRoomUrl, adminUrl } from "./urls";
 
 /** An admin page, made for a phone first. */
 const AdminShell = ({
@@ -112,17 +114,36 @@ const ORDERS: readonly { order: ActivityOrder; name: string }[] = [
     { order: "newest", name: "Newest activity first" },
 ];
 
+const NOTHING_FAILED = "Nothing failed or stuck";
+
+/** How many Statements failed and how many are stuck, in one line that opens their list. */
+const FailedAndStuckLine = ({ failedAndStuck }: { failedAndStuck: FailedOrStuck[] }) => {
+    const stuck = failedAndStuck.filter((s) => s.why === "stuck").length;
+    return (
+        <p>
+            {failedAndStuck.length === 0 ? (
+                NOTHING_FAILED
+            ) : (
+                <a href={adminFailedAndStuckUrl}>{`${failedAndStuck.length - stuck} failed, ${stuck} stuck`}</a>
+            )}
+        </p>
+    );
+};
+
 /** The first page: the Rooms in the order asked for, with the search for a name. */
 export const AdminRoomsPage = ({
     rooms,
     order,
     search,
+    failedAndStuck,
 }: {
     rooms: RoomOverview[];
     order: ActivityOrder;
     search: string;
+    failedAndStuck: FailedOrStuck[];
 }) => (
     <AdminShell title="Rooms">
+        <FailedAndStuckLine failedAndStuck={failedAndStuck} />
         <h1>Rooms</h1>
         <form method="get" action={adminUrl} class="search">
             {order === "newest" && <input type="hidden" name="order" value="newest" />}
@@ -177,6 +198,45 @@ export const AdminRoomPage = ({ room, models }: { room: RoomOverview; models: Mo
     </AdminShell>
 );
 
+/** What the list says of a Statement: the kind of its Failure, never the Failure's own words, or that it is stuck. */
+const WHY: Record<FailedOrStuck["why"], string> = {
+    noApiKey: "Failed: the Room has no API Key",
+    apiKeyRefused: "Failed: Claude refused the API Key",
+    outOfCredit: "Failed: the organization behind the API Key can't pay",
+    claudeBusy: "Failed: Claude is busy",
+    statement: "Failed: the Statement's own reason",
+    stuck: "Stuck",
+};
+
+/** The failed and stuck Statements of all Rooms, to look at only. */
+export const AdminFailedAndStuckPage = ({ failedAndStuck }: { failedAndStuck: FailedOrStuck[] }) => (
+    <AdminShell title="Failed and stuck">
+        <h1>Failed and stuck Statements</h1>
+        {failedAndStuck.length === 0 ? (
+            <p>{NOTHING_FAILED}</p>
+        ) : (
+            <ul class="rooms">
+                {failedAndStuck.map(({ room, title, why, since }) => (
+                    <li>
+                        <h2>
+                            <a href={adminRoomUrl(room.number)}>{room.name}</a>
+                        </h2>
+                        <p class={title ? undefined : "untitled"}>{title ?? "Untitled"}</p>
+                        <p>
+                            {WHY[why]} · since{" "}
+                            {since ? (
+                                <time datetime={since.toISOString()}>{MINUTE.format(since)} UTC</time>
+                            ) : (
+                                "before this version"
+                            )}
+                        </p>
+                    </li>
+                ))}
+            </ul>
+        )}
+    </AdminShell>
+);
+
 /** Inputs have at least 16px, or a phone zooms in on them; what is tapped is at least 44px high. */
 const STYLE = `
 * { box-sizing: border-box; }
@@ -186,7 +246,7 @@ header { display: flex; justify-content: space-between; align-items: center; max
 h1 { margin: 8px 0 16px; font-size: 1.5rem; }
 h2 { margin: 24px 0 8px; font-size: 1.1rem; }
 a { color: #2f6690; }
-header a, h2 a, .orders a { display: inline-flex; align-items: center; min-height: 44px; }
+header a, h2 a, main p a, .orders a { display: inline-flex; align-items: center; min-height: 44px; }
 input, button { min-height: 44px; font: inherit; border-radius: 4px; }
 input { min-width: 0; padding: 6px 10px; border: 1px solid #ccc; }
 button { padding: 6px 16px; border: 1px solid #2f6690; background: #2f6690; color: #fff; cursor: pointer; }

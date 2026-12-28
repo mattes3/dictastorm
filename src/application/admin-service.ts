@@ -1,7 +1,8 @@
-// The application service for the Admin (#113): the Rooms by name and numbers, and one Room with its
-// Models by Title. It knows a Room by its number and never gives its ID away (ADR 0020).
+// The application service for the Admin (#113): the Rooms by name and numbers, one Room with its
+// Models by Title, and the failed and stuck Statements. It knows a Room by its number and never gives its ID away (ADR 0020).
 
 import type { AsyncResult } from "ts-results-es";
+import { type FailedOrStuck, failedAndStuck } from "../domain/failed-and-stuck";
 import { NOT_FOUND, type NotFound } from "../domain/repositories";
 import {
     type ActivityOrder,
@@ -42,6 +43,17 @@ export function adminService({ transactions }: AdminServiceDeps) {
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .andThen((room) =>
                         overviews.models(number).map((models) => ({ room, models: inTitleOrder(models) })),
+                    ),
+            );
+        },
+
+        /** The Statements of all Rooms that failed, or are stuck at `now`, longest since first. */
+        failedAndStuck(now: Date): AsyncResult<FailedOrStuck[], never> {
+            return transactions.read(({ overviews }) =>
+                overviews
+                    .rooms()
+                    .andThen((rooms) =>
+                        overviews.unfinishedStatements().map((unfinished) => failedAndStuck(rooms, unfinished, now)),
                     ),
             );
         },

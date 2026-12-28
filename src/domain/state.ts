@@ -29,7 +29,10 @@ export interface Statement {
     failure: FailureKind | null;
     /** The Model as it was before this Statement was applied, for Undo. */
     modelBefore: Model | null;
-    /** Since when it has its status, or null if that was before Dictastorm recorded it (#114). */
+    /**
+     * Since when it has its status, or null if that was before Dictastorm recorded it (#114). Waiting and
+     * being processed count as one: it keeps the time it was queued, also when it is interrupted (#117).
+     */
     since: Date | null;
 }
 
@@ -82,17 +85,23 @@ export function submit(
     return { ...state, statements: [...state.statements, statement] };
 }
 
+/** Whether the Statement waits for Claude's changes or is being processed. */
+const isQueued = (status: StatementStatus): boolean => status === "pending" || status === "processing";
+
 /**
  * The State after a change made at `at`: each Statement that is new, or whose status changed, has its new
- * status since then. Every change is saved through this, so none of the functions here needs the time.
+ * status since then. One that goes from waiting to being processed, or back, keeps its time: otherwise
+ * one that is interrupted again and again would never look stuck. Every change is saved through this, so
+ * none of the functions here needs the time.
  */
 export function recordTimes(before: State, after: State, at: Date): State {
     if (after === before) return before;
     const statusBefore = new Map(before.statements.map((s) => [s.id, s.status]));
-    return {
-        ...after,
-        statements: after.statements.map((s) => (statusBefore.get(s.id) === s.status ? s : { ...s, since: at })),
+    const keepsTime = ({ id, status }: Statement) => {
+        const old = statusBefore.get(id);
+        return old === status || (old !== undefined && isQueued(old) && isQueued(status));
     };
+    return { ...after, statements: after.statements.map((s) => (keepsTime(s) ? s : { ...s, since: at })) };
 }
 
 /** The Element's ID, as long as the Model has it and a Modeler can step inside it. */
@@ -166,7 +175,7 @@ export function processedStatements(state: State): string[] {
 }
 
 export function hasWork(state: State): boolean {
-    return state.statements.some((s) => s.status === "pending" || s.status === "processing");
+    return state.statements.some((s) => isQueued(s.status));
 }
 
 /** A Statement left `processing` by an interrupted run is queued again. */

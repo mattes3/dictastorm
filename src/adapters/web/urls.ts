@@ -85,3 +85,6 @@ export function adminRoomsUrl({ order, search }: { order: ActivityOrder; search:
 
 /** A Room's page for the Admin, under the Room's number. */
 export const adminRoomUrl = (number: number) => `${adminUrl}/rooms/${number}`;
+
+/** The list of failed and stuck Statements. */
+export const adminFailedAndStuckUrl = `${adminUrl}/failed-and-stuck`;

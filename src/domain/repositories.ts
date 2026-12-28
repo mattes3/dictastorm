@@ -2,6 +2,7 @@
 // one and never publish.
 
 import type { AsyncResult, Option } from "ts-results-es";
+import type { UnfinishedStatement } from "./failed-and-stuck";
 import type { Model } from "./model";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
@@ -136,6 +137,8 @@ export interface RoomOverviewRepository {
     room(number: number): AsyncResult<Option<RoomOverview>, never>;
     /** The Models of the Room, on a Wall or taken off, in the order of their numbers. */
     models(number: number): AsyncResult<ModelOverview[], never>;
+    /** The Statements of every Room that are not done, in no particular order. */
+    unfinishedStatements(): AsyncResult<UnfinishedStatement[], never>;
 }
 
 /**
