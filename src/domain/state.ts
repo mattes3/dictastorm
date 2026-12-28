@@ -32,6 +32,7 @@ export interface Statement {
     /**
      * Since when it has its status, or null if that was before Dictastorm recorded it (#114). Waiting and
      * being processed count as one: it keeps the time it was queued, also when it is interrupted (#117).
+     * If a failed Statement stopped the queue, that is when the queue went on.
      */
     since: Date | null;
 }
@@ -91,13 +92,16 @@ const isQueued = (status: StatementStatus): boolean => status === "pending" || s
 /**
  * The State after a change made at `at`: each Statement that is new, or whose status changed, has its new
  * status since then. One that goes from waiting to being processed, or back, keeps its time: otherwise
- * one that is interrupted again and again would never look stuck. Every change is saved through this, so
- * none of the functions here needs the time.
+ * one that is interrupted again and again would never look stuck. When the failure that stopped the queue
+ * is gone, those behind it wait since then: before, they weren't waiting for Dictastorm. Every change is
+ * saved through this, so none of the functions here needs the time.
  */
 export function recordTimes(before: State, after: State, at: Date): State {
     if (after === before) return before;
     const statusBefore = new Map(before.statements.map((s) => [s.id, s.status]));
+    const goesOn = firstFailed(before) !== null && firstFailed(after) === null;
     const keepsTime = ({ id, status }: Statement) => {
+        if (goesOn && isQueued(status)) return false;
         const old = statusBefore.get(id);
         return old === status || (old !== undefined && isQueued(old) && isQueued(status));
     };

@@ -36,7 +36,10 @@ function setUp({ proposer, renderer }: { proposer?: ChangeProposer; renderer?: D
         time = at(minute);
         (await models.dictate(ref, "a pizza gets ordered", "Ann")).unwrap();
     };
-    return { admin: adminService({ transactions }), db, rooms, models, aRoom, dictate };
+    const setTime = (minute: number) => {
+        time = at(minute);
+    };
+    return { admin: adminService({ transactions }), db, rooms, models, aRoom, dictate, setTime };
 }
 
 describe("the Rooms as the Admin sees them", () => {
@@ -259,5 +262,19 @@ describe("the failed and stuck Statements as the Admin sees them", () => {
         const stuck = { room: { number: 2, name: "Cinema" }, title: null, why: "stuck", since: at(4) };
         expect((await admin.failedAndStuck(at(14))).unwrap()).toEqual([failed] as FailedOrStuck[]);
         expect((await admin.failedAndStuck(at(15))).unwrap()).toEqual([failed, stuck] as FailedOrStuck[]);
+    });
+
+    test("count the 10 minutes of those behind a failed one from when a Modeler retried or removed that", async () => {
+        for (const how of ["retry", "remove"] as const) {
+            const { admin, db, models, aRoom, dictate, setTime } = setUp();
+            const pizza = await aRoom("Pizza Shop", 1);
+            for (let i = 0; i < 3; i++) await dictate(pizza, 2);
+            (await models.processModel(pizza)).unwrap();
+            setTime(30);
+            (await models[how](pizza, db.model(pizza)!.state.statements[0]!.id)).unwrap();
+            expect((await admin.failedAndStuck(at(40))).unwrap()).toEqual([]);
+            const stuck = (await admin.failedAndStuck(at(41))).unwrap();
+            expect(stuck.map((s) => [s.why, s.since])).toEqual(Array(how === "retry" ? 3 : 2).fill(["stuck", at(30)]));
+        }
     });
 });

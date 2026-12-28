@@ -567,7 +567,7 @@ describe("setting the API Key", () => {
             ]);
             const [retried, waiting] = db.model({ room: ROOM_ID, model: 1 })!.state.statements;
             expect(retried?.since).toBeInstanceOf(Date);
-            expect(waiting?.since).toBeNull();
+            expect(waiting?.since).toEqual(retried!.since);
             expect(db.fired).toEqual(
                 [1, 2, 3].map((model) => ({ name: "fireStatementRetried", ref: { room: ROOM_ID, model } })),
             );

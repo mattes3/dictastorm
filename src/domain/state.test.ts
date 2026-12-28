@@ -87,6 +87,23 @@ describe("since when a Statement has its status", () => {
         expect(sinceOf(next)).toEqual([null, minute(1)]);
     });
 
+    test("starts again for those that waited behind a failed Statement, once that is retried or removed", () => {
+        const empty = emptyState();
+        const queued = ["a", "b"].reduce((s, id) => submit(s, { id, text: id, modeler: "Ann" }), empty);
+        const waiting = recordTimes(empty, queued, minute(1));
+        const failed = recordTimes(waiting, fail(waiting, "a", { kind: "claudeBusy" }), minute(2));
+        expect(sinceOf(failed)).toEqual([minute(2), minute(1)]);
+        const another = submit(failed, { id: "c", text: "c", modeler: "Ann" });
+        const longer = recordTimes(failed, another, minute(3));
+        expect(sinceOf(longer)).toEqual([minute(2), minute(1), minute(3)]);
+        expect(sinceOf(recordTimes(longer, retry(longer, "a"), minute(30)))).toEqual([
+            minute(30),
+            minute(30),
+            minute(30),
+        ]);
+        expect(sinceOf(recordTimes(longer, remove(longer, "a"), minute(30)))).toEqual([minute(30), minute(30)]);
+    });
+
     test("leaves a State that didn't change as it is", () => {
         const state = withStatements("first");
         expect(recordTimes(state, state, minute(1))).toBe(state);
