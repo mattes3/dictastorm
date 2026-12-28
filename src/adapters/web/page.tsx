@@ -163,7 +163,7 @@ export const Page = ({
  * Room's name, which opens the Room dialog. Polling brings it again, after a rename.
  */
 const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
-    <p id="where" hx-swap-oob={oob ? "true" : undefined}>
+    <p id="where" hx-swap-oob={oob ? "outerMorph" : undefined}>
         <a href={wall.url}>← {wall.name}</a> in <RoomName room={room} />
     </p>
 );
@@ -211,7 +211,7 @@ export const Main = ({
  */
 export const Dictation = ({ base, modeler, oob = false }: { base: string; modeler: Option<string>; oob?: boolean }) => (
     <div id="dictation" hx-swap-oob={oob ? "true" : undefined}>
-        <form hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML" {...CLEAR_AFTER_SENDING}>
+        <form hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerMorph" {...CLEAR_AFTER_SENDING}>
             <input
                 id="statement"
                 name="text"
@@ -262,7 +262,13 @@ export const NameField = ({
     name: string;
     reason: ModelerNameError["reason"] | null;
 }) => (
-    <form id="dictation" class="asking-name" hx-post={`${base}/statements`} hx-target="#statements" hx-swap="outerHTML">
+    <form
+        id="dictation"
+        class="asking-name"
+        hx-post={`${base}/statements`}
+        hx-target="#statements"
+        hx-swap="outerMorph"
+    >
         <label for="modeler">
             {text ? "What's your name? The others see it next to your Statements." : "Change your name"}
         </label>
@@ -297,6 +303,11 @@ const ENDS_OUTLINE: ReadonlySet<Answered> = new Set(["statement", "undo"]);
  * panel if it is open, what to outline and,
  * only if the page shows another diagram than `sentKey`, the diagram. The diagram area itself
  * stays, and with it its scroll position.
+ *
+ * What is visible comes with `outerMorph`: htmx changes only what differs, so nothing flickers and
+ * scroll positions, the focus and a selection stay. The diagram is replaced, because the page script
+ * measures each new one. So are the hidden `Openers` and `Outline`, because the script watches for new
+ * nodes.
  */
 export const Fragment = ({
     base,
@@ -483,7 +494,7 @@ const Statements = ({ base, state }: { base: string; state: State }) => (
         id="statements"
         hx-get={`${base}/statements`}
         hx-trigger={`${hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}, roomChanged from:body`}
-        hx-swap="outerHTML"
+        hx-swap="outerMorph"
     >
         {state.statements.map((s) => (
             <StatementItem base={base} statement={s} />
@@ -532,7 +543,7 @@ const StatusLine = ({
     state: State;
     oob?: boolean;
 }) => (
-    <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "true" : undefined}>
+    <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "outerMorph" : undefined}>
         <StatusText base={base} room={room} state={state} />
     </output>
 );
@@ -612,10 +623,10 @@ const FailureText = ({ room, statement }: { room: string; statement: Statement }
 /** Retry and Remove for a failed Statement. */
 const StatementActions = ({ base, id }: { base: string; id: string }) => (
     <span class="actions">
-        <button type="button" hx-post={`${base}/statements/${id}/retry`} hx-target="#statements" hx-swap="outerHTML">
+        <button type="button" hx-post={`${base}/statements/${id}/retry`} hx-target="#statements" hx-swap="outerMorph">
             Retry
         </button>
-        <button type="button" hx-post={`${base}/statements/${id}/remove`} hx-target="#statements" hx-swap="outerHTML">
+        <button type="button" hx-post={`${base}/statements/${id}/remove`} hx-target="#statements" hx-swap="outerMorph">
             Remove
         </button>
     </span>
@@ -637,7 +648,7 @@ const StatusIcon = ({ status }: { status: Statement["status"] }) => (
  * Model on the same Wall.
  */
 const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: State; open: Open; oob?: boolean }) => (
-    <div id="toolbar" hx-swap-oob={oob ? "true" : undefined}>
+    <div id="toolbar" hx-swap-oob={oob ? "outerMorph" : undefined}>
         {hasDiagram(state.model, diagramOf(open)) ? (
             <a href={`${base}/download?${openQuery(open)}`} download {...shortcut("download", "ctrl", "S")}>
                 Download
@@ -661,7 +672,7 @@ const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: Sta
             type="button"
             hx-post={`${base}/undo`}
             hx-target="#statements"
-            hx-swap="outerHTML"
+            hx-swap="outerMorph"
             disabled={!canUndo(state)}
             {...shortcut("undo", "ctrl", "Z")}
         >
@@ -688,7 +699,8 @@ const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: Sta
 
 /**
  * Fit, 100% and the zoom level. Zooming happens in the browser only: the page script scales the
- * diagram and shows the level, which it keeps across diagram updates and in this browser.
+ * diagram and shows the level, which it keeps across diagram updates and in this browser. The level
+ * is the script's, so a swap leaves it alone.
  */
 const Zoom = () => (
     <span id="zoom">
@@ -698,7 +710,7 @@ const Zoom = () => (
         <button type="button" data-zoom="1">
             100%
         </button>
-        <output id="zoom-level" aria-label="Zoom level">
+        <output id="zoom-level" aria-label="Zoom level" hx-morph-skip-children>
             100%
         </output>
     </span>
@@ -799,7 +811,7 @@ const Tabs = ({ base, state, open, oob = false }: { base: string; state: State; 
         </DiagramLink>
     );
     return (
-        <nav id="tabs" hx-swap-oob={oob ? "true" : undefined}>
+        <nav id="tabs" hx-swap-oob={oob ? "outerMorph" : undefined}>
             <Tab value="time">Time-based</Tab>
             <Tab value="responsibility" empty={components === 0}>
                 Responsibility-based{" "}
@@ -820,7 +832,7 @@ const Tabs = ({ base, state, open, oob = false }: { base: string; state: State; 
  * page script marks those that the last Statement changed (`Outline`).
  */
 const InsideBar = ({ base, model, open, oob = false }: { base: string; model: Model; open: Open; oob?: boolean }) => (
-    <nav id="inside-bar" aria-label="Step inside" hx-swap-oob={oob ? "true" : undefined}>
+    <nav id="inside-bar" aria-label="Step inside" hx-swap-oob={oob ? "outerMorph" : undefined}>
         <DiagramLink base={base} open={{ view: open.view }} data-shortcut="back" aria-keyshortcuts="Escape">
             ← {VIEW_NAMES[open.view]}
             <kbd>Esc</kbd>

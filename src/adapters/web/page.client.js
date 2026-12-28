@@ -215,8 +215,8 @@ document.addEventListener("htmx:after:swap", () => {
     scrolled = null;
 });
 
-// Polling replaces the Statements and the open field panel every few seconds; they keep their scroll
-// position.
+// Switching Views replaces the Statements and the open field panel; they keep their scroll position.
+// Polling only morphs them, so they keep it anyway.
 const SCROLLING = ["statements", "field-panel-body"];
 let scrollTops = [];
 document.addEventListener("htmx:before:swap", () => {
@@ -479,15 +479,14 @@ document.addEventListener("click", (event) => {
     }
 });
 
-// What a Modeler unfolded in the field panel stays unfolded when polling brings the panel again.
-let unfolded = [];
-document.addEventListener("htmx:before:swap", () => {
-    unfolded = [...document.querySelectorAll("#field-panel details[open]")].map((details) => details.id);
-});
-document.addEventListener("htmx:after:swap", () => {
-    for (const id of unfolded) {
-        const details = document.getElementById(id);
-        if (details) details.open = true;
+// What a Modeler unfolded in the field panel stays unfolded when polling brings the panel again. It is
+// unfolded in the answer, before the swap, so that it is never seen folded.
+document.addEventListener("htmx:before:swap", (event) => {
+    const unfolded = [...document.querySelectorAll("#field-panel details[open]")].map((details) => details.id);
+    for (const { fragment } of event.detail.tasks) {
+        for (const details of fragment?.querySelectorAll?.("#field-panel details") ?? []) {
+            if (unfolded.includes(details.id)) details.open = true;
+        }
     }
 });
 
@@ -708,8 +707,8 @@ palette()?.addEventListener("click", (event) => {
 palette()?.addEventListener("close", () => field()?.focus());
 // Polling may change the actions while the palette is open, e.g. Undo becomes possible.
 document.addEventListener("htmx:after:swap", () => palette()?.open && showEntries());
-// Polling swaps the button bar and the tabs every second while a Statement is queued. A keyboard
-// user on one of their controls stays on its replacement. When a swap removed the focused control
+// Polling morphs the button bar and the tabs, so a control keeps the focus. Switching Views replaces
+// them, and a keyboard user stays on the replacement. When a swap removed the focused control
 // and it has none, e.g. Retry, the focus goes to the field.
 const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post", "hx-get"];
 let focusedControl = null;

@@ -346,7 +346,7 @@ describe("the Room dialog", () => {
         expect(wallPoll.status).toBe(200);
         expect(await wallPoll.text()).toMatch(/<h1 id="room-heading" hx-swap-oob="true"><button[^>]*>Pizza Place</);
         const modelPoll = await (await app.request(`${MODEL_URL}/statements`, { headers: HTMX })).text();
-        expect(modelPoll).toMatch(/<p id="where" hx-swap-oob="true">[\s\S]*>Pizza Place<\/button>/);
+        expect(modelPoll).toMatch(/<p id="where" hx-swap-oob="outerMorph">[\s\S]*>Pizza Place<\/button>/);
     });
 
     test("refuses an empty Room name, saying why: the old name stays", async () => {

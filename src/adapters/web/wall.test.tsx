@@ -199,7 +199,7 @@ describe("a Wall's order", () => {
     test("is saved as soon as it changes, and the Models come back in the new order", () => {
         expect(wallHtml([])).toMatch(
             new RegExp(
-                `<form[^>]* hx-post="/app/rooms/${ROOM.id}/walls/1/order" hx-trigger="change" hx-target="#models-on-wall" hx-swap="outerHTML"`,
+                `<form[^>]* hx-post="/app/rooms/${ROOM.id}/walls/1/order" hx-trigger="change" hx-target="#models-on-wall" hx-swap="outerMorph"`,
             ),
         );
     });
@@ -330,7 +330,7 @@ describe("taking a Model off its Wall", () => {
         const html = modelsHtml([onWall()]);
         expect(html).toMatch(
             new RegExp(
-                `<button class="take-off" hx-post="${MODEL_URL}/take-off" hx-target="#models-on-wall" hx-swap="outerHTML"[^>]*>Take off</button>`,
+                `<button class="take-off" hx-post="${MODEL_URL}/take-off" hx-target="#models-on-wall" hx-swap="outerMorph"[^>]*>Take off</button>`,
             ),
         );
     });

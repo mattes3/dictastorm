@@ -240,6 +240,20 @@ describe("polling", () => {
         expect(pollsSlowly(queued)).toBe(false);
     });
 
+    test("changes only what differs in what is visible, so that nothing flickers", () => {
+        expect(tagWithId(pageHtml(oneEvent, "time", SVG), "statements")).toContain('hx-swap="outerMorph"');
+        const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time", SVG));
+        for (const id of ["where", "status-line", "toolbar", "tabs"]) {
+            expect(tagWithId(html, id)).toContain('hx-swap-oob="outerMorph"');
+        }
+        // The page script watches for new nodes here.
+        expect(tagWithId(html, "outline")).toContain('hx-swap-oob="true"');
+    });
+
+    test("leaves the zoom level alone, which the page script shows", () => {
+        expect(tagWithId(pageHtml(oneEvent, "time", SVG), "zoom-level")).toContain("hx-morph-skip-children");
+    });
+
     test("fetches and replaces the Statements, not the main area", () => {
         const html = pageHtml(submit(oneEvent, "the customer cancels"), "time", SVG);
         expect(tagWithId(html, "statements")).toContain(`hx-get="${BASE}/statements"`);
@@ -306,7 +320,7 @@ describe("a response to the page", () => {
     test("always carries the Statements and the button bar", () => {
         const html = fragmentHtml(oneEvent, "time", diagramKey(oneEvent, "time", SVG));
         expect(html).toStartWith('<ol id="statements"');
-        expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="true"');
+        expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="outerMorph"');
     });
 
     test("is what the field, Undo, Retry and Remove ask for, in place of the Statements; the Room dialog answers itself", () => {
@@ -318,7 +332,7 @@ describe("a response to the page", () => {
         expect(requests.length).toBe(6);
         for (const tag of requests) {
             expect(tag).toContain('hx-target="#statements"');
-            expect(tag).toContain('hx-swap="outerHTML"');
+            expect(tag).toContain('hx-swap="outerMorph"');
         }
     });
 });
@@ -382,7 +396,7 @@ describe("the line above the field", () => {
             />,
         );
         const where = tagWithId(renamed, "where");
-        expect(where).toContain('hx-swap-oob="true"');
+        expect(where).toContain('hx-swap-oob="outerMorph"');
         expect(renamed).toContain("← Payments</a>");
         expect(renamed).toContain(">Pizza Place</button>");
     });
@@ -427,7 +441,7 @@ describe("the field asking for a name", () => {
     test("asks for the name in place of the Statement, and keeps the Statement to send with it", () => {
         const html = asking("a pizza <gets> ordered", "");
         expect(tagWithId(html, "dictation")).toMatch(
-            new RegExp(`hx-post="${BASE}/statements"[^>]*hx-target="#statements"[^>]*hx-swap="outerHTML"`),
+            new RegExp(`hx-post="${BASE}/statements"[^>]*hx-target="#statements"[^>]*hx-swap="outerMorph"`),
         );
         expect(html).toMatch(/<input [^>]*name="modeler"[^>]*autofocus/);
         expect(html).toContain('<input type="hidden" name="text" value="a pizza &lt;gets&gt; ordered"');
@@ -501,7 +515,7 @@ describe("the button bar", () => {
     });
 
     test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
-        expect(tagWithId(mainHtml(oneEvent, "time", SVG, true), "toolbar")).toContain('hx-swap-oob="true"');
+        expect(tagWithId(mainHtml(oneEvent, "time", SVG, true), "toolbar")).toContain('hx-swap-oob="outerMorph"');
         expect(mainHtml(oneEvent, "time", SVG, false)).not.toContain('id="toolbar"');
     });
 });
@@ -618,7 +632,7 @@ describe("the Responsibility-based View's tab", () => {
     });
 
     test("follows a response out of band, so that the count stays up to date", () => {
-        expect(tagWithId(fragmentHtml(withComponent, "time", null), "tabs")).toContain('hx-swap-oob="true"');
+        expect(tagWithId(fragmentHtml(withComponent, "time", null), "tabs")).toContain('hx-swap-oob="outerMorph"');
     });
 });
 
@@ -1054,7 +1068,7 @@ describe("the status line", () => {
 
     test("follows every response out of band", () => {
         const html = fragmentHtml(failed, "time", diagramKey(failed, "time", SVG));
-        expect(statusLine(html)).toContain('hx-swap-oob="true"');
+        expect(statusLine(html)).toContain('hx-swap-oob="outerMorph"');
         expect(statusLine(html)).toContain("Claude refused");
     });
 });
@@ -1105,7 +1119,7 @@ describe("the field panel on the page", () => {
     test("comes with polling only while it is open, and the field with the Statement never does", () => {
         expect(answer(booking, SVG)).not.toContain('id="field-panel"');
         const html = answer(booking, SVG, "book");
-        expect(html).toMatch(/<section id="field-panel"[^>]*data-element="book"[^>]*hx-swap-oob="true"/);
+        expect(html).toMatch(/<section id="field-panel"[^>]*data-element="book"[^>]*hx-swap-oob="outerMorph"/);
         expect(html).toContain('id="statements"');
         expect(html).not.toContain('id="dictation"');
     });
