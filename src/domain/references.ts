@@ -87,8 +87,13 @@ export const originalOf = (reference: Reference, kind: ElementKind, models: Room
 export const fieldsOfOriginal = ({ model, element }: { model: RoomModel; element: Element }): Field[] | undefined =>
     element.private ? undefined : shownFields(model.model, element);
 
-/** Whether this Model can't use the original: it was removed, or it is private. That is a Gap at the Element. */
-export const isWithheld = (original: Original | undefined): boolean => !!original?.removed || !!original?.private;
+/** Why this Model can't use the original; undefined if it can. That is the Gap at the Element. */
+export function whyWithheld(original: Original | undefined): "original removed" | "original is private" | undefined {
+    if (original?.removed) return "original removed";
+    return original?.private ? "original is private" : undefined;
+}
+
+export const isWithheld = (original: Original | undefined): boolean => whyWithheld(original) !== undefined;
 
 /** The Model of the Room with this number. */
 export const modelOf = (number: number, models: RoomModel[]): Model | undefined =>

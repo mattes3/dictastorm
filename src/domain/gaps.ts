@@ -27,7 +27,7 @@ import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
 import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
-import { isWithheld } from "./references";
+import { isWithheld, whyWithheld } from "./references";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -135,8 +135,8 @@ export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
 
 /** That the original of the Element can't be used here, because it was removed or is private. */
 function gapInOriginal({ id: element, original }: Element): Gap[] {
-    if (original?.removed) return [{ element, reason: "original removed" }];
-    return original?.private ? [{ element, reason: "original is private" }] : [];
+    const reason = whyWithheld(original);
+    return reason ? [{ element, reason }] : [];
 }
 
 /** The Gaps of an Element that are not about its data. */

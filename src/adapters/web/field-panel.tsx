@@ -3,7 +3,7 @@
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
-import { shownFields, shownLookup } from "../../domain/ddd";
+import { producerOf, shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
 import {
@@ -20,7 +20,7 @@ import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
-import { isWithheld, modelName, type Original, placeOf } from "../../domain/references";
+import { modelName, type Original, placeOf, whyWithheld } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { capitalized, enumerated, kindName } from "../../domain/words";
@@ -149,12 +149,12 @@ const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: C
 const OriginalLine = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
     const { base } = where;
     const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
-    if (!isWithheld(original)) return <p>↗ {link}</p>;
-    const reason = original.removed ? "original removed" : "original is private";
+    const reason = whyWithheld(original);
+    if (!reason) return <p>↗ {link}</p>;
     return (
         <Unfolds {...where} gap={{ element: of.id, reason }}>
             <span class="gap">
-                {original.removed ? "No longer in" : "Private in"} {link}
+                {reason === "original removed" ? "No longer in" : "Private in"} {link}
             </span>
         </Unfolds>
     );
@@ -173,9 +173,7 @@ const Name = ({ of }: { of: Element }) => (
 const Handler = ({ base, model, view, of }: Where & { of: Element }) => {
     const said = eventOriginInWords(model, of.id);
     if (said) return <p>{capitalized(said)}</p>;
-    const byId = (id: string | null | undefined) => model.elements.find((e) => e.id === id);
-    const command = of.kind === "command" ? of : byId(of.resultsFrom);
-    const handler = byId(command?.handledBy);
+    const handler = of.kind === "command" ? model.elements.find((e) => e.id === of.handledBy) : producerOf(model, of);
     if (!handler) return null;
     return (
         <p>

@@ -138,16 +138,26 @@ export function shownLookup(model: Model, readModel: Element): ShownLookup | und
 export const isLinked = (model: Model, from: string, to: string): boolean =>
     model.links.some((l) => l.from === from && l.to === to);
 
+/** The Component or System that produces the Domain Event: the one that handles the Command it results from. */
+export function producerOf(model: Model, { resultsFrom }: Element): Element | undefined {
+    const command = model.elements.find((e) => e.id === resultsFrom);
+    return command && model.elements.find((e) => e.id === command.handledBy);
+}
+
+/** The Domain Events that result from the Commands of the Component, private ones too. */
+export const eventsOf = (model: Model, component: string): Element[] =>
+    model.elements.filter((e) => e.kind === "domain_event" && producerOf(model, e)?.id === component);
+
 /**
  * The Component whose module has the Read Model: the one that produces the Domain Event linked to it first. So a Read
  * Model of several Components is in one module only, and stays there when another Domain Event is linked to it later.
  */
 export function componentShowing(model: Model, readModel: Element): Element | undefined {
-    const find = (id: string | null | undefined) => model.elements.find((e) => e.id === id);
     return model.links
         .filter((l) => l.to === readModel.id)
-        .map((l) => find(find(find(l.from)?.resultsFrom)?.handledBy))
-        .find((handler) => handler?.kind === "component");
+        .map((l) => model.elements.find((e) => e.id === l.from))
+        .map((event) => event && producerOf(model, event))
+        .find((producer) => producer?.kind === "component");
 }
 
 /** The ID of the computed aggregate of a Component. It stays when the Component is renamed. */
@@ -445,7 +455,7 @@ export function setKeepsData(model: Model, component: string, keepsData: boolean
 }
 
 /**
- * Says whether there is exactly one aggregate of this Component, or only one of this Read Model. For a Read Model, that
+ * Says whether there is never more than one aggregate of this Component, or only one of this Read Model. For a Read Model, that
  * takes the place of the inputs it was found by.
  */
 export function setOnlyOne(model: Model, component: string, onlyOne: boolean): Result<DddLayer, InvalidDddElement> {

@@ -132,7 +132,7 @@ export interface OwnAggregateOperation extends OwnOperation {
 export interface Aggregate extends Computed {
     /** The dictated fields; left out while nobody has described them. */
     fields?: Field[];
-    /** There is exactly one, so nobody has to name its ID. */
+    /** There is never more than one, so nobody has to name its ID. */
     onlyOne?: true;
     /** How its repository keeps it: state-based unless Modelers said otherwise. */
     storageStyle: StorageStyle;

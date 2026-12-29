@@ -221,11 +221,11 @@ export type Change =
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
-    /** There is exactly one aggregate of this Component, or only one of this Read Model. */
+    /** There is never more than one aggregate of this Component, or only one of this Read Model. */
     | { op: "set_only_one"; id: string; onlyOne: boolean }
     /** How the repository of the Component keeps its aggregate; null: nobody has said it. */
     | { op: "set_storage_style"; id: string; storageStyle: StorageStyle | null }
-    /** What the operation of the Command creates; null: what is computed from its fields. */
+    /** What the operation of the Command does with its aggregate; null: what is computed from its fields. */
     | { op: "set_creation"; command: string; creation: Creation | null }
     /**
      * Where the operation of a Command takes a field of the aggregate or of its Domain Event from, or a Projection a
