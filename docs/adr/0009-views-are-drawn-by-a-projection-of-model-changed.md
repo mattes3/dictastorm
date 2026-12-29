@@ -31,8 +31,19 @@ Added in #74. A Modeler can step inside a Component, Policy or System and sees o
 - **A change to an original renews the drawings of the Models that refer to it** ([ADR 0015](0015-an-element-has-one-original-and-other-models-refer-to-it.md)). A "draw Model" job is sent for each of them. Their version stays the same. One round is enough, because a reference always leads to the original.
 - **The worker's check stays as it is.** It draws the Time-based View only. If the inside of a Component can't be drawn, the Statement is completed, the error is shown inside that Component, and the other diagrams are drawn as usual.
 
+## A new version of Dictastorm
+
+Added in #122. A new version may draw a Model differently, although nobody changed it. So every process sends a "draw Model" job at startup for every Model in an open Room, whether it has drawings or not.
+
+- **The hash tells which drawings are outdated.** PlantUML is asked only for those, for diagrams that were never drawn, and for drawings that failed. The Model's version, its Statements and Undo stay as they are. Until the new drawing is there, the old one is shown.
+- **Every start checks every Model**, not only the start of a new version. When nothing changed, that costs one job per Model and no call to PlantUML.
+- **Models in closed Rooms are left out.** Reopening the Room has them drawn.
+- **Old and new processes may run side by side for a while.** They share the queue, so an old process may take the job and find nothing to do, or draw a Model the old way afterwards. The next start or the next change to the Model repairs that. Stopping the old processes first avoids it.
+- **The hash covers the `.puml` only.** When a new PlantUML server draws the same `.puml` differently, the drawings stay as they are.
+
 ## Considered Options
 
+- **Check the Models only when the version of Dictastorm changed.** Rejected: the version would have to be stored, and a change to the generator without a new version would be missed.
 - **Render on each request, with the per-process cache.** Rejected: with stateless processes the cache rarely hits, and a 20-entry cache cannot hold one Wall.
 - **A shared cache in Postgres keyed by the `.puml`'s hash.** It needs no rule about who renders when, but GET requests would still call PlantUML on a miss, and the cache needs its own cleanup. Rejected in favour of a projection of an event the services already have the place to publish.
 - **The worker stores the SVGs itself, in the transaction that completes the Statement.** Rejected: Undo and moving `state.json` change the Model without the worker, and would each need their own rendering.

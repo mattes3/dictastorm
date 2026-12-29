@@ -7,7 +7,7 @@ import { SQL } from "bun";
 import { claudeChangeProposer } from "./adapters/claude/claude";
 import {
     deleteUnusedApiKeysDaily,
-    drawModelsWithoutDrawings,
+    drawModels,
     eraseClosedRoomsDaily,
     pgBossEventBus,
     processModelsWithWork,
@@ -17,7 +17,7 @@ import {
 } from "./adapters/pgboss/pgboss";
 import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
-import { modelsWithoutDrawings, modelsWithWork } from "./adapters/postgres/repositories";
+import { modelsInOpenRooms, modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
 import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
@@ -64,7 +64,7 @@ export async function main(): Promise<void> {
         console.log(`state.json moved into First Room Ever: ${roomLink(url, firstRoom.value)}`);
     }
     await processModelsWithWork(boss, await modelsWithWork(sql));
-    await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
+    await drawModels(boss, await modelsInOpenRooms(sql));
 
     Bun.serve({
         port,

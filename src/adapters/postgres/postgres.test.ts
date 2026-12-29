@@ -9,13 +9,13 @@ import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, recordTimes, type State, startProcessing, submit } from "../../domain/state";
-import { type Diagram, insideDiagram, VIEWS } from "../../domain/views";
+import { type Diagram, VIEWS } from "../../domain/views";
 import { migrate } from "./migrate";
 import {
     apiKeyRepository,
     drawingRepository,
     modelRepository,
-    modelsWithoutDrawings,
+    modelsInOpenRooms,
     modelsWithWork,
     roomOverviewRepository,
     roomRepository,
@@ -719,7 +719,6 @@ describe("the drawings stored before they had a hash", () => {
             expect((await drawings.find(ref, "responsibility")).unwrap()).toEqual(
                 Some({ version: 7, hash: null, svg: null, error: null }),
             );
-            expect(await modelsWithoutDrawings(own.sql)).toEqual([]);
         } finally {
             await own.drop();
         }
@@ -798,34 +797,17 @@ describe("a Wall", () => {
     });
 });
 
-describe("the Models without drawings", () => {
-    test("are those with a View no drawing was stored for yet", async () => {
+describe("the Models in open Rooms", () => {
+    test("are all of them, whether drawn, never drawn or taken off their Wall", async () => {
         const drawn = await aRoom();
-        const halfDrawn = await aRoom();
         const undrawn = await aRoom();
-        const drawings = drawingRepository(sql);
-        await drawings.save(drawn, "time", 1, { svg: null, hash: null });
-        await drawings.save(drawn, "responsibility", 1, { svg: null, hash: null });
-        await drawings.save(halfDrawn, "time", 1, { svg: null, hash: null });
-        const found = await modelsWithoutDrawings(sql);
-        expect(found).toContainEqual(undrawn);
-        expect(found).toContainEqual(halfDrawn);
-        expect(found).not.toContainEqual(drawn);
-    });
+        const takenOff = await aRoom();
+        for (const view of VIEWS) await drawingRepository(sql).save(drawn, view, 1, { svg: null, hash: null });
+        await sql`UPDATE models SET taken_off_at = now() WHERE room = ${takenOff.room}`;
 
-    test("are found also when only the inside of an Element was never drawn", async () => {
-        const ref = await aRoom();
-        const drawings = drawingRepository(sql);
-        const model = applyChanges(emptyModel(), [
-            { op: "add_element", id: "k 1", kind: "component", label: "Cart" },
-            { op: "add_element", id: "e1", kind: "domain_event", label: "Pizza Added" },
-        ]);
-        await modelRepository(sql).save(ref, { ...emptyState(), model }, 1);
-        for (const view of VIEWS) await drawings.save(ref, view, 2, { svg: null, hash: null });
-        expect(await modelsWithoutDrawings(sql)).toContainEqual(ref);
+        const found = await modelsInOpenRooms(sql);
 
-        await drawings.save(ref, insideDiagram("k 1"), 2, { svg: "<svg/>", hash: "h" });
-        expect(await modelsWithoutDrawings(sql)).not.toContainEqual(ref);
+        for (const ref of [drawn, undrawn, takenOff]) expect(found).toContainEqual(ref);
     });
 });
 

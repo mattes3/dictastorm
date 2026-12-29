@@ -56,7 +56,7 @@ flowchart LR
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
-Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers, the daily API Key cleanup and the daily erasing of closed Rooms, moves `state.json` if it finds one, sends, for open Rooms only, a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for each Model with a diagram that was never drawn, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, and no Model shows "Drawing…" for ever. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
+Every process is the same. `src/main.ts` runs the migrations, starts pg-boss, registers the "process Model" and "draw Model" handlers, the daily API Key cleanup and the daily erasing of closed Rooms, moves `state.json` if it finds one, sends, for open Rooms only, a "process Model" job for each Model with a Statement waiting or left `processing` and a "draw Model" job for every Model, and then serves HTTP. Such a job is dropped where one already waits, so no Statement is stranded when its job failed for good, no Model shows "Drawing…" for ever, and drawings that a new version of Dictastorm draws differently are drawn again. pg-boss decides which process works on which Model: per queue, at most one job runs per Model (policy `stately`).
 
 ## How a Statement becomes a diagram
 
