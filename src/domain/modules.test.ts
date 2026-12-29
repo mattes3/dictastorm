@@ -181,12 +181,13 @@ describe("the module of a Component", () => {
         });
     });
 
-    test("has a Read Model of several Components only if it is the first of them", () => {
-        const readModels = (id: string) => moduleFrom(PIZZA, id).application.readModels.map((r) => r.id);
-        expect(readModels("k1")).toEqual(["r1"]);
-        expect(readModels("k2")).toEqual([]);
-        const cartLeftOut = applyChanges(PIZZA, [{ op: "remove_link", from: "e1", to: "r1" }]);
-        expect(moduleFrom(cartLeftOut, "k2").application.readModels.map((r) => r.id)).toEqual(["r1"]);
+    test("has a Read Model of several Components only if its Domain Event was linked to it first", () => {
+        const readModels = (model: Model, id: string) => moduleFrom(model, id).application.readModels.map((r) => r.id);
+        // Order Placed was linked first, although Shopping Cart stands before Order in the Model.
+        expect(readModels(PIZZA, "k1")).toEqual([]);
+        expect(readModels(PIZZA, "k2")).toEqual(["r1"]);
+        const orderLeftOut = applyChanges(PIZZA, [{ op: "remove_link", from: "e2", to: "r1" }]);
+        expect(readModels(orderLeftOut, "k1")).toEqual(["r1"]);
     });
 });
 

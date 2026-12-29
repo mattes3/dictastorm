@@ -599,3 +599,39 @@ test("the crossings are the same in whatever order the Models were ticked, and n
     expect(sorts.size).toBe(9);
     expect(JSON.stringify(crossings([MENU, ORDER, DELIVERY]))).not.toMatch(/HTTP|stdin|stdout/);
 });
+
+describe("a Read Model that a second Component starts to update", () => {
+    const handled = (command: string, event: string, component: string): Change[] => [
+        add("command", command, command),
+        add("domain_event", event, event),
+        link(command, component),
+        link(component, event, command),
+    ];
+    const owners = applyChanges(emptyModel(), [
+        add("actor", "administrator", "Administrator"),
+        add("component", "agent", "Agent"),
+        add("component", "user", "User"),
+        ...handled("register-agent", "agent-registered", "agent"),
+        ...handled("register-owner", "owner-registered", "user"),
+        add("read_model", "registered-owners", "Registered Owners"),
+        link("administrator", "register-owner"),
+        link("owner-registered", "registered-owners"),
+        link("registered-owners", "administrator"),
+    ]);
+    const adapters = (changes: Change[]) => web([1], [{ number: 1, model: applyChanges(owners, changes) }]).adapters;
+
+    test("still answers the Command of the first one, although the second one stands before it in the Model", () => {
+        const both = adapters([link("agent-registered", "registered-owners")]);
+        expect(both).toContainEqual(
+            expect.objectContaining({ parses: "m1/register-owner", answersWith: ["m1/registered-owners"] }),
+        );
+        expect(both.filter((a) => a.kind === "event subscription adapter")).toEqual([
+            {
+                kind: "event subscription adapter",
+                domainEvent: "m1/agent-registered",
+                calls: [],
+                runs: ["m1/registered-owners/on-agent-registered"],
+            },
+        ]);
+    });
+});

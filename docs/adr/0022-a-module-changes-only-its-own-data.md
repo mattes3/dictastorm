@@ -13,7 +13,7 @@ No Projection in the pizza example crosses a module boundary, so no Read Model s
 ## Consequences
 
 - Dictastorm computes all this. Modelers don't dictate it.
-- A Read Model that several Components update belongs to the first of them. The Domain Events of the others reach it through the event bus.
+- A Read Model that several Components update belongs to the one whose Domain Event was linked to it first. The Domain Events of the others reach it through the event bus. Before, it was the Component that stands first in the Model. That did little harm while all Projections ran in one transaction. Now a second Domain Event could move the Read Model to another module, and the Command that it was made for no longer answered with it.
 - A Read Model outside the module lags behind a little. It isn't in the answer to the Command, and a Policy that reacts to the same Domain Event may still read the old one.
 - If the Projection of such a Read Model fails, the Command has already succeeded. Within a module, the Command still fails too.
 - A lost Domain Event does more harm than before: a Read Model outside the module stays wrong, not just late. If it arrives twice, a step such as "raise the quantity" counts twice. So a published Domain Event must not be lost once its change is stored, and a Projection must apply it only once. The Blueprint says so and leaves the way to the mapping rules. One way is an outbox: store the Domain Event in the transaction of the aggregate and publish it from there.
@@ -27,3 +27,4 @@ No Projection in the pizza example crosses a module boundary, so no Read Model s
 - **Keep every Projection in the transaction of the aggregate.** Rejected: one module changes the data of another, and what happens depends on the export.
 - **Update every Read Model through the event bus.** Rejected: an Actor could miss their own change even within one module, for no gain.
 - **Publish every Domain Event.** Rejected: most have no reader, and each published one has to be kept from getting lost.
+- **Let Modelers dictate which Component a Read Model belongs to.** Not done yet: the order of the Links is a good guess, and #120 wants all this computed. It can be added when the guess turns out wrong.
