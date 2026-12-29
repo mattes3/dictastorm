@@ -15,7 +15,8 @@ import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
 import type { ModelRef, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
-import BLUEPRINT_SCHEMA from "../../domain/schemas/blueprint/1.json";
+import BLUEPRINT_SCHEMA_1 from "../../domain/schemas/blueprint/1.json";
+import BLUEPRINT_SCHEMA_2 from "../../domain/schemas/blueprint/2.json";
 import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
@@ -86,7 +87,11 @@ const askForName = (
         },
     );
 
-const BLUEPRINT_SCHEMA_TEXT = `${JSON.stringify(BLUEPRINT_SCHEMA, null, 4)}\n`;
+/** The schema of each version of the Blueprint, by its file name. */
+const BLUEPRINT_SCHEMAS: Record<string, string> = {
+    "1.json": `${JSON.stringify(BLUEPRINT_SCHEMA_1, null, 4)}\n`,
+    "2.json": `${JSON.stringify(BLUEPRINT_SCHEMA_2, null, 4)}\n`,
+};
 
 const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
@@ -629,8 +634,8 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         .get("/room.js", (c) => c.body(ROOM_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         // The Blueprint's schema, for readers that have no Room. The schemas of older versions stay here too.
-        .get("/schemas/blueprint/1.json", (c) =>
-            c.body(BLUEPRINT_SCHEMA_TEXT, 200, { "Content-Type": "application/json; charset=utf-8" }),
+        .get("/schemas/blueprint/:file{[12]\\.json}", (c) =>
+            c.body(BLUEPRINT_SCHEMAS[c.req.param("file")]!, 200, { "Content-Type": "application/json; charset=utf-8" }),
         )
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)

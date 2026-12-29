@@ -475,7 +475,26 @@ function aboutCommand(model: Model, command: Element): Offer[] {
     const read = new Set(originsOf(model, command)?.reads);
     return [
         ...aboutOperations([{ words: naming(thingOf(command)), dictated: dictatedOn(model, place) }]),
+        ...alsoReturns(model, command),
         ...alsoUses(model, command, read),
+    ];
+}
+
+/** Only the aggregate can generate something, so there has to be one. */
+function alsoReturns(model: Model, command: Element): Offer[] {
+    const { keepsNoData, fields } = aggregateDetails(model, command.handledBy!) ?? {};
+    if (keepsNoData) return [];
+    const code = unused(
+        "confirmation code",
+        "Bestätigungscode",
+        (fields ?? []).map((f) => f.name),
+    );
+    const its = thingOf(command);
+    return [
+        offer("Returned Value", {
+            en: say`${en(its)} also returns ${replace(`a newly generated ${code.en} (text)`)}.`,
+            de: say`${de(its)} liefert auch ${replace(`einen neu erzeugten ${code.de} (Text)`)} zurück.`,
+        }),
     ];
 }
 

@@ -6,7 +6,7 @@ import { findGap, gapId, gapsInPanel, gapsOf, isOfEventStorming } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/1.json";
+import SCHEMA from "./schemas/blueprint/2.json";
 import { explainGap, sentenceText } from "./sentences";
 import { undecidedIn, undecidedPlaces } from "./undecided";
 import { diagramPuml, insideDiagram } from "./views";

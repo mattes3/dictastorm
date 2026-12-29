@@ -167,7 +167,7 @@ What a Component or a Policy becomes on this Layer. It has an application part a
 _Avoid_: Package, bounded context, Component (for this Layer)
 
 **Application Service**:
-The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and publishes their Domain Events. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
+The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and updates the Read Models of its module. It publishes only the Domain Events that others need: a Read Model outside the module, a Policy, or something outside the application. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
 
 **Domain Service**:
@@ -201,6 +201,10 @@ _Avoid_: Constructor, insert
 **Origin**:
 Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time.
 _Avoid_: Original (that is an Element in another Model), mapping
+
+**Returned Value**:
+A field of the Aggregate that a Command returns besides the ID of a new Aggregate, because its operation has just generated it, e.g. an API key. It is always dictated. A Command never returns data that was already there; a Read Model shows that.
+_Avoid_: Result (that is what a dictated operation returns), response, output
 
 **Lookup**:
 How a Read Model is found: by its inputs, such as a customer ID, or there is only one.

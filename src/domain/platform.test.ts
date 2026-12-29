@@ -75,7 +75,7 @@ describe("the Platform Layer of the pizza example", () => {
                 { kind: "repository adapter", implements: "m7/k1/repository", marks: needed("database") },
                 { kind: "repository adapter", implements: "m7/k2/repository", marks: needed("database") },
             ],
-            eventBus: { publishes: ["m4/e1", "m7/e1", "m7/e2", "m7/e4"] },
+            eventBus: { publishes: ["m7/e2"] },
             projections: ["m4/r1/on-e1", "m7/r2/on-e1", "m7/r3/on-e2", "m7/r3/on-e4"],
             errors: {
                 "invalid data": "400",
@@ -158,7 +158,7 @@ describe("each crossing, for a web application", () => {
     });
 
     test("a Component that publishes a Domain Event: the event bus, but not for one of another System", () => {
-        expect(web([ORDER]).eventBus).toEqual({ publishes: ["m7/e1", "m7/e2", "m7/e4"] });
+        expect(web([ORDER]).eventBus).toEqual({ publishes: ["m7/e2"] });
     });
 
     test("a Policy that sends a Command to another System: one Gateway per System, with an operation per Command", () => {
@@ -247,6 +247,8 @@ describe("the Platform Layer for a CLI", () => {
         link("e5", "p3"),
         link("e5", "r3"),
         { op: "set_role", id: "e4", role: "outcome" },
+        // The Shopping Cart belongs to the Component of the same name, and Order Placed comes from another one.
+        link("e2", "r2"),
     ]);
 
     test("is that of the prototype's second Blueprint, with the same differences as for a web application", () => {
@@ -285,7 +287,7 @@ describe("the Platform Layer for a CLI", () => {
                 { kind: "repository adapter", implements: "m7/k1/repository", marks: needed("database") },
                 { kind: "repository adapter", implements: "m7/k2/repository", marks: needed("database") },
             ],
-            eventBus: { publishes: ["m4/e1", "m7/e1", "m7/e2", "m7/e4"], inTheSameProcess: true },
+            eventBus: { publishes: ["m7/e2"], inTheSameProcess: true },
             projections: ["m4/r1/on-e1", "m7/r2/on-e1", "m7/r3/on-e2", "m7/r3/on-e4"],
             errors: {
                 "invalid data": "stderr, exit code 2",
@@ -304,7 +306,7 @@ describe("the Platform Layer for a CLI", () => {
 
     test("covers the same crossings as a web application", () => {
         const all = crossings([ORDER], room);
-        expect(new Set(all.map((c) => c.crossing)).size).toBe(11);
+        expect(new Set(all.map((c) => c.crossing)).size).toBe(12);
         const covered = ({ adapters, eventBus, projections }: Platform) => ({
             // Without what an archetype says about a crossing, only the crossing is left.
             adapters: adapters.map(({ kind: _, as: __, marks: ___, finishedBeforeProgramEnds: ____, ...rest }) => rest),
@@ -324,12 +326,151 @@ describe("the Platform Layer for a CLI", () => {
         const ofEvents = adapters.filter((a) => "domainEvent" in a);
         expect(ofEvents.map((a) => a.kind)).toEqual([
             "event subscription adapter",
+            "event subscription adapter",
             "Inbound Event Adapter",
             "call of its own",
             "Outbound Event Adapter",
             "Outbound Event Adapter",
         ]);
         expect(JSON.stringify(ofEvents)).not.toContain("stdout");
+    });
+});
+
+describe("a Domain Event of a Component", () => {
+    /** What its operation and the event bus publish. Both always say the same. */
+    const published = (numbers: number[], room = ROOM) => {
+        const { models, platforms } = blueprintOf(choose(numbers, room), ["web application", "CLI"]);
+        const services = models.flatMap((m) => m.ddd.modules).flatMap((m) => m.application.applicationServices);
+        const operations = services.flatMap((s) => s.operations);
+        const byOperations = operations.flatMap((o) => ("publishes" in o && o.publishes) || []);
+        for (const { eventBus } of platforms) expect(eventBus.publishes.toSorted()).toEqual(byOperations.toSorted());
+        return byOperations;
+    };
+
+    test("isn't published if it only updates Read Models of its own module, which happens in the operation", () => {
+        expect(published([MENU])).toEqual([]);
+        expect(web([MENU]).eventBus).toEqual({ publishes: [] });
+        expect(web([MENU]).projections).toEqual(["m4/r1/on-e1"]);
+        expect(ofKind("event subscription adapter", [MENU])).toEqual([]);
+    });
+
+    test("isn't published if nothing uses it", () => {
+        const unused = changed(ORDER, [{ op: "remove_link", from: "e4", to: "r3" }]);
+        expect(published([ORDER, DELIVERY], unused)).toEqual(["m7/e2"]);
+    });
+
+    test("is published if a Policy reacts to it, also one in another Model of the export", () => {
+        const alone = changed(ORDER, [{ op: "remove_link", from: "e2", to: "p1" }]);
+        expect(published([ORDER, DELIVERY], alone)).toEqual(["m7/e2"]);
+        const without = changed(DELIVERY, [{ op: "remove_link", from: "e1", to: "p1" }], alone);
+        expect(published([ORDER, DELIVERY], without)).toEqual([]);
+    });
+
+    test("is published if it goes outside: as an Outcome, or because a Model outside refers to it", () => {
+        const outcome = changed(ORDER, [{ op: "set_role", id: "e4", role: "outcome" }]);
+        expect(published([ORDER], outcome)).toEqual(["m7/e2", "m7/e4"]);
+        // Delivery refers to it, and that is its only use.
+        const alone = changed(ORDER, [{ op: "remove_link", from: "e2", to: "p1" }]);
+        expect(published([ORDER], alone)).toEqual(["m7/e2"]);
+    });
+
+    test("is handed over and results from its Command as before, whether it is published or not", () => {
+        const [menu] = blueprintOf(choose([MENU], ROOM)).models;
+        expect(menu!.ddd.modules[0]!.domain.aggregate!.operations[0]).toMatchObject({ handsOver: ["m4/e1"] });
+        expect(menu!.eventStorming.domainEvents[0]!.resultsFrom).toBe("m4/c1");
+    });
+
+    /** What the crossings of this Read Model become on both archetypes. */
+    const updating = (projection: string, numbers: number[], room: RoomModel[]) =>
+        [web(numbers, room), cli(numbers, room)].map(({ adapters }) =>
+            adapters.filter((a) => "runs" in a && a.runs?.includes(projection)),
+        );
+    const answers = (command: string, numbers: number[], room: RoomModel[]) =>
+        [web(numbers, room), cli(numbers, room)].flatMap(({ adapters }) =>
+            adapters.flatMap((a) => ("answersWith" in a && a.parses === command ? [a.answersWith] : [])),
+        );
+
+    describe("that updates a Read Model of another Model", () => {
+        /** Without its Policies, so that only the Read Model uses Order Placed. The Customer sees it. */
+        const room = changed(
+            DELIVERY,
+            [
+                { op: "remove_link", from: "e1", to: "p1" },
+                add("component", "k1", "Tour"),
+                add("actor", "a1", "Customer"),
+                add("read_model", "r1", "Open Deliveries"),
+                link("e1", "r1"),
+                link("r1", "a1"),
+            ],
+            changed(ORDER, [{ op: "remove_link", from: "e2", to: "p1" }]),
+        );
+
+        test("is published, and an event subscription adapter runs the Projection", () => {
+            expect(published([ORDER, DELIVERY], room)).toEqual(["m7/e2"]);
+            const adapter = {
+                kind: "event subscription adapter",
+                domainEvent: "m7/e2",
+                calls: [],
+                runs: ["m9/r1/on-e1"],
+            };
+            expect(updating("m9/r1/on-e1", [ORDER, DELIVERY], room)).toEqual([
+                [adapter],
+                [{ ...adapter, finishedBeforeProgramEnds: true }],
+            ]);
+            expect(web([ORDER, DELIVERY], room).projections).toContain("m9/r1/on-e1");
+        });
+
+        test("isn't in the answer to its Command, but the Actor sees the Read Model on request", () => {
+            expect(answers("m7/c2", [ORDER, DELIVERY], room)).toEqual([["m7/r3"], ["m7/r3"]]);
+            expect(ofKind("HTTP answer", [ORDER, DELIVERY], room)).toContainEqual({
+                kind: "HTTP answer",
+                actor: "m9/a1",
+                shows: "m9/r1",
+            });
+        });
+
+        test("comes through an Inbound Event Adapter if only that Model is exported", () => {
+            const inbound = {
+                kind: "Inbound Event Adapter",
+                domainEvent: "m9/e1",
+                calls: [],
+                runs: ["m9/r1/on-e1"],
+            };
+            expect(updating("m9/r1/on-e1", [DELIVERY], room)).toEqual([
+                [{ ...inbound, as: "HTTP endpoint" }],
+                [{ ...inbound, as: "a call that reads stdin" }],
+            ]);
+        });
+    });
+
+    test("has an adapter for its Read Model, but isn't published yet, while no Component has its Command", () => {
+        const room = changed(ORDER, [
+            { op: "add_element", id: "s", kind: "system", label: "Us", systemUnderDesign: true },
+            add("command", "c5", "Rate Pizza"),
+            link("c5", "s"),
+            add("domain_event", "e5", "Pizza Rated"),
+            link("s", "e5", "c5"),
+            link("e5", "r3"),
+        ]);
+        expect(published([ORDER], room)).toEqual(["m7/e2"]);
+        expect(updating("m7/r3/on-e5", [ORDER], room)[0]).toEqual([
+            { kind: "event subscription adapter", domainEvent: "m7/e5", calls: [], runs: ["m7/r3/on-e5"] },
+        ]);
+    });
+
+    test("that updates a Read Model of the first of two Components reaches it through the event bus", () => {
+        // The Shopping Cart is updated by Pizza Added of its own module, and by Order Baked of the Component "Order".
+        const room = changed(ORDER, [link("e4", "r2"), link("a1", "c4")]);
+        expect(published([ORDER, DELIVERY], room)).toEqual(["m7/e2", "m7/e4"]);
+        const adapter = { kind: "event subscription adapter", domainEvent: "m7/e4", calls: [], runs: ["m7/r2/on-e4"] };
+        expect(updating("m7/r2/on-e4", [ORDER, DELIVERY], room)).toEqual([
+            [adapter],
+            [{ ...adapter, finishedBeforeProgramEnds: true }],
+        ]);
+        // Within the first module everything stays in the transaction and in the answer.
+        expect(updating("m7/r2/on-e1", [ORDER, DELIVERY], room)).toEqual([[], []]);
+        expect(answers("m7/c1", [ORDER, DELIVERY], room)).toEqual([["m7/r2"], ["m7/r2"]]);
+        expect(answers("m7/c4", [ORDER, DELIVERY], room)).toEqual([["m7/r3"], ["m7/r3"]]);
     });
 });
 
@@ -457,4 +598,40 @@ test("the crossings are the same in whatever order the Models were ticked, and n
     const sorts = new Set(crossings([MENU, ORDER, DELIVERY]).map((c): Crossing["crossing"] => c.crossing));
     expect(sorts.size).toBe(9);
     expect(JSON.stringify(crossings([MENU, ORDER, DELIVERY]))).not.toMatch(/HTTP|stdin|stdout/);
+});
+
+describe("a Read Model that a second Component starts to update", () => {
+    const handled = (command: string, event: string, component: string): Change[] => [
+        add("command", command, command),
+        add("domain_event", event, event),
+        link(command, component),
+        link(component, event, command),
+    ];
+    const owners = applyChanges(emptyModel(), [
+        add("actor", "administrator", "Administrator"),
+        add("component", "agent", "Agent"),
+        add("component", "user", "User"),
+        ...handled("register-agent", "agent-registered", "agent"),
+        ...handled("register-owner", "owner-registered", "user"),
+        add("read_model", "registered-owners", "Registered Owners"),
+        link("administrator", "register-owner"),
+        link("owner-registered", "registered-owners"),
+        link("registered-owners", "administrator"),
+    ]);
+    const adapters = (changes: Change[]) => web([1], [{ number: 1, model: applyChanges(owners, changes) }]).adapters;
+
+    test("still answers the Command of the first one, although the second one stands before it in the Model", () => {
+        const both = adapters([link("agent-registered", "registered-owners")]);
+        expect(both).toContainEqual(
+            expect.objectContaining({ parses: "m1/register-owner", answersWith: ["m1/registered-owners"] }),
+        );
+        expect(both.filter((a) => a.kind === "event subscription adapter")).toEqual([
+            {
+                kind: "event subscription adapter",
+                domainEvent: "m1/agent-registered",
+                calls: [],
+                runs: ["m1/registered-owners/on-agent-registered"],
+            },
+        ]);
+    });
 });

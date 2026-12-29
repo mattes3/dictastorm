@@ -13,6 +13,7 @@ import { oneLine } from "./generator";
 import { type MissingInputs, missingInputsWith } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations, findersOf, operationsOf } from "./operations";
+import { originsOf } from "./origins";
 import { reactionWith } from "./policies";
 import type { Original } from "./references";
 import { placeOfGap } from "./undecided";
@@ -411,6 +412,11 @@ const otherReadModel = (model: Model, not?: Element): Thing | undefined => {
 /** For a field of the aggregate that a Command creates. */
 function originsInAggregate(model: Model, command: Element, place: Place): Both[] {
     const field = fieldWords(place);
+    const component = elementWith(model, command.handledBy);
+    // A Command returns only what its operation has just generated, so any other origin would be refused.
+    if (component && originsOf(model, command)?.alsoReturns.some((f) => f.id === place.field?.id)) {
+        return [workedOutBy(aggregateOf(model, component), field)];
+    }
     const start = startingValue(place.field);
     return [
         {

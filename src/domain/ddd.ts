@@ -129,17 +129,15 @@ export const isLinked = (model: Model, from: string, to: string): boolean =>
     model.links.some((l) => l.from === from && l.to === to);
 
 /**
- * The Component whose module has the Read Model: the first in the Model with a Domain Event that
- * updates it, so that a Read Model of several Components is in one module only.
+ * The Component whose module has the Read Model: the one that produces the Domain Event linked to it first. So a Read
+ * Model of several Components is in one module only, and stays there when another Domain Event is linked to it later.
  */
 export function componentShowing(model: Model, readModel: Element): Element | undefined {
-    const producers = new Set(
-        model.elements
-            .filter((e) => e.kind === "domain_event")
-            .filter((e) => isLinked(model, e.id, readModel.id))
-            .map((event) => model.elements.find((c) => c.id === event.resultsFrom)?.handledBy),
-    );
-    return model.elements.find((e) => e.kind === "component" && producers.has(e.id));
+    const find = (id: string | null | undefined) => model.elements.find((e) => e.id === id);
+    return model.links
+        .filter((l) => l.to === readModel.id)
+        .map((l) => find(find(find(l.from)?.resultsFrom)?.handledBy))
+        .find((handler) => handler?.kind === "component");
 }
 
 /** The ID of the computed aggregate of a Component. It stays when the Component is renamed. */
@@ -628,7 +626,7 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { aggregates, lookups, fields, origins } = model.ddd ?? {};
+    const { aggregates, lookups, fields, origins, returns } = model.ddd ?? {};
     // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
     const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
     const left: DddLayer = {
@@ -637,6 +635,7 @@ export function tidied(model: Model): DddLayer | undefined {
         lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
         origins: origins?.filter((o) => ids.has(o.field) || isAtPolicy(o)),
+        returns: returns?.filter((r) => ids.has(r.field) && model.elements.some((e) => e.id === r.command)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;

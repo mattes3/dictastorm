@@ -300,6 +300,11 @@ export const OFFER_EXAMPLES: OfferExample[] = [
     inPizzaRoom("a Command that a Component handles", ORDER, null, panel("c2"), {
         "Optional field": text("c2", "comment", { optional: true }),
         ...operationMeans("c2"),
+        "Returned Value": [
+            ...text("k2", "confirmation code"),
+            { op: "set_field_origin", of: "c2", field: "new-field", from: "k2" },
+            { op: "set_returns", command: "c2", field: "new-field", returns: true },
+        ],
         "Read Model": [{ op: "add_read", of: "c2", readModel: "r1" }],
     }),
     inPizzaRoom("a Command that another System handles", ORDER, null, panel("c3"), {
@@ -431,6 +436,7 @@ function tracesOf(model: Model, before: Model): Map<string, number> {
         ...(ddd.rules ?? []).flatMap((r) => [`rule ${place(r)}`, ...(r.rejection ? [`rejection ${place(r)}`] : [])]),
         ...(ddd.steps ?? []).map((s) => `step ${place(s)}`),
         ...(ddd.rejections ?? []).map((r) => `rejection ${place(r)}`),
+        ...(ddd.returns ?? []).map((r) => `returned by ${at(r.command)}`),
         ...(ddd.reads ?? []).map((r) => `read ${place(r)} from ${at(r.readModel)}`),
     ];
     const counts = new Map<string, number>();

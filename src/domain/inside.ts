@@ -30,10 +30,10 @@ import {
     type OwnOperation,
     type ServiceOperation,
 } from "./modules";
-import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads } from "./origins";
+import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
 import { modelName, placeOf } from "./references";
-import { kindName } from "./words";
+import { enumerated, kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
 export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
@@ -61,7 +61,7 @@ function insideOf(model: Model, element: Element): Inside {
         service,
         inputs: service.operations.map((o) => o.input),
         results: [
-            ...service.operations.flatMap((o) => o.publishes ?? []),
+            ...service.operations.flatMap((o) => o.resultingEvents ?? []),
             // The first one reacts to the Domain Events, or is the only one there is before that.
             ...(i === 0 ? issued : []),
         ],
@@ -425,9 +425,11 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
                 const from = origins?.dictated.map((o) => originInWords(o)) ?? [];
                 const others = otherReads(reads, origins?.dictated ?? []).map((r) => r.label);
                 box.says[input.id] = name;
+                const returned = operation.origins?.alsoReturns.map((f) => f.name) ?? [];
+                const listed = [called, from, others, returned];
                 // Without details there is no entry, so a new Command alone isn't a change to the inside only.
-                if (Object.keys(dictated).length + called.length + from.length + others.length > 0 || creation) {
-                    box.says[id] = JSON.stringify([dictated, called, creation, from, others]);
+                if (Object.keys(dictated).length > 0 || creation || listed.some((list) => list.length > 0)) {
+                    box.says[id] = JSON.stringify([dictated, creation, ...listed]);
                 }
             }
             return box;
@@ -495,11 +497,16 @@ const missingLines = (missing: MissingInputs): string[] =>
         ),
     );
 
-/** What the operation creates and returns; nothing if it changes an aggregate that is there. */
-function creationLines({ creation, result }: Origins, aggregate: string): string[] {
-    if (creation === undefined || creation === "changes") return [];
-    const what = `creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`;
-    return lines(result ? `${what}, returns ${result.name}` : what).map(gray);
+/** What the operation creates and returns; nothing if it only changes an aggregate that is there. */
+function creationLines(origins: Origins, aggregate: string): string[] {
+    const { creation } = origins;
+    const isNew = creation !== undefined && creation !== "changes";
+    const returned = returnedNames(origins);
+    const what = [
+        ...(isNew ? [`creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`] : []),
+        ...(returned.length > 0 ? [`returns ${enumerated(returned)}`] : []),
+    ];
+    return what.length > 0 ? lines(what.join(", ")).map(gray) : [];
 }
 
 /** A dictated operation: its name, its inputs, what it returns and hands over, and then what is dictated on it. */

@@ -5,7 +5,7 @@ import { canChoose, choices, choose } from "./chosen-models";
 import { applyChanges, type Change } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import type { RoomModel } from "./references";
-import SCHEMA from "./schemas/blueprint/1.json";
+import SCHEMA from "./schemas/blueprint/2.json";
 
 const ROOM = pizzaRoomWithDelivery();
 const exported = (numbers: number[], room = ROOM) => blueprintOf(choose(numbers, room));

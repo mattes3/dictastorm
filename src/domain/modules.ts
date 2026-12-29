@@ -69,8 +69,8 @@ export interface ServiceOperation extends Operation {
      * are the dictated ones that the Command uses, or else the one computed from it.
      */
     calls?: string[];
-    /** For a Command: the Domain Events that result from it. */
-    publishes?: Element[];
+    /** For a Command: the Domain Events that result from it. `platform.ts` says which of them are published. */
+    resultingEvents?: Element[];
     /** For a Command: what it creates and where its data comes from. */
     origins?: Origins;
     /** For a Domain Event: the Commands that the Policy issues. */
@@ -202,7 +202,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
             input: command,
             dictated: dictatedOn(model, { of: command.id }),
             ...(!keepsNoData && { calls: used.length > 0 ? used : [operationId(command)] }),
-            publishes: resultsOf(model, command),
+            resultingEvents: resultsOf(model, command),
             origins: originsOf(model, command),
             missing: missingInputs(model, command),
         };

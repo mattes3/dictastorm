@@ -171,6 +171,14 @@ export const GAP_EXAMPLES: GapExample[] = [
         field("order", "price", { type: "amount_of_money" }),
     ),
     example(
+        "a field that a Command returns",
+        "origin unknown",
+        ...ORDER,
+        ...MENU,
+        field("order", "code", { type: "text" }),
+        { op: "set_returns", command: "place", field: "order-code", returns: true },
+    ),
+    example(
         "a field of a Domain Event",
         "origin unknown",
         ...ORDER,

@@ -124,7 +124,7 @@ describe("the modules of a Model", () => {
 describe("the module of a Component", () => {
     const cart = moduleFrom(PIZZA, "k1");
 
-    test("has an Application Service with one operation per Command, which calls the aggregate and publishes", () => {
+    test("has an Application Service with one operation per Command, which calls the aggregate", () => {
         expect(cart.application.services).toMatchObject([
             {
                 id: "k1/service",
@@ -137,9 +137,9 @@ describe("the module of a Component", () => {
                         name: "Add Pizza",
                         input: { id: "c1" },
                         calls: ["k1/aggregate/c1"],
-                        publishes: [{ id: "e1" }],
+                        resultingEvents: [{ id: "e1" }],
                     },
-                    { id: "c2/operation", name: "Empty Cart", calls: ["k1/aggregate/c2"], publishes: [] },
+                    { id: "c2/operation", name: "Empty Cart", calls: ["k1/aggregate/c2"], resultingEvents: [] },
                 ],
             },
         ]);
@@ -181,12 +181,13 @@ describe("the module of a Component", () => {
         });
     });
 
-    test("has a Read Model of several Components only if it is the first of them", () => {
-        const readModels = (id: string) => moduleFrom(PIZZA, id).application.readModels.map((r) => r.id);
-        expect(readModels("k1")).toEqual(["r1"]);
-        expect(readModels("k2")).toEqual([]);
-        const cartLeftOut = applyChanges(PIZZA, [{ op: "remove_link", from: "e1", to: "r1" }]);
-        expect(moduleFrom(cartLeftOut, "k2").application.readModels.map((r) => r.id)).toEqual(["r1"]);
+    test("has a Read Model of several Components only if its Domain Event was linked to it first", () => {
+        const readModels = (model: Model, id: string) => moduleFrom(model, id).application.readModels.map((r) => r.id);
+        // Order Placed was linked first, although Shopping Cart stands before Order in the Model.
+        expect(readModels(PIZZA, "k1")).toEqual([]);
+        expect(readModels(PIZZA, "k2")).toEqual(["r1"]);
+        const orderLeftOut = applyChanges(PIZZA, [{ op: "remove_link", from: "e2", to: "r1" }]);
+        expect(readModels(orderLeftOut, "k1")).toEqual(["r1"]);
     });
 });
 
