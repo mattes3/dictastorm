@@ -5,7 +5,15 @@
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
 import { eventsAt } from "./business-rules";
-import { aggregateDetails, dddElements, dddElementsOf, type FieldOwner, fieldOwners, withoutAggregate } from "./ddd";
+import {
+    aggregateDetails,
+    dddElements,
+    dddElementsOf,
+    eventsOf,
+    type FieldOwner,
+    fieldOwners,
+    withoutAggregate,
+} from "./ddd";
 import type { DddKind } from "./ddd-kinds";
 import { type Field, wayTo } from "./fields";
 import { type Gap, type GapReason, gapsOf, withoutPart } from "./gaps";
@@ -557,9 +565,7 @@ function originsInReadModel(model: Model, readModel: Element, { thing, field }: 
 /** The Domain Event of the Component that most likely says something about the field, or the name of a new one. */
 function eventToReplay(model: Model, owner: string, field: Field | undefined): Thing {
     const component = dddElements(model).find((d) => d.id === owner)?.belongsTo ?? withoutAggregate(owner);
-    const events = model.elements.filter(
-        (e) => e.kind === "domain_event" && elementWith(model, e.resultsFrom)?.handledBy === component,
-    );
+    const events = eventsOf(model, component);
     const named = events.find((e) => field && e.label.toLowerCase().includes(field.name.toLowerCase()));
     const event = named ?? events[0];
     if (event) return thingOf(event);

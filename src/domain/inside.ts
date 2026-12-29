@@ -34,7 +34,7 @@ import {
 } from "./modules";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
-import { modelName, placeOf } from "./references";
+import { modelName, placeOf, whyWithheld } from "./references";
 import { enumerated, kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
@@ -256,13 +256,10 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
 function originLines({ id, original, private: isPrivate }: Element): string[] {
     if (!original) return isPrivate ? [gray("private")] : [];
     const model = modelName(original.model, original.title);
-    if (original.private) {
-        return lines(`private in ${model}`).map((line) =>
-            gapLink({ element: id, reason: "original is private" }, line),
-        );
-    }
-    if (!original.removed) return lines(`↗ ${model}`).map(gray);
-    return lines(`no longer in ${model}`).map((line) => gapLink({ element: id, reason: "original removed" }, line));
+    const reason = whyWithheld(original);
+    if (!reason) return lines(`↗ ${model}`).map(gray);
+    const where = reason === "original removed" ? "no longer in" : "private in";
+    return lines(`${where} ${model}`).map((line) => gapLink({ element: id, reason }, line));
 }
 
 /**
@@ -418,12 +415,12 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     const describedBox = (
         box: ModuleBox,
         { id, fields, rules, ownOperations }: DictatedElement | Aggregate,
-        title = "",
+        summary = "",
     ): ModuleBox => ({
         ...box,
         says: {
             ...box.says,
-            [id]: `${title} ${JSON.stringify([withHeld(model, fields ?? []), rules], ownParts)}`,
+            [id]: `${summary} ${JSON.stringify([withHeld(model, fields ?? []), rules], ownParts)}`,
             ...operationsIn(ownOperations),
         },
     });
@@ -465,7 +462,7 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
             return box;
         }),
         ...(domain.aggregate
-            ? [describedBox(named("aggregate", domain.aggregate), domain.aggregate, aggregateTitle(domain.aggregate))]
+            ? [describedBox(named("aggregate", domain.aggregate), domain.aggregate, aggregateSummary(domain.aggregate))]
             : []),
         ...[...domain.entities, ...domain.valueObjects].map((d) =>
             describedBox({ id: d.id, alias: dictatedAlias(d.id), says: {} }, d, `${d.kind} ${d.name}`),
@@ -487,7 +484,7 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
 }
 
 /** What the box of the aggregate says beside its fields, Invariants and operations. */
-const aggregateTitle = (aggregate: Aggregate): string =>
+const aggregateSummary = (aggregate: Aggregate): string =>
     [
         ...(aggregate.onlyOne ? ["only one"] : []),
         ...(aggregate.storageStyle === "event_sourced" ? ["event-sourced"] : []),

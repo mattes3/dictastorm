@@ -288,7 +288,7 @@ describe("the sentences on offer", () => {
 });
 
 describe("a Model that refers to a Domain Event that became private", () => {
-    const hidden = applyChanges(agents, [link("generated", "keys"), setPrivate("generated")]);
+    const withPrivate = applyChanges(agents, [link("generated", "keys"), setPrivate("generated")]);
     const withPolicy = inSecond(agents, log, [
         add("component", "log", "Log"),
         add("policy", "record", "Record Every Key"),
@@ -300,8 +300,8 @@ describe("a Model that refers to a Domain Event that became private", () => {
         link("start", "entries"),
         outcome("start"),
     ]).model;
-    const room = roomOf(hidden, withPolicy);
-    const shown = (first = hidden) => resolveReferences(withPolicy, roomOf(first, withPolicy), 2);
+    const room = roomOf(withPrivate, withPolicy);
+    const shown = (first = withPrivate) => resolveReferences(withPolicy, roomOf(first, withPolicy), 2);
     const start = (m: Model) => m.elements.find((e) => e.id === "start")!;
 
     test("shows its name and that it is private, but none of its fields", () => {
@@ -318,7 +318,7 @@ describe("a Model that refers to a Domain Event that became private", () => {
     });
 
     test("shows the fields again once it is no longer private", () => {
-        const back = shown(applyChanges(hidden, [setPrivate("generated", false)]));
+        const back = shown(applyChanges(withPrivate, [setPrivate("generated", false)]));
         expect(start(back).fields?.map((f) => f.name)).toEqual(["key hash"]);
         expect(gapsOf(back).filter((g) => g.element === "start")).toEqual([]);
     });

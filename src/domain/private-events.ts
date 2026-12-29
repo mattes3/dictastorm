@@ -2,7 +2,7 @@
 // private Domain Event may do is checked on the whole Model after every Statement, so the order in which things were
 // dictated doesn't matter. `applyChanges` in `model.ts` calls this module and stays the only way in.
 
-import { componentShowing, isLinked } from "./ddd";
+import { componentShowing, isLinked, producerOf } from "./ddd";
 import type { Element, Model } from "./model";
 
 const TAKE_BACK = "make it no longer private (set_private with private: false)";
@@ -27,7 +27,7 @@ function problemsOf(model: Model, event: Element): string[] {
     const linked = (kind: Element["kind"]) =>
         model.elements.filter((e) => e.kind === kind && isLinked(model, event.id, e.id));
     // While no Component handles the Command, nobody knows the module.
-    const component = handlerOf(model, event);
+    const component = producerOf(model, event);
     const outside = component?.kind === "component" ? linked("read_model") : [];
     return [
         ...(event.role === "outcome"
@@ -50,17 +50,12 @@ function problemsOf(model: Model, event: Element): string[] {
     ];
 }
 
-const handlerOf = (model: Model, { resultsFrom }: Element): Element | undefined => {
-    const command = model.elements.find((e) => e.id === resultsFrom);
-    return model.elements.find((e) => e.id === command?.handledBy);
-};
-
 /** Why no module of the application produces the Domain Event, or will do so. */
 function whyNotOurs(model: Model, event: Element): string | undefined {
     if (event.reference) return `has its original in Model ${event.reference.model}`;
     if (!event.resultsFrom) return "results from no Command of this Model";
-    const handler = handlerOf(model, event);
-    if (handler?.kind === "system" && !handler.systemUnderDesign) return `is produced by the System "${handler.id}"`;
+    const producer = producerOf(model, event);
+    if (producer?.kind === "system" && !producer.systemUnderDesign) return `is produced by the System "${producer.id}"`;
     return undefined;
 }
 

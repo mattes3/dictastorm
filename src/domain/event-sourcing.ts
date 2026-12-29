@@ -4,10 +4,21 @@
 // aggregate, in `ddd.ts`. `applyChanges` in `model.ts` calls this module and stays the only way in.
 
 import { Err, Ok, type Result } from "ts-results-es";
-import { aggregateDetails, aggregateId, type DddLayer, fieldOwners, isEventSourced, shownFields } from "./ddd";
+import {
+    aggregateDetails,
+    aggregateId,
+    type DddLayer,
+    eventsOf,
+    fieldOwners,
+    isEventSourced,
+    producerOf,
+    shownFields,
+    withFieldDetails,
+    withHeld,
+} from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
-import { hasInside, isIdOf, isUndescribed, matching } from "./origins";
+import { hasInside, hasNoType, isIdOf, isUndescribed, matching } from "./origins";
 import { sameWord } from "./words";
 
 /** A field of an aggregate that follows from a Domain Event, although that doesn't carry it as such. */
@@ -30,18 +41,7 @@ const invalid = (reason: string) => Err({ kind: "invalidImpliedField" as const, 
 
 // ---------- Reading ----------
 
-const find = (model: Model, id: string | null | undefined): Element | undefined =>
-    model.elements.find((e) => e.id === id);
-
-/** The Component whose Command the Domain Event results from. */
-function producerOf(model: Model, event: Element | undefined): Element | undefined {
-    const handler = find(model, find(model, event?.resultsFrom)?.handledBy);
-    return handler?.kind === "component" ? handler : undefined;
-}
-
-/** The Domain Events that result from the Commands of the Component, private ones too: all that its repository stores. */
-const eventsOf = (model: Model, component: string): Element[] =>
-    model.elements.filter((e) => e.kind === "domain_event" && producerOf(model, e)?.id === component);
+const find = (model: Model, id: string): Element | undefined => model.elements.find((e) => e.id === id);
 
 /** The fields of the aggregate, with those of what it holds inside. */
 const aggregateFields = (model: Model, component: string): Field[] =>
@@ -121,6 +121,8 @@ export function fieldsInNoEvent(model: Model, component: Element): LostField[] {
         const there = { lost: [], isAnyThere: true };
         const itself = { lost: [{ of, field: field.id }], isAnyThere: false };
         if (implied.has(field.id)) return there;
+        // What is undecided in a Domain Event is the Gap, and may turn out to be this field.
+        if (carried.flat().some((f) => hasNoType(f) && sameWord(f.name, field.name))) return there;
         if (!hasInside(field)) return carried.some((fields) => matching(field, fields)) ? there : itself;
         const holders = carried.map((fields) =>
             fields.filter((f) => hasInside(f) && !!f.list === !!field.list && sameWord(f.name, field.name)),
@@ -173,25 +175,22 @@ export function setImpliedField(
 }
 
 /**
- * The layer after a Statement, and what is wrong with what the Statement itself said. What was dictated before goes
- * without a word once its field is in another aggregate than its Domain Event comes from: the Gap is back then.
+ * What is wrong with the implied fields that the Statement itself dictated. One that was there before stays as long as
+ * its Domain Event and its field do. While they are of different Components, as in the middle of a merge, it only has no
+ * effect.
  */
-export function settleImpliedFields(before: Model, model: Model): { layer: DddLayer; problems: string[] } {
-    const problems: string[] = [];
-    const impliedFields = model.ddd?.impliedFields?.filter((i) => {
-        const problem = impliedFieldProblem(model, i);
+export const impliedFieldProblems = (before: Model, model: Model): string[] =>
+    (model.ddd?.impliedFields ?? []).flatMap((i) => {
         const isOld = before.ddd?.impliedFields?.some(
             (b) => b.domainEvent === i.domainEvent && b.field === i.field && b.text === i.text,
         );
-        if (problem && !isOld) problems.push(problem);
-        return !problem;
+        return (!isOld && impliedFieldProblem(model, i)) || [];
     });
-    return { layer: { ...model.ddd, impliedFields }, problems };
-}
 
 function impliedFieldProblem(model: Model, { domainEvent, field }: ImpliedField): string | undefined {
-    const component = producerOf(model, find(model, domainEvent));
-    if (!component) {
+    const event = find(model, domainEvent);
+    const component = event && producerOf(model, event);
+    if (component?.kind !== "component") {
         return (
             `the Domain Event "${domainEvent}" results from no Command that a Component of this Model handles, so no ` +
             "aggregate is built from it; leave set_implied_field out and say so in the summary"
@@ -202,4 +201,26 @@ function impliedFieldProblem(model: Model, { domainEvent, field }: ImpliedField)
         `"${field}" is no field of the Aggregate of "${component.id}", which produces "${domainEvent}", nor of an Entity ` +
         "or Value Object that a field there holds. Name a field of that Aggregate, or leave set_implied_field out"
     );
+}
+
+/**
+ * The layer in which the ID of an event-sourced aggregate stays its own, although its Component has another name now or
+ * the aggregate moved: an ID that was known by the old name refers to the aggregate from then on.
+ */
+export function withOwnIdsKept(before: Model, model: Model): DddLayer | undefined {
+    const wasOwnId = (f: Field) =>
+        !!before.ddd?.aggregates?.some(({ component, fields }) => {
+            const name = find(before, component)?.label;
+            const isThere = allFields(fields ?? []).some((old) => old.id === f.id);
+            return isThere && name !== undefined && isIdOf(f, { id: aggregateId(component), name });
+        });
+    const renamed = model.elements
+        .filter((e) => isEventSourced(model, e.id))
+        .flatMap(({ id: component, label: name }) => {
+            const own = { id: aggregateId(component), name };
+            return allFields(withHeld(model, aggregateDetails(model, component)?.fields ?? []))
+                .filter((f) => !f.list && !isIdOf(f, own) && wasOwnId(f))
+                .map((f) => ({ field: f.id, refersTo: { element: own.id } }));
+        });
+    return renamed.reduce((ddd, details) => withFieldDetails({ ...model, ddd }, details), model.ddd);
 }

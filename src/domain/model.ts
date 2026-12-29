@@ -67,7 +67,13 @@ import {
     setEventOrigin,
     settleEventOrigins,
 } from "./event-origins";
-import { type ImpliedField, type InvalidImpliedField, setImpliedField, settleImpliedFields } from "./event-sourcing";
+import {
+    type ImpliedField,
+    type InvalidImpliedField,
+    impliedFieldProblems,
+    setImpliedField,
+    withOwnIdsKept,
+} from "./event-sourcing";
 import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
 import {
     addOperation,
@@ -221,11 +227,11 @@ export type Change =
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
-    /** There is exactly one aggregate of this Component, or only one of this Read Model. */
+    /** There is never more than one aggregate of this Component, or only one of this Read Model. */
     | { op: "set_only_one"; id: string; onlyOne: boolean }
     /** How the repository of the Component keeps its aggregate; null: nobody has said it. */
     | { op: "set_storage_style"; id: string; storageStyle: StorageStyle | null }
-    /** What the operation of the Command creates; null: what is computed from its fields. */
+    /** What the operation of the Command does with its aggregate; null: what is computed from its fields. */
     | { op: "set_creation"; command: string; creation: Creation | null }
     /**
      * Where the operation of a Command takes a field of the aggregate or of its Domain Event from, or a Projection a
@@ -435,13 +441,12 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
-    const implied = settleImpliedFields(model, m);
-    m.ddd = implied.layer;
+    m.ddd = withOwnIdsKept(model, m);
     tidyDddLayer(m);
     checkDddLayer(m, [
         ...origins.problems,
         ...eventOrigins.problems,
-        ...implied.problems,
+        ...impliedFieldProblems(model, m),
         ...settleIdReferences(model, m, applying),
     ]);
     checkPrivateDomainEvents(m);

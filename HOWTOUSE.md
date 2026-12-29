@@ -361,7 +361,7 @@ A Component is **state-based**: it stores the current state of its aggregate. If
 - It then stores only its Domain Events, and replays them to build the aggregate again. This is called its **Storage Style**. Say it for each Component that needs it. The AI never decides it by itself.
 - A later Statement changes it: "the Agent is state-based". If you say nothing, a Component is state-based, and nothing is missing.
 - Step inside the Component: its aggregate says "event-sourced". A state-based one says nothing.
-- Each field of the aggregate must be in one of the Component's Domain Events, with the same name and type. Otherwise it would be lost, and it says "in no Domain Event" in red. This holds for optional fields too, and for those inside Entities, Value Objects and groups. The ID of the aggregate needs no Domain Event. Private Domain Events count.
+- Each field of the aggregate must be in one of the Component's Domain Events, with the same name and type. Otherwise it would be lost, and it says "in no Domain Event" in red. This holds for optional fields too, and for those inside Entities, Value Objects and groups. The ID of the aggregate needs no Domain Event, also after its event-sourced Component got another name. Private Domain Events count.
 - Say "Order Placed also carries the delivery address" to close it. Or the field follows from a Domain Event that doesn't carry it. That is an **Implied Field**:
 
 > Order Baked sets baked to yes.

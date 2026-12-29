@@ -262,9 +262,9 @@ describe("a Read Model or Domain Event in the field panel", () => {
     test("says that a Domain Event is private, also where it is shown from another Model", () => {
         const command = { op: "add_link", from: "cart", to: "added", command: "add" } as const;
         const model = pizza([...added, command]);
-        const hidden = applyChanges(model, [{ op: "set_private", id: "added", private: true }]);
+        const withPrivate = applyChanges(model, [{ op: "set_private", id: "added", private: true }]);
         expect(words(panel(model, "added"))).not.toMatch(/private/i);
-        expect(words(panel(hidden, "added"))).toContain("Private: it never leaves its module");
+        expect(words(panel(withPrivate, "added"))).toContain("Private: it never leaves its module");
         const referring = applyChanges(
             emptyModel(),
             [
@@ -273,7 +273,7 @@ describe("a Read Model or Domain Event in the field panel", () => {
             ],
             { room: { number: 2, models: [{ number: 1, model }] } },
         );
-        const shown = resolveReferences(referring, [{ number: 1, model: hidden }], 2);
+        const shown = resolveReferences(referring, [{ number: 1, model: withPrivate }], 2);
         const inView = panelInView(shown, "start");
         expect(words(inView)).toContain("Private in Model 1");
         expect(inView).toContain("The domain event Pizza Added now belongs to this Model.</button>");

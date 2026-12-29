@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { aggregateDetails } from "./ddd";
+import { impliedFieldsOf } from "./event-sourcing";
 import { gapsOf } from "./gaps";
 import { generatePuml } from "./generator";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -238,6 +239,52 @@ describe("a field of an event-sourced Component", () => {
         expect(notReplayed(applyChanges(undescribed, [empty])).length).toBe(2);
     });
 
+    test("that holds something isn't asked for while the field of that name in a Domain Event is undecided", () => {
+        const undecided = (of: string, id: string, name: string, more: Partial<AddField> = {}) =>
+            field(of, id, name, { type: null, ...more });
+        const lines = applyChanges(PLACED, [
+            entity("line", "Order Line"),
+            field("line", "line-pizza", "pizza"),
+            holding("lines", "lines", "line", { list: true }),
+        ]);
+        expect(notReplayed(lines)).toEqual([["order/aggregate", "lines"]]);
+        for (const list of [true, false]) {
+            const model = applyChanges(lines, [undecided("placed", "placed-lines", "lines", { list })]);
+            expect(notReplayed(model)).toEqual([]);
+            expect(gapsFor("type undecided", model).map((g) => g.field)).toEqual(["placed-lines"]);
+        }
+        const nested = applyChanges(PLACED, [
+            field("order", "contact", "contact", { type: "group" }),
+            field("order", "phones", "phones", { type: "group", parent: "contact" }),
+            field("order", "mobile", "mobile", { parent: "phones" }),
+            field("placed", "placed-contact", "contact", { type: "group" }),
+            undecided("placed", "placed-phones", "phones", { parent: "placed-contact" }),
+        ]);
+        expect(notReplayed(nested)).toEqual([]);
+    });
+
+    test("is no Gap if it is the ID of the aggregate, also after the Component was renamed", () => {
+        const byName = applyChanges(PLACED, [
+            { op: "remove_field", id: "order-id" },
+            field("order", "own-id", "order ID", { type: "id", identifies: "Order" }),
+            field("order", "customer-id", "customer ID", { type: "id", identifies: "Customer" }),
+        ]);
+        const customer = [["order/aggregate", "customer-id"]];
+        const rename = (label: string): Change => ({ op: "rename_element", id: "order", label });
+        expect(notReplayed(byName)).toEqual(customer);
+        const renamed = applyChanges(byName, [rename("Purchase")]);
+        expect(notReplayed(renamed)).toEqual(customer);
+        expect(notReplayed(applyChanges(renamed, [rename("Sale")]))).toEqual(customer);
+        const moved = applyChanges(byName, [
+            { op: "add_element", id: "sale", kind: "component", label: "Sale" },
+            { op: "move_ddd_element", id: "order", belongsTo: "sale" },
+        ]);
+        expect(notReplayed(moved).map(([, id]) => id)).not.toContain("own-id");
+        // While it is state-based, the ID is only known by its name.
+        const stateBased = applyChanges(byName, [style("order", null)]);
+        expect(applyChanges(stateBased, [rename("Purchase")]).ddd).toEqual(stateBased.ddd);
+    });
+
     test("in the pizza example: only whether an Order Line is baked", () => {
         const models = pizzaRoom({
             menu: [style("k1", "event_sourced")],
@@ -297,14 +344,49 @@ describe("an implied field", () => {
         ]);
     });
 
-    test("goes away with its Domain Event, its field, or the way from one to the other", () => {
+    test("goes away with its Domain Event or its field", () => {
         for (const change of [
             { op: "remove_element", id: "was-baked" },
             { op: "remove_field", id: "baked" },
-            { op: "remove_element", id: "bake" },
         ] as Change[]) {
             expect(applyChanges(said, [change]).ddd).not.toHaveProperty("impliedFields");
         }
+    });
+
+    test("stays without effect while its Domain Event comes from elsewhere, and counts again after that", () => {
+        const implications = (model: Model, id = "order") => impliedFieldsOf(model, id).map((i) => i.text);
+        expect(implications(said)).toEqual(["It becomes yes."]);
+
+        const away = applyChanges(said, [{ op: "remove_link", from: "bake", to: "order" }]);
+        expect(implications(away)).toEqual([]);
+        expect(notReplayed(away)).toEqual([["order/aggregate", "baked"]]);
+        const systemUnderDesign = away.elements.find((e) => e.systemUnderDesign)!.id;
+        const back = applyChanges(away, [
+            { op: "remove_link", from: "bake", to: systemUnderDesign },
+            { op: "add_link", from: "bake", to: "order" },
+        ]);
+        expect(implications(back)).toEqual(["It becomes yes."]);
+        expect(notReplayed(back)).toEqual([]);
+
+        const withoutCommand = applyChanges(said, [{ op: "remove_element", id: "bake" }]);
+        expect(implications(withoutCommand)).toEqual([]);
+        expect(withoutCommand.ddd?.impliedFields).toEqual(said.ddd!.impliedFields!);
+        expect(applyChanges(withoutCommand, [implied("")]).ddd).not.toHaveProperty("impliedFields");
+    });
+
+    test("stays when two Components become one in two Statements", () => {
+        const moved = applyChanges(said, [
+            { op: "add_element", id: "sale", kind: "component", label: "Sale" },
+            { op: "move_ddd_element", id: "order", belongsTo: "sale" },
+        ]);
+        expect(impliedFieldsOf(moved, "sale")).toEqual([]);
+        const merged = applyChanges(moved, [
+            { op: "remove_element", id: "order" },
+            { op: "add_link", from: "place", to: "sale" },
+            { op: "add_link", from: "bake", to: "sale" },
+        ]);
+        expect(impliedFieldsOf(merged, "sale").map((i) => i.text)).toEqual(["It becomes yes."]);
+        expect(notReplayed(merged)).toEqual([]);
     });
 
     test("is kept while the Component is state-based", () => {

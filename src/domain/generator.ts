@@ -6,7 +6,7 @@ import { shownFields } from "./ddd";
 import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
-import { isWithheld, modelName } from "./references";
+import { modelName, whyWithheld } from "./references";
 import { componentGroups } from "./responsibility";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
@@ -392,9 +392,10 @@ function originLines({ kind, original }: Element, language: string | undefined):
     if (!original) return [];
     const model = label(modelName(original.model, original.title));
     const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
-    if (!isWithheld(original)) return wrap(`↗ ${model}`, perLine).map(small);
+    const reason = whyWithheld(original);
+    if (!reason) return wrap(`↗ ${model}`, perLine).map(small);
     const { noLongerIn, privateIn } = wordsIn(language);
-    return wrap(`${original.removed ? noLongerIn : privateIn} ${model}`, perLine).map((line) =>
+    return wrap(`${reason === "original removed" ? noLongerIn : privateIn} ${model}`, perLine).map((line) =>
         small(`<color:${RED}>${line}</color>`),
     );
 }

@@ -31,7 +31,7 @@ A Modeler can say how a Component keeps its Aggregate: "The Agent is event-sourc
 - "Store" appends every Domain Event that the Aggregate handed over, also private ones and those that are never published. It refuses if another call has appended some in between.
 - If one operation changes several Aggregates, all of them are stored or none. Not every event store can do that. Then the coding agent asks, and doesn't store them one after the other.
 - The Domain Events are kept as long as the Aggregate exists. After it has ended, the storage may delete them ([ADR 0024](0024-the-repository-is-neutral-and-an-ended-aggregate-may-be-deleted.md)). How to erase personal data before that is left to the mapping rules.
-- Implied Fields stay in the Model while its Component is state-based, but nothing shows them. So trying the other style loses nothing.
+- Implied Fields stay in the Model while its Component is state-based, but nothing shows them. So trying the other style loses nothing. The same goes while the Domain Event comes from another Component than the one with the field, as in the middle of a merge.
 - While the fields of one Domain Event aren't described, no field of its Component has the Gap "in no Domain Event". The undescribed Domain Event is the Gap, and nothing can be compared with it.
 - `schemaVersion` stays at 3, which is not released yet ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)).
 
