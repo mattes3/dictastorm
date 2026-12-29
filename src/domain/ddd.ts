@@ -59,7 +59,7 @@ export interface AggregateDetails {
     fields?: Field[];
     /** The Component keeps no data, so its module has neither an aggregate nor a repository. */
     keepsNoData?: true;
-    /** There is exactly one such aggregate, e.g. the Menu, so nobody has to name its ID. */
+    /** There is never more than one such aggregate, e.g. the Menu, so nobody has to name its ID. */
     onlyOne?: true;
 }
 

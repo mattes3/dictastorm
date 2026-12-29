@@ -34,7 +34,7 @@ A `.puml` file is made for drawing. A **Blueprint** is made for building: one JS
 
 To get one, open a Model, press **Export…**, tick the Models that belong to the application and the sort of application, then press **Download** or **Copy**. Tick **Strict** to get a Blueprint only if nothing is undecided. [`HOWTOUSE.md`](HOWTOUSE.md#exporting-several-models) says more about the choice.
 
-[`docs/examples/`](docs/examples) has the Blueprint of a pizza shop, for a [web application](docs/examples/pizza-web-application.blueprint.json) and for a [CLI](docs/examples/pizza-cli.blueprint.json). The format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/2.json) that explains every property. Its version 2 is stable: a name in it changes only with a new version number.
+[`docs/examples/`](docs/examples) has the Blueprint of a pizza shop, for a [web application](docs/examples/pizza-web-application.blueprint.json) and for a [CLI](docs/examples/pizza-cli.blueprint.json). The format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/3.json) that explains every property. Its version 3 is stable: a name in it changes only with a new version number.
 
 ## Initial creator
 

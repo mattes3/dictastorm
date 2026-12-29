@@ -172,12 +172,12 @@ describe("the module of a Component", () => {
         expect(placeOrder!.inputs).toBeUndefined();
     });
 
-    test("has a repository with Find by ID, Add and Remove", () => {
+    test("has a repository with Find by ID and Store", () => {
         expect(cart.domain.repository).toMatchObject({
             id: "k1/repository",
             from: { id: "k1" },
             name: "Shopping Cart Repository",
-            operations: ["Find by ID", "Add", "Remove"],
+            operations: ["Find by ID", "Store"],
         });
     });
 

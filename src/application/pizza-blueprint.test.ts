@@ -7,7 +7,7 @@ import Ajv2020 from "ajv/dist/2020";
 import type { Change } from "../domain/model";
 import { MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
 import type { Archetype } from "../domain/platform";
-import SCHEMA from "../domain/schemas/blueprint/2.json";
+import SCHEMA from "../domain/schemas/blueprint/3.json";
 import { blueprintService } from "./blueprint-service";
 import { fakeChangeProposer, fakeDatabase } from "./fakes";
 import { roomService } from "./room-service";

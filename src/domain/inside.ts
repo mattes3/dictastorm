@@ -497,13 +497,14 @@ const missingLines = (missing: MissingInputs): string[] =>
         ),
     );
 
-/** What the operation creates and returns; nothing if it only changes an aggregate that is there. */
+/** What the operation creates or ends, and returns; nothing if it only changes an aggregate that is there. */
 function creationLines(origins: Origins, aggregate: string): string[] {
     const { creation } = origins;
-    const isNew = creation !== undefined && creation !== "changes";
+    const isNew = creation === "creates" || creation === "creates_if_missing";
     const returned = returnedNames(origins);
     const what = [
         ...(isNew ? [`creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`] : []),
+        ...(creation === "ends" ? [`ends ${aggregate}`] : []),
         ...(returned.length > 0 ? [`returns ${enumerated(returned)}`] : []),
     ];
     return what.length > 0 ? lines(what.join(", ")).map(gray) : [];

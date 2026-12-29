@@ -17,6 +17,7 @@ import type { ModelRef, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA_1 from "../../domain/schemas/blueprint/1.json";
 import BLUEPRINT_SCHEMA_2 from "../../domain/schemas/blueprint/2.json";
+import BLUEPRINT_SCHEMA_3 from "../../domain/schemas/blueprint/3.json";
 import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
@@ -91,6 +92,7 @@ const askForName = (
 const BLUEPRINT_SCHEMAS: Record<string, string> = {
     "1.json": `${JSON.stringify(BLUEPRINT_SCHEMA_1, null, 4)}\n`,
     "2.json": `${JSON.stringify(BLUEPRINT_SCHEMA_2, null, 4)}\n`,
+    "3.json": `${JSON.stringify(BLUEPRINT_SCHEMA_3, null, 4)}\n`,
 };
 
 const BROKEN =
@@ -634,7 +636,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         .get("/room.js", (c) => c.body(ROOM_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         // The Blueprint's schema, for readers that have no Room. The schemas of older versions stay here too.
-        .get("/schemas/blueprint/:file{[12]\\.json}", (c) =>
+        .get("/schemas/blueprint/:file{[123]\\.json}", (c) =>
             c.body(BLUEPRINT_SCHEMAS[c.req.param("file")]!, 200, { "Content-Type": "application/json; charset=utf-8" }),
         )
         .route("/rooms/:room/models/:model", model)

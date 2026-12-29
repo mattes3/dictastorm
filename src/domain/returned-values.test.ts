@@ -5,7 +5,7 @@ import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { outlineOf } from "./outline";
-import SCHEMA from "./schemas/blueprint/2.json";
+import SCHEMA from "./schemas/blueprint/3.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 import { insideDiagram } from "./views";
 
