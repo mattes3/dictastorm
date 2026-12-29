@@ -91,6 +91,7 @@ import {
     type FieldOrigin,
     fieldsWithoutOrigin,
     type InvalidOrigin,
+    noLongerEnding,
     type OriginDescription,
     type ReadDescription,
     type ReturnedValue,
@@ -291,6 +292,8 @@ export type Note =
     | { kind: "originLost"; fields: FieldPlace[] }
     /** The operation of the Command makes a new aggregate each time, and did not before. */
     | { kind: "createsEachTime"; command: string; aggregate: string }
+    /** The Command left the Component whose aggregate it ended. */
+    | { kind: "noLongerEnds"; command: string; aggregate: string }
     /** An Outcome was made private, so it lost that role. */
     | { kind: "noLongerOutcome"; element: string }
     /** A Domain Event was made private that these other Models refer to. */
@@ -432,6 +435,10 @@ export function applyWithNotes(
     const ties = withoutTiesOfMoved(model, m);
     const lostTies = tiesLost(m, ties);
     m.ddd = ties;
+    const noLongerEnds = noLongerEnding(model, m, (command) =>
+        changes.some((c) => c.op === "set_creation" && c.command === command),
+    );
+    for (const { command } of noLongerEnds) m.ddd = checked(setCreation(m, { command: command.id, creation: null }));
     const origins = settleOrigins(
         model,
         m,
@@ -456,6 +463,13 @@ export function applyWithNotes(
         notes: [
             ...applying.notes,
             ...lostTies.map((note): Note => ({ kind: "tiesLost", ...note })),
+            ...noLongerEnds.map(
+                ({ command, component }): Note => ({
+                    kind: "noLongerEnds",
+                    command: command.label,
+                    aggregate: component.label,
+                }),
+            ),
             ...(withoutOrigin.length > 0 ? [{ kind: "originLost" as const, fields: withoutOrigin }] : []),
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),

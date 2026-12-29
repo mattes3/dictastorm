@@ -300,6 +300,55 @@ describe("what an operation creates", () => {
             expect(unknownOrigins(model)).toEqual([]);
         });
 
+        describe("and moves", () => {
+            const bank: Change = { op: "add_element", id: "bank", kind: "component", label: "Bank" };
+            const leave: Change = { op: "remove_link", from: "c", to: "account" };
+            const noLongerEnds = { kind: "noLongerEnds" as const, command: "Withdraw Money", aggregate: "Account" };
+            const creations = (model: Model) => model.ddd?.creations ?? [];
+
+            test("no longer ends anything in another Component, and the summary says so", () => {
+                const { model, notes } = applyWithNotes(account(ends), [bank, leave, link("c", "bank")]);
+                expect(creations(model)).toEqual([]);
+                expect(notes).toContainEqual(noLongerEnds);
+            });
+
+            test("nor if it goes there in two Statements", () => {
+                const left = applyWithNotes(account(ends), [leave]);
+                expect(left.notes).toContainEqual(noLongerEnds);
+                const later = applyWithNotes(left.model, [
+                    bank,
+                    { op: "remove_link", from: "c", to: left.model.elements.find((e) => e.id === "c")!.handledBy! },
+                    link("c", "bank"),
+                ]);
+                expect(creations(later.model)).toEqual([]);
+                expect(later.notes).not.toContainEqual(noLongerEnds);
+            });
+
+            test("nor if its Component is removed", () => {
+                const { model, notes } = applyWithNotes(account(ends), [{ op: "remove_element", id: "account" }]);
+                expect(creations(model)).toEqual([]);
+                expect(notes).toContainEqual(noLongerEnds);
+            });
+
+            test("ends the other aggregate if the Statement says so", () => {
+                const { model, notes } = applyWithNotes(account(ends), [bank, leave, link("c", "bank"), ends]);
+                expect(creations(model)).toEqual([{ command: "c", creation: "ends" }]);
+                expect(notes).not.toContainEqual(noLongerEnds);
+            });
+
+            test("still ends its aggregate if it is back in its Component at the end", () => {
+                const stays = applyWithNotes(account(ends), [leave, link("c", "account")]);
+                expect(creations(stays.model)).toEqual([{ command: "c", creation: "ends" }]);
+                expect(stays.notes).toEqual([]);
+            });
+
+            test("keeps every other Creation", () => {
+                const model = account({ op: "set_creation", command: "c", creation: "changes" });
+                const moved = applyWithNotes(model, [bank, leave, link("c", "bank")]);
+                expect(creations(moved.model)).toEqual([{ command: "c", creation: "changes" }]);
+            });
+        });
+
         test("is refused in a Component that keeps no data", () => {
             const model = account({ op: "set_keeps_data", id: "account", keepsData: false });
             expect(() => applyChanges(model, [ends])).toThrow("keeps no data");

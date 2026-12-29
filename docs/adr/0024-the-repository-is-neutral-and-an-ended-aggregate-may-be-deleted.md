@@ -16,6 +16,7 @@ We chose this because it is the only meaning that every storage can keep without
 ## Consequences
 
 - It is always dictated. Claude never infers it, not even from "Unregister Agent", and doesn't ask about it: a wrong guess would lose data.
+- A Command that leaves its Component no longer ends anything, and the summary says so, also if both Components are merged. Otherwise it would end an aggregate that nobody spoke of. The other values stay with the Command, because they lose no data.
 - If an aggregate must not come back, a Modeler gives it a status such as "closed" and a Business Rule, and doesn't end it.
 - It works for an aggregate of which there is only one. So "only one" now means "never more than one".
 - A Component that keeps no data has no aggregate to end, so it is refused there, like the other values.

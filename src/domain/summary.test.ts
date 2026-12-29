@@ -94,6 +94,16 @@ describe("what the backend adds to the summary", () => {
         );
     });
 
+    test("says that a Command that moved no longer ends its aggregate", () => {
+        const note = { kind: "noLongerEnds", command: "Unregister Agent", aggregate: "Agent" } as const;
+        expect(withNotes("Moved it", [note], false, "en")).toBe(
+            "Moved it. “Unregister Agent” moved, so it no longer ends “Agent”.",
+        );
+        expect(withNotes("Verschoben", [note], false, "de")).toBe(
+            "Verschoben. „Unregister Agent“ ist umgezogen und beendet nicht mehr: „Agent“.",
+        );
+    });
+
     test("stands alone when no change did anything, in the dictation language", () => {
         const note = { kind: "changedAtOriginal", element: "Order Placed", model: "Order" } as const;
         expect(withNotes("Renamed Order Placed", [note], true, "fr")).toBe(

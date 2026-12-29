@@ -406,6 +406,23 @@ export function setCreation(
     return Ok({ ...model.ddd, creations: creation ? [...others, { command, creation }] : others });
 }
 
+/**
+ * The Commands that ended the aggregate of a Component and are no longer handled by it, unless the Statement itself
+ * said what they do (`isSaid`). They must not end another aggregate without anyone having said so (ADR 0024), so this
+ * counts as soon as they leave, also if they go to another Component only in a later Statement.
+ */
+export const noLongerEnding = (
+    before: Model,
+    after: Model,
+    isSaid: (command: string) => boolean,
+): { command: Element; component: Element }[] =>
+    after.elements.flatMap((command) => {
+        if (dictatedCreation(after, command.id) !== "ends" || isSaid(command.id)) return [];
+        const old = before.elements.find((e) => e.id === command.id)?.handledBy;
+        const component = before.elements.find((e) => e.id === old);
+        return component?.kind === "component" && command.handledBy !== old ? [{ command, component }] : [];
+    });
+
 /** Says that the Command returns this field of its aggregate, or no longer. `settleOrigins` checks it after all changes. */
 export function setReturns(
     model: Model,
