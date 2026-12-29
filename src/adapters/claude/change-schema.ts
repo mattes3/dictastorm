@@ -76,6 +76,8 @@ const CHANGE_VARIANTS = [
     variant("add_link", { from: str, to: str, command: str }),
     variant("remove_link", { from: str, to: str, command: str }),
     variant("set_role", { id: str, role }),
+    // Whether a Domain Event never leaves the module that produces it.
+    variant("set_private", { id: str, private: bool }),
     variant("set_title", { title: str }),
     variant("add_field", { id: str, of: str, part: oneOf(...FIELD_PARTS), parent: str, ...field }),
     variant("change_field", { id: str, ...field }),

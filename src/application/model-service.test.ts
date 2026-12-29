@@ -931,6 +931,61 @@ describe("a Model that refers to another one of its Room", () => {
         ]);
     });
 
+    test("is hidden while the original is private, also when an Undo brings the reference back", async () => {
+        const { proposer } = fakeChangeProposer([
+            proposal("The kitchen starts with Order Placed", ...refer),
+            proposal(
+                "It is private",
+                {
+                    op: "add_element",
+                    id: "place",
+                    kind: "command",
+                    label: "Place Order",
+                },
+                {
+                    op: "add_element",
+                    id: "order",
+                    kind: "component",
+                    label: "Order",
+                },
+                { op: "add_link", from: "order", to: "placed", command: "place" },
+                {
+                    op: "set_private",
+                    id: "placed",
+                    private: true,
+                },
+            ),
+            proposal("Order Placed belongs here", { op: "end_reference", id: "start" }),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        await say(KITCHEN, "it starts with Order Placed from the order Model");
+        const start = async () => (await models.read(KITCHEN)).unwrap().state.model.elements[0]!;
+        expect((await start()).fields).toHaveLength(1);
+
+        db.fired.length = 0;
+        const order = await say(ORDER, "Order Placed is private");
+        expect(order.statements.at(-1)!.summary).toBe(
+            "It is private. “Order Placed” is private now, but still referred to in “Model 2”.",
+        );
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+        const isHidden = async () => {
+            const { fields, original } = await start();
+            return fields === undefined && original?.private === true;
+        };
+        expect(await isHidden()).toBe(true);
+
+        await say(KITCHEN, "Order Placed belongs to this Model");
+        expect((await start()).reference).toBeUndefined();
+        await models.undo(KITCHEN);
+        expect(await isHidden()).toBe(true);
+
+        await models.undo(ORDER);
+        expect((await start()).fields).toHaveLength(1);
+    });
+
     test("can refer to a Model that is taken off its Wall", async () => {
         const { proposer } = fakeChangeProposer([proposal("The kitchen starts with Order Placed", ...refer)]);
         const { rooms, models, say } = await withTwoModels(proposer);

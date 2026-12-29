@@ -226,7 +226,7 @@ export function changedElements(state: State): string[] {
 
 /**
  * Whether an Element is the same as before, apart from its fields: its kind, label and role, the Elements it hangs
- * on, and whether it is the System under Design. `asksSystemUnderDesignName` is left out: it is set
+ * on, and whether it is private or the System under Design. `asksSystemUnderDesignName` is left out: it is set
  * once, when the backend adds that Hot Spot, and the generator does not draw it. The name of an
  * original in another Model is left out too: no Statement in this Model changes them.
  */
@@ -241,6 +241,7 @@ function sameElement(a: Element | undefined, b: Element): boolean {
         (a.handledBy ?? null) === (b.handledBy ?? null) &&
         (a.resultsFrom ?? null) === (b.resultsFrom ?? null) &&
         (a.attachedTo ?? null) === (b.attachedTo ?? null) &&
+        !!a.private === !!b.private &&
         !!a.systemUnderDesign === !!b.systemUnderDesign
     );
 }

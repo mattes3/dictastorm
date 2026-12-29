@@ -148,6 +148,7 @@ test("how a Read Model is found and updated, and where a Domain Event comes from
         { op: "add_read", of: "view", on: "added", readModel: "menu" },
         { op: "set_field_origin", of: "view", on: "added", field: "total", from: "view", fromField: "" },
         { op: "set_event_origin", domainEvent: "added", when: "At noon.", origin: "point_in_time" },
+        { op: "set_private", id: "added", private: false },
     ];
     const validate = new Ajv2020().compile(ANSWER_SCHEMA);
     validate({ language: "en", changes, summary: "Described Cart View" });

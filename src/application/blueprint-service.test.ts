@@ -86,6 +86,46 @@ describe("exporting a Model as a Blueprint", () => {
         expect(model.eventStorming.commands[0]).toMatchObject({ name: "Submit Order", refersTo: "m1/c1" });
     });
 
+    test("is not made strictly while an original is private", async () => {
+        const { db, blueprints } = await setUp();
+        const other = { room: ROOM, model: 2 };
+        await roomService({
+            transactions: db.transactions,
+            newRoomId: () => ROOM,
+            changeProposer: fakeChangeProposer([]).proposer,
+        }).newModel({ room: ROOM, wall: 1 });
+        const setPrivate = (isPrivate: boolean, more: Change[] = []) =>
+            db.writeBehindTheBack(REF, (state) => ({
+                ...state,
+                model: applyChanges(state.model, [...more, { op: "set_private", id: "e1", private: isPrivate }]),
+            }));
+        setPrivate(false, [
+            { op: "add_element", id: "k1", kind: "component", label: "Order" },
+            { op: "add_element", id: "e1", kind: "domain_event", label: "Order Placed" },
+            { op: "remove_link", from: "c1", to: "system-under-design" },
+            { op: "add_link", from: "k1", to: "e1", command: "c1" },
+            { op: "set_carries_no_data", id: "e1", carriesNoData: true },
+        ]);
+        db.writeBehindTheBack(other, (state) => ({
+            ...state,
+            model: applyChanges(
+                state.model,
+                [
+                    { op: "add_element", id: "e", kind: "domain_event", label: "Order Placed" },
+                    { op: "set_reference", id: "e", model: 1, original: "e1" },
+                ],
+                { room: { number: 2, models: [{ number: 1, model: db.model(REF)!.state.model }] } },
+            ),
+        }));
+        const strictly = () => blueprints.exportModels(other, { ...ONLY(other), strict: true });
+        expect((await strictly()).isOk()).toBe(true);
+        setPrivate(true);
+        expect((await strictly()).unwrapErr()).toMatchObject({
+            kind: "notDecided",
+            undecided: [{ places: [{ kind: "gap", reason: "original is private" }] }],
+        });
+    });
+
     test("writes nothing", async () => {
         const { db, blueprints } = await setUp();
         const before = structuredClone(db.model(REF));

@@ -41,6 +41,8 @@ export interface Original extends Reference {
     title: string | null;
     /** The original is no longer in its Model. */
     removed?: true;
+    /** The original is private there, so only its name shows here (ADR 0025). */
+    private?: true;
     /** Read Model only: how it is found; left out while nobody has said it there. */
     lookup?: ShownLookup;
     /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
@@ -80,6 +82,13 @@ function follow(
 /** The original that a reference to an Element of this kind leads to, given the Room's Models; null if it is gone. */
 export const originalOf = (reference: Reference, kind: ElementKind, models: RoomModel[]) =>
     follow(reference, kind, models).original;
+
+/** The fields that other Models see of an original: none if it is private. */
+export const fieldsOfOriginal = ({ model, element }: { model: RoomModel; element: Element }): Field[] | undefined =>
+    element.private ? undefined : shownFields(model.model, element);
+
+/** Whether this Model can't use the original: it was removed, or it is private. That is a Gap at the Element. */
+export const isWithheld = (original: Original | undefined): boolean => !!original?.removed || !!original?.private;
 
 /** The Model of the Room with this number. */
 export const modelOf = (number: number, models: RoomModel[]): Model | undefined =>
@@ -141,7 +150,7 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         return its;
     };
     const elements = shown.elements.map((e) => {
-        if (!e.original || e.original.removed) return e;
+        if (!e.original || isWithheld(e.original)) return e;
         const { model: number, element: id } = e.original;
         const its = modelWith(number);
         const unknown = fieldsFromNowhere(its, its.elements.find((x) => x.id === id)!);
@@ -176,7 +185,7 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
                 return { ...e, original: { ...last, title, removed: true } };
             }
             const { number, model: its } = found.model;
-            const fields = shownFields(its, found.element);
+            const fields = fieldsOfOriginal(found);
             // An ID there may refer to something in the Model that has it, which is another one here.
             const fromHere = (fields: Field[]) =>
                 withReferences(fields, ({ model = number, element }) => resolved({ model, element }));
@@ -189,6 +198,7 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
                     model: number,
                     element: found.element.id,
                     title: its.title,
+                    ...(found.element.private && { private: true as const }),
                     ...(lookup && { lookup: { ...lookup, ...(lookup.inputs && { inputs: fromHere(lookup.inputs) }) } }),
                 },
             };
@@ -206,7 +216,7 @@ export const hasReferences = (model: Model): boolean =>
 function placesShown(model: Model, models: RoomModel[]): Reference[] {
     const ofElements = referencesOf(model).flatMap(({ reference, kind }) => {
         const { way, original } = follow(reference, kind, models);
-        const fields = original && shownFields(original.model.model, original.element);
+        const fields = original && fieldsOfOriginal(original);
         const ids = allFields(fields ?? []).flatMap(({ refersTo }): Reference[] =>
             refersTo ? [{ model: refersTo.model ?? original!.model.number, element: refersTo.element }] : [],
         );
@@ -239,7 +249,8 @@ export function modelsReferringTo(target: { model: number; element?: string }, m
 export interface OtherModel {
     number: number;
     title: string | null;
-    elements: { id: string; kind: ElementKind; name: string }[];
+    /** `private`: a Domain Event that can't be referred to. */
+    elements: { id: string; kind: ElementKind; name: string; private?: true }[];
     /** What an ID can refer to there. An aggregate has the ID of its Component, as in a change. */
     identifiables: { id: string; kind: Identifiable["kind"]; name: string; component?: string }[];
 }
@@ -247,7 +258,7 @@ export interface OtherModel {
 /**
  * The Room's Models other than the one with this number, each with what it can refer to there. An Element
  * whose original is gone, or is in this very Model, is left out, and so is a Model without a Title
- * that has nothing to refer to.
+ * that has nothing to refer to. A private Domain Event is there and says so, so that nobody takes it for missing.
  */
 export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
     return models
@@ -258,7 +269,12 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
             elements: resolveReferences(m.model, models, m.number)
                 .elements.filter((e) => REFERRING_KINDS.includes(e.kind))
                 .filter((e) => !e.original?.removed && e.original?.model !== number)
-                .map((e) => ({ id: e.id, kind: e.kind, name: e.label })),
+                .map((e) => ({
+                    id: e.id,
+                    kind: e.kind,
+                    name: e.label,
+                    ...((e.private || e.original?.private) && { private: true as const }),
+                })),
             identifiables: identifiables(m.model).map(({ id, kind, name, component }) => ({
                 id: withoutAggregate(id),
                 kind,

@@ -170,6 +170,10 @@ _Avoid_: Package, bounded context, Component (for this Layer)
 The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and updates the Read Models of its module. It publishes only the Domain Events that others need: a Read Model outside the module, a Policy, or something outside the application. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
 
+**Private**:
+What a Modeler says of a Domain Event that must never leave the module producing it. It may update Read Models of that module, or nothing: it triggers no Policy, is no Outcome, is never published, and other Models can't refer to it. A Domain Event that isn't private is still published only if others need it. "Private" protects the Domain Event and not its data, which a Read Model may show to others.
+_Avoid_: internal, hidden, secret, confidential
+
 **Domain Service**:
 A DDD Element for logic that belongs to no single Aggregate, Entity or Value Object.
 _Avoid_: Helper, manager

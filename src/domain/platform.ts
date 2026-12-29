@@ -3,7 +3,8 @@
 // which Platform Element each crossing becomes (#65), so a new one only adds a table. Everything is computed, and it
 // appears only in the Blueprint.
 //
-// Nothing is computed for what is undecided or whose original was removed: that is a Gap, and it stands at the Element.
+// Nothing is computed for what is undecided or whose original was removed or is private: that is a Gap, and it
+// stands at the Element.
 
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
@@ -11,7 +12,7 @@ import { eventOriginOf } from "./event-origins";
 import type { Element, ElementKind } from "./model";
 import { modulesOf } from "./modules";
 import { projectionsOf } from "./read-models";
-import { modelName, type RoomModel, resolveReferences } from "./references";
+import { isWithheld, modelName, type RoomModel, resolveReferences } from "./references";
 
 /**
  * A place where something enters or leaves a module. Apart from `crossing` and `topic`, the properties are written into
@@ -224,12 +225,15 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const allOf = (kind: ElementKind): Place[] =>
         chosen.flatMap((m) => m.model.elements.filter((e) => e.kind === kind).map((element) => ({ in: m, element })));
 
-    /** Each Element of a kind once, however many chosen Models show it. One whose original was removed is left out. */
+    /**
+     * Each Element of a kind once, however many chosen Models show it. One whose original was removed or is private is
+     * left out.
+     */
     const shown = (kind: ElementKind): Shown[] => {
         const byOriginal = new Map<string, Shown>();
         for (const place of allOf(kind)) {
             const { original } = place.element;
-            if (original?.removed) continue;
+            if (isWithheld(original)) continue;
             const key = original ? idIn(`m${original.model}`)(original.element) : idOf(place);
             const known = byOriginal.get(key);
             if (known) {
@@ -352,9 +356,12 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                 source,
                 calls: callsOf(event),
                 runs: updates.map((p) => p.id),
-                /** Those of `runs` that don't run in the transaction of the operation that produces it. */
+                /**
+                 * Those of `runs` that don't run in the transaction of the operation that produces it. A private Domain
+                 * Event has none, also while nobody has said which module it is in.
+                 */
                 runsOutside:
-                    source.from === "inside"
+                    source.from === "inside" && !event.element.private
                         ? updates.filter((p) => !source.component || p.owner !== source.component).map((p) => p.id)
                         : [],
                 goesTo,

@@ -65,8 +65,8 @@ const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.re
 
 /** The original that describes what is undecided: it can be said in its own Model only. */
 function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
-    const isRemoval = reason === "original removed" && field === undefined;
-    if (isRemoval) return undefined;
+    const isAboutOriginal = reason === "original is private" || (reason === "original removed" && field === undefined);
+    if (isAboutOriginal) return undefined;
     const describing = missingInputsWith(model, element)?.carrier ?? elementWith(model, withoutPart(element));
     return describing?.original;
 }
@@ -322,14 +322,18 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
                 },
             ];
         }
-        const { thing } = place;
-        return [
-            { en: say`${en(thing)} now belongs to this Model.`, de: say`${de(thing)} gehört jetzt zu diesem Model.` },
-            // The accusative of these three nouns is the nominative.
-            { en: say`remove ${en(thing)}.`, de: say`entferne ${de(thing)}.` },
-        ];
+        return withoutOriginal(place);
     },
+
+    "original is private": (_model, _gap, place) => withoutOriginal(place),
 };
+
+/** For an Element that can't use its original. */
+const withoutOriginal = ({ thing }: Place): Both[] => [
+    { en: say`${en(thing)} now belongs to this Model.`, de: say`${de(thing)} gehört jetzt zu diesem Model.` },
+    // The accusative of these three nouns is the nominative.
+    { en: say`remove ${en(thing)}.`, de: say`entferne ${de(thing)}.` },
+];
 
 /** A group with example fields. */
 const groupOf = (field: Record<SentenceLanguage, string>): Both => ({
