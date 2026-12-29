@@ -29,8 +29,24 @@ afterEach(() => {
 
 test("Claude is told everything that the backend refuses beside a Component that keeps no data", () => {
     const line = INSTRUCTIONS.split("\n").find((l) => l.includes("don't use set_keeps_data"));
-    for (const detail of ["fields", "Entities", "Invariants", "operations", "Finders", "factory", "only one"]) {
+    for (const detail of [
+        "fields",
+        "Entities",
+        "Invariants",
+        "operations",
+        "Finders",
+        "factory",
+        "only one",
+        "Storage Style",
+    ]) {
         expect(line).toContain(detail);
+    }
+});
+
+test("Claude is told the rules of the Storage Style, and to leave what was said first", () => {
+    const rules = INSTRUCTIONS.slice(INSTRUCTIONS.indexOf("The Storage Style of a Component:"));
+    for (const said of ["Never infer it", "keep what was said first", "a Read Model takes the place of a Finder"]) {
+        expect(rules).toContain(said);
     }
 });
 

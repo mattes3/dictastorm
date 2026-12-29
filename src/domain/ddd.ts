@@ -9,6 +9,7 @@ import { Err, Ok, type Result } from "ts-results-es";
 import { type RuleLists, ruleProblems, withoutPlaces, withRulesMoved } from "./business-rules";
 import { DDD_KIND_NAMES, DDD_KINDS, type DddKind, holdsData, isService } from "./ddd-kinds";
 import type { EventOriginList } from "./event-origins";
+import type { ImpliedFieldList } from "./event-sourcing";
 import {
     allFields,
     copyFields,
@@ -61,7 +62,12 @@ export interface AggregateDetails {
     keepsNoData?: true;
     /** There is never more than one such aggregate, e.g. the Menu, so nobody has to name its ID. */
     onlyOne?: true;
+    /** How its repository keeps it; left out while nobody has said it, which means state-based (ADR 0026). */
+    storageStyle?: StorageStyle;
 }
+
+export const STORAGE_STYLES = ["state_based", "event_sourced"] as const;
+export type StorageStyle = (typeof STORAGE_STYLES)[number];
 
 /**
  * What Modelers said about how an Actor finds a Read Model: there is only one, or by its inputs, such as an ID. Never
@@ -88,7 +94,7 @@ export interface FieldDetails {
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
-export interface DddLayer extends RuleLists, OperationLists, OriginLists, EventOriginList {
+export interface DddLayer extends RuleLists, OperationLists, OriginLists, EventOriginList, ImpliedFieldList {
     elements?: DddElement[];
     aggregates?: AggregateDetails[];
     lookups?: Lookup[];
@@ -109,6 +115,10 @@ export const dddElementsOf = (model: Model, owner: string): DddElement[] =>
 
 export const aggregateDetails = (model: Model, component: string): AggregateDetails | undefined =>
     model.ddd?.aggregates?.find((a) => a.component === component);
+
+/** Whether the repository of the Component stores Domain Events instead of the state of its aggregate. */
+export const isEventSourced = (model: Model, component: string): boolean =>
+    aggregateDetails(model, component)?.storageStyle === "event_sourced";
 
 export const lookupOf = (model: Model, readModel: string): Lookup | undefined =>
     model.ddd?.lookups?.find((l) => l.readModel === readModel);
@@ -369,6 +379,13 @@ export function moveDddElement(
             `the aggregate of "${belongsTo}" already has a field "${same.name}"; rename or remove one first`,
         );
     }
+    if (from.storageStyle && to?.storageStyle && from.storageStyle !== to.storageStyle) {
+        return invalid(
+            `"${id}" and "${belongsTo}" have different Storage Styles; give both the same one with set_storage_style ` +
+                "first, or, if the Statement doesn't say which, leave the aggregate where it is and add a Hot Spot that asks",
+        );
+    }
+    const storageStyle = from.storageStyle ?? to?.storageStyle;
     const fields = [...(to?.fields ?? []), ...(from.fields ?? [])];
     const moved = withAggregate(
         { ...model, ddd: withAggregate(model, { component: id }) },
@@ -377,6 +394,7 @@ export function moveDddElement(
             ...(fields.length > 0 && { fields }),
             ...((from.keepsNoData || to?.keepsNoData) && { keepsNoData: true as const }),
             ...((from.onlyOne || to?.onlyOne) && { onlyOne: true as const }),
+            ...(storageStyle && { storageStyle }),
         },
     );
     const { origins, fields: details } = moved;
@@ -414,6 +432,7 @@ export const removeDddElementsOf = (model: Model, owner: string): DddLayer => {
         aggregates: left.aggregates?.filter((a) => a.component !== owner),
         lookups: left.lookups?.filter((l) => l.readModel !== owner),
         eventOrigins: left.eventOrigins?.filter((o) => o.domainEvent !== owner),
+        impliedFields: left.impliedFields?.filter((i) => i.domainEvent !== owner),
     };
 };
 
@@ -442,6 +461,22 @@ export function setOnlyOne(model: Model, component: string, onlyOne: boolean): R
     }
     const { onlyOne: _, ...details } = aggregateDetails(model, component) ?? { component };
     return Ok(withAggregate(model, { ...details, ...(onlyOne && { onlyOne: true as const }) }));
+}
+
+/** Says how the repository of the Component keeps its aggregate; with null, nobody has said it. */
+export function setStorageStyle(
+    model: Model,
+    component: string,
+    storageStyle: StorageStyle | null,
+): Result<DddLayer, InvalidDddElement> {
+    if (kindOf(model, component) !== "component") {
+        return invalid(`only a Component has a Storage Style, and "${component}" is none`);
+    }
+    if (storageStyle !== null && !STORAGE_STYLES.includes(storageStyle)) {
+        return invalid(`unknown Storage Style "${storageStyle}"; allowed: ${STORAGE_STYLES.join(", ")}`);
+    }
+    const { storageStyle: _, ...details } = aggregateDetails(model, component) ?? { component };
+    return Ok(withAggregate(model, { ...details, ...(storageStyle && { storageStyle }) }));
 }
 
 const find = (model: Model, id: string): Result<DddElement, InvalidDddElement> => {
@@ -626,16 +661,17 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { aggregates, lookups, fields, origins, returns } = model.ddd ?? {};
+    const { aggregates, lookups, fields, origins, returns, impliedFields } = model.ddd ?? {};
     // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
     const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
     const left: DddLayer = {
         ...model.ddd,
-        aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne),
+        aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne || a.storageStyle),
         lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
         origins: origins?.filter((o) => ids.has(o.field) || isAtPolicy(o)),
         returns: returns?.filter((r) => ids.has(r.field) && model.elements.some((e) => e.id === r.command)),
+        impliedFields: impliedFields?.filter((i) => ids.has(i.field)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;
@@ -670,7 +706,7 @@ export interface FieldPlace {
 /** Each way in which the layer breaks a rule, in words that say how to correct it. */
 export const dddProblems = (model: Model): string[] => [
     ...dddElements(model).flatMap((d, i) => placeProblem(model, d, i) ?? []),
-    ...(model.ddd?.aggregates ?? []).flatMap((a) => keepsNoDataProblem(model, a) ?? []),
+    ...(model.ddd?.aggregates ?? []).flatMap((a) => keepsNoDataProblem(model, a) ?? finderProblem(model, a) ?? []),
     ...fieldOwners(model).flatMap((owner) =>
         allFields(owner.fields!).flatMap((field) => holdingProblem(model, owner, field) ?? []),
     ),
@@ -735,12 +771,13 @@ function placeProblem(model: Model, d: DddElement, index: number): string | unde
 
 function keepsNoDataProblem(
     model: Model,
-    { component, fields, keepsNoData, onlyOne }: AggregateDetails,
+    { component, fields, keepsNoData, onlyOne, storageStyle }: AggregateDetails,
 ): string | undefined {
     if (!keepsNoData) return undefined;
     const details = [
         ...(fields ?? []).map((f) => `the field "${f.name}"`),
         ...(onlyOne ? ["the note that there is only one (set_only_one)"] : []),
+        ...(storageStyle ? ["the Storage Style (set_storage_style)"] : []),
         ...dddElementsOf(model, component)
             .filter((d) => d.kind === "entity")
             .map((d) => `the ${inWords(d)}`),
@@ -756,6 +793,18 @@ function keepsNoDataProblem(
         `the Component "${component}" can't keep no data and have an aggregate with ${details.join(", ")}. Leave what ` +
         "was said first as it is, and add a Hot Spot attached to the Component that asks which is right. Only if the " +
         "Statement itself says so, use set_keeps_data with keepsData: true, or remove these details"
+    );
+}
+
+/** An event store finds an aggregate only by its ID. */
+function finderProblem(model: Model, { component }: AggregateDetails): string | undefined {
+    const finders = findersOf(model, component).map((o) => `the finder "${o.name}"`);
+    if (!isEventSourced(model, component) || finders.length === 0) return undefined;
+    return (
+        `the Component "${component}" can't be event-sourced and have ${finders.join(", ")}: a Read Model takes the ` +
+        "place of a finder there. Leave what was said first as it is, and add a Hot Spot attached to the Component that " +
+        "asks which is right. Only if the Statement itself says so, use set_storage_style, or remove the finder with " +
+        "remove_operation"
     );
 }
 

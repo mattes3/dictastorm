@@ -4,7 +4,7 @@
 // that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
 // `change-schema.test.ts` guards the budget.
 
-import { DDD_ELEMENT, FIELD_PARTS, withHeld, withoutAggregate } from "../../domain/ddd";
+import { DDD_ELEMENT, FIELD_PARTS, STORAGE_STYLES, withHeld, withoutAggregate } from "../../domain/ddd";
 import { DDD_KINDS } from "../../domain/ddd-kinds";
 import { EVENT_ORIGINS } from "../../domain/event-origins";
 import { FIELD_TYPES, type Field } from "../../domain/fields";
@@ -95,6 +95,7 @@ const CHANGE_VARIANTS = [
     variant("set_keeps_data", { id: str, keepsData: bool }),
     // A Component, for its aggregate, or a Read Model.
     variant("set_only_one", { id: str, onlyOne: bool }),
+    variant("set_storage_style", { id: str, storageStyle: oneOf(...STORAGE_STYLES, UNDECIDED) }),
     variant("set_creation", { command: str, creation: oneOf(...CREATIONS, COMPUTED) }),
     // Where the operation of a Command takes a field from: "Place Order takes the lines from the Shopping Cart." Or, with
     // a Read Model or a Policy in `of` and a Domain Event in `on`, where a Projection or the Policy does.
@@ -107,6 +108,8 @@ const CHANGE_VARIANTS = [
     variant("set_returns", { command: str, field: str, returns: bool }),
     // `when`: the sentence that says when a point in time is reached.
     variant("set_event_origin", { domainEvent: str, when: str, origin: oneOf(...EVENT_ORIGINS, UNDECIDED) }),
+    // What a field of the aggregate becomes when the Domain Event is replayed; without a text, that is taken back.
+    variant("set_implied_field", { domainEvent: str, text: str, field: str }),
     // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.
     variant("add_operation", { id: str, of: str, finder: bool, ...operation }),
     variant("change_operation", { id: str, ...operation }),
@@ -157,6 +160,7 @@ const NOTHING: Record<string, Record<string, string>> = {
     change_field: { type: UNDECIDED, holds: NO_TEXT, identifies: NO_TEXT, refersTo: NO_TEXT },
     add_ddd_element: { creates: NO_TEXT },
     change_ddd_element: { creates: NO_TEXT },
+    set_storage_style: { storageStyle: UNDECIDED },
     set_creation: { creation: COMPUTED },
     set_field_origin: { on: NO_TEXT, from: NO_TEXT, fromField: NO_TEXT },
     add_read: { on: NO_TEXT },

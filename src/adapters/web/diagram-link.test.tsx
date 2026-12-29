@@ -299,6 +299,7 @@ describe("the inside of a Component, served", () => {
         expect(await what(`&box=${encodeURIComponent(`${CART}/repository`)}`)).toEqual([
             "About the repository of the component Cart, you can say, for example:",
             "Finder",
+            "Storage Style",
         ]);
         expect(await what("&box=gone")).toEqual(["This is no longer in the Model."]);
     });
