@@ -6,7 +6,7 @@
 // means, and the tests apply them.
 
 import { type BusinessRule, type Dictated, dictatedOn, eventsAt } from "./business-rules";
-import { aggregateDetails, dddElementsOf } from "./ddd";
+import { aggregateDetails, dddElementsOf, isEventSourced } from "./ddd";
 import { eventOriginOf } from "./event-origins";
 import type { Field } from "./fields";
 import { oneLine } from "./generator";
@@ -284,7 +284,13 @@ function boxesOf(model: Model, { application, undecidedServices, domain, from }:
             ]);
         }),
         ...(repository
-            ? [box(repository.id, aboutRepository(from, repository.finders), `the repository of ${en(thingOf(from))}`)]
+            ? [
+                  box(
+                      repository.id,
+                      aboutRepository(model, from, repository.finders),
+                      `the repository of ${en(thingOf(from))}`,
+                  ),
+              ]
             : []),
     ];
 }
@@ -311,9 +317,11 @@ function aboutAggregate(
     ];
 }
 
-function aboutRepository(component: Element, finders: OwnOperation[]): Offer[] {
+function aboutRepository(model: Model, component: Element, finders: OwnOperation[]): Offer[] {
     const its = thingOf(component);
     const [finder] = finders;
+    // A Read Model takes the place of a Finder there.
+    if (isEventSourced(model, component.id)) return [];
     return [
         offer("Finder", {
             en: say`the repository of ${en(its)} can find ${replace("all that are older than a day")}.`,
@@ -326,7 +334,12 @@ function aboutRepository(component: Element, finders: OwnOperation[]): Offer[] {
                       de: say`der Finder ${oneLine(finder.name)} findet nur ${replace("bezahlte")}.`,
                   }),
               ]
-            : []),
+            : [
+                  offer("Storage Style", {
+                      en: say`${en(its)} is event-sourced.`,
+                      de: say`${de(its)} ist event-sourced.`,
+                  }),
+              ]),
     ];
 }
 

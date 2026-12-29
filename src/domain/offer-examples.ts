@@ -281,6 +281,7 @@ export const OFFER_EXAMPLES: OfferExample[] = [
         Finder: [
             { op: "add_operation", id: "new-finder", of: "k2", name: "Find Old", finder: true, returnsList: true },
         ],
+        "Storage Style": [{ op: "set_storage_style", id: "k2", storageStyle: "event_sourced" }],
     }),
     inPizzaRoom(
         "a repository with a finder",
@@ -426,6 +427,7 @@ function tracesOf(model: Model, before: Model): Map<string, number> {
             ...counted(`field of ${at(a.component)}`, a.fields),
             ...(a.keepsNoData ? [`${at(a.component)} keeps no data`] : []),
             ...(a.onlyOne ? [`only one ${at(a.component)}`] : []),
+            ...(a.storageStyle ? [`${at(a.component)} is ${a.storageStyle}`] : []),
         ]),
         ...(ddd.operations ?? []).flatMap((o) => [
             `${o.finder ? "finder" : "operation"} of ${at(o.of)}`,

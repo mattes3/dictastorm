@@ -46,8 +46,10 @@ import {
     removeDddElement,
     removeDddElementsOf,
     removeOperation,
+    type StorageStyle,
     setKeepsData,
     setOnlyOne,
+    setStorageStyle,
     shownFields,
     splitDescription,
     tidied,
@@ -65,6 +67,7 @@ import {
     setEventOrigin,
     settleEventOrigins,
 } from "./event-origins";
+import { type ImpliedField, type InvalidImpliedField, setImpliedField, settleImpliedFields } from "./event-sourcing";
 import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
 import {
     addOperation,
@@ -220,6 +223,8 @@ export type Change =
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
     /** There is exactly one aggregate of this Component, or only one of this Read Model. */
     | { op: "set_only_one"; id: string; onlyOne: boolean }
+    /** How the repository of the Component keeps its aggregate; null: nobody has said it. */
+    | { op: "set_storage_style"; id: string; storageStyle: StorageStyle | null }
     /** What the operation of the Command creates; null: what is computed from its fields. */
     | { op: "set_creation"; command: string; creation: Creation | null }
     /**
@@ -234,6 +239,8 @@ export type Change =
     | ({ op: "set_returns"; returns: boolean } & ReturnedValue)
     /** Where a Domain Event comes from that no Command produces; null: nobody knows it any more. */
     | ({ op: "set_event_origin" } & EventOriginDescription)
+    /** What a field of the aggregate becomes when the Domain Event is replayed; without a text, that is taken back. */
+    | ({ op: "set_implied_field" } & ImpliedField)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
     | ({ op: "add_operation"; id: string; of: string; finder?: boolean } & OperationDescription)
     | ({ op: "change_operation"; id: string } & OperationDescription)
@@ -428,8 +435,15 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
+    const implied = settleImpliedFields(model, m);
+    m.ddd = implied.layer;
     tidyDddLayer(m);
-    checkDddLayer(m, [...origins.problems, ...eventOrigins.problems, ...settleIdReferences(model, m, applying)]);
+    checkDddLayer(m, [
+        ...origins.problems,
+        ...eventOrigins.problems,
+        ...implied.problems,
+        ...settleIdReferences(model, m, applying),
+    ]);
     checkPrivateDomainEvents(m);
     const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
     return {
@@ -693,6 +707,10 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(setOnlyOne(m, change.id, change.onlyOne));
             tidyDddLayer(m);
             return;
+        case "set_storage_style":
+            m.ddd = checked(setStorageStyle(m, change.id, change.storageStyle));
+            tidyDddLayer(m);
+            return;
         case "set_creation":
             m.ddd = checked(setCreation(m, change));
             return;
@@ -712,6 +730,10 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_event_origin":
             m.ddd = checked(setEventOrigin(m, change));
+            return;
+        case "set_implied_field":
+            m.ddd = checked(setImpliedField(m, change));
+            tidyDddLayer(m);
             return;
         case "add_operation":
             checked(checkNewId(m, change.id));
@@ -884,7 +906,8 @@ function setReference(
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
     const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
-    const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
+    const implied = (m.ddd?.impliedFields ?? []).filter((i) => i.domainEvent === e.id).map((i) => i.text);
+    const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat(), ...implied];
     delete e.fields;
     const there = shownFields(original.model.model, original.element) ?? [];
     const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, (id) => {
@@ -1388,7 +1411,13 @@ function findFieldOwner(m: Model, fieldId: string): { owner: FieldOwner; fields:
 function checked<T>(
     result: Result<
         T,
-        InvalidField | InvalidDddElement | InvalidOperation | InvalidRule | InvalidOrigin | InvalidEventOrigin
+        | InvalidField
+        | InvalidDddElement
+        | InvalidOperation
+        | InvalidRule
+        | InvalidOrigin
+        | InvalidEventOrigin
+        | InvalidImpliedField
     >,
 ): T {
     if (result.isErr()) throw new ValidationError(result.error.reason);

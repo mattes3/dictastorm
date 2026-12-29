@@ -12,7 +12,7 @@
         },
         "schemaVersion": {
             "const": 3,
-            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties, archetypes, kinds of adapters and reasons for a gap keep it, so don't refuse what you don't know. Version 3 is stable: what it names keeps its name and its meaning. What is new since version 2: a repository has 'Store' in place of 'Add' and 'Remove', an operation may end its aggregate, and a Domain Event may be 'private', with the gap 'original is private' where another Model refers to it."
+            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties, archetypes, kinds of adapters and reasons for a gap keep it, so don't refuse what you don't know. Version 3 is stable: what it names keeps its name and its meaning. What is new since version 2: a repository has 'Store' in place of 'Add' and 'Remove', an operation may end its aggregate, a Domain Event may be 'private', with the gap 'original is private' where another Model refers to it, and an aggregate says its 'storageStyle', with 'impliedFields' and the gaps 'in no Domain Event' and 'leads to no Domain Event' if it is event-sourced."
         },
         "about": {
             "type": "string",
@@ -174,9 +174,11 @@
                         "origin undecided",
                         "point in time not described",
                         "original removed",
-                        "original is private"
+                        "original is private",
+                        "in no Domain Event",
+                        "leads to no Domain Event"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At an origin with a Read Model in 'of': the field is an input of its 'lookup', and the Command or Domain Event has none of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed. 'original is private': the Element refers to a Domain Event of another Model that is 'private' there, so it can't be used here."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At an origin with a Read Model in 'of': the field is an input of its 'lookup', and the Command or Domain Event has none of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed. 'original is private': the Element refers to a Domain Event of another Model that is 'private' there, so it can't be used here. 'in no Domain Event': the field is in an aggregate that is event-sourced, or in an Entity or Value Object inside it, and no Domain Event of its Component has a field of this name and type or implies what it becomes, so replaying would lose it; at a field with other fields inside: none of them is in a Domain Event. 'leads to no Domain Event': an event-sourced Component handles the Command, but no Domain Event results from it, so nothing would be stored."
                 },
                 "topic": {
                     "type": "string",
@@ -1104,7 +1106,7 @@
         "aggregate": {
             "type": "object",
             "description": "The aggregate of a Component: it holds the data and accepts or rejects what it is asked to do. It has an ID, made by the application, also if none of its fields is that ID.",
-            "required": ["id", "from", "name", "operations"],
+            "required": ["id", "from", "name", "storageStyle", "operations"],
             "properties": {
                 "id": {
                     "$ref": "#/$defs/id",
@@ -1121,6 +1123,18 @@
                 "onlyOne": {
                     "const": true,
                     "description": "There is never more than one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it. Missing: there may be many."
+                },
+                "storageStyle": {
+                    "enum": ["state-based", "event-sourced"],
+                    "description": "How its repository keeps it. 'state-based': as its current state. 'event-sourced': as the Domain Events that its operations handed over, which are replayed to build it again. 'about' says what this means for 'Store', 'Find by ID' and the Projections."
+                },
+                "impliedFields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/impliedField"
+                    },
+                    "minItems": 1,
+                    "description": "Only if it is event-sourced: what follows from a Domain Event when it is replayed, although the Domain Event doesn't carry it as such. The fields with the same name and type aren't listed. Missing: nobody has dictated any, and that is no gap."
                 },
                 "fields": {
                     "type": "array",
@@ -1158,6 +1172,37 @@
                         ]
                     },
                     "description": "Its operations. Those with 'from' are computed, one per Command that the Component handles, unless the Command uses dictated ones. Those without 'from' are dictated."
+                }
+            }
+        },
+        "impliedField": {
+            "type": "object",
+            "description": "What a field of an event-sourced aggregate becomes when a Domain Event is replayed.",
+            "required": ["domainEvent", "field", "of", "becomes"],
+            "properties": {
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event that is replayed."
+                },
+                "field": {
+                    "type": "string",
+                    "description": "The name of the field."
+                },
+                "of": {
+                    "$ref": "#/$defs/id",
+                    "description": "What has the field: this aggregate, or an Entity or Value Object inside it."
+                },
+                "inGroups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the groups that the field is in, from the outside to the inside. Missing: it is in none."
+                },
+                "becomes": {
+                    "type": "string",
+                    "description": "What the field becomes, as a sentence in the language of the dictation. It may also say which Entity in a list is meant."
                 }
             }
         },
@@ -1346,7 +1391,7 @@
         },
         "repository": {
             "type": "object",
-            "description": "Where the aggregates of a module are kept. It says nothing about how they are stored.",
+            "description": "Where the aggregates of a module are kept. The 'storageStyle' of the aggregate says how.",
             "required": ["id", "from", "name", "operations", "finders"],
             "properties": {
                 "id": {
@@ -1366,7 +1411,7 @@
                     "items": {
                         "enum": ["Find by ID", "Store"]
                     },
-                    "description": "Its computed operations. 'Find by ID' returns no aggregate that has ended. 'Store' keeps what an operation has changed, also that the aggregate has ended. How it does that is up to the storage."
+                    "description": "Its computed operations. 'Find by ID' returns no aggregate that has ended. 'Store' keeps what an operation has changed, also that the aggregate has ended. How it does that depends on the 'storageStyle' of the aggregate."
                 },
                 "finders": {
                     "type": "array",
@@ -1591,7 +1636,7 @@
                     "items": {
                         "$ref": "#/$defs/id"
                     },
-                    "description": "All Projections that the application runs. The DDD Layer describes them, at the 'readModels' of a module or of 'ddd'. One that an adapter has in 'runs' is run by that adapter. Every other one runs in the transaction of the operation that produces its Domain Event, because its Read Model is in the same module."
+                    "description": "All Projections that the application runs. The DDD Layer describes them, at the 'readModels' of a module or of 'ddd'. One that an adapter has in 'runs' is run by that adapter. Every other one runs in the transaction of the operation that produces its Domain Event, because its Read Model is in the same module. For an event-sourced Component, it may run right after that transaction instead, as 'about' says."
                 },
                 "errors": {
                     "type": "object",

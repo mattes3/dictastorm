@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
+import type { Blueprint } from "../domain/blueprint";
 import type { Change } from "../domain/model";
 import { MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
 import type { Archetype } from "../domain/platform";
@@ -87,6 +88,61 @@ describe("the pizza Blueprint", () => {
                 },
             ],
         });
+    });
+
+    test("has a state-based and an event-sourced Component, for both archetypes", async () => {
+        const archetypes: Archetype[] = ["web application", "CLI"];
+        const order: Change[] = [...DECIDED, { op: "set_storage_style", id: "k2", storageStyle: "event_sourced" }];
+        const stopped = (await exportPizza({ archetypes, strict: true }, order)).unwrapErr();
+        const baked = { kind: "gap", where: "Value Object “Order Line”, field “baked”", reason: "in no Domain Event" };
+        expect(stopped as unknown).toMatchObject({ undecided: [{ number: ORDER, places: [baked] }] });
+
+        const implied: Change = {
+            op: "set_implied_field",
+            domainEvent: "e4",
+            text: "Every line becomes baked.",
+            field: "order-line-baked",
+        };
+        const { text } = (await exportPizza({ archetypes, strict: true }, [...order, implied])).unwrap();
+        const blueprint: Blueprint = JSON.parse(text);
+        expect(validate(blueprint) ? [] : validate.errors).toEqual([]);
+        expect(blueprint.platforms.map((p) => p.archetype)).toEqual(archetypes);
+        const aggregates = blueprint.models.flatMap((m) =>
+            m.ddd.modules.flatMap(({ domain }) => domain.aggregate ?? []),
+        );
+        expect(aggregates.map(({ name, storageStyle, impliedFields }) => [name, storageStyle, impliedFields])).toEqual([
+            ["Menu", "state-based", undefined],
+            ["Shopping Cart", "state-based", undefined],
+            [
+                "Order",
+                "event-sourced",
+                [
+                    {
+                        domainEvent: "m7/e4",
+                        field: "baked",
+                        of: "m7/order-line",
+                        becomes: "Every line becomes baked.",
+                    },
+                ],
+            ],
+        ]);
+        // The Projections and the answers are the same as for a state-based Component.
+        const plain: Blueprint = JSON.parse((await exportPizza({ archetypes }, DECIDED)).unwrap().text);
+        expect(blueprint.platforms).toEqual(plain.platforms);
+    });
+
+    test("explains both Storage Styles, and when the Projections run", async () => {
+        const { about } = JSON.parse((await exportPizza({ archetypes: ["CLI"] })).unwrap().text) as Blueprint;
+        for (const said of [
+            "'state-based': 'Store' keeps the current state",
+            "'event-sourced': the repository keeps only Domain Events",
+            "all of them are stored or none",
+            "in the same database, they run in the transaction that stores the aggregate",
+            "If not, they run right after the Domain Events are appended",
+            "the Command has already succeeded",
+        ]) {
+            expect(about).toContain(said);
+        }
     });
 
     test("is made strict once these are decided", async () => {

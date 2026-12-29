@@ -53,6 +53,20 @@ describe("the example sentences of a Gap", () => {
         );
     });
 
+    test("say what the Domain Events of an event-sourced Component lack", () => {
+        expect(about("a field of an event-sourced aggregate")).toEqual([
+            "[The domain event Order Placed] also carries the field “placed” of the aggregate Order.",
+            "With [the domain event Order Placed], the field “placed” of the aggregate Order becomes [yes].",
+        ]);
+        expect(about("a field of an event-sourced aggregate", "de")[1]).toBe(
+            "Mit [dem Domain Event Order Placed] wird das Feld „placed“ des Aggregats Order [ja].",
+        );
+        expect(about("a Command of an event-sourced Component")).toEqual([
+            "The command Place Order results in the domain event [Order Changed].",
+            "The component Order is state-based.",
+        ]);
+    });
+
     test("quote only the first words of a long Business Rule", () => {
         expect(about("an Invariant without a Rejection")[0]).toBe(
             "If the rule “An Order holds at most 20 pizzas in…” of the aggregate Order is broken, reject it with [Limit Reached].",

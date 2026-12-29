@@ -326,6 +326,34 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
     },
 
     "original is private": (_model, _gap, place) => withoutOriginal(place),
+
+    "in no Domain Event": (model, gap, place) => {
+        const field = fieldWords(place);
+        const event = eventToReplay(model, gap.element, place.field);
+        const becomes = replayedValue(place.field);
+        return [
+            {
+                en: say`${replace(en(event))} also carries ${field.en}.`,
+                de: say`${replace(de(event))} enthält auch ${field.de}.`,
+            },
+            {
+                en: say`with ${replace(en(event))}, ${field.en} becomes ${replace(becomes.en)}.`,
+                de: say`mit ${replace(de(event, "dative"))} wird ${field.de} ${replace(becomes.de)}.`,
+            },
+        ];
+    },
+
+    "leads to no Domain Event": (model, gap, { thing }) => {
+        const component = elementWith(model, elementWith(model, gap.element)?.handledBy)!;
+        const its = thingOf(component);
+        return [
+            {
+                en: say`${en(thing)} results in the domain event ${replace(`${its.name} Changed`)}.`,
+                de: say`${de(thing)} führt zum Domain Event ${replace(`${its.name} geändert`)}.`,
+            },
+            { en: say`${en(its)} is state-based.`, de: say`${de(its)} ist state-based.` },
+        ];
+    },
 };
 
 /** For an Element that can't use its original. */
@@ -390,6 +418,7 @@ function dataOf(model: Model, { element: id }: Gap, { thing }: Place): Both[] {
 /** Whether nothing says yet that the Component has an aggregate; otherwise a Hot Spot would ask which is right. */
 export const mayKeepNoData = (model: Model, component: string): boolean =>
     !aggregateDetails(model, component)?.onlyOne &&
+    !aggregateDetails(model, component)?.storageStyle &&
     !dddElementsOf(model, component).some((d) => d.kind === "entity") &&
     !dddElements(model).some((d) => d.creates === component) &&
     !model.ddd?.rules?.some((r) => r.of === component) &&
@@ -523,6 +552,27 @@ function originsInReadModel(model: Model, readModel: Element, { thing, field }: 
               ]
             : []),
     ];
+}
+
+/** The Domain Event of the Component that most likely says something about the field, or the name of a new one. */
+function eventToReplay(model: Model, owner: string, field: Field | undefined): Thing {
+    const component = dddElements(model).find((d) => d.id === owner)?.belongsTo ?? withoutAggregate(owner);
+    const events = model.elements.filter(
+        (e) => e.kind === "domain_event" && elementWith(model, e.resultsFrom)?.handledBy === component,
+    );
+    const named = events.find((e) => field && e.label.toLowerCase().includes(field.name.toLowerCase()));
+    const event = named ?? events[0];
+    if (event) return thingOf(event);
+    return { noun: ELEMENT_NOUNS.domain_event, name: `${oneLine(elementWith(model, component)?.label ?? "")} Changed` };
+}
+
+/** What a field may become when a Domain Event is replayed: never anything that differs from one replay to the next. */
+function replayedValue(field: Field | undefined): Record<SentenceLanguage, string> {
+    if (!field?.list) {
+        if (field?.type === "yes_no") return { en: "yes", de: "ja" };
+        if (field?.type === "whole_number" || field?.type === "decimal_number") return { en: "0", de: "0" };
+    }
+    return { en: "empty", de: "leer" };
 }
 
 /** What a new aggregate may start with, by the type of the field; the German one follows "bei". */

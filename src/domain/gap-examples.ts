@@ -49,6 +49,7 @@ const STATUS: Change[] = [
     quantity("status"),
 ];
 const ONLY_ONE: Change = { op: "set_only_one", id: "status", onlyOne: true };
+const EVENT_SOURCED: Change = { op: "set_storage_style", id: "order", storageStyle: "event_sourced" };
 /** A Read Model that nothing in this Model updates, for a sentence that takes something from there. */
 const MENU: Change[] = [
     { op: "add_element", id: "menu", kind: "read_model", label: "Menu" },
@@ -224,6 +225,31 @@ export const GAP_EXAMPLES: GapExample[] = [
         ...ORDER,
         ...STATUS,
         field("status", "customer ID", { part: "inputs", type: "id", identifies: "Customer" }),
+    ),
+    example(
+        "a field of an event-sourced aggregate",
+        "in no Domain Event",
+        ...ORDER,
+        EVENT_SOURCED,
+        field("order", "placed", { type: "yes_no" }),
+    ),
+    example(
+        "a field of an Entity in an event-sourced Component",
+        "in no Domain Event",
+        ...ORDER,
+        EVENT_SOURCED,
+        { op: "add_ddd_element", id: "line", kind: "entity", name: "Order Line", belongsTo: "order" },
+        quantity("line"),
+        field("line", "size", { type: "text" }),
+        field("order", "lines", { type: "ddd_element", holds: "line", list: true }),
+    ),
+    example(
+        "a Command of an event-sourced Component",
+        "leads to no Domain Event",
+        ...ORDER.filter((c) => !("id" in c && c.id === "placed") && !("to" in c && c.to === "placed")).filter(
+            (c) => c.op !== "add_field" || c.of === "place",
+        ),
+        EVENT_SOURCED,
     ),
     example("a Read Model without a lookup", "lookup undecided", ...ORDER, ...STATUS),
     example(

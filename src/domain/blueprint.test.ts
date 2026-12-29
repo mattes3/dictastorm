@@ -256,6 +256,7 @@ describe("the Blueprint of a Model", () => {
                                     id: "m7/k1/aggregate",
                                     from: "m7/k1",
                                     name: "Order",
+                                    storageStyle: "state-based",
                                     marks: [{ mark: "gap", reason: "no fields described" }],
                                     operations: [
                                         {
@@ -467,6 +468,14 @@ describe("the Blueprint's schema", () => {
         const lagging = choose([ORDER, DELIVERY], pizzaRoomWithDelivery({ delivery }));
         expect(problems(blueprintOf(lagging, ["web application", "CLI"]))).toEqual([]);
         expect(problems(referring(ORDERING))).toEqual([]);
+        const eventSourced: Change[] = [
+            { op: "set_storage_style", id: "k2", storageStyle: "event_sourced" },
+            { op: "add_field", id: "progress", of: "k2", name: "progress", type: "group" },
+            { op: "add_field", id: "sent", of: "k2", parent: "progress", name: "sent", type: "yes_no" },
+            { op: "set_implied_field", domainEvent: "e2", text: "It starts at no.", field: "sent" },
+        ];
+        const withStyle = choose([MENU, ORDER], pizzaRoomWithDelivery({ order: eventSourced }));
+        expect(problems(blueprintOf(withStyle, ["web application", "CLI"]))).toEqual([]);
         const toAggregate: Change = {
             op: "add_field",
             id: "ref",

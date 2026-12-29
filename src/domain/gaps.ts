@@ -19,6 +19,7 @@ import {
     withHeld,
 } from "./ddd";
 import { eventOriginOf, needsOrigin } from "./event-origins";
+import { fieldsInNoEvent, leadsToNoEvent } from "./event-sourcing";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import { carriesData, type Element, isDesignLevel, type Model } from "./model";
@@ -41,6 +42,8 @@ export const GAP_REASONS = [
     "point in time not described",
     "original removed",
     "original is private",
+    "in no Domain Event",
+    "leads to no Domain Event",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -95,6 +98,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
             .flatMap((policy) => missingInputs(model, policy).flatMap(gapsInMissing)),
         ...aggregates.flatMap((e) => [
             ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
+            ...gapsInReplay(model, e),
             ...inRules(aggregateId(e.id), e.id),
         ]),
         ...dddElements(model).flatMap((d) => [
@@ -145,6 +149,7 @@ function ownGaps(model: Model, e: Element): Gap[] {
         if (!origin) return [{ element, reason: "origin undecided" }];
         return origin === "point_in_time" && !when ? [{ element, reason: "point in time not described" }] : [];
     }
+    if (leadsToNoEvent(model, e)) return [{ element, reason: "leads to no Domain Event" }];
     const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
     return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
         ? [{ element, reason: "not assigned to a Component" }]
@@ -195,6 +200,17 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
     }
     return fieldsFromNowhere(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
 }
+
+/**
+ * The fields of an event-sourced Component that are lost, because they are in no Domain Event. Each is a Gap of what has
+ * it: the aggregate, or an Entity or Value Object inside.
+ */
+export const gapsInReplay = (model: Model, component: Element): Gap[] =>
+    fieldsInNoEvent(model, component).map(({ of: element, field }) => ({
+        element,
+        field,
+        reason: "in no Domain Event",
+    }));
 
 /** What is undecided about the Invariants of an aggregate or an Entity. */
 export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>

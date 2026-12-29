@@ -59,6 +59,17 @@ describe("inside the changed Component", () => {
         expect(inside("cart", after(field("view"))).aliases).toEqual(["e3"]);
     });
 
+    test("the Storage Style and an implied field outline the aggregate", () => {
+        const style: Change = { op: "set_storage_style", id: "cart", storageStyle: "event_sourced" };
+        expect(inside("cart", after(style)).aliases).toEqual(["aggregate"]);
+        const before = applyChanges(PIZZA, [
+            style,
+            { op: "add_field", id: "open", of: "cart", name: "open", type: "yes_no" },
+        ]);
+        const said: Change = { op: "set_implied_field", domainEvent: "added", text: "It becomes yes.", field: "open" };
+        expect(inside("cart", processed(before, applyChanges(before, [said]))).aliases).toEqual(["aggregate"]);
+    });
+
     test("a new Command also outlines the Application Service that gets its operation", () => {
         const state = after(add("empty", "command", "Empty Cart"), link("empty", "cart"));
         expect(inside("cart", state).aliases).toEqual(["e2", "service"]);

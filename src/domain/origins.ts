@@ -327,7 +327,7 @@ export function isCarried(model: Model, field: Field, carried: Field[]): boolean
 }
 
 /** The field among these that has the same name and type. */
-const matching = (field: Field, among: Field[]): Field | undefined =>
+export const matching = (field: Field, among: Field[]): Field | undefined =>
     among.find((f) => sameWord(f.name, field.name) && isOfSameType(field, f));
 
 /** Whether `source` can give what `target` needs. What is still undecided about one of them is a Gap of its own. */
@@ -347,7 +347,7 @@ function isOfSameType(target: Field, source: Field): boolean {
 }
 
 const hasNoType = (f: Field) => f.type === null && !f.held;
-const hasInside = (f: Field) => !!f.held || f.type === "group";
+export const hasInside = (f: Field) => !!f.held || f.type === "group";
 /** What the field is, is itself still a Gap. */
 export const isUndescribed = (f: Field) => hasNoType(f) || lacksFields(f);
 
@@ -359,7 +359,7 @@ const isSameReferent = (a: Field, b: Field): boolean =>
 const isSameId = (a: Field, b: Field): boolean => a.type === "id" && b.type === "id" && isSameReferent(a, b);
 
 /** Whether the field is the ID of this aggregate or Entity of the same Model: by its reference, or else by name. */
-const isIdOf = (f: Field, { id, name }: { id: string; name: string }): boolean =>
+export const isIdOf = (f: Field, { id, name }: { id: string; name: string }): boolean =>
     f.type === "id" &&
     (f.refersTo ? f.refersTo.model === undefined && f.refersTo.element === id : sameWord(f.identifies ?? "", name));
 

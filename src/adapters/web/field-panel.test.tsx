@@ -52,6 +52,12 @@ const field = (id: string, more: Partial<Extract<Change, { op: "add_field" }>> =
 });
 
 describe("the field panel", () => {
+    test("says in red that a Command of an event-sourced Component leads to no Domain Event", () => {
+        const model = pizza([{ op: "set_storage_style", id: "cart", storageStyle: "event_sourced" }, field("size")]);
+        expect(gaps(panel(model, "add"))).toContain("Leads to no Domain Event");
+        expect(gaps(panel(pizza([field("size")]), "add"))).not.toContain("Leads to no Domain Event");
+    });
+
     test("is hidden and empty while no Element is open", () => {
         const html = panel(pizza(), null);
         expect(html).toMatch(/^<section id="field-panel"[^>]* hidden/);
