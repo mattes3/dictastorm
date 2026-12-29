@@ -301,6 +301,7 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 
 - A Command that carries the ID of its own aggregate changes that one. Without this ID it creates a new one each time and returns its ID. The summary says so. If you didn't mean that, add the ID: "Add Pizza also carries the shopping cart ID".
 - Say the exceptions: "the first pizza creates the Shopping Cart", "there is only one Menu".
+- Say it if a Command ends its aggregate: "Unregister Agent ends the agent". Dictastorm never guesses that, not even from the name of the Command. The Component then shows "ends Agent". Afterwards the agent is gone, as if it had never existed: nothing finds it, and a Command that changes or ends it gets "not found". A Command that creates it if it is missing makes a new one, also with the same ID. "Unregister Agent no longer ends the agent" takes it back. If an aggregate must not come back, don't end it. Give it a status such as "closed" and a Business Rule instead.
 - Each field of a new aggregate comes from the Command, and each field of a Domain Event from the Command or the aggregate. Name and type have to be the same. Otherwise the field says "origin unknown" in red, and the Blueprint marks a Gap. This applies only to Domain Events that one of your Components produces.
 
 > Place Order takes the lines from the Shopping Cart.
@@ -392,7 +393,7 @@ A Blueprint is for a coding agent that builds the application. It says what happ
 
 To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
-The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/2.json).
+The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/3.json).
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.

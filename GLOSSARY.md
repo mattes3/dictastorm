@@ -191,11 +191,11 @@ A dictated DDD Element that creates an Aggregate, an Entity or a Value Object wh
 _Avoid_: Builder, constructor
 
 **Repository**:
-The computed DDD Element that stores the Aggregates of one Component and finds them by their ID or with a Finder.
+The computed DDD Element that stores the Aggregates of one Component and finds them by their ID or with a Finder. It doesn't say how they are stored. It no longer finds an Aggregate that has ended.
 _Avoid_: DAO, store, table
 
 **Creation**:
-What the operation of a Command does with its Aggregate: make a new one, change an existing one, or make it if it is missing.
+What the operation of a Command does with its Aggregate: make a new one, change an existing one, make it if it is missing, or end it. An Aggregate that has ended behaves as if it had never existed. That a Command ends its Aggregate is always dictated.
 _Avoid_: Constructor, insert
 
 **Origin**:

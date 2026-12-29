@@ -6,7 +6,7 @@ import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
-import SCHEMA from "./schemas/blueprint/2.json";
+import SCHEMA from "./schemas/blueprint/3.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 
 const link = (from: string, to: string, command?: string): Change => ({ op: "add_link", from, to, command });
@@ -382,6 +382,8 @@ describe("what may have what", () => {
         const step: Change = { op: "add_step", id: "s", of: "rich", text: "Look." };
         expect(refusal(FULL, step)).toContain("only a Business Rule");
         expect(refusal(BANK, finder("f", "account", "find by id"))).toContain("by itself");
+        expect(refusal(BANK, finder("f", "account", "store"))).toContain("by itself");
+        expect(applyChanges(BANK, [finder("f", "account", "Remove")]).ddd!.operations).toHaveLength(1);
         expect(refusal(BANK, finder("f", "entry", "Find Entries"))).toContain("needs the ID of a Component");
         expect(refusal(BANK, operation("o", "account", "List", { returnsList: true }))).toContain("only a finder");
     });

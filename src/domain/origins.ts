@@ -27,8 +27,8 @@ import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
 import { kindName, sameWord } from "./words";
 
-/** What an operation does with the aggregate it works on: make a new one, find one by its ID, or find or make it. */
-export const CREATIONS = ["creates", "changes", "creates_if_missing"] as const;
+/** What an operation does with the aggregate it works on: make a new one, change one that is there, find or make it, or end it. */
+export const CREATIONS = ["creates", "changes", "creates_if_missing", "ends"] as const;
 export type Creation = (typeof CREATIONS)[number];
 
 /** What Modelers said about the operation of a Command, in place of what is computed. */
@@ -197,7 +197,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     }
 
     function resultingId(): Field | undefined {
-        if (!creation || creation === "changes" || onlyOne) return undefined;
+        if (!isNew || onlyOne) return undefined;
         const isGiven = ownIds.some(({ optional }) => !optional);
         if (creation === "creates_if_missing" && (isGiven || !carried)) return undefined;
         const described = aggregate.find((f) => isOwnId(f) && !f.list);
@@ -388,7 +388,7 @@ const createsEachTime = (model: Model, command: Element): boolean =>
 
 // ---------- Changing ----------
 
-/** Says what the operation of the Command creates; with null, that is computed again. */
+/** Says what the operation of the Command does with its aggregate; with null, that is computed again. */
 export function setCreation(
     model: Model,
     { command, creation }: { command: string; creation: Creation | null },
@@ -397,7 +397,9 @@ export function setCreation(
         return invalid(`unknown creation "${creation}"; allowed: ${CREATIONS.join(", ")}`);
     }
     if (model.elements.find((e) => e.id === command)?.kind !== "command") {
-        return invalid(`only the operation of a Command creates an aggregate, and "${command}" is no Command`);
+        return invalid(
+            `only the operation of a Command creates, changes or ends an aggregate, and "${command}" is no Command`,
+        );
     }
     const others = (model.ddd?.creations ?? []).filter((c) => c.command !== command);
     return Ok({ ...model.ddd, creations: creation ? [...others, { command, creation }] : others });
@@ -638,17 +640,18 @@ function handlerOf(model: Model, id: string): Element | undefined {
     return handler?.kind === "component" || handler?.systemUnderDesign ? handler : undefined;
 }
 
-function creationProblem(model: Model, { command }: DictatedCreation): string | undefined {
+function creationProblem(model: Model, { command, creation }: DictatedCreation): string | undefined {
     const handler = handlerOf(model, command);
+    const does = creation === "ends" ? "ends" : "creates";
     if (!handler) {
         return (
-            `the Command "${command}" creates no aggregate here, because no Component of this Model handles it; leave ` +
+            `the Command "${command}" ${does} no aggregate here, because no Component of this Model handles it; leave ` +
             "set_creation out and say so in the summary"
         );
     }
     if (!aggregateDetails(model, handler.id)?.keepsNoData) return undefined;
     return (
-        `the Command "${command}" creates no aggregate, because the Component "${handler.id}" keeps no data; leave ` +
+        `the Command "${command}" ${does} no aggregate, because the Component "${handler.id}" keeps no data; leave ` +
         "set_creation out and add a Hot Spot that asks which is right"
     );
 }
