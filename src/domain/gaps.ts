@@ -19,6 +19,7 @@ import {
     withHeld,
 } from "./ddd";
 import { eventOriginOf, needsOrigin } from "./event-origins";
+import { fieldsInNoEvent, leadsToNoEvent } from "./event-sourcing";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import { carriesData, type Element, isDesignLevel, type Model } from "./model";
@@ -26,6 +27,7 @@ import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
 import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
+import { isWithheld, whyWithheld } from "./references";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -39,6 +41,9 @@ export const GAP_REASONS = [
     "origin undecided",
     "point in time not described",
     "original removed",
+    "original is private",
+    "in no Domain Event",
+    "leads to no Domain Event",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -93,6 +98,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
             .flatMap((policy) => missingInputs(model, policy).flatMap(gapsInMissing)),
         ...aggregates.flatMap((e) => [
             ...inFields(aggregateId(e.id), aggregateDetails(model, e.id)?.fields),
+            ...gapsInReplay(model, e),
             ...inRules(aggregateId(e.id), e.id),
         ]),
         ...dddElements(model).flatMap((d) => [
@@ -127,16 +133,23 @@ export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined)
 export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
     inputs.map((f) => ({ element: id, field: f.id, reason: "origin unknown" }));
 
+/** That the original of the Element can't be used here, because it was removed or is private. */
+function gapInOriginal({ id: element, original }: Element): Gap[] {
+    const reason = whyWithheld(original);
+    return reason ? [{ element, reason }] : [];
+}
+
 /** The Gaps of an Element that are not about its data. */
 function ownGaps(model: Model, e: Element): Gap[] {
     const element = e.id;
     // The original describes everything else, so what is undecided there is a Gap of its own Model.
-    if (e.reference) return e.original?.removed ? [{ element, reason: "original removed" }] : [];
+    if (e.reference) return gapInOriginal(e);
     if (needsOrigin(e)) {
         const { origin, when } = eventOriginOf(model, element) ?? {};
         if (!origin) return [{ element, reason: "origin undecided" }];
         return origin === "point_in_time" && !when ? [{ element, reason: "point in time not described" }] : [];
     }
+    if (leadsToNoEvent(model, e)) return [{ element, reason: "leads to no Domain Event" }];
     const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
     return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
         ? [{ element, reason: "not assigned to a Component" }]
@@ -188,18 +201,29 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
     return fieldsFromNowhere(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
 }
 
+/**
+ * The fields of an event-sourced Component that are lost, because they are in no Domain Event. Each is a Gap of what has
+ * it: the aggregate, or an Entity or Value Object inside.
+ */
+export const gapsInReplay = (model: Model, component: Element): Gap[] =>
+    fieldsInNoEvent(model, component).map(({ of: element, field }) => ({
+        element,
+        field,
+        reason: "in no Domain Event",
+    }));
+
 /** What is undecided about the Invariants of an aggregate or an Entity. */
 export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>
     rulesWithoutRejection(rules).map((r) => ({ element, rule: r.id, reason: "rejection not named" }));
 
 /**
  * The Gaps to mark where an Element is shown with these fields: its own, and those of what it shows of a Value
- * Object or of its original in another Model. That the original was removed is not among them, because whoever
- * shows the Element says so together with where the original was. What is unknown about the aggregate that a
+ * Object or of its original in another Model. That the original was removed or is private is not among them, because
+ * whoever shows the Element says so together with where the original is. What is unknown about the aggregate that a
  * Command creates is shown at the operation instead, and what is undecided about a lookup at the lookup.
  */
 export function gapsShown(model: Model, e: Element, fields = shownFields(model, e)): Gap[] {
-    if (e.original?.removed) return [];
+    if (isWithheld(e.original)) return [];
     return [
         ...(e.reference ? [] : ownGaps(model, e)),
         ...gapsInFields(e.id, fields),
@@ -224,7 +248,7 @@ export const gapId = ({ element, field, rule, reason }: Gap): string =>
 
 /** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
-    ...(e.original?.removed ? [{ element: e.id, reason: "original removed" as const }] : gapsShown(model, e)),
+    ...(isWithheld(e.original) ? gapInOriginal(e) : gapsShown(model, e)),
     ...(e.kind === "read_model" && !e.original?.removed ? gapsInLookup(e.id, shownLookup(model, e)) : []),
     ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),
 ];
@@ -240,6 +264,7 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "no fields described",
     "type undecided",
     "original removed",
+    "original is private",
 ];
 
 /**

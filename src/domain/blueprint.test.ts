@@ -6,7 +6,7 @@ import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/2.json";
+import SCHEMA from "./schemas/blueprint/3.json";
 
 /** The Blueprint of one Model that knows no other. */
 const alone = (number: number, model: Model) => blueprintOf({ chosen: [{ number, model }], outside: [] });
@@ -67,12 +67,15 @@ const PROCESS_LEVEL = build(
 describe("the Blueprint of a Model", () => {
     test("names its schema and version, and explains itself", () => {
         const blueprint = alone(7, ORDERING);
-        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/2.json");
-        expect(blueprint.schemaVersion).toBe(2);
+        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/3.json");
+        expect(blueprint.schemaVersion).toBe(3);
         expect(blueprint.about).toContain("Ask, don't invent.");
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
         expect(blueprint.about).toContain("The code goes on there and is marked.");
         expect(blueprint.about).toContain("Follow the developer's mapping rules.");
+        expect(blueprint.about).toContain("the aggregate behaves as if it had never existed");
+        expect(blueprint.about).toContain("One that 'creates if missing' makes a new one, also with the same ID.");
+        expect(blueprint.about).not.toMatch(/Adding to a repository|Removing one/);
         // ADR 0022: within a module, an Actor always sees the result of their own Command.
         expect(blueprint.about).toContain("it runs in the same transaction that stores the aggregate.");
         expect(blueprint.about).toContain("A module changes only its own data.");
@@ -253,6 +256,7 @@ describe("the Blueprint of a Model", () => {
                                     id: "m7/k1/aggregate",
                                     from: "m7/k1",
                                     name: "Order",
+                                    storageStyle: "state-based",
                                     marks: [{ mark: "gap", reason: "no fields described" }],
                                     operations: [
                                         {
@@ -276,7 +280,7 @@ describe("the Blueprint of a Model", () => {
                                     id: "m7/k1/repository",
                                     from: "m7/k1",
                                     name: "Order Repository",
-                                    operations: ["Find by ID", "Add", "Remove"],
+                                    operations: ["Find by ID", "Store"],
                                     finders: [],
                                 },
                             },
@@ -406,7 +410,7 @@ describe("the Blueprint as a file", () => {
 
     test("is JSON, starting with the address of its schema and ending with a line break", () => {
         const text = blueprintText(alone(7, ORDERING));
-        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/2.json",\n');
+        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/3.json",\n');
         expect(text).toEndWith("}\n");
         expect(JSON.parse(text).models[0].id).toBe("m7");
     });
@@ -464,6 +468,14 @@ describe("the Blueprint's schema", () => {
         const lagging = choose([ORDER, DELIVERY], pizzaRoomWithDelivery({ delivery }));
         expect(problems(blueprintOf(lagging, ["web application", "CLI"]))).toEqual([]);
         expect(problems(referring(ORDERING))).toEqual([]);
+        const eventSourced: Change[] = [
+            { op: "set_storage_style", id: "k2", storageStyle: "event_sourced" },
+            { op: "add_field", id: "progress", of: "k2", name: "progress", type: "group" },
+            { op: "add_field", id: "sent", of: "k2", parent: "progress", name: "sent", type: "yes_no" },
+            { op: "set_implied_field", domainEvent: "e2", text: "It starts at no.", field: "sent" },
+        ];
+        const withStyle = choose([MENU, ORDER], pizzaRoomWithDelivery({ order: eventSourced }));
+        expect(problems(blueprintOf(withStyle, ["web application", "CLI"]))).toEqual([]);
         const toAggregate: Change = {
             op: "add_field",
             id: "ref",

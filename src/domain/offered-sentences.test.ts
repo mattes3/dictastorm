@@ -151,6 +151,14 @@ describe("the sentences for what is optional", () => {
         expect(what).toEqual(["Optional field", "Policy"]);
     });
 
+    test("offer to be event-sourced only without a finder, and no finder once it is", () => {
+        expect(saidAbout("a repository")[1]).toBe("The component Order is event-sourced.");
+        expect(saidAbout("a repository with a finder").join()).not.toContain("event-sourced");
+        const style: Change = { op: "set_storage_style", id: "k2", storageStyle: "event_sourced" };
+        const model = resolvedIn(pizzaRoom({ order: [style] }), ORDER);
+        expect(offeredInBox(model, find(model, "k2"), "k2/repository")).toBeUndefined();
+    });
+
     test("leave a removed original to its red text", () => {
         const [menu, order] = pizzaRoom();
         const without = { ...menu!, model: applyChanges(menu!.model, [{ op: "remove_element", id: "r1" }]) };

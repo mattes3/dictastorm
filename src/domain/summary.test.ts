@@ -81,6 +81,29 @@ describe("what the backend adds to the summary", () => {
         );
     });
 
+    test("says what making a Domain Event private does", () => {
+        const lost = { kind: "noLongerOutcome", element: "Key Generated" } as const;
+        const referred = { kind: "privateButReferredTo" as const, element: "Key Generated", models: ["Audit", "Log"] };
+        expect(withNotes("Marked it", [lost, referred], false, "en")).toBe(
+            "Marked it. “Key Generated” is private now, so it is no longer an Outcome. " +
+                "“Key Generated” is private now, but still referred to in “Audit”, “Log”.",
+        );
+        expect(withNotes("Markiert", [lost, referred], false, "de")).toBe(
+            "Markiert. „Key Generated“ ist jetzt privat und damit kein Outcome mehr. " +
+                "„Key Generated“ ist jetzt privat, aber darauf verweisen noch: „Audit“, „Log“.",
+        );
+    });
+
+    test("says that a Command that moved no longer ends its aggregate", () => {
+        const note = { kind: "noLongerEnds", command: "Unregister Agent", aggregate: "Agent" } as const;
+        expect(withNotes("Moved it", [note], false, "en")).toBe(
+            "Moved it. “Unregister Agent” moved, so it no longer ends “Agent”.",
+        );
+        expect(withNotes("Verschoben", [note], false, "de")).toBe(
+            "Verschoben. „Unregister Agent“ ist umgezogen und beendet nicht mehr: „Agent“.",
+        );
+    });
+
     test("stands alone when no change did anything, in the dictation language", () => {
         const note = { kind: "changedAtOriginal", element: "Order Placed", model: "Order" } as const;
         expect(withNotes("Renamed Order Placed", [note], true, "fr")).toBe(

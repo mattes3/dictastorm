@@ -6,7 +6,7 @@
 // means, and the tests apply them.
 
 import { type BusinessRule, type Dictated, dictatedOn, eventsAt } from "./business-rules";
-import { aggregateDetails, dddElementsOf } from "./ddd";
+import { aggregateDetails, dddElementsOf, isEventSourced } from "./ddd";
 import { eventOriginOf } from "./event-origins";
 import type { Field } from "./fields";
 import { oneLine } from "./generator";
@@ -15,6 +15,7 @@ import type { Element, Model } from "./model";
 import { type ApplicationService, type Module, moduleOf, type OwnOperation } from "./modules";
 import { serviceWith } from "./operations";
 import { originsOf } from "./origins";
+import { isWithheld } from "./references";
 import {
     type Both,
     de,
@@ -93,7 +94,7 @@ export const offeredInPanel = (model: Model, element: Element): OfferedSentence[
 
 function inView(model: Model): Offer[] {
     const actor = model.elements.find((e) => e.kind === "actor");
-    const event = model.elements.find((e) => e.kind === "domain_event");
+    const event = model.elements.find(mayTrigger);
     // A Command that another System or Component handles would have to move.
     const waiting = model.elements.find(
         (e) => e.kind === "command" && !e.reference && elementWith(model, e.handledBy)?.systemUnderDesign,
@@ -126,6 +127,9 @@ function inView(model: Model): Offer[] {
         }),
     ];
 }
+
+/** A private Domain Event triggers no Policy, here or in another Model. */
+const mayTrigger = (e: Element) => e.kind === "domain_event" && !e.private && !e.original?.private;
 
 const whenever = (happens: Words, part: (text: string) => Sentence[number]): Offer =>
     offer("Policy", {
@@ -280,7 +284,13 @@ function boxesOf(model: Model, { application, undecidedServices, domain, from }:
             ]);
         }),
         ...(repository
-            ? [box(repository.id, aboutRepository(from, repository.finders), `the repository of ${en(thingOf(from))}`)]
+            ? [
+                  box(
+                      repository.id,
+                      aboutRepository(model, from, repository.finders),
+                      `the repository of ${en(thingOf(from))}`,
+                  ),
+              ]
             : []),
     ];
 }
@@ -307,9 +317,11 @@ function aboutAggregate(
     ];
 }
 
-function aboutRepository(component: Element, finders: OwnOperation[]): Offer[] {
+function aboutRepository(model: Model, component: Element, finders: OwnOperation[]): Offer[] {
     const its = thingOf(component);
     const [finder] = finders;
+    // A Read Model takes the place of a Finder there.
+    if (isEventSourced(model, component.id)) return [];
     return [
         offer("Finder", {
             en: say`the repository of ${en(its)} can find ${replace("all that are older than a day")}.`,
@@ -322,7 +334,12 @@ function aboutRepository(component: Element, finders: OwnOperation[]): Offer[] {
                       de: say`der Finder ${oneLine(finder.name)} findet nur ${replace("bezahlte")}.`,
                   }),
               ]
-            : []),
+            : [
+                  offer("Storage Style", {
+                      en: say`${en(its)} is event-sourced.`,
+                      de: say`${de(its)} ist event-sourced.`,
+                  }),
+              ]),
     ];
 }
 
@@ -450,10 +467,9 @@ function aboutOperations(operations: Operation[]): Offer[] {
 
 function aboutElement(model: Model, element: Element): Offer[] {
     const its = thingOf(element);
-    const reacts =
-        element.kind === "domain_event"
-            ? [whenever({ en: `${en(its)} happens`, de: `${de(its)} passiert` }, (text) => text)]
-            : [];
+    const reacts = mayTrigger(element)
+        ? [whenever({ en: `${en(its)} happens`, de: `${de(its)} passiert` }, (text) => text)]
+        : [];
     if (element.reference) return [...reacts, ...belongsHere(element)];
     const what =
         element.kind === "command"
@@ -561,10 +577,10 @@ const fromAnotherModel = (its: Thing): Offer =>
         de: say`${de(its)} ist das aus dem Model ${replace("Order a Pizza")}.`,
     });
 
-/** If the original is gone, the red text says it already. An Outcome that belongs here would no longer leave the process. */
+/** If the original is gone or private, the red text says it already. An Outcome that belongs here would no longer leave the process. */
 const belongsHere = (element: Element): Offer[] => {
     const its = thingOf(element);
-    if (element.original?.removed || (element.kind === "command" && element.role === "outcome")) return [];
+    if (isWithheld(element.original) || (element.kind === "command" && element.role === "outcome")) return [];
     return [
         offer("End of the reference", {
             en: say`${en(its)} now belongs to this Model.`,

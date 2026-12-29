@@ -128,7 +128,7 @@ The bar above the diagram leads back to the View and to the other Components, Po
 Click a **Command, Domain Event or Read Model** in any diagram. Its fields take the place of the Statements, with their types. The panel also shows:
 
 - which Component or System handles the Command or produces the Domain Event, with a link inside it
-- where a Domain Event comes from that no Command produces
+- where a Domain Event comes from that no Command produces, or that it is private
 - how a Read Model is found and updated
 - in red, what is undecided. Click a red line to unfold example sentences.
 
@@ -261,6 +261,7 @@ Dictastorm adds the module, the service, the aggregate and the repository by its
 - If the lines already have fields of their own, those stay and a Hot Spot asks which description applies. Say "the lines are a list of the Value Object Line Item" or "keep the pizza name, quantity and price".
 - If you remove a Value Object, the fields that held it are undecided again, and the summary names them.
 - "The price calculator keeps no data" takes away the aggregate and the repository. If you already described the aggregate, a Hot Spot asks which is right.
+- "The Agent is event-sourced" changes how the Component stores its aggregate. See [How a Component stores its data](#how-a-component-stores-its-data).
 - A Policy can have Value Objects too, but it keeps no data. If a rule needs a memory, make it a Component.
 - "Move Line Item to Order" moves a Value Object to another Component. If you remove a Component, everything inside goes with it.
 
@@ -290,7 +291,7 @@ Dictastorm gives a Component one service with an operation for each Command, and
 - "The Application Service Checkout has the Command Place Order" gives this Command to a service of your own. The computed service keeps the others, and disappears when none are left. If the Command moves to another Component, it leaves your service.
 - A **Domain Service** holds logic that belongs to no single aggregate, Entity or Value Object. If you only say "service", it is shown in red as "sort of service undecided", until you say which sort it is.
 - A **factory** creates the aggregate, an Entity or a Value Object: "the Order Factory creates an Order from a cart ID".
-- A **Finder** finds aggregates in the repository: "find all customers with a high revenue". Say in Business Rules what makes one match. What an Actor only wants to look at is a Read Model.
+- A **Finder** finds aggregates in the repository: "find all customers with a high revenue". Say in Business Rules what makes one match. What an Actor only wants to look at is a Read Model. An event-sourced Component has no Finder.
 - Business Rules, steps and Rejections work on each of these as they do on a Command. A Finder has only Business Rules.
 - A Policy can have services and factories too.
 - Inside the Component, what you dictated has a solid border, and what Dictastorm computes has a dashed one.
@@ -301,6 +302,7 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 
 - A Command that carries the ID of its own aggregate changes that one. Without this ID it creates a new one each time and returns its ID. The summary says so. If you didn't mean that, add the ID: "Add Pizza also carries the shopping cart ID".
 - Say the exceptions: "the first pizza creates the Shopping Cart", "there is only one Menu".
+- Say it if a Command ends its aggregate: "Unregister Agent ends the agent". Dictastorm never guesses that, not even from the name of the Command. The Component then shows "ends Agent". Afterwards the agent is gone, as if it had never existed: nothing finds it, and a Command that changes or ends it gets "not found". A Command that creates it if it is missing makes a new one, also with the same ID. "Unregister Agent no longer ends the agent" takes it back. If the Command moves to another Component, it no longer ends anything, and the summary says so. Say it again if it ends the aggregate there. If an aggregate must not come back, don't end it. Give it a status such as "closed" and a Business Rule instead.
 - Each field of a new aggregate comes from the Command, and each field of a Domain Event from the Command or the aggregate. Name and type have to be the same. Otherwise the field says "origin unknown" in red, and the Blueprint marks a Gap. This applies only to Domain Events that one of your Components produces.
 
 > Place Order takes the lines from the Shopping Cart.
@@ -335,6 +337,40 @@ A Domain Event that no Command produces is a point in time, or it comes from out
 - "The bank reports that the invoice was paid" comes from outside.
 - The AI works it out only if it is obvious, and says so in its summary. Otherwise the field panel says "origin undecided", or "point in time not described" while nobody has said when: in red inside a Component or Policy, and among the questions for the design in a View.
 
+### A Domain Event that stays private
+
+Some Domain Events must never leave their Component, e.g. because they carry a key:
+
+> Agent Key Generated is private.
+
+- It may update Read Models of its own Component, or nothing. It never triggers a Policy, never updates a Read Model of another Component, and other Models can't refer to it. The Blueprint never publishes it.
+- **It protects the Domain Event, not its data.** A Read Model that it updates can be read by other Components and shown to Actors. So give that Read Model only the fields that others may see.
+- You can say it before a Component handles the Command. It stays private when you remove the Component or give the Command to another one.
+- A Domain Event that comes from outside or from another System, a point in time, or one without a Command can't be private.
+- If a later Statement contradicts it, such as "whenever an Agent Key is generated, …", the AI keeps what was said first, and a Hot Spot asks which is right. Say "Agent Key Generated is no longer private", or remove the Link.
+- A private Domain Event is no Outcome. If it was one, it no longer is, and the summary says so.
+- "Private" stands on the sticky, in the field panel and in the Blueprint. The AI never decides this by itself.
+- A Domain Event that isn't private isn't published for that reason alone. Dictastorm still works out who needs it.
+
+### How a Component stores its data
+
+A Component is **state-based**: it stores the current state of its aggregate. If you want its whole history instead, say so:
+
+> The Agent is event-sourced.
+
+- It then stores only its Domain Events, and replays them to build the aggregate again. This is called its **Storage Style**. Say it for each Component that needs it. The AI never decides it by itself.
+- A later Statement changes it: "the Agent is state-based". If you say nothing, a Component is state-based, and nothing is missing.
+- Step inside the Component: its aggregate says "event-sourced". A state-based one says nothing.
+- Each field of the aggregate must be in one of the Component's Domain Events, with the same name and type. Otherwise it would be lost, and it says "in no Domain Event" in red. This holds for optional fields too, and for those inside Entities, Value Objects and groups. The ID of the aggregate needs no Domain Event, also after its event-sourced Component got another name. Private Domain Events count.
+- Say "Order Placed also carries the delivery address" to close it. Or the field follows from a Domain Event that doesn't carry it. That is an **Implied Field**:
+
+> Order Baked sets baked to yes.
+
+- Always say what the field becomes. Dictastorm keeps your sentence, shows it in the aggregate and puts it into the Blueprint. It doesn't interpret it. "Order Baked says nothing about baked" takes it back, and the red text is there again. An Implied Field also goes away with its Domain Event or its field.
+- Each Command needs a Domain Event, also one that ends the aggregate. Without one, nothing would be stored, and the Command says "leads to no Domain Event" in red.
+- It can't have a Finder. Use a Read Model instead. A Component that keeps no data has no Storage Style. If you say both, the AI keeps what was said first, and a Hot Spot asks which is right.
+- The Blueprint tells the coding agent what each style means. It names no event store: the developer chooses one.
+
 ## An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
@@ -346,6 +382,7 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
 - If your Element already had fields or Links to what produces or handles it, they go away once it refers to another Model. The summary names them, and Undo brings them back.
 - If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that. The same happens if the Admin erases the other Model, but nothing brings that one back. The red text then gives its number, because its Title is gone too.
+- If the Original becomes private, your Element keeps its name and says in red "private in Order", but shows none of the fields. The summary in the other Model names the Models that still refer to it. This goes away once the Original is no longer private. A new reference to a private Domain Event isn't possible; a Hot Spot then asks whether it should stay private.
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
 
@@ -366,7 +403,10 @@ These are all the Gaps, each with a sentence that closes it:
 | lookup undecided             | nobody has said how a Read Model is found                         | "the Order Status is found by the order ID"                    |
 | origin undecided             | nobody has said where a Domain Event without a Command comes from | "it comes from outside"                                        |
 | point in time not described  | nobody has said when it is                                        | "the last day of the month at midnight"                        |
+| in no Domain Event           | a field of an event-sourced Component would be lost               | "Order Baked also carries baked", or "sets baked to yes"       |
+| leads to no Domain Event     | a Command of an event-sourced Component stores nothing            | "Rename Agent results in Agent Renamed"                        |
 | no longer in the other Model | the Original was removed                                          | "Order Placed now belongs to this Model"                       |
+| private in the other Model   | the Original must not leave its Component                         | "Order Placed now belongs to this Model"                       |
 
 You needn't know this by heart. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
 
@@ -375,13 +415,13 @@ You needn't know this by heart. Click the red text inside a Component, or the re
 - Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
 - Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
 - The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed or is private. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
 Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:
 
 - **+ What can I say?** at the right end of the tabs is about the open diagram. In a View it shows how to add a Policy, a Read Model, a Component or a Hot Spot. Inside a Component it shows what concerns the whole Component, such as a Domain Service, a factory or "keeps no data". Inside a System it shows how to add a Command or a Domain Event. It is in the menu too.
-- **+** on a box inside a Component or Policy is about that box, e.g. a field, an Invariant and an operation for the aggregate, or steps, a Business Rule and a Rejection for the service.
+- **+** on a box inside a Component or Policy is about that box, e.g. a field, an Invariant and an operation for the aggregate, steps, a Business Rule and a Rejection for the service, or a Finder and "event-sourced" for the repository.
 - **You can also say…** in the field panel is about that Command, Domain Event or Read Model. There you also find how to refer to another Model.
 
 You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
@@ -392,7 +432,7 @@ A Blueprint is for a coding agent that builds the application. It says what happ
 
 To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
-The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/2.json).
+The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/3.json).
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.

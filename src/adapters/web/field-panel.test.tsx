@@ -52,6 +52,12 @@ const field = (id: string, more: Partial<Extract<Change, { op: "add_field" }>> =
 });
 
 describe("the field panel", () => {
+    test("says in red that a Command of an event-sourced Component leads to no Domain Event", () => {
+        const model = pizza([{ op: "set_storage_style", id: "cart", storageStyle: "event_sourced" }, field("size")]);
+        expect(gaps(panel(model, "add"))).toContain("Leads to no Domain Event");
+        expect(gaps(panel(pizza([field("size")]), "add"))).not.toContain("Leads to no Domain Event");
+    });
+
     test("is hidden and empty while no Element is open", () => {
         const html = panel(pizza(), null);
         expect(html).toMatch(/^<section id="field-panel"[^>]* hidden/);
@@ -251,6 +257,27 @@ describe("a Read Model or Domain Event in the field panel", () => {
         expect(gaps(from(point))).toEqual(["Point in time not described", "No fields described"]);
         expect(words(from({ ...point, when: "At noon." }))).toContain("Point in time: At noon.");
         expect(words(from({ ...point, origin: "outside" }))).toContain("Comes from outside");
+    });
+
+    test("says that a Domain Event is private, also where it is shown from another Model", () => {
+        const command = { op: "add_link", from: "cart", to: "added", command: "add" } as const;
+        const model = pizza([...added, command]);
+        const withPrivate = applyChanges(model, [{ op: "set_private", id: "added", private: true }]);
+        expect(words(panel(model, "added"))).not.toMatch(/private/i);
+        expect(words(panel(withPrivate, "added"))).toContain("Private: it never leaves its module");
+        const referring = applyChanges(
+            emptyModel(),
+            [
+                { op: "add_element", id: "start", kind: "domain_event", label: "Pizza Added" },
+                { op: "set_reference", id: "start", model: 1, original: "added" },
+            ],
+            { room: { number: 2, models: [{ number: 1, model }] } },
+        );
+        const shown = resolveReferences(referring, [{ number: 1, model: withPrivate }], 2);
+        const inView = panelInView(shown, "start");
+        expect(words(inView)).toContain("Private in Model 1");
+        expect(inView).toContain("The domain event Pizza Added now belongs to this Model.</button>");
+        expect(inView).not.toContain("No fields described");
     });
 });
 

@@ -64,6 +64,53 @@ describe("the change schema", () => {
     });
 });
 
+test("a Storage Style and an Implied Field can be said in the change schema, and taken back", () => {
+    const element = { role: "none", attachedTo: "", systemUnderDesign: false };
+    const said = [
+        { op: "add_element", id: "order", kind: "component", label: "Order", ...element },
+        { op: "add_element", id: "bake", kind: "command", label: "Bake Order", ...element },
+        { op: "add_element", id: "baked", kind: "domain_event", label: "Order Baked", ...element },
+        { op: "add_link", from: "bake", to: "order", command: "" },
+        { op: "add_link", from: "order", to: "baked", command: "bake" },
+        {
+            op: "add_field",
+            id: "is-baked",
+            of: "order",
+            part: "fields",
+            parent: "",
+            name: "baked",
+            type: "yes_no",
+            holds: "",
+            allowedValues: [],
+            identifies: "",
+            refersTo: "",
+            refersToModel: 0,
+            list: false,
+            optional: false,
+        },
+        { op: "set_storage_style", id: "order", storageStyle: "event_sourced" },
+        { op: "set_implied_field", domainEvent: "baked", text: "Order Baked sets baked to yes.", field: "is-baked" },
+    ];
+    const takenBack = [
+        { op: "set_storage_style", id: "order", storageStyle: "undecided" },
+        { op: "set_implied_field", domainEvent: "baked", text: "", field: "is-baked" },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes: [...said, ...takenBack], summary: "Order is event-sourced" });
+    expect(validate.errors).toBeNull();
+
+    const model = applyChanges(emptyModel(), said.map(fromAnswer));
+    expect(modelAsAnswered(model)).toMatchObject({
+        ddd: {
+            aggregates: [{ component: "order", storageStyle: "event_sourced" }],
+            impliedFields: [{ domainEvent: "baked", field: "is-baked", text: "Order Baked sets baked to yes." }],
+        },
+    });
+    const { ddd } = applyChanges(model, takenBack.map(fromAnswer));
+    expect(ddd?.aggregates?.[0]).not.toHaveProperty("storageStyle");
+    expect(ddd).not.toHaveProperty("impliedFields");
+});
+
 test("what an operation creates and where a field comes from can be said in the change schema", () => {
     const field = { allowedValues: [], identifies: "", refersTo: "", refersToModel: 0, holds: "", optional: false };
     const element = { role: "none", attachedTo: "", systemUnderDesign: false };
@@ -148,6 +195,7 @@ test("how a Read Model is found and updated, and where a Domain Event comes from
         { op: "add_read", of: "view", on: "added", readModel: "menu" },
         { op: "set_field_origin", of: "view", on: "added", field: "total", from: "view", fromField: "" },
         { op: "set_event_origin", domainEvent: "added", when: "At noon.", origin: "point_in_time" },
+        { op: "set_private", id: "added", private: false },
     ];
     const validate = new Ajv2020().compile(ANSWER_SCHEMA);
     validate({ language: "en", changes, summary: "Described Cart View" });

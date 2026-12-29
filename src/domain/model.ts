@@ -46,8 +46,10 @@ import {
     removeDddElement,
     removeDddElementsOf,
     removeOperation,
+    type StorageStyle,
     setKeepsData,
     setOnlyOne,
+    setStorageStyle,
     shownFields,
     splitDescription,
     tidied,
@@ -65,6 +67,13 @@ import {
     setEventOrigin,
     settleEventOrigins,
 } from "./event-origins";
+import {
+    type ImpliedField,
+    type InvalidImpliedField,
+    impliedFieldProblems,
+    setImpliedField,
+    withOwnIdsKept,
+} from "./event-sourcing";
 import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
 import {
     addOperation,
@@ -82,6 +91,7 @@ import {
     type FieldOrigin,
     fieldsWithoutOrigin,
     type InvalidOrigin,
+    noLongerEnding,
     type OriginDescription,
     type ReadDescription,
     type ReturnedValue,
@@ -92,7 +102,9 @@ import {
     settleOrigins,
     withOtherFields,
 } from "./origins";
+import { newlyPrivate, privateProblems } from "./private-events";
 import {
+    fieldsOfOriginal,
     idReferenceProblem,
     modelName,
     modelOf,
@@ -131,6 +143,8 @@ export interface Element {
     handledBy?: string | null;
     /** Domain Event only: the Command it results from. */
     resultsFrom?: string | null;
+    /** Domain Event only: it never leaves the module that produces it (ADR 0025). */
+    private?: boolean;
     /** System only: marks the System under Design. */
     systemUnderDesign?: boolean;
     /** Hot Spot only: the question asking what the System under Design is called. */
@@ -193,6 +207,8 @@ export type Change =
     | { op: "add_link"; from: string; to: string; command?: string | null }
     | { op: "remove_link"; from: string; to: string; command?: string | null }
     | { op: "set_role"; id: string; role: Role }
+    /** Whether the Domain Event never leaves the module that produces it. */
+    | { op: "set_private"; id: string; private: boolean }
     | { op: "set_title"; title: string | null }
     /**
      * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
@@ -212,9 +228,11 @@ export type Change =
     | { op: "move_ddd_element"; id: string; belongsTo: string }
     | { op: "remove_ddd_element"; id: string }
     | { op: "set_keeps_data"; id: string; keepsData: boolean }
-    /** There is exactly one aggregate of this Component, or only one of this Read Model. */
+    /** There is never more than one aggregate of this Component, or only one of this Read Model. */
     | { op: "set_only_one"; id: string; onlyOne: boolean }
-    /** What the operation of the Command creates; null: what is computed from its fields. */
+    /** How the repository of the Component keeps its aggregate; null: nobody has said it. */
+    | { op: "set_storage_style"; id: string; storageStyle: StorageStyle | null }
+    /** What the operation of the Command does with its aggregate; null: what is computed from its fields. */
     | { op: "set_creation"; command: string; creation: Creation | null }
     /**
      * Where the operation of a Command takes a field of the aggregate or of its Domain Event from, or a Projection a
@@ -228,6 +246,8 @@ export type Change =
     | ({ op: "set_returns"; returns: boolean } & ReturnedValue)
     /** Where a Domain Event comes from that no Command produces; null: nobody knows it any more. */
     | ({ op: "set_event_origin" } & EventOriginDescription)
+    /** What a field of the aggregate becomes when the Domain Event is replayed; without a text, that is taken back. */
+    | ({ op: "set_implied_field" } & ImpliedField)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
     | ({ op: "add_operation"; id: string; of: string; finder?: boolean } & OperationDescription)
     | ({ op: "change_operation"; id: string } & OperationDescription)
@@ -271,7 +291,13 @@ export type Note =
     /** An Element shows other fields since it was given a reference or lost it, and these fields came from there. */
     | { kind: "originLost"; fields: FieldPlace[] }
     /** The operation of the Command makes a new aggregate each time, and did not before. */
-    | { kind: "createsEachTime"; command: string; aggregate: string };
+    | { kind: "createsEachTime"; command: string; aggregate: string }
+    /** The Command left the Component whose aggregate it ended. */
+    | { kind: "noLongerEnds"; command: string; aggregate: string }
+    /** An Outcome was made private, so it lost that role. */
+    | { kind: "noLongerOutcome"; element: string }
+    /** A Domain Event was made private that these other Models refer to. */
+    | { kind: "privateButReferredTo"; element: string; models: string[] };
 
 const FIELD_CHANGES: ReadonlyArray<Change["op"]> = [
     "add_field",
@@ -409,6 +435,10 @@ export function applyWithNotes(
     const ties = withoutTiesOfMoved(model, m);
     const lostTies = tiesLost(m, ties);
     m.ddd = ties;
+    const noLongerEnds = noLongerEnding(model, m, (command) =>
+        changes.some((c) => c.op === "set_creation" && c.command === command),
+    );
+    for (const { command } of noLongerEnds) m.ddd = checked(setCreation(m, { command: command.id, creation: null }));
     const origins = settleOrigins(
         model,
         m,
@@ -418,17 +448,32 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
+    m.ddd = withOwnIdsKept(model, m);
     tidyDddLayer(m);
-    checkDddLayer(m, [...origins.problems, ...eventOrigins.problems, ...settleIdReferences(model, m, applying)]);
+    checkDddLayer(m, [
+        ...origins.problems,
+        ...eventOrigins.problems,
+        ...impliedFieldProblems(model, m),
+        ...settleIdReferences(model, m, applying),
+    ]);
+    checkPrivateDomainEvents(m);
     const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
     return {
         model: m,
         notes: [
             ...applying.notes,
             ...lostTies.map((note): Note => ({ kind: "tiesLost", ...note })),
+            ...noLongerEnds.map(
+                ({ command, component }): Note => ({
+                    kind: "noLongerEnds",
+                    command: command.label,
+                    aggregate: component.label,
+                }),
+            ),
             ...(withoutOrigin.length > 0 ? [{ kind: "originLost" as const, fields: withoutOrigin }] : []),
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
+            ...privateButReferredTo(model, m, room),
             ...createEachTimeNow(model, m).map(
                 ({ command, component }): Note => ({
                     kind: "createsEachTime",
@@ -502,6 +547,15 @@ function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]
         });
 }
 
+/** For each Domain Event that is private in `after` and was not before: the other Models that refer to it, if any do. */
+const privateButReferredTo = (before: Model, after: Model, room: ApplyOptions["room"]): Note[] =>
+    newlyPrivate(before, after).flatMap(({ id, label }): Note[] => {
+        const referring = room ? modelsReferringTo({ model: room.number, element: id }, room.models) : [];
+        if (referring.length === 0) return [];
+        const models = referring.map((n) => nameOf(n, room!.models));
+        return [{ kind: "privateButReferredTo", element: label, models }];
+    });
+
 const nameOf = (number: number, models: RoomModel[]): string =>
     modelName(number, modelOf(number, models)?.title ?? null);
 
@@ -537,7 +591,7 @@ function changedAtOriginal(m: Model, change: Change, { others, skippedFields }: 
 /** The fields that the Element shows of its original in another Model. */
 function originalFields(e: Element, others: RoomModel[]): Field[] | undefined {
     const original = e.reference && originalOf(e.reference, e.kind, others);
-    return original ? shownFields(original.model.model, original.element) : undefined;
+    return original ? fieldsOfOriginal(original) : undefined;
 }
 
 /** The fields that the Element shows, also those of an original in another Model. */
@@ -594,6 +648,8 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             e.role = change.role;
             return;
         }
+        case "set_private":
+            return setPrivate(m, change, applying);
         case "set_title": {
             const title = change.title?.trim();
             m.title = title ? title : null;
@@ -670,6 +726,10 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(setOnlyOne(m, change.id, change.onlyOne));
             tidyDddLayer(m);
             return;
+        case "set_storage_style":
+            m.ddd = checked(setStorageStyle(m, change.id, change.storageStyle));
+            tidyDddLayer(m);
+            return;
         case "set_creation":
             m.ddd = checked(setCreation(m, change));
             return;
@@ -689,6 +749,10 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_event_origin":
             m.ddd = checked(setEventOrigin(m, change));
+            return;
+        case "set_implied_field":
+            m.ddd = checked(setImpliedField(m, change));
+            tidyDddLayer(m);
             return;
         case "add_operation":
             checked(checkNewId(m, change.id));
@@ -844,6 +908,12 @@ function setReference(
             `"${c.original}" in Model ${c.model} has no original that this Model can refer to; ${insteadAsk}`,
         );
     }
+    if (original.element.private) {
+        throw new ValidationError(
+            `the Domain Event "${original.element.id}" in Model ${original.model.number} is private, so no other Model can ` +
+                `refer to it; add no Domain Event "${e.label}" here, and a Hot Spot that asks whether it should stay private`,
+        );
+    }
     const reference = { model: original.model.number, element: original.element.id };
     const same = m.elements.find(
         (x) => x.id !== e.id && x.reference?.model === reference.model && x.reference.element === reference.element,
@@ -855,7 +925,8 @@ function setReference(
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
     const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
-    const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat()];
+    const implied = (m.ddd?.impliedFields ?? []).filter((i) => i.domainEvent === e.id).map((i) => i.text);
+    const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat(), ...implied];
     delete e.fields;
     const there = shownFields(original.model.model, original.element) ?? [];
     const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, (id) => {
@@ -880,6 +951,27 @@ function setReference(
             ...(sentences.length > 0 && { sentences }),
         });
     }
+}
+
+/** Marks a Domain Event as private or takes that back. Whether it can be private is checked after all changes. */
+function setPrivate(m: Model, c: Extract<Change, { op: "set_private" }>, { notes }: Applying): void {
+    const e = find(m, c.id);
+    if (e.kind !== "domain_event") {
+        throw new ValidationError(`only a Domain Event can be private, and "${e.id}" is a ${kindName(e.kind)}`);
+    }
+    if (!c.private) {
+        delete e.private;
+        return;
+    }
+    e.private = true;
+    if (e.role !== "outcome") return;
+    e.role = null;
+    notes.push({ kind: "noLongerOutcome", element: e.label });
+}
+
+function checkPrivateDomainEvents(m: Model): void {
+    const problems = privateProblems(m);
+    if (problems.length > 0) throw new ValidationError(problems.join("\n"));
 }
 
 /** Takes away the Links that say how the Element is produced or handled, and gives the names at their other ends. */
@@ -1165,13 +1257,13 @@ function checkOutcomeCommands(m: Model): void {
 /**
  * A Domain Event that leads only to Outcome Read Models ends the process, so it is an
  * Outcome too: the Read Models are the Outcome for the user, the Domain Event is the
- * Outcome for other Systems.
+ * Outcome for other Systems. A private one never leaves its module, so it is no Outcome.
  */
 function checkOutcomeDomainEvents(m: Model): void {
     const byId = new Map(m.elements.map((e) => [e.id, e]));
     const problems: string[] = [];
     for (const e of m.elements) {
-        if (e.kind !== "domain_event" || e.role === "outcome") continue;
+        if (e.kind !== "domain_event" || e.role === "outcome" || e.private) continue;
         const next = m.links.filter((l) => l.from === e.id).map((l) => byId.get(l.to));
         if (next.length === 0 || !next.every((x) => x?.kind === "read_model" && x.role === "outcome")) continue;
         problems.push(
@@ -1338,7 +1430,13 @@ function findFieldOwner(m: Model, fieldId: string): { owner: FieldOwner; fields:
 function checked<T>(
     result: Result<
         T,
-        InvalidField | InvalidDddElement | InvalidOperation | InvalidRule | InvalidOrigin | InvalidEventOrigin
+        | InvalidField
+        | InvalidDddElement
+        | InvalidOperation
+        | InvalidRule
+        | InvalidOrigin
+        | InvalidEventOrigin
+        | InvalidImpliedField
     >,
 ): T {
     if (result.isErr()) throw new ValidationError(result.error.reason);

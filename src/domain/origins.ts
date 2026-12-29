@@ -25,10 +25,11 @@ import {
 } from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
+import { isWithheld } from "./references";
 import { kindName, sameWord } from "./words";
 
-/** What an operation does with the aggregate it works on: make a new one, find one by its ID, or find or make it. */
-export const CREATIONS = ["creates", "changes", "creates_if_missing"] as const;
+/** What an operation does with the aggregate it works on: make a new one, change one that is there, find or make it, or end it. */
+export const CREATIONS = ["creates", "changes", "creates_if_missing", "ends"] as const;
 export type Creation = (typeof CREATIONS)[number];
 
 /** What Modelers said about the operation of a Command, in place of what is computed. */
@@ -197,7 +198,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     }
 
     function resultingId(): Field | undefined {
-        if (!creation || creation === "changes" || onlyOne) return undefined;
+        if (!isNew || onlyOne) return undefined;
         const isGiven = ownIds.some(({ optional }) => !optional);
         if (creation === "creates_if_missing" && (isGiven || !carried)) return undefined;
         const described = aggregate.find((f) => isOwnId(f) && !f.list);
@@ -284,7 +285,7 @@ export const issuedBy = (model: Model, policy: Element): Element[] =>
 export function dictatedOrigin(model: Model, place: Place, field: Field): Omit<KnownOrigin, "event"> | undefined {
     const origin = model.ddd?.origins?.find((o) => samePlace(o, place) && o.field === field.id);
     const from = origin && model.elements.find((e) => e.id === origin.from);
-    if (!from || from.original?.removed) return undefined;
+    if (!from || isWithheld(from.original)) return undefined;
     if (origin.fromField === undefined) return { field, from };
     const fields =
         from.kind === "component"
@@ -326,7 +327,7 @@ export function isCarried(model: Model, field: Field, carried: Field[]): boolean
 }
 
 /** The field among these that has the same name and type. */
-const matching = (field: Field, among: Field[]): Field | undefined =>
+export const matching = (field: Field, among: Field[]): Field | undefined =>
     among.find((f) => sameWord(f.name, field.name) && isOfSameType(field, f));
 
 /** Whether `source` can give what `target` needs. What is still undecided about one of them is a Gap of its own. */
@@ -345,8 +346,8 @@ function isOfSameType(target: Field, source: Field): boolean {
     return target.type !== "id" || isSameReferent(target, source);
 }
 
-const hasNoType = (f: Field) => f.type === null && !f.held;
-const hasInside = (f: Field) => !!f.held || f.type === "group";
+export const hasNoType = (f: Field) => f.type === null && !f.held;
+export const hasInside = (f: Field) => !!f.held || f.type === "group";
 /** What the field is, is itself still a Gap. */
 export const isUndescribed = (f: Field) => hasNoType(f) || lacksFields(f);
 
@@ -358,7 +359,7 @@ const isSameReferent = (a: Field, b: Field): boolean =>
 const isSameId = (a: Field, b: Field): boolean => a.type === "id" && b.type === "id" && isSameReferent(a, b);
 
 /** Whether the field is the ID of this aggregate or Entity of the same Model: by its reference, or else by name. */
-const isIdOf = (f: Field, { id, name }: { id: string; name: string }): boolean =>
+export const isIdOf = (f: Field, { id, name }: { id: string; name: string }): boolean =>
     f.type === "id" &&
     (f.refersTo ? f.refersTo.model === undefined && f.refersTo.element === id : sameWord(f.identifies ?? "", name));
 
@@ -388,7 +389,7 @@ const createsEachTime = (model: Model, command: Element): boolean =>
 
 // ---------- Changing ----------
 
-/** Says what the operation of the Command creates; with null, that is computed again. */
+/** Says what the operation of the Command does with its aggregate; with null, that is computed again. */
 export function setCreation(
     model: Model,
     { command, creation }: { command: string; creation: Creation | null },
@@ -397,11 +398,30 @@ export function setCreation(
         return invalid(`unknown creation "${creation}"; allowed: ${CREATIONS.join(", ")}`);
     }
     if (model.elements.find((e) => e.id === command)?.kind !== "command") {
-        return invalid(`only the operation of a Command creates an aggregate, and "${command}" is no Command`);
+        return invalid(
+            `only the operation of a Command creates, changes or ends an aggregate, and "${command}" is no Command`,
+        );
     }
     const others = (model.ddd?.creations ?? []).filter((c) => c.command !== command);
     return Ok({ ...model.ddd, creations: creation ? [...others, { command, creation }] : others });
 }
+
+/**
+ * The Commands that ended the aggregate of a Component and are no longer handled by it, unless the Statement itself
+ * said what they do (`isSaid`). They must not end another aggregate without anyone having said so (ADR 0024), so this
+ * counts as soon as they leave, also if they go to another Component only in a later Statement.
+ */
+export const noLongerEnding = (
+    before: Model,
+    after: Model,
+    isSaid: (command: string) => boolean,
+): { command: Element; component: Element }[] =>
+    after.elements.flatMap((command) => {
+        if (dictatedCreation(after, command.id) !== "ends" || isSaid(command.id)) return [];
+        const old = before.elements.find((e) => e.id === command.id)?.handledBy;
+        const component = before.elements.find((e) => e.id === old);
+        return component?.kind === "component" && command.handledBy !== old ? [{ command, component }] : [];
+    });
 
 /** Says that the Command returns this field of its aggregate, or no longer. `settleOrigins` checks it after all changes. */
 export function setReturns(
@@ -638,17 +658,18 @@ function handlerOf(model: Model, id: string): Element | undefined {
     return handler?.kind === "component" || handler?.systemUnderDesign ? handler : undefined;
 }
 
-function creationProblem(model: Model, { command }: DictatedCreation): string | undefined {
+function creationProblem(model: Model, { command, creation }: DictatedCreation): string | undefined {
     const handler = handlerOf(model, command);
+    const does = creation === "ends" ? "ends" : "creates";
     if (!handler) {
         return (
-            `the Command "${command}" creates no aggregate here, because no Component of this Model handles it; leave ` +
+            `the Command "${command}" ${does} no aggregate here, because no Component of this Model handles it; leave ` +
             "set_creation out and say so in the summary"
         );
     }
     if (!aggregateDetails(model, handler.id)?.keepsNoData) return undefined;
     return (
-        `the Command "${command}" creates no aggregate, because the Component "${handler.id}" keeps no data; leave ` +
+        `the Command "${command}" ${does} no aggregate, because the Component "${handler.id}" keeps no data; leave ` +
         "set_creation out and add a Hot Spot that asks which is right"
     );
 }

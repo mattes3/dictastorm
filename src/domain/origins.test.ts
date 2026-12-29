@@ -8,7 +8,7 @@ import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
 import { MENU, ORDER, pizzaRoom, resolvedIn } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/2.json";
+import SCHEMA from "./schemas/blueprint/3.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 
 const link = (from: string, to: string, command?: string): Change => ({ op: "add_link", from, to, command });
@@ -265,6 +265,114 @@ describe("what an operation creates", () => {
             "keeps no data",
         );
         expect(() => applyChanges(model, [{ op: "set_only_one", id: "account", onlyOne: true }])).toThrow("only one");
+    });
+
+    describe("with a Command that ends its aggregate", () => {
+        const ends: Change = { op: "set_creation", command: "c", creation: "ends" };
+        const ended = { onAggregate: "ends", result: undefined };
+
+        test("creates nothing and returns no ID, whether the Command has the ID or not", () => {
+            expect(creation(id("c", "ID", "Account"), ends)).toEqual(ended);
+            expect(creation(id("c", "ID", "Account", { optional: true }), ends)).toEqual(ended);
+            expect(creation(amount("c"), ends)).toEqual(ended);
+            expect(creation(ends)).toEqual(ended);
+        });
+
+        test("lasts until a later Statement changes it or takes it back", () => {
+            const model = account(id("c", "ID", "Account"), ends);
+            const later = (creation: "creates_if_missing" | null) =>
+                ofService(applyChanges(model, [{ op: "set_creation", command: "c", creation }]), "account");
+            expect(later("creates_if_missing")).toMatchObject({ onAggregate: "creates if missing" });
+            expect(later(null)).toMatchObject({ onAggregate: "changes" });
+        });
+
+        test("needs no origin for the fields of the aggregate", () => {
+            const model = account(amount("c"), amount("account", "balance"));
+            expect(unknownOrigins(model)).toEqual(["c/operation account-balance"]);
+            expect(unknownOrigins(applyChanges(model, [ends]))).toEqual([]);
+        });
+
+        test("may end the only one there is", () => {
+            const model = account(amount("c"), { op: "set_only_one", id: "account", onlyOne: true }, ends);
+            expect(ofService(model, "account")).toMatchObject({ onAggregate: "ends" });
+            expect(ofService(model, "account")).not.toHaveProperty("result");
+            expect(operations(model, "account").aggregate!.onlyOne).toBe(true);
+            expect(unknownOrigins(model)).toEqual([]);
+        });
+
+        describe("and moves", () => {
+            const bank: Change = { op: "add_element", id: "bank", kind: "component", label: "Bank" };
+            const leave: Change = { op: "remove_link", from: "c", to: "account" };
+            const noLongerEnds = { kind: "noLongerEnds" as const, command: "Withdraw Money", aggregate: "Account" };
+            const creations = (model: Model) => model.ddd?.creations ?? [];
+
+            test("no longer ends anything in another Component, and the summary says so", () => {
+                const { model, notes } = applyWithNotes(account(ends), [bank, leave, link("c", "bank")]);
+                expect(creations(model)).toEqual([]);
+                expect(notes).toContainEqual(noLongerEnds);
+            });
+
+            test("nor if it goes there in two Statements", () => {
+                const left = applyWithNotes(account(ends), [leave]);
+                expect(left.notes).toContainEqual(noLongerEnds);
+                const later = applyWithNotes(left.model, [
+                    bank,
+                    { op: "remove_link", from: "c", to: left.model.elements.find((e) => e.id === "c")!.handledBy! },
+                    link("c", "bank"),
+                ]);
+                expect(creations(later.model)).toEqual([]);
+                expect(later.notes).not.toContainEqual(noLongerEnds);
+            });
+
+            test("nor if its Component is removed", () => {
+                const { model, notes } = applyWithNotes(account(ends), [{ op: "remove_element", id: "account" }]);
+                expect(creations(model)).toEqual([]);
+                expect(notes).toContainEqual(noLongerEnds);
+            });
+
+            test("ends the other aggregate if the Statement says so", () => {
+                const { model, notes } = applyWithNotes(account(ends), [bank, leave, link("c", "bank"), ends]);
+                expect(creations(model)).toEqual([{ command: "c", creation: "ends" }]);
+                expect(notes).not.toContainEqual(noLongerEnds);
+            });
+
+            test("still ends its aggregate if it is back in its Component at the end", () => {
+                const stays = applyWithNotes(account(ends), [leave, link("c", "account")]);
+                expect(creations(stays.model)).toEqual([{ command: "c", creation: "ends" }]);
+                expect(stays.notes).toEqual([]);
+            });
+
+            test("keeps every other Creation", () => {
+                const model = account({ op: "set_creation", command: "c", creation: "changes" });
+                const moved = applyWithNotes(model, [bank, leave, link("c", "bank")]);
+                expect(creations(moved.model)).toEqual([{ command: "c", creation: "changes" }]);
+            });
+        });
+
+        test("is refused in a Component that keeps no data", () => {
+            const model = account({ op: "set_keeps_data", id: "account", keepsData: false });
+            expect(() => applyChanges(model, [ends])).toThrow("keeps no data");
+        });
+
+        test("says so inside the Component, and shows no new aggregate", () => {
+            const model = account(id("c", "ID", "Account"), ends);
+            const puml = generateInsidePuml(model, model.elements[0]!, []);
+            expect(puml).toContain("  <color:#777777>ends Account</color>");
+            expect(puml).not.toContain("creates Account");
+            expect(puml).not.toContain("returns");
+        });
+
+        test("keeps to the schema of the Blueprint", () => {
+            const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
+            const model = account(id("c", "ID", "Account"), ends);
+            validate(blueprintOf({ chosen: [{ number: 1, model }], outside: [] }));
+            expect(validate.errors).toBeNull();
+        });
+
+        test("is never read out of a step", () => {
+            const step: Change = { op: "add_step", id: "s", of: "c", text: "Remove the account from the repository." };
+            expect(creation(id("c", "ID", "Account"), step).onAggregate).toBe("changes");
+        });
     });
 
     test("is said in the summary once an operation creates something new each time", () => {

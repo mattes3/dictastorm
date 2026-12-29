@@ -49,7 +49,7 @@ export type InvalidOperation = { kind: "invalidOperation"; reason: string };
 const invalid = (reason: string) => Err({ kind: "invalidOperation" as const, reason });
 
 /** The operations that every repository has by itself. */
-export const REPOSITORY_OPERATIONS = ["Find by ID", "Add", "Remove"] as const;
+export const REPOSITORY_OPERATIONS = ["Find by ID", "Store"] as const;
 
 // ---------- Reading ----------
 

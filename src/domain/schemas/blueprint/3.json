@@ -1,0 +1,1943 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://dictastorm.de/app/schemas/blueprint/3.json",
+    "title": "Dictastorm Blueprint",
+    "description": "An event storming Model, with the modules and the adapters computed from it, as one JSON file from which a coding agent builds one application. An empty list means 'deliberately nothing'. Ignore properties that this schema doesn't describe. 'about' in the Blueprint has the rules that hold for all of it, so read it too. Two examples: https://github.com/mattes3/dictastorm/tree/main/docs/examples",
+    "type": "object",
+    "required": ["$schema", "schemaVersion", "about", "models", "platforms"],
+    "properties": {
+        "$schema": {
+            "const": "https://dictastorm.de/app/schemas/blueprint/3.json",
+            "description": "The address of this schema, always the one at dictastorm.de."
+        },
+        "schemaVersion": {
+            "const": 3,
+            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties, archetypes, kinds of adapters and reasons for a gap keep it, so don't refuse what you don't know. Version 3 is stable: what it names keeps its name and its meaning. What is new since version 2: a repository has 'Store' in place of 'Add' and 'Remove', an operation may end its aggregate, a Domain Event may be 'private', with the gap 'original is private' where another Model refers to it, and an aggregate says its 'storageStyle', with 'impliedFields' and the gaps 'in no Domain Event' and 'leads to no Domain Event' if it is event-sourced."
+        },
+        "about": {
+            "type": "string",
+            "description": "A fixed text with the rules that hold for the whole Blueprint, such as the order inside an operation and where data comes from. It also explains the Blueprint to a reader who can't open this schema."
+        },
+        "models": {
+            "type": "array",
+            "description": "The Models the Blueprint was made from, in the order of their numbers. Together they describe one application. An ID that starts with another Model leads out of the Blueprint, and 'outsideThisExport' says so.",
+            "items": {
+                "type": "object",
+                "description": "One event storming Model.",
+                "required": ["id", "title", "eventStorming", "ddd"],
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "pattern": "^m[1-9][0-9]*$",
+                        "description": "The ID of the Model: 'm' and its number in its Room. It starts the ID of everything in the Model."
+                    },
+                    "title": {
+                        "type": ["string", "null"],
+                        "description": "The Title of the Model, in the language of the dictation. null: it has none yet."
+                    },
+                    "eventStorming": {
+                        "type": "object",
+                        "description": "What happens: the Elements of the Model by kind, each with its Links to others.",
+                        "required": [
+                            "actors",
+                            "commands",
+                            "domainEvents",
+                            "policies",
+                            "readModels",
+                            "components",
+                            "systems",
+                            "hotSpots"
+                        ],
+                        "properties": {
+                            "actors": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/actor"
+                                },
+                                "description": "The Actors."
+                            },
+                            "commands": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/command"
+                                },
+                                "description": "The Commands."
+                            },
+                            "domainEvents": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/domainEvent"
+                                },
+                                "description": "The Domain Events."
+                            },
+                            "policies": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/policy"
+                                },
+                                "description": "The Policies."
+                            },
+                            "readModels": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/readModel"
+                                },
+                                "description": "The Read Models."
+                            },
+                            "components": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/component"
+                                },
+                                "description": "The Components of the System under Design. Empty while the Model is process-level."
+                            },
+                            "systems": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/system"
+                                },
+                                "description": "The Systems: the System under Design, if the Model has one, and the others."
+                            },
+                            "hotSpots": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/hotSpot"
+                                },
+                                "description": "The Hot Spots."
+                            }
+                        }
+                    },
+                    "ddd": {
+                        "type": "object",
+                        "description": "The DDD Layer: which modules and objects do what the Model says. It is computed from 'eventStorming', together with what Modelers dictated: Entities, Value Objects, services, factories, operations, fields, Business Rules, steps, Rejections, and how Read Models are found and updated.",
+                        "required": ["modules", "valueObjects", "readModels"],
+                        "properties": {
+                            "modules": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/module"
+                                },
+                                "description": "The modules: one per Component and one per Policy, in the order of the Model. A System has none. Empty for every Model while none in this Blueprint has a Component."
+                            },
+                            "valueObjects": {
+                                "type": "array",
+                                "description": "The Value Objects that belong to a Read Model instead of a module. Only that Read Model holds them.",
+                                "items": {
+                                    "$ref": "#/$defs/valueObject"
+                                }
+                            },
+                            "readModels": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/shownReadModel"
+                                },
+                                "description": "The Read Models that are in no module, because no Component's Domain Event updates them. One with its original in another Model isn't here: how it is found and updated is described there only."
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "platforms": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "$ref": "#/$defs/platform"
+            },
+            "description": "The Platform Layer: how calls enter and leave the modules, once per archetype. It is computed from the other two Layers. Nothing in it is dictated. With several entries, everything else in this Blueprint holds for each of them."
+        }
+    },
+    "$defs": {
+        "id": {
+            "type": "string",
+            "pattern": "^m[1-9][0-9]*/.+$",
+            "description": "An ID, unique in the Blueprint: the ID of the Model, a slash, and the ID of the Element in that Model. The ID of something computed is made from the IDs of Elements, so it stays when they are renamed."
+        },
+        "mark": {
+            "type": "object",
+            "description": "Says that something is unknown at the place where the mark stands.",
+            "required": ["mark"],
+            "properties": {
+                "mark": {
+                    "enum": ["gap", "steps not described", "mapping rule needed"],
+                    "description": "'gap': the structure is undecided here. Ask, don't invent. 'steps not described': the structure is there, but nobody has said yet how it works. Write the signature and a marked placeholder. 'mapping rule needed': the technology is open on purpose. Follow the developer's mapping rules. This one stands only in 'platforms', and it is no gap."
+                },
+                "reason": {
+                    "enum": [
+                        "not assigned to a Component",
+                        "no fields described",
+                        "type undecided",
+                        "sort of service undecided",
+                        "rejection not named",
+                        "origin unknown",
+                        "lookup undecided",
+                        "origin undecided",
+                        "point in time not described",
+                        "original removed",
+                        "original is private",
+                        "in no Domain Event",
+                        "leads to no Domain Event"
+                    ],
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At an origin with a Read Model in 'of': the field is an input of its 'lookup', and the Command or Domain Event has none of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed. 'original is private': the Element refers to a Domain Event of another Model that is 'private' there, so it can't be used here. 'in no Domain Event': the field is in an aggregate that is event-sourced, or in an Entity or Value Object inside it, and no Domain Event of its Component has a field of this name and type or implies what it becomes, so replaying would lose it; at a field with other fields inside: none of them is in a Domain Event. 'leads to no Domain Event': an event-sourced Component handles the Command, but no Domain Event results from it, so nothing would be stored."
+                },
+                "topic": {
+                    "type": "string",
+                    "description": "Only for 'mapping rule needed', and always there: what the mapping rule is about, such as 'database', 'messaging', 'scheduling' or the name of a System or Model."
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "properties": {
+                            "mark": {
+                                "const": "gap",
+                                "description": "Only a 'gap' has a reason."
+                            }
+                        }
+                    },
+                    "then": {
+                        "required": ["reason"]
+                    },
+                    "else": {
+                        "not": {
+                            "required": ["reason"]
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "mark": {
+                                "const": "mapping rule needed",
+                                "description": "Only a 'mapping rule needed' has a topic."
+                            }
+                        }
+                    },
+                    "then": {
+                        "required": ["topic"]
+                    },
+                    "else": {
+                        "not": {
+                            "required": ["topic"]
+                        }
+                    }
+                }
+            ]
+        },
+        "field": {
+            "type": "object",
+            "description": "One piece of data, or a group with fields of its own. It belongs to the Element it stands in and is shared with no other.",
+            "required": ["name"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "The name of this field, in the language of the dictation. Unique among the fields of the same list, ignoring case."
+                },
+                "type": {
+                    "enum": [
+                        "text",
+                        "whole number",
+                        "decimal number",
+                        "yes/no",
+                        "date",
+                        "time of day",
+                        "date and time",
+                        "amount of money",
+                        "choice",
+                        "ID"
+                    ],
+                    "description": "What this field holds. 'amount of money': with its currency. 'choice': one of 'values'. 'ID': the ID of what 'identifies' names. Missing, with 'holds': it holds an Entity or a Value Object. Missing, with 'fields' or the mark 'no fields described': it is a group. Missing, with the mark 'type undecided': unknown."
+                },
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The allowed values, in the language of the dictation. Only for a 'choice'."
+                },
+                "identifies": {
+                    "type": "string",
+                    "description": "What the ID identifies, in words, e.g. 'Pizza'. Only for an 'ID'."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The aggregate or Entity whose ID this field holds. It may be in another Model, and then only its ID crosses over. Only for an 'ID'. With the mark 'original removed', it no longer exists. Missing: nobody has said what it refers to, which is no gap."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "What 'refersTo' names is in a Model that isn't in this Blueprint. This is no gap. Missing, with 'refersTo': it is in this Blueprint."
+                },
+                "refersToName": {
+                    "type": "string",
+                    "description": "The name of the aggregate or Entity that 'refersTo' names. Only with 'outsideThisExport', and missing with the mark 'original removed'."
+                },
+                "holds": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Entity or Value Object that this field holds; its fields are described there. A field of a Command, Domain Event or Read Model holds only Value Objects. Missing: it holds none, or the Element has its original outside this Blueprint; then the fields of the Value Object stand in 'fields', as in a group."
+                },
+                "list": {
+                    "const": true,
+                    "description": "The field holds a list: any number of what 'type', 'holds' or 'fields' describe. Missing: it holds one."
+                },
+                "optional": {
+                    "const": true,
+                    "description": "The field may be left out. Missing: it is required."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "The fields inside this group, in the order of the dictation. Only for a group. Missing, with the mark 'no fields described': unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this field. Missing: nothing."
+                }
+            }
+        },
+        "rule": {
+            "type": "object",
+            "description": "A Business Rule: what must hold, as a plain sentence. On an aggregate, an Entity or a Value Object it is an Invariant and always holds: check it after each operation of the aggregate, before the aggregate is stored, and when a Value Object is created. On an operation it applies to that operation only.",
+            "required": ["rule"],
+            "properties": {
+                "rule": {
+                    "type": "string",
+                    "description": "The complete sentence, in the language of the dictation."
+                },
+                "rejection": {
+                    "type": "string",
+                    "description": "The name of the Rejection that a broken rule leads to, in the language of the dictation. Missing on an Invariant of an aggregate or an Entity: see 'cannotBeBroken' and the mark 'rejection not named'. Missing on a Value Object: breaking the rule is 'invalid data'. Missing on an operation: nobody has named one."
+                },
+                "cannotBeBroken": {
+                    "const": true,
+                    "description": "The people who made the Model say that nothing can break this rule. If the code breaks it anyway, that is a technical error. Missing: they didn't say so."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this rule. Missing: nothing."
+                }
+            }
+        },
+        "actor": {
+            "type": "object",
+            "description": "A person or role who issues Commands.",
+            "required": ["id", "name", "issues", "sees"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Actor."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Actor, in the language of the dictation."
+                },
+                "role": {
+                    "enum": ["trigger"],
+                    "description": "'trigger': the process starts with this Element. Missing: it doesn't."
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this Actor issues."
+                },
+                "sees": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Read Models this Actor looks at."
+                }
+            }
+        },
+        "referrer": {
+            "type": "object",
+            "description": "A Model that isn't in this Blueprint and refers to something in it.",
+            "required": ["model", "outsideThisExport"],
+            "properties": {
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the Model, or 'Model' and its number while it has none."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The Model isn't in this Blueprint. Treat it like another System."
+                }
+            }
+        },
+        "command": {
+            "type": "object",
+            "description": "A decision or intention to do something, always addressed to one System or Component.",
+            "required": ["id", "name", "issuedBy"],
+            "anyOf": [
+                {
+                    "required": ["handledBy"]
+                },
+                {
+                    "required": ["refersTo"]
+                }
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Command."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Command, in the language of the dictation."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the original of this Command, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is handled is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The original is in a Model that isn't in this Blueprint, so 'refersTo' leads out of it. This is no gap. Missing, with 'refersTo': the original is in this Blueprint."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the original's Model, or 'Model' and its number while it has none. Only with 'outsideThisExport'."
+                },
+                "referredToBy": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/referrer"
+                    },
+                    "description": "The Models outside this Blueprint that refer to this Command. Missing: there are none."
+                },
+                "role": {
+                    "enum": ["trigger", "outcome"],
+                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                },
+                "issuedBy": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Actors and Policies of this Model that issue this Command. Those of another Model issue an Element there that refers to this one."
+                },
+                "handledBy": {
+                    "$ref": "#/$defs/id",
+                    "description": "The one Component or System that handles this Command. Missing, with 'refersTo': it is handled where its original is."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The data this Command carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Command. Missing: nothing."
+                }
+            }
+        },
+        "domainEvent": {
+            "type": "object",
+            "description": "Something that happened in the domain that a domain expert cares about. A point in time being reached is a Domain Event too.",
+            "required": ["id", "name", "updates", "triggers"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Domain Event."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Domain Event, in the language of the dictation."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the original of this Domain Event, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is produced is described there only. With the mark 'original removed', the original no longer exists. With the mark 'original is private', it can't be used here, and its fields are missing. Missing: this is the original."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The original is in a Model that isn't in this Blueprint, so 'refersTo' leads out of it. This is no gap. Missing, with 'refersTo': the original is in this Blueprint."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the original's Model, or 'Model' and its number while it has none. Only with 'outsideThisExport'."
+                },
+                "referredToBy": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/referrer"
+                    },
+                    "description": "The Models outside this Blueprint that refer to this Domain Event. Missing: there are none, or it is 'private', so none of them can use it."
+                },
+                "role": {
+                    "enum": ["trigger", "outcome"],
+                    "description": "'trigger': the process starts with this Element. 'outcome': the process ends with it. Missing: neither."
+                },
+                "resultsFrom": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command this Domain Event results from. Missing, without 'refersTo': no Command produces it, and 'origin' says where it comes from."
+                },
+                "origin": {
+                    "type": "object",
+                    "description": "Where this Domain Event comes from if no Command produces it. Missing, with the mark 'origin undecided': unknown. Also missing with 'resultsFrom' or 'refersTo'.",
+                    "required": ["kind"],
+                    "properties": {
+                        "kind": {
+                            "enum": ["point in time", "outside"],
+                            "description": "'point in time': the Domain Event happens when a certain time is reached, and the application has to notice that. 'outside': something outside of the application to build reports it."
+                        },
+                        "when": {
+                            "type": "string",
+                            "description": "When the point in time is reached, as a sentence in the language of the dictation. Only for a 'point in time'. Missing there, with the mark 'point in time not described': unknown."
+                        }
+                    }
+                },
+                "private": {
+                    "const": true,
+                    "description": "This Domain Event never leaves the module that produces it: it triggers no Policy, updates only Read Models of its own module, and is never published or handed to the outside. This protects the Domain Event and not its data, which other modules and Actors may see in a Read Model. Missing: it isn't private, which doesn't mean that it is published."
+                },
+                "updates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Read Models of this Model that this Domain Event updates. For those of another Model, see the Element there that refers to this one."
+                },
+                "triggers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Policies of this Model that react to this Domain Event. For those of another Model, see the Element there that refers to this one."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The data this Domain Event carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with the mark 'original is private': they are not for this Model. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Domain Event. Missing: nothing."
+                }
+            }
+        },
+        "policy": {
+            "type": "object",
+            "description": "A reaction rule: whenever this Domain Event happens, issue this Command.",
+            "required": ["id", "name", "triggeredBy", "issues"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Policy."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Policy, in the language of the dictation."
+                },
+                "triggeredBy": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events this Policy reacts to."
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this Policy then issues."
+                }
+            }
+        },
+        "readModel": {
+            "type": "object",
+            "description": "The information an Actor needs to make a decision.",
+            "required": ["id", "name", "seenBy"],
+            "anyOf": [
+                {
+                    "required": ["builtFrom"]
+                },
+                {
+                    "required": ["refersTo"]
+                }
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Read Model."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Read Model, in the language of the dictation."
+                },
+                "refersTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the original of this Read Model, which is in another Model. The name here is that of the original. The fields and the 'lookup' stand here only with 'outsideThisExport'. How it is updated is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "The original is in a Model that isn't in this Blueprint, so 'refersTo' leads out of it. This is no gap. Missing, with 'refersTo': the original is in this Blueprint."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The Title of the original's Model, or 'Model' and its number while it has none. Only with 'outsideThisExport'."
+                },
+                "role": {
+                    "enum": ["outcome"],
+                    "description": "'outcome': the process ends with this Element. Missing: it doesn't."
+                },
+                "builtFrom": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that update this Read Model. Missing, with 'refersTo': the original has them."
+                },
+                "seenBy": {
+                    "type": "array",
+                    "description": "The Actors of this Model who look at this Read Model, once for each Command they issue based on it. Those of another Model look at an Element there that refers to this one.",
+                    "items": {
+                        "type": "object",
+                        "required": ["actor"],
+                        "properties": {
+                            "actor": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Actor who looks at the Read Model."
+                            },
+                            "toIssue": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Command this Actor issues based on what they see. Missing: no Command was named."
+                            }
+                        }
+                    }
+                },
+                "lookup": {
+                    "$ref": "#/$defs/lookup",
+                    "description": "How the original of this Read Model is found. Only with 'outsideThisExport'. Missing: the DDD Layer of the original's Model says it, or the original was removed."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The data this Read Model carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Read Model. Missing: nothing."
+                }
+            }
+        },
+        "component": {
+            "type": "object",
+            "description": "A part of the System under Design that accepts or rejects Commands and produces Domain Events.",
+            "required": ["id", "name", "handles", "produces"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Component."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Component, in the language of the dictation."
+                },
+                "handles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this Component accepts or rejects."
+                },
+                "produces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that result from those Commands."
+                }
+            }
+        },
+        "system": {
+            "type": "object",
+            "description": "A piece of software or an organisation that handles Commands and produces Domain Events.",
+            "required": ["id", "name", "handles", "produces"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this System."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this System, in the language of the dictation."
+                },
+                "systemUnderDesign": {
+                    "const": true,
+                    "description": "This System is the application to build. Missing: it is another System, outside the application."
+                },
+                "handles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands this System handles."
+                },
+                "produces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that result from those Commands."
+                }
+            }
+        },
+        "hotSpot": {
+            "type": "object",
+            "description": "An open question, conflict or problem that the people who made the Model put there. Ask about it, don't invent an answer.",
+            "required": ["id", "text"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Hot Spot."
+                },
+                "text": {
+                    "type": "string",
+                    "description": "The question, in the language of the dictation."
+                },
+                "attachedTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Element the question is about. Missing: it is about the Model as a whole."
+                }
+            }
+        },
+        "module": {
+            "type": "object",
+            "description": "What a Component or a Policy becomes in the application.",
+            "required": ["id", "from", "name", "application", "domain"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this module."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component or Policy this module was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this module: that of its Component or Policy."
+                },
+                "application": {
+                    "type": "object",
+                    "description": "The application part: how the module is called, and what it shows.",
+                    "required": ["applicationServices", "readModels"],
+                    "properties": {
+                        "applicationServices": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/applicationService"
+                            },
+                            "description": "The Application Services of this module: the computed one, unless dictated ones have all of its Commands, and the dictated ones. Each Command is in exactly one of them."
+                        },
+                        "readModels": {
+                            "type": "array",
+                            "description": "The Read Models that belong to this module, because a Domain Event of its Component updates them. One that Domain Events of several Components update belongs only to the first of those Components in the Model. One that no Component's Domain Event updates is in no module, but in 'readModels' of 'ddd'.",
+                            "items": {
+                                "$ref": "#/$defs/shownReadModel"
+                            }
+                        }
+                    }
+                },
+                "undecidedServices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/service"
+                    },
+                    "minItems": 1,
+                    "description": "Services of which nobody has said yet whether they are Application Services or Domain Services. Each has the mark 'sort of service undecided'. Missing: there are none."
+                },
+                "domain": {
+                    "type": "object",
+                    "description": "The domain part: the objects that hold the data and make the decisions.",
+                    "required": ["entities", "valueObjects", "domainServices", "factories"],
+                    "properties": {
+                        "aggregate": {
+                            "$ref": "#/$defs/aggregate",
+                            "description": "The one aggregate of this module. Missing: the module keeps no data."
+                        },
+                        "entities": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/entity"
+                            },
+                            "description": "The Entities inside the aggregate. Always empty if the module keeps no data."
+                        },
+                        "valueObjects": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/valueObject"
+                            },
+                            "description": "The Value Objects of this module. Those of a Component may also be held by Commands, Domain Events and Read Models. Another module that needs such data gets its fields as a group and makes its own objects of them."
+                        },
+                        "domainServices": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/service"
+                            },
+                            "description": "The Domain Services of this module: logic that belongs to no single aggregate, Entity or Value Object. Empty: there are none."
+                        },
+                        "factories": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/factory"
+                            },
+                            "description": "The factories of this module. Empty: there are none."
+                        },
+                        "repository": {
+                            "$ref": "#/$defs/repository",
+                            "description": "Where the aggregates are kept. Missing: the module keeps no data."
+                        }
+                    }
+                }
+            }
+        },
+        "lookup": {
+            "type": "object",
+            "description": "How the Read Model is found. It has either 'onlyOne', or 'inputs', or the mark 'lookup undecided'.",
+            "properties": {
+                "onlyOne": {
+                    "const": true,
+                    "description": "There is only one, so nothing is needed to find it. It exists from the start, with empty lists and without other values. Missing: there are many, or it is unknown."
+                },
+                "inputs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "What it is found by, such as an ID, in the order of the dictation. A Projection and an operation take them from their Domain Event or Command, by the same name and type; if one isn't there, it stands in the 'origins' of that Projection or operation, with the gap 'origin unknown'. They are stored with the Read Model, also if they aren't among its fields. If there is none for these inputs, that is 'not found', but a Projection makes it. Missing: there is only one, or it is unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "The gap 'lookup undecided' while nobody has said how the Read Model is found. Missing: nothing is unknown."
+                }
+            }
+        },
+        "shownReadModel": {
+            "type": "object",
+            "description": "How a Read Model is found and updated.",
+            "required": ["from", "lookup", "projections"],
+            "properties": {
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Read Model, which has the name, the fields and the Domain Events."
+                },
+                "lookup": {
+                    "$ref": "#/$defs/lookup",
+                    "description": "How the Read Model is found. It has either 'onlyOne', or 'inputs', or the mark 'lookup undecided'."
+                },
+                "projections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/projection"
+                    },
+                    "description": "The Projections of this Read Model, one for each Domain Event in its 'builtFrom'. Empty: no Domain Event updates it."
+                }
+            }
+        },
+        "projection": {
+            "type": "object",
+            "description": "What updates a Read Model when a Domain Event happens. It uses only the Domain Event, the Read Model's own fields and what it reads. If a step needs anything else, that is a gap: ask, and store nothing extra.",
+            "required": ["id", "domainEvent", "reads"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Projection."
+                },
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event that runs it."
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The other Read Models it uses. One whose original is in another Model of this Blueprint has the ID of that original. Empty: it needs only the Domain Event and the Read Model's own fields."
+                },
+                "origins": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Where fields of the Read Model come from, as far as the same name and type doesn't tell it. A field that neither this, nor the names, nor the steps mention stays as it is. Missing: there is nothing more to say.",
+                    "items": {
+                        "type": "object",
+                        "description": "The origin of one field.",
+                        "required": ["field"],
+                        "properties": {
+                            "field": {
+                                "type": "string",
+                                "description": "The name of the field of the Read Model. With 'of', the name of an input of a 'lookup'."
+                            },
+                            "of": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Read Model whose 'lookup' has the input: this one or one in 'reads'. The Projection needs it to find that Read Model, and the Domain Event doesn't have it. Only with the mark 'origin unknown'. Missing: 'field' is a field of this Read Model."
+                            },
+                            "from": {
+                                "$ref": "#/$defs/id",
+                                "description": "Where it comes from: the Domain Event, a Read Model in 'reads', or the Read Model itself. Then the Projection works the value out, and its steps say how. Missing, with the mark 'origin unknown': unknown."
+                            },
+                            "fromField": {
+                                "type": "string",
+                                "description": "The name of the field there. Missing: it comes from the source as a whole."
+                            },
+                            "marks": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/mark" },
+                                "description": "What is unknown about this origin. Missing: nothing."
+                            }
+                        }
+                    }
+                },
+                "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "How it updates the Read Model: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Projection: 'steps not described' while nobody has said how it works. Missing: nothing."
+                }
+            }
+        },
+        "applicationService": {
+            "type": "object",
+            "description": "An Application Service, through which the module is called. It finds the aggregates, calls them, stores them, updates the Read Models of its module and publishes the Domain Events that others need.",
+            "required": ["id", "name", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Application Service."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component or Policy it was computed from. Missing: it was dictated."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Application Service: that of its Component or Policy, and 'Service', or the dictated one."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/serviceOperation"
+                            },
+                            {
+                                "$ref": "#/$defs/operation"
+                            }
+                        ]
+                    },
+                    "description": "Its operations: one per Command it handles, or one per Domain Event that the Policy reacts to, each with an 'input'. Then those that were dictated, without an 'input'."
+                }
+            }
+        },
+        "serviceOperation": {
+            "type": "object",
+            "description": "An operation of an Application Service that handles a Command or reacts to a Domain Event.",
+            "required": ["id", "from", "name", "input"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this operation."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command or the Policy it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this operation: that of the Command, or 'On' and the name of the Domain Event."
+                },
+                "input": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command it handles, or the Domain Event it reacts to."
+                },
+                "onAggregate": {
+                    "enum": ["creates", "changes", "creates if missing", "ends"],
+                    "description": "What it does with the aggregate. 'creates': it makes a new one each time. 'changes': it finds an existing one by its ID in the Command, and if there is none, that is 'not found'. 'creates if missing': it finds one, or makes one with this ID and empty lists if there is none. 'ends': it finds an existing one as 'changes' does, and once that is stored, the aggregate behaves as if it had never existed. Missing: unknown, because the Command has the gap 'no fields described', or it belongs to a Policy or to a Component that keeps no data."
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Read Models it uses, also those of other modules. One whose original is in another Model of this Blueprint has the ID of that original, as in 'refersTo' of the Read Model. If what it reads doesn't exist, also an entry in it, that is 'not found', and nothing is stored. Empty: it takes everything from the Command and the aggregate. Missing: at a Command, unknown, because the Command has the gap 'no fields described'; at a Policy, nobody has said that it uses any."
+                },
+                "result": {
+                    "$ref": "#/$defs/field",
+                    "description": "What it returns: the ID of the aggregate, if it may have created one whose ID the caller doesn't know yet. Missing: it returns no ID."
+                },
+                "alsoReturns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "What it returns besides the 'result': fields of the aggregate, with the values that this operation has just generated. They go into the answer to the Command. Data that was there already is never among them. Missing: it returns nothing else, and that is no gap."
+                },
+                "origins": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Where fields of the aggregate, of the Domain Events or, for a Policy, of the Commands it issues come from, as far as neither the same name and type nor the 'inputs' of the operation it calls tell it. Missing: there is nothing more to say.",
+                    "items": {
+                        "type": "object",
+                        "description": "The origin of one field.",
+                        "required": ["field", "of"],
+                        "properties": {
+                            "field": {
+                                "type": "string",
+                                "description": "The name of the field."
+                            },
+                            "of": {
+                                "$ref": "#/$defs/id",
+                                "description": "What has the field: the aggregate, a Domain Event that results from the Command of the operation, or a Command that the Policy issues. A Read Model in 'reads': the field is an input of its 'lookup', which the operation needs to find it."
+                            },
+                            "from": {
+                                "$ref": "#/$defs/id",
+                                "description": "Where it comes from: the Command, for a Policy the Domain Event, a Read Model, the aggregate, or this operation itself, which then works the value out, because it belongs to a Policy or its Component keeps no data. Missing, with the mark 'origin unknown': unknown."
+                            },
+                            "fromField": {
+                                "type": "string",
+                                "description": "The name of the field there. Missing: it comes from the source as a whole. If that is the aggregate, the operation works the value out, and its steps say how."
+                            },
+                            "marks": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/mark"
+                                },
+                                "description": "What is unknown about this origin. Missing: nothing."
+                            }
+                        }
+                    }
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The operations of the aggregate that it calls: the dictated ones that its Command uses, in the order of the dictation, or else the one computed from the same Command. If there are several, 'steps' say how, also whether they work on different aggregates of this kind. Missing: it belongs to a Policy, or to a Component that keeps no data."
+                },
+                "publishes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events it publishes after the transaction, handed to it by the aggregate, if there is one: only those that a Read Model outside the module, a Policy or something outside the application needs. All that result from its Command name it in 'resultsFrom'. Empty: nothing outside the module needs any. Missing: it belongs to a Policy."
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Commands that the Policy issues. Their fields come from the Domain Event and from what 'reads' lists, by the same name and type; 'origins' and the steps say the rest. Missing: it belongs to a Component."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls the one of the aggregate that was computed from the same Command: then they stand there."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Missing without it: this operation calls the one of the aggregate that was computed from the same Command. Its steps stand there, and 'about' describes what this one does around it."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap. Also missing if this operation calls the one of the aggregate that was computed from the same Command: then they stand there."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: 'steps not described' while nobody has said how it works. Missing: nothing, or it stands at the operation of the aggregate that this one calls."
+                }
+            }
+        },
+        "aggregate": {
+            "type": "object",
+            "description": "The aggregate of a Component: it holds the data and accepts or rejects what it is asked to do. It has an ID, made by the application, also if none of its fields is that ID.",
+            "required": ["id", "from", "name", "storageStyle", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this aggregate."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this aggregate: that of its Component."
+                },
+                "onlyOne": {
+                    "const": true,
+                    "description": "There is never more than one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it. Missing: there may be many."
+                },
+                "storageStyle": {
+                    "enum": ["state-based", "event-sourced"],
+                    "description": "How its repository keeps it. 'state-based': as its current state. 'event-sourced': as the Domain Events that its operations handed over, which are replayed to build it again. 'about' says what this means for 'Store', 'Find by ID' and the Projections."
+                },
+                "impliedFields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/impliedField"
+                    },
+                    "minItems": 1,
+                    "description": "Only if it is event-sourced: what follows from a Domain Event when it is replayed, although the Domain Event doesn't carry it as such. The fields with the same name and type aren't listed. Missing: nobody has dictated any, and that is no gap."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "The fields of this aggregate, in the order of the dictation. They also say what it contains. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Invariants of this aggregate, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this aggregate. Missing: nothing."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/aggregateOperation"
+                            },
+                            {
+                                "$ref": "#/$defs/operation"
+                            }
+                        ]
+                    },
+                    "description": "Its operations. Those with 'from' are computed, one per Command that the Component handles, unless the Command uses dictated ones. Those without 'from' are dictated."
+                }
+            }
+        },
+        "impliedField": {
+            "type": "object",
+            "description": "What a field of an event-sourced aggregate becomes when a Domain Event is replayed.",
+            "required": ["domainEvent", "field", "of", "becomes"],
+            "properties": {
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event that is replayed."
+                },
+                "field": {
+                    "type": "string",
+                    "description": "The name of the field."
+                },
+                "of": {
+                    "$ref": "#/$defs/id",
+                    "description": "What has the field: this aggregate, or an Entity or Value Object inside it."
+                },
+                "inGroups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the groups that the field is in, from the outside to the inside. Missing: it is in none."
+                },
+                "becomes": {
+                    "type": "string",
+                    "description": "What the field becomes, as a sentence in the language of the dictation. It may also say which Entity in a list is meant."
+                }
+            }
+        },
+        "entity": {
+            "type": "object",
+            "description": "An Entity inside the aggregate of its module. It may change over time and has an ID, made by the application, also if none of its fields is that ID. Other modules know only this ID.",
+            "required": ["id", "name"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Entity."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Entity, in the language of the dictation."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "The fields of this Entity, in the order of the dictation. They also say what it contains. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Invariants of this Entity, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "minItems": 1,
+                    "description": "The operations of this Entity, in the order of the dictation. They may change it, and are called only from inside its module. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Entity. Missing: nothing."
+                }
+            }
+        },
+        "valueObject": {
+            "type": "object",
+            "description": "A Value Object: it has no ID, is described only by its fields and never changes. A new value replaces the old one. It may contain other Value Objects, but no Entities.",
+            "required": ["id", "name"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this Value Object."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this Value Object, in the language of the dictation."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "The fields of this Value Object, in the order of the dictation. They also say what it contains. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Invariants of this Value Object, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "minItems": 1,
+                    "description": "The operations of this Value Object, in the order of the dictation. They never change it, but return a new one. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this Value Object. Missing: nothing."
+                },
+                "belongsTo": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Read Model that this Value Object belongs to. Missing: it belongs to the module it stands in."
+                }
+            }
+        },
+        "aggregateOperation": {
+            "type": "object",
+            "description": "An operation of an aggregate, computed from a Command. It never gets the Command itself, only its fields.",
+            "required": ["id", "from", "name", "handsOver"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this operation."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this operation: that of the Command."
+                },
+                "inputs": {
+                    "type": "array",
+                    "description": "What it is called with. The ID with which the Application Service finds the aggregate, or something it reads, is left out. A new ID is left out too, because the operation makes it itself. Empty: it needs nothing. Missing: unknown, because the Command has the gap 'no fields described'.",
+                    "items": {
+                        "type": "object",
+                        "description": "One input. Its type is that of the field where 'from' leads; if that holds a Value Object of another module, it comes as a group with the same fields. An input that no field of the aggregate or of its Domain Events takes is there for the steps.",
+                        "required": ["field"],
+                        "properties": {
+                            "field": {
+                                "type": "string",
+                                "description": "The name of the field."
+                            },
+                            "from": {
+                                "$ref": "#/$defs/id",
+                                "description": "The Command or the Read Model that has the field. Missing, with the mark 'origin unknown': unknown."
+                            },
+                            "fromField": {
+                                "type": "string",
+                                "description": "The name of the field there. Missing: it has the same name, or it comes from the source as a whole."
+                            },
+                            "marks": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/$defs/mark"
+                                },
+                                "description": "What is unknown about this input. Missing: nothing."
+                            }
+                        }
+                    }
+                },
+                "handsOver": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The Domain Events that it hands to the Application Service, which updates the Read Models of its module with them and publishes those in its 'publishes'."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: 'steps not described' while nobody has said how it works."
+                }
+            }
+        },
+        "repository": {
+            "type": "object",
+            "description": "Where the aggregates of a module are kept. The 'storageStyle' of the aggregate says how.",
+            "required": ["id", "from", "name", "operations", "finders"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this repository."
+                },
+                "from": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Component it was computed from."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this repository: that of its Component, and 'Repository'."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "enum": ["Find by ID", "Store"]
+                    },
+                    "description": "Its computed operations. 'Find by ID' returns no aggregate that has ended. 'Store' keeps what an operation has changed, also that the aggregate has ended. How it does that depends on the 'storageStyle' of the aggregate."
+                },
+                "finders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "description": "Its dictated operations: each returns the aggregates that its name and its Business Rules describe, one or a list, as 'result' says. Empty: there are none."
+                }
+            }
+        },
+        "operation": {
+            "type": "object",
+            "description": "An operation that was dictated: of a service, an aggregate, an Entity, a Value Object or a repository.",
+            "required": ["id", "name"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this operation."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this operation, in the language of the dictation."
+                },
+                "inputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "What it is called with, in the order of the dictation. Empty: it deliberately takes nothing. Missing, with the mark 'no fields described': unknown. Missing at a finder: nobody has said that it needs any, and that is no gap."
+                },
+                "result": {
+                    "$ref": "#/$defs/field",
+                    "description": "What it returns. At an operation of a Value Object, a new one unless something else was dictated. At a finder, 'holds' is the ID of the aggregate. Missing: nobody has said that it returns anything."
+                },
+                "handsOver": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "Only at an operation of an aggregate, and always there: the Domain Events that it hands to the Application Service, which updates the Read Models of its module with them and publishes those in its 'publishes'. If a Domain Event that results from the Command is at none of the operations that the Application Service calls for it, nobody has said yet which one hands it over."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown. Also missing, without a mark, at a finder."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: the gap 'no fields described' while nobody has said what it is called with, and 'steps not described' while nobody has said how it works. Missing: nothing."
+                }
+            }
+        },
+        "factory": {
+            "type": "object",
+            "description": "A factory: an operation that creates an aggregate, an Entity or a Value Object of its module.",
+            "required": ["id", "name", "creates"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this factory."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this factory, in the language of the dictation."
+                },
+                "creates": {
+                    "$ref": "#/$defs/id",
+                    "description": "The aggregate, Entity or Value Object that it creates and returns."
+                },
+                "inputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "What it is called with, in the order of the dictation. Empty: it deliberately takes nothing. Missing, with the mark 'no fields described': unknown."
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/rule"
+                    },
+                    "minItems": 1,
+                    "description": "The Business Rules that apply to this operation only, in the order of the dictation. Missing: nobody has dictated any, and that is no gap."
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "How this operation works: complete sentences, in this order, in the language of the dictation. Missing, with the mark 'steps not described': unknown."
+                },
+                "rejections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The names of the Rejections with which this operation refuses, besides those that stand at a Business Rule. Missing: nobody has dictated any, and that is no gap."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this operation: the gap 'no fields described' while nobody has said what it is called with, and 'steps not described' while nobody has said how it works. Missing: nothing."
+                }
+            }
+        },
+        "service": {
+            "type": "object",
+            "description": "A dictated service that is no Application Service, or of which nobody has said yet which sort it is.",
+            "required": ["id", "name", "operations"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of this service."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The name of this service, in the language of the dictation."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/operation"
+                    },
+                    "description": "Its operations, in the order of the dictation. Empty: there are none."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "What is unknown about this service: the gap 'sort of service undecided' while nobody has said which sort it is. Missing: nothing."
+                }
+            }
+        },
+        "platform": {
+            "type": "object",
+            "description": "The Platform Layer of one archetype. Nothing stands here for what is still undecided, or whose original was removed: that is a gap at the Element.",
+            "required": ["archetype", "adapters", "eventBus", "projections", "errors"],
+            "properties": {
+                "archetype": {
+                    "enum": ["web application", "CLI"],
+                    "description": "The sort of application to build. It names no programming language, framework or database."
+                },
+                "adapters": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/commandAdapter"
+                            },
+                            {
+                                "$ref": "#/$defs/readModelAdapter"
+                            },
+                            {
+                                "$ref": "#/$defs/subscriptionAdapter"
+                            },
+                            {
+                                "$ref": "#/$defs/inboundEventAdapter"
+                            },
+                            {
+                                "$ref": "#/$defs/scheduler"
+                            },
+                            {
+                                "$ref": "#/$defs/outboundEventAdapter"
+                            },
+                            {
+                                "$ref": "#/$defs/gateway"
+                            },
+                            {
+                                "$ref": "#/$defs/repositoryAdapter"
+                            }
+                        ]
+                    },
+                    "description": "The places where something enters or leaves the application, and how. Empty while no Model in this Blueprint has a Component."
+                },
+                "eventBus": {
+                    "type": "object",
+                    "description": "The one event bus of the application, inside it.",
+                    "required": ["publishes"],
+                    "properties": {
+                        "publishes": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/id"
+                            },
+                            "description": "The Domain Events that the Application Services of Components publish, after the transaction: only those that a Read Model outside the module, a Policy or something outside the application needs. Once its change is stored, none of them may be lost. Empty: nothing needs any."
+                        },
+                        "inTheSameProcess": {
+                            "const": true,
+                            "description": "The event bus runs in the process of the program that publishes on it. Missing: that is left open."
+                        }
+                    }
+                },
+                "projections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "All Projections that the application runs. The DDD Layer describes them, at the 'readModels' of a module or of 'ddd'. One that an adapter has in 'runs' is run by that adapter. Every other one runs in the transaction of the operation that produces its Domain Event, because its Read Model is in the same module. For an event-sourced Component, it may run right after that transaction instead, as 'about' says."
+                },
+                "errors": {
+                    "type": "object",
+                    "description": "How each kind of error is answered: with an HTTP status, or on stderr with an exit code. The mapping rules may choose other codes.",
+                    "required": ["invalid data", "not found", "rejection", "technical error"],
+                    "properties": {
+                        "invalid data": {
+                            "type": "string",
+                            "description": "Parsing failed, so no operation was called."
+                        },
+                        "not found": {
+                            "type": "string",
+                            "description": "The aggregate to change, or something that is read, doesn't exist, also an entry in a Read Model, such as a pizza that isn't on the menu."
+                        },
+                        "rejection": {
+                            "type": "string",
+                            "description": "The operation refused with a Rejection. The answer has its name. If a Policy issued the Command, it is only logged, and so is 'not found'."
+                        },
+                        "technical error": {
+                            "type": "string",
+                            "description": "Everything else, also a broken Business Rule that says 'cannotBeBroken', and a call that reaches a gap."
+                        }
+                    }
+                }
+            }
+        },
+        "commandAdapter": {
+            "type": "object",
+            "description": "Receives a Command, parses it, calls its operation and answers. Either an Actor issues it, or a Policy in a Model outside this Blueprint.",
+            "required": ["kind", "parses", "calls"],
+            "properties": {
+                "kind": {
+                    "enum": ["HTTP adapter", "stdin adapter"],
+                    "description": "What it is on this archetype. A 'stdin adapter' is a call of its own that reads the data from stdin and answers on stdout."
+                },
+                "actor": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Actor who issues the Command. An Actor with the same name in another Model of this Blueprint is the same one. Missing: no Actor uses this adapter, but the Models in 'comesFrom'."
+                },
+                "comesFrom": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/referrer"
+                    },
+                    "description": "The Models outside this Blueprint whose Policies issue the Command. Missing: an Actor issues it."
+                },
+                "parses": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Command."
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The operation of the Application Service that it calls. It is always exactly one."
+                },
+                "answersWith": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "Always there beside 'actor': the Read Models in the answer, besides the 'result' of the operation. Each is in the module that handles the Command, is built from a Domain Event of this Command and leads to this Actor. The Command or the 'result' has the inputs of its 'lookup'. Empty: there are none. The answer then has only the 'result', or says that the Command is done. Missing, with 'comesFrom': the same as empty."
+                }
+            },
+            "oneOf": [
+                {
+                    "required": ["actor", "answersWith"]
+                },
+                {
+                    "required": ["comesFrom"]
+                }
+            ]
+        },
+        "readModelAdapter": {
+            "type": "object",
+            "description": "Shows a Read Model on request.",
+            "required": ["kind", "actor", "shows"],
+            "properties": {
+                "kind": {
+                    "enum": ["HTTP answer", "stdout"],
+                    "description": "What it is on this archetype. 'stdout' reads the inputs of its 'lookup' from stdin, or nothing if there is 'onlyOne', and writes the Read Model to stdout."
+                },
+                "actor": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Actor who sees it. An Actor with the same name in another Model of this Blueprint is the same one."
+                },
+                "shows": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Read Model. The request has the inputs of its 'lookup'."
+                }
+            }
+        },
+        "subscriptionAdapter": {
+            "type": "object",
+            "description": "Takes a Domain Event from the event bus. It either calls a Policy, or runs the Projection of a Read Model that is outside the module of the Domain Event.",
+            "required": ["kind", "domainEvent", "calls"],
+            "properties": {
+                "kind": {
+                    "const": "event subscription adapter",
+                    "description": "What it is, on every archetype."
+                },
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event, or its original if that is in another Model of this Blueprint."
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The operation of the Policy's Application Service that it calls, always exactly one. Empty: it calls no Policy, but has 'runs'."
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The Projection that it runs, always exactly one, in a transaction of its own. It must apply each Domain Event only once, also if that arrives twice. Missing: it calls a Policy."
+                },
+                "finishedBeforeProgramEnds": {
+                    "const": true,
+                    "description": "The program ends only after the operation or the Projection is done. Missing: the application goes on running, so it needn't wait."
+                }
+            }
+        },
+        "inboundEventAdapter": {
+            "type": "object",
+            "description": "Receives a Domain Event from outside the application, parses it, starts what it leads to, and answers only that it has arrived. If the Domain Event also has an Outbound Event Adapter, it passes it on to that one.",
+            "required": ["kind", "as", "domainEvent", "calls"],
+            "properties": {
+                "kind": {
+                    "const": "Inbound Event Adapter",
+                    "description": "What it is, on every archetype."
+                },
+                "as": {
+                    "enum": ["HTTP endpoint", "a call that reads stdin"],
+                    "description": "How the Domain Event comes in on this archetype."
+                },
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event."
+                },
+                "sentBy": {
+                    "$ref": "#/$defs/id",
+                    "description": "The System that produces it. Missing: the Domain Event itself says that it comes from outside, or from which Model outside this Blueprint."
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The operations of the Policies' Application Services that it calls. Empty: the Domain Event triggers no Policy."
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The Projections that it runs first, in a transaction of their own. Missing: none."
+                }
+            }
+        },
+        "scheduler": {
+            "type": "object",
+            "description": "Makes a Domain Event when its point in time is reached, and starts what it leads to. The Domain Event says 'when'. If it also has an Outbound Event Adapter, the Scheduler passes it on to that one.",
+            "required": ["kind", "domainEvent", "calls"],
+            "properties": {
+                "kind": {
+                    "enum": ["Scheduler", "call of its own"],
+                    "description": "What it is on this archetype. A 'call of its own' is started at that time by something outside the program, e.g. cron."
+                },
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event."
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "description": "The operations of the Policies' Application Services that it calls. Empty: the Domain Event triggers no Policy."
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The Projections that it runs first, in a transaction of their own. Missing: none."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "The mark 'mapping rule needed' for how it is scheduled. Missing: something outside the program does that."
+                }
+            }
+        },
+        "outboundEventAdapter": {
+            "type": "object",
+            "description": "Hands a Domain Event to the outside after its change is stored, because it is an Outcome or a Model outside this Blueprint refers to it.",
+            "required": ["kind", "domainEvent", "marks"],
+            "properties": {
+                "kind": {
+                    "const": "Outbound Event Adapter",
+                    "description": "What it is, on every archetype."
+                },
+                "domainEvent": {
+                    "$ref": "#/$defs/id",
+                    "description": "The Domain Event."
+                },
+                "goesTo": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/$defs/referrer"
+                    },
+                    "description": "The Models outside this Blueprint that refer to it. Missing: it is an Outcome, and nobody has said who gets it."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "The mark 'mapping rule needed' for the technology that carries it."
+                }
+            }
+        },
+        "gateway": {
+            "type": "object",
+            "description": "An interface to another System, or to a Model outside this Blueprint, with one operation per Command, and an adapter that implements it.",
+            "required": ["kind", "operations", "marks"],
+            "properties": {
+                "kind": {
+                    "const": "Gateway",
+                    "description": "What it is, on every archetype."
+                },
+                "system": {
+                    "$ref": "#/$defs/id",
+                    "description": "The System that handles the Commands. A System with the same name in another Model of this Blueprint is the same one. Missing: a Model outside this Blueprint handles them."
+                },
+                "model": {
+                    "type": "string",
+                    "description": "The name of the Model that handles the Commands. Missing: a System handles them."
+                },
+                "outsideThisExport": {
+                    "const": true,
+                    "description": "Beside 'model': that Model isn't in this Blueprint. Treat it like another System."
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    },
+                    "minItems": 1,
+                    "description": "The Commands that Policies send there. Each is one operation."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "The mark 'mapping rule needed' for the technology behind it."
+                }
+            },
+            "oneOf": [
+                {
+                    "required": ["system"]
+                },
+                {
+                    "required": ["model", "outsideThisExport"]
+                }
+            ]
+        },
+        "repositoryAdapter": {
+            "type": "object",
+            "description": "Implements the repository of an aggregate.",
+            "required": ["kind", "implements", "marks"],
+            "properties": {
+                "kind": {
+                    "const": "repository adapter",
+                    "description": "What it is, on every archetype."
+                },
+                "implements": {
+                    "$ref": "#/$defs/id",
+                    "description": "The repository."
+                },
+                "marks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mark"
+                    },
+                    "description": "The mark 'mapping rule needed' for the database."
+                }
+            }
+        }
+    }
+}

@@ -170,6 +170,10 @@ _Avoid_: Package, bounded context, Component (for this Layer)
 The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and updates the Read Models of its module. It publishes only the Domain Events that others need: a Read Model outside the module, a Policy, or something outside the application. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
 
+**Private**:
+What a Modeler says of a Domain Event that must never leave the module producing it. It may update Read Models of that module, or nothing: it triggers no Policy, is no Outcome, is never published, and other Models can't refer to it. A Domain Event that isn't private is still published only if others need it. "Private" protects the Domain Event and not its data, which a Read Model may show to others.
+_Avoid_: internal, hidden, secret, confidential
+
 **Domain Service**:
 A DDD Element for logic that belongs to no single Aggregate, Entity or Value Object.
 _Avoid_: Helper, manager
@@ -191,11 +195,19 @@ A dictated DDD Element that creates an Aggregate, an Entity or a Value Object wh
 _Avoid_: Builder, constructor
 
 **Repository**:
-The computed DDD Element that stores the Aggregates of one Component and finds them by their ID or with a Finder.
+The computed DDD Element that stores the Aggregates of one Component and finds them by their ID or with a Finder. The Storage Style of the Component says what it stores. It no longer finds an Aggregate that has ended.
 _Avoid_: DAO, store, table
 
+**Storage Style**:
+How the repository of a Component keeps its Aggregate: state-based or event-sourced. State-based means that it stores the current state. Event-sourced means that it stores all Domain Events that result from the Commands of the Component, and replays them to build the Aggregate again. It is always dictated; while nobody has said it, a Component is state-based. An event-sourced Component has no Finders, and one that keeps no data has no Storage Style.
+_Avoid_: Persistence, storage type, database
+
+**Implied Field**:
+A field of the Aggregate of an event-sourced Component that follows from a Domain Event, although that doesn't carry it, e.g. "Order Baked sets baked to yes". A plain sentence says what the field becomes when the Domain Event is replayed. Dictastorm keeps it and doesn't interpret it. It is always dictated.
+_Avoid_: Origin (that says where an operation gets data from), derived field, default, Step
+
 **Creation**:
-What the operation of a Command does with its Aggregate: make a new one, change an existing one, or make it if it is missing.
+What the operation of a Command does with its Aggregate: make a new one, change an existing one, make it if it is missing, or end it. An Aggregate that has ended behaves as if it had never existed. That a Command ends its Aggregate is always dictated.
 _Avoid_: Constructor, insert
 
 **Origin**:

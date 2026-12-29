@@ -18,7 +18,7 @@ import { missingInputsWith } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { reactionWith } from "./policies";
-import { modelName } from "./references";
+import { isWithheld, modelName } from "./references";
 import { kindName } from "./words";
 
 export interface Undecided {
@@ -37,7 +37,9 @@ export function undecidedIn(
     isChosen: (model: number) => boolean = () => false,
     designLevel = isDesignLevel(model),
 ): Undecided {
-    const originals = model.elements.filter((e) => e.original && !e.original.removed && !isChosen(e.original.model));
+    const originals = model.elements.filter(
+        (e) => e.original && !isWithheld(e.original) && !isChosen(e.original.model),
+    );
     return {
         gaps: [...gapsOf(model, designLevel), ...originals.flatMap((e) => gapsInPanel(model, e))],
         hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),

@@ -5,6 +5,7 @@
 import type { BusinessRule, Dictated } from "./business-rules";
 import { commandOperationId, isLinked, shownFields, shownLookup, withHeld } from "./ddd";
 import { eventOriginInWords } from "./event-origins";
+import type { KnownImpliedField } from "./event-sourcing";
 import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
 import {
     type Gap,
@@ -13,6 +14,7 @@ import {
     gapsInLookup,
     gapsInMissing,
     gapsInOperation,
+    gapsInReplay,
     gapsInRules,
     gapsShown,
 } from "./gaps";
@@ -32,7 +34,7 @@ import {
 } from "./modules";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
-import { modelName, placeOf } from "./references";
+import { modelName, placeOf, whyWithheld } from "./references";
 import { enumerated, kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
@@ -156,7 +158,7 @@ function insidePuml(model: Model, element: Element, statements: string[], style:
         ...around.flatMap((e) =>
             stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)), detailLines(model, e)),
         ),
-        ...(module ? moduleLines(module, fieldsOf, dictatedAlias) : []),
+        ...(module ? moduleLines(module, fieldsOf, dictatedAlias, gapsInReplay(model, element)) : []),
         "",
         ...(module?.domain.aggregate
             ? module.application.services.map((service) => `${serviceAlias(service)} ..> aggregate`)
@@ -203,8 +205,8 @@ const REPOSITORY_COLOR = "#EEEEEE";
 const DICTATED_COLOR = "#FFFFFF";
 
 /**
- * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
- * then what is undecided about it as a whole, and then its details.
+ * A Command, Domain Event or Read Model: that it is private, or where its original is, if that is in another Model, then
+ * its fields, then what is undecided about it as a whole, and then its details.
  */
 function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
     const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
@@ -247,30 +249,42 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
     ];
 };
 
-/** "↗ Order", for an original in the Model "Order"; "no longer in Order", in red, if it was removed there. */
-function originLines({ id, original }: Element): string[] {
-    if (!original) return [];
+/**
+ * "↗ Order", for an original in the Model "Order"; in red, "no longer in Order" if it was removed there, or "private in
+ * Order" if it is private. A Domain Event that is private here says that instead.
+ */
+function originLines({ id, original, private: isPrivate }: Element): string[] {
+    if (!original) return isPrivate ? [gray("private")] : [];
     const model = modelName(original.model, original.title);
-    if (!original.removed) return lines(`↗ ${model}`).map(gray);
-    return lines(`no longer in ${model}`).map((line) => gapLink({ element: id, reason: "original removed" }, line));
+    const reason = whyWithheld(original);
+    if (!reason) return lines(`↗ ${model}`).map(gray);
+    const where = reason === "original removed" ? "no longer in" : "private in";
+    return lines(`${where} ${model}`).map((line) => gapLink({ element: id, reason }, line));
 }
 
 /**
  * The module as a package. What is computed has a dashed border, and what is dictated a solid one, also the
- * aggregate once Modelers described its fields, an Invariant or an operation, and the repository once it has a finder.
+ * aggregate once Modelers described its fields, an Invariant or an operation, or said that it is event-sourced, and the
+ * repository once it has a finder. `inReplay` has the Gaps of an event-sourced Component in the fields of its aggregate.
  */
 function moduleLines(
     { from, name, application, undecidedServices, domain }: Module,
     fieldsOf: (owner: { fields?: Field[] }) => Field[] | undefined,
     aliasOf: (id: string) => string,
+    inReplay: Gap[],
 ): string[] {
     const described = (owner: { id: string; fields?: Field[] }) => {
         const fields = fieldsOf(owner);
-        return fields && fieldLines(fields, gapsInFields(owner.id, fields));
+        return fields && fieldLines(fields, [...gapsInFields(owner.id, fields), ...inReplay]);
     };
     const { aggregate } = domain;
+    const isEventSourced = aggregate?.storageStyle === "event_sourced";
     const isDictated =
-        aggregate?.fields || aggregate?.rules || aggregate?.onlyOne || (aggregate?.ownOperations.length ?? 0) > 0;
+        aggregate?.fields ||
+        aggregate?.rules ||
+        aggregate?.onlyOne ||
+        isEventSourced ||
+        (aggregate?.ownOperations.length ?? 0) > 0;
     /** What the operation takes and returns, as it is shown: what has a box of its own here is only named. */
     const ownLines = (o: OwnOperation | OwnAggregateOperation) => {
         const inputs = fieldsOf({ fields: o.inputs });
@@ -323,7 +337,14 @@ function moduleLines(
                   "Aggregate",
                   isDictated ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
                   isDictated
-                      ? [aggregate.onlyOne ? [gray("there is only one")] : [], ...elementSections(aggregate, true)]
+                      ? [
+                            [
+                                ...(aggregate.onlyOne ? [gray("there is only one")] : []),
+                                ...(isEventSourced ? [gray("event-sourced")] : []),
+                            ],
+                            ...elementSections(aggregate, true),
+                            aggregate.impliedFields.flatMap((i) => sentenceLines(impliedInWords(i, aggregate))),
+                        ]
                       : [[gapLink({ element: aggregate.id, reason: "no fields described" }, "nothing dictated yet")]],
               )
             : []),
@@ -346,6 +367,12 @@ function moduleLines(
             : []),
     ];
     return [`package "${quoted(name)}" as module {`, ...boxes.map((line) => `  ${line}`), "}"];
+}
+
+/** "Order Baked implies baked of Order Line: It becomes yes." */
+function impliedInWords({ event, field, groups, of, holder, text }: KnownImpliedField, aggregate: Aggregate): string {
+    const path = [field.name, ...groups.toReversed()].join(" in ");
+    return `${event.label} implies ${path}${of === aggregate.id ? "" : ` of ${holder}`}: ${text}`;
 }
 
 /** A box of the module, as a change to it is found: by what it says, not by where it stands. */
@@ -388,12 +415,12 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
     const describedBox = (
         box: ModuleBox,
         { id, fields, rules, ownOperations }: DictatedElement | Aggregate,
-        title = "",
+        summary = "",
     ): ModuleBox => ({
         ...box,
         says: {
             ...box.says,
-            [id]: `${title} ${JSON.stringify([withHeld(model, fields ?? []), rules], ownParts)}`,
+            [id]: `${summary} ${JSON.stringify([withHeld(model, fields ?? []), rules], ownParts)}`,
             ...operationsIn(ownOperations),
         },
     });
@@ -435,13 +462,7 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
             return box;
         }),
         ...(domain.aggregate
-            ? [
-                  describedBox(
-                      named("aggregate", domain.aggregate),
-                      domain.aggregate,
-                      domain.aggregate.onlyOne && "only one",
-                  ),
-              ]
+            ? [describedBox(named("aggregate", domain.aggregate), domain.aggregate, aggregateSummary(domain.aggregate))]
             : []),
         ...[...domain.entities, ...domain.valueObjects].map((d) =>
             describedBox({ id: d.id, alias: dictatedAlias(d.id), says: {} }, d, `${d.kind} ${d.name}`),
@@ -461,6 +482,14 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
             : []),
     ];
 }
+
+/** What the box of the aggregate says beside its fields, Invariants and operations. */
+const aggregateSummary = (aggregate: Aggregate): string =>
+    [
+        ...(aggregate.onlyOne ? ["only one"] : []),
+        ...(aggregate.storageStyle === "event_sourced" ? ["event-sourced"] : []),
+        ...aggregate.impliedFields.map((i) => impliedInWords(i, aggregate)),
+    ].join("\n");
 
 /** The names of the dictated operations that this one calls; the computed one has its own name. */
 const calledIn = ({ calls = [] }: ServiceOperation, names: ReadonlyMap<string, string>): string[] =>
@@ -497,13 +526,14 @@ const missingLines = (missing: MissingInputs): string[] =>
         ),
     );
 
-/** What the operation creates and returns; nothing if it only changes an aggregate that is there. */
+/** What the operation creates or ends, and returns; nothing if it only changes an aggregate that is there. */
 function creationLines(origins: Origins, aggregate: string): string[] {
     const { creation } = origins;
-    const isNew = creation !== undefined && creation !== "changes";
+    const isNew = creation === "creates" || creation === "creates_if_missing";
     const returned = returnedNames(origins);
     const what = [
         ...(isNew ? [`creates ${aggregate}${creation === "creates_if_missing" ? " if missing" : ""}`] : []),
+        ...(creation === "ends" ? [`ends ${aggregate}`] : []),
         ...(returned.length > 0 ? [`returns ${enumerated(returned)}`] : []),
     ];
     return what.length > 0 ? lines(what.join(", ")).map(gray) : [];

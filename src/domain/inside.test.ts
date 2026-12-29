@@ -225,6 +225,54 @@ extras: <color:#B00020>undecided</color>
     });
 });
 
+describe("an event-sourced Component", () => {
+    const EVENT_SOURCED: Change = { op: "set_storage_style", id: "cart", storageStyle: "event_sourced" };
+    const LINES = applyChanges(PIZZA, [
+        { op: "set_carries_no_data", id: "added", carriesNoData: true },
+        { op: "add_ddd_element", id: "line", kind: "entity", name: "Line", belongsTo: "cart" },
+        { op: "add_field", id: "paid", of: "line", name: "paid", type: "yes_no" },
+        { op: "add_field", id: "size", of: "line", name: "size", type: "text" },
+        { op: "add_field", id: "lines", of: "cart", name: "lines", type: "ddd_element", holds: "line", list: true },
+        { op: "add_field", id: "closed", of: "cart", name: "closed", type: "yes_no" },
+    ]);
+    const implied: Change[] = ["paid", "closed"].map((field) => ({
+        op: "set_implied_field",
+        domainEvent: "added",
+        text: "It becomes no.",
+        field,
+    }));
+
+    test("says so in its aggregate, with its implied fields and its Gaps in red", () => {
+        const puml = inside(applyChanges(LINES, [EVENT_SOURCED, ...implied]), "cart");
+        expect(puml).toContain(`class "Shopping Cart" as aggregate <<Aggregate>> #FFE066 {
+  --
+  <color:#777777>event-sourced</color>
+  --`);
+        expect(puml).toContain("Pizza Added implies paid of Line: It becomes");
+        expect(puml).toContain("Pizza Added implies closed: It becomes no.");
+        expect(puml).toContain("size: <color:#B00020>text, in no Domain Event</color>");
+        expect(puml).toContain("paid: yes/no\n");
+        // Empty Cart has no Domain Event.
+        expect(puml).toContain(`class "Empty Cart" as e2 <<Command>> #A7C7E7 {
+--
+<color:#777777>carries no data</color>
+--
+<color:#B00020>leads to no Domain Event</color>
+}`);
+        expect(inside(applyChanges(LINES, [EVENT_SOURCED]), "cart")).toContain(
+            "lines: <color:#B00020>list of Line, in no Domain Event</color>",
+        );
+    });
+
+    test("is drawn as before while it is state-based, whether somebody said it or not", () => {
+        const said: Change = { op: "set_storage_style", id: "cart", storageStyle: "state_based" };
+        const puml = inside(applyChanges(LINES, [said]), "cart");
+        expect(puml).toBe(inside(LINES, "cart"));
+        expect(puml).toBe(inside(applyChanges(LINES, implied), "cart"));
+        expect(puml).not.toMatch(/event-sourced|state-based|no Domain Event/);
+    });
+});
+
 describe("dictated words inside a box", () => {
     /** The lines of the Command "Pay" when it is called `label` and carries a text called `name`. */
     const paying = (label: string, name: string) => {

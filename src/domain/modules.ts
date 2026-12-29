@@ -10,8 +10,10 @@ import {
     componentShowing,
     type DddElement,
     dddElementsOf,
+    type StorageStyle,
 } from "./ddd";
 import { holdsData } from "./ddd-kinds";
+import { impliedFieldsOf, type KnownImpliedField } from "./event-sourcing";
 import type { Field } from "./fields";
 import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
@@ -130,8 +132,12 @@ export interface OwnAggregateOperation extends OwnOperation {
 export interface Aggregate extends Computed {
     /** The dictated fields; left out while nobody has described them. */
     fields?: Field[];
-    /** There is exactly one, so nobody has to name its ID. */
+    /** There is never more than one, so nobody has to name its ID. */
     onlyOne?: true;
+    /** How its repository keeps it: state-based unless Modelers said otherwise. */
+    storageStyle: StorageStyle;
+    /** Event-sourced only: what else follows from its Domain Events, in their order. */
+    impliedFields: KnownImpliedField[];
     /** Its Invariants; left out while there are none. */
     rules?: BusinessRule[];
     /** One per Command that uses no dictated one. */
@@ -191,7 +197,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
     const commands = model.elements.filter((e) => e.kind === "command" && e.handledBy === id);
     const aggregate = aggregateId(id);
     const operationId = (command: Element) => `${aggregate}/${command.id}`;
-    const { fields, keepsNoData, onlyOne } = aggregateDetails(model, id) ?? {};
+    const { fields, keepsNoData, onlyOne, storageStyle = "state_based" } = aggregateDetails(model, id) ?? {};
 
     const commandOperation = (command: Element): ServiceOperation => {
         const used = operationsUsedBy(model, command.id).map((o) => o.id);
@@ -234,6 +240,8 @@ function moduleOfComponent(model: Model, component: Element): Module {
                     name,
                     ...(fields && { fields }),
                     ...(onlyOne && { onlyOne }),
+                    storageStyle,
+                    impliedFields: impliedFieldsOf(model, id),
                     ...invariantsOf(model, id),
                     operations: commands
                         .filter((command) => operationsUsedBy(model, command.id).length === 0)

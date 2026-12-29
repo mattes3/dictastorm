@@ -6,7 +6,7 @@ import { shownFields } from "./ddd";
 import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
-import { modelName } from "./references";
+import { modelName, whyWithheld } from "./references";
 import { componentGroups } from "./responsibility";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
@@ -340,14 +340,15 @@ function nodeLine(n: Node, model: Model): string {
 }
 
 /**
- * The label wrapped to its sticky's width and centered in its fixed number of lines. Where its original is,
- * if that is in another Model, stands right below it. The count of the fields, if there are any, takes the lowest
- * of these lines.
+ * The label wrapped to its sticky's width and centered in its fixed number of lines. That a Domain Event is private,
+ * or where its original is, if that is in another Model, stands right below it. The count of the fields, if there are
+ * any, takes the lowest of these lines.
  */
 function shaped(e: Element, model: Model): string {
     const { width, lines } = SHAPE[e.kind];
     const wrapped = wrap(label(e.label), Math.floor(width / (FONT_SIZE[e.kind] * CHAR_WIDTH)));
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
+    if (e.private) wrapped.push(small(wordsIn(model.fieldsLanguage).private));
     wrapped.push(...originLines(e, model.fieldsLanguage));
     const count = fieldCount(e, model);
     const blank = Math.max(0, lines - count.length - wrapped.length);
@@ -356,11 +357,25 @@ function shaped(e: Element, model: Model): string {
 }
 
 /** The words below a label, per dictation language; any other language gets the English ones. */
-const WORDS: Record<string, { field: string; fields: string; undecided: string; noLongerIn: string }> = {
-    en: { field: "field", fields: "fields", undecided: "undecided", noLongerIn: "no longer in" },
-    de: { field: "Feld", fields: "Felder", undecided: "offen", noLongerIn: "nicht mehr in" },
+const WORDS = {
+    en: {
+        field: "field",
+        fields: "fields",
+        undecided: "undecided",
+        noLongerIn: "no longer in",
+        private: "private",
+        privateIn: "private in",
+    },
+    de: {
+        field: "Feld",
+        fields: "Felder",
+        undecided: "offen",
+        noLongerIn: "nicht mehr in",
+        private: "privat",
+        privateIn: "privat in",
+    },
 };
-const wordsIn = (language: string | undefined) => WORDS[language ?? "en"] ?? WORDS.en!;
+const wordsIn = (language: string | undefined) => (language === "de" ? WORDS.de : WORDS.en);
 
 /** What is undecided or gone. */
 export const RED = "#B00020";
@@ -371,14 +386,16 @@ const small = (line: string) => `<size:${SMALL}>${line}</size>`;
 
 /**
  * "↗ Order", for an Element with its original in the Model "Order"; "no longer in Order", in red, if it was
- * removed there. No line for an Element without a reference.
+ * removed there, or "private in Order" if it is private. No line for an Element without a reference.
  */
 function originLines({ kind, original }: Element, language: string | undefined): string[] {
     if (!original) return [];
     const model = label(modelName(original.model, original.title));
     const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
-    if (!original.removed) return wrap(`↗ ${model}`, perLine).map(small);
-    return wrap(`${wordsIn(language).noLongerIn} ${model}`, perLine).map((line) =>
+    const reason = whyWithheld(original);
+    if (!reason) return wrap(`↗ ${model}`, perLine).map(small);
+    const { noLongerIn, privateIn } = wordsIn(language);
+    return wrap(`${reason === "original removed" ? noLongerIn : privateIn} ${model}`, perLine).map((line) =>
         small(`<color:${RED}>${line}</color>`),
     );
 }
