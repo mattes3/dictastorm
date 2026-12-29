@@ -346,7 +346,7 @@ function isOfSameType(target: Field, source: Field): boolean {
     return target.type !== "id" || isSameReferent(target, source);
 }
 
-const hasNoType = (f: Field) => f.type === null && !f.held;
+export const hasNoType = (f: Field) => f.type === null && !f.held;
 export const hasInside = (f: Field) => !!f.held || f.type === "group";
 /** What the field is, is itself still a Gap. */
 export const isUndescribed = (f: Field) => hasNoType(f) || lacksFields(f);

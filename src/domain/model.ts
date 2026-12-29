@@ -67,7 +67,13 @@ import {
     setEventOrigin,
     settleEventOrigins,
 } from "./event-origins";
-import { type ImpliedField, type InvalidImpliedField, setImpliedField, settleImpliedFields } from "./event-sourcing";
+import {
+    type ImpliedField,
+    type InvalidImpliedField,
+    impliedFieldProblems,
+    setImpliedField,
+    withOwnIdsKept,
+} from "./event-sourcing";
 import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
 import {
     addOperation,
@@ -435,13 +441,12 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
-    const implied = settleImpliedFields(model, m);
-    m.ddd = implied.layer;
+    m.ddd = withOwnIdsKept(model, m);
     tidyDddLayer(m);
     checkDddLayer(m, [
         ...origins.problems,
         ...eventOrigins.problems,
-        ...implied.problems,
+        ...impliedFieldProblems(model, m),
         ...settleIdReferences(model, m, applying),
     ]);
     checkPrivateDomainEvents(m);
