@@ -63,22 +63,24 @@ const example = (about: string, reason: GapReason, ...changes: Change[]): GapExa
     models: [{ number: NUMBER, model: applyChanges(emptyModel(), changes) }],
 });
 
-/** A Model that refers to another one, from which something was removed afterwards. */
-function afterRemoval(about: string, changes: Change[], removal: Change): GapExample {
+/** A Model that refers to another one, in which something was removed or made private afterwards. */
+function afterChange(about: string, reason: GapReason, changes: Change[], later: Change): GapExample {
     const other = applyChanges(emptyModel(), [
         { op: "set_title", title: "Menu Care" },
         { op: "add_element", id: "menu", kind: "component", label: "Menu" },
+        { op: "add_element", id: "change", kind: "command", label: "Change Menu" },
         { op: "add_element", id: "changed", kind: "domain_event", label: "Menu Changed" },
+        { op: "add_link", from: "menu", to: "changed", command: "change" },
         { op: "add_ddd_element", id: "pizza", kind: "entity", name: "Pizza", belongsTo: "menu" },
     ]);
     const room = { number: NUMBER, models: [{ number: OTHER, model: other }] };
     return {
         about,
-        reason: "original removed",
+        reason,
         number: NUMBER,
         models: [
             { number: NUMBER, model: applyChanges(emptyModel(), changes, { room }) },
-            { number: OTHER, model: applyChanges(other, [removal]) },
+            { number: OTHER, model: applyChanges(other, [later]) },
         ],
     };
 }
@@ -237,16 +239,27 @@ export const GAP_EXAMPLES: GapExample[] = [
         without("month"),
         { op: "set_event_origin", domainEvent: "month", origin: "point_in_time" },
     ),
-    afterRemoval(
+    afterChange(
         "an Element whose original was removed",
+        "original removed",
         [
             { op: "add_element", id: "changed", kind: "domain_event", label: "Menu Changed" },
             { op: "set_reference", id: "changed", model: OTHER, original: "changed" },
         ],
         { op: "remove_element", id: "changed" },
     ),
-    afterRemoval(
+    afterChange(
+        "a Domain Event whose original became private",
+        "original is private",
+        [
+            { op: "add_element", id: "changed", kind: "domain_event", label: "Menu Changed" },
+            { op: "set_reference", id: "changed", model: OTHER, original: "changed" },
+        ],
+        { op: "set_private", id: "changed", private: true },
+    ),
+    afterChange(
         "an ID that refers to an Entity that was removed",
+        "original removed",
         [
             ...ORDER,
             field("place", "pizza ID", { type: "id", identifies: "Pizza", refersTo: "pizza", refersToModel: OTHER }),

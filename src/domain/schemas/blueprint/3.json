@@ -12,7 +12,7 @@
         },
         "schemaVersion": {
             "const": 3,
-            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties, archetypes, kinds of adapters and reasons for a gap keep it, so don't refuse what you don't know. Version 3 is stable: what it names keeps its name and its meaning. What is new since version 2: a repository has 'Store' in place of 'Add' and 'Remove', and an operation may end its aggregate."
+            "description": "The version of the format, a whole number. It rises only when existing readers would break. New properties, archetypes, kinds of adapters and reasons for a gap keep it, so don't refuse what you don't know. Version 3 is stable: what it names keeps its name and its meaning. What is new since version 2: a repository has 'Store' in place of 'Add' and 'Remove', an operation may end its aggregate, and a Domain Event may be 'private', with the gap 'original is private' where another Model refers to it."
         },
         "about": {
             "type": "string",
@@ -173,9 +173,10 @@
                         "lookup undecided",
                         "origin undecided",
                         "point in time not described",
-                        "original removed"
+                        "original removed",
+                        "original is private"
                     ],
-                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At an origin with a Read Model in 'of': the field is an input of its 'lookup', and the Command or Domain Event has none of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed."
+                    "description": "Only for a 'gap', and always there: why this is one. Treat a reason you don't know as a gap too. 'not assigned to a Component': the Command goes to the System under Design as a whole, and nobody has decided yet which of its Components handles it. 'no fields described': nobody has said yet which data the Command, Domain Event or Read Model carries, or that it carries none, or what is in the aggregate, Entity or Value Object, or what a dictated operation or factory is called with; at a field: it is a group, but nobody has said yet which fields are inside. 'type undecided': the field has a name, but nobody has said yet what it holds. 'sort of service undecided': nobody has said yet whether the service is an Application Service or a Domain Service. 'rejection not named': the Business Rule must always hold, but nobody has said yet with which Rejection a change that would break it is refused, or that it can't be broken. 'origin unknown': nobody has said where the field comes from. At a field of a Domain Event: neither the Command nor the aggregate has a field of this name and type, or several aggregates are involved and the name doesn't say which one is meant. At an input or an origin: the operation creates an aggregate with this field, and the Command doesn't carry it. At an origin of a Policy's operation: a Command that the Policy issues needs this field, and neither its Domain Events nor what it reads have one of this name and type. At an origin with a Read Model in 'of': the field is an input of its 'lookup', and the Command or Domain Event has none of this name and type. At a field of a Read Model: neither its Domain Events nor the Read Models that its Projections read have a field of this name and type. 'lookup undecided': nobody has said yet how the Read Model is found. 'origin undecided': no Command produces the Domain Event, and nobody has said yet whether it comes from outside or is a point in time. 'point in time not described': the Domain Event is a point in time, but nobody has said yet when it is reached. 'original removed': the Element refers to an original in another Model, and it was removed there; at a field: the aggregate or Entity that the ID refers to was removed. 'original is private': the Element refers to a Domain Event of another Model that is 'private' there, so it can't be used here."
                 },
                 "topic": {
                     "type": "string",
@@ -459,7 +460,7 @@
                 },
                 "refersTo": {
                     "$ref": "#/$defs/id",
-                    "description": "The ID of the original of this Domain Event, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is produced is described there only. With the mark 'original removed', the original no longer exists. Missing: this is the original."
+                    "description": "The ID of the original of this Domain Event, which is in another Model. The name here is that of the original. The fields stand here only with 'outsideThisExport'. How it is produced is described there only. With the mark 'original removed', the original no longer exists. With the mark 'original is private', it can't be used here, and its fields are missing. Missing: this is the original."
                 },
                 "outsideThisExport": {
                     "const": true,
@@ -475,7 +476,7 @@
                     "items": {
                         "$ref": "#/$defs/referrer"
                     },
-                    "description": "The Models outside this Blueprint that refer to this Domain Event. Missing: there are none."
+                    "description": "The Models outside this Blueprint that refer to this Domain Event. Missing: there are none, or it is 'private', so none of them can use it."
                 },
                 "role": {
                     "enum": ["trigger", "outcome"],
@@ -500,6 +501,10 @@
                         }
                     }
                 },
+                "private": {
+                    "const": true,
+                    "description": "This Domain Event never leaves the module that produces it: it triggers no Policy, updates only Read Models of its own module, and is never published or handed to the outside. This protects the Domain Event and not its data, which other modules and Actors may see in a Read Model. Missing: it isn't private, which doesn't mean that it is published."
+                },
                 "updates": {
                     "type": "array",
                     "items": {
@@ -519,7 +524,7 @@
                     "items": {
                         "$ref": "#/$defs/field"
                     },
-                    "description": "The data this Domain Event carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
+                    "description": "The data this Domain Event carries, in the order of the dictation. Empty: it deliberately carries no data. Missing, with the mark 'no fields described': unknown. Missing, with the mark 'original is private': they are not for this Model. Missing, with 'refersTo' and without 'outsideThisExport': the original has them."
                 },
                 "marks": {
                     "type": "array",

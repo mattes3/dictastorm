@@ -128,7 +128,7 @@ The bar above the diagram leads back to the View and to the other Components, Po
 Click a **Command, Domain Event or Read Model** in any diagram. Its fields take the place of the Statements, with their types. The panel also shows:
 
 - which Component or System handles the Command or produces the Domain Event, with a link inside it
-- where a Domain Event comes from that no Command produces
+- where a Domain Event comes from that no Command produces, or that it is private
 - how a Read Model is found and updated
 - in red, what is undecided. Click a red line to unfold example sentences.
 
@@ -336,6 +336,21 @@ A Domain Event that no Command produces is a point in time, or it comes from out
 - "The bank reports that the invoice was paid" comes from outside.
 - The AI works it out only if it is obvious, and says so in its summary. Otherwise the field panel says "origin undecided", or "point in time not described" while nobody has said when: in red inside a Component or Policy, and among the questions for the design in a View.
 
+### A Domain Event that stays private
+
+Some Domain Events must never leave their Component, e.g. because they carry a key:
+
+> Agent Key Generated is private.
+
+- It may update Read Models of its own Component, or nothing. It never triggers a Policy, never updates a Read Model of another Component, and other Models can't refer to it. The Blueprint never publishes it.
+- **It protects the Domain Event, not its data.** A Read Model that it updates can be read by other Components and shown to Actors. So give that Read Model only the fields that others may see.
+- You can say it before a Component handles the Command. It stays private when you remove the Component or give the Command to another one.
+- A Domain Event that comes from outside or from another System, a point in time, or one without a Command can't be private.
+- If a later Statement contradicts it, such as "whenever an Agent Key is generated, …", the AI keeps what was said first, and a Hot Spot asks which is right. Say "Agent Key Generated is no longer private", or remove the Link.
+- A private Domain Event is no Outcome. If it was one, it no longer is, and the summary says so.
+- "Private" stands on the sticky, in the field panel and in the Blueprint. The AI never decides this by itself.
+- A Domain Event that isn't private isn't published for that reason alone. Dictastorm still works out who needs it.
+
 ## An Element of another Model
 
 What happens in one Model often matters to the next one: "Order Placed" ends the order Model and starts the kitchen Model.
@@ -347,6 +362,7 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
 - If your Element already had fields or Links to what produces or handles it, they go away once it refers to another Model. The summary names them, and Undo brings them back.
 - If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that. The same happens if the Admin erases the other Model, but nothing brings that one back. The red text then gives its number, because its Title is gone too.
+- If the Original becomes private, your Element keeps its name and says in red "private in Order", but shows none of the fields. The summary in the other Model names the Models that still refer to it. This goes away once the Original is no longer private. A new reference to a private Domain Event isn't possible; a Hot Spot then asks whether it should stay private.
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
 
@@ -368,6 +384,7 @@ These are all the Gaps, each with a sentence that closes it:
 | origin undecided             | nobody has said where a Domain Event without a Command comes from | "it comes from outside"                                        |
 | point in time not described  | nobody has said when it is                                        | "the last day of the month at midnight"                        |
 | no longer in the other Model | the Original was removed                                          | "Order Placed now belongs to this Model"                       |
+| private in the other Model   | the Original must not leave its Component                         | "Order Placed now belongs to this Model"                       |
 
 You needn't know this by heart. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
 
@@ -376,7 +393,7 @@ You needn't know this by heart. Click the red text inside a Component, or the re
 - Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
 - Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
 - The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed or is private. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
 Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:

@@ -26,7 +26,7 @@ import {
 import type { Creation, KnownOrigin } from "./origins";
 import { ARCHETYPES, type Archetype, crossingsOf, type Platform, platformOf, publishedIn } from "./platform";
 import { projectionsOf, readModelsWithoutModule } from "./read-models";
-import { modelName, type RoomModel } from "./references";
+import { isWithheld, modelName, type RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
 
 /**
@@ -62,11 +62,12 @@ const ABOUT = [
     "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type, also from inside a group. One that isn't there is listed in its 'origins', with the Read Model in 'of' and the gap 'origin unknown': ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or a Projection in its transaction reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.",
     "Projections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. If the Read Model is in the module that produces the Domain Event, it runs in the same transaction that stores the aggregate. If it fails, the Command fails too. Every other Projection is run by the adapter that names it in 'runs', in a transaction of its own and before that adapter calls anything. If the Domain Event comes from the event bus, the Command has already succeeded then, and the Read Model is up to date only a little later, maybe after a Policy has reacted to the same Domain Event. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.",
     "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached. One with 'refersTo' says it at its original.",
+    "A Domain Event with 'private' never leaves the module that produces it. It triggers no Policy, updates only Read Models of its own module, and is never published or handed to the outside. It still stands in 'handsOver' and 'resultsFrom'. While the Command it results from has the gap 'not assigned to a Component', nobody knows yet which module that is, so no adapter runs its Projections. 'private' protects the Domain Event, not its data: a Read Model that it updates can be read by other modules and shown to Actors. If an Element of another Model refers to such a Domain Event, it has the gap 'original is private' and no fields: ask, and don't take the Domain Event from there.",
     "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
     "The answer to a Command contains the 'result' of its operation, if it has one, the values in its 'alsoReturns', and the Read Models in 'answersWith' as they are after the transaction. Only Read Models of the module that handles the Command are there, because others may not be up to date yet. The Actor sees those on request. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.",
     "On the archetype 'CLI', everything that something outside starts is a call of its own: a Command, a Read Model on request, a Domain Event from outside, a point in time. A 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' reads the inputs of the 'lookup' from stdin in the same way, or nothing with 'onlyOne', and writes its Read Model to stdout. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.",
     "The whole application has one event bus. 'eventBus' lists what is published on it: only the Domain Events that a Read Model outside the module, a Policy or something outside the application needs. An 'event subscription adapter' takes a Domain Event from there and either calls the operation of a Policy or runs the Projection of a Read Model outside the module. If its Domain Event isn't in 'eventBus', nobody has decided yet which Component handles the Command that leads to it. Once its change is stored, a published Domain Event must not be lost, and a Projection must apply it only once, also if it arrives twice. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation or the Projection is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
-    "A 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed.",
+    "A 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed or is private.",
     "Left to the mapping rules, without a mark: the paths of a web application and the names of the calls of a CLI, the names in JSON and in messages, the names in the database, the format of an ID, the interfaces for transactions and for storing Read Models, where the code goes that several modules share (such as the type of an ID, or a Gateway), sign-in and permissions, how to keep a published Domain Event from getting lost, and how a Projection applies each only once.",
     "Repository: 'Find by ID' returns the aggregate with this ID, or none. 'Store' keeps what an operation has changed, also that the aggregate has ended. How it does that is up to the storage.",
     "Ending: once an operation that 'ends' its aggregate is stored, the aggregate behaves as if it had never existed. 'Find by ID' and the finders don't return it. For an operation that 'changes' or 'ends' it, that is 'not found'. One that 'creates if missing' makes a new one, also with the same ID. The storage may delete all that it has of the aggregate, or keep the history, as long as the aggregate behaves like this. The Domain Events of the operation that ends it still run their Projections and are published like all others, so deleting must not lose them.",
@@ -132,6 +133,8 @@ export interface EventStormingSection {
         resultsFrom?: string;
         /** Only for one that no Command produces; left out, with a mark, while nobody has said it. */
         origin?: { kind: (typeof EVENT_ORIGIN)[EventOrigin["origin"]]; when?: string };
+        /** It never leaves the module that produces it. */
+        private?: true;
         updates: string[];
         triggers: string[];
         /** Left out while there are none. */
@@ -518,6 +521,7 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
             ...named(e),
             ...(e.resultsFrom && { resultsFrom: idOf(e.resultsFrom) }),
             ...eventOrigin(eventOriginOf(model, e.id)),
+            ...(e.private && { private: true as const }),
             updates: to(e, "read_model"),
             triggers: to(e, "policy"),
             ...referredTo(e),
@@ -594,7 +598,7 @@ function ddd({ number, model }: RoomModel, application: Application, published: 
      * reads it names the same one. An original outside stands only at the Element that refers to it.
      */
     const sourceId = ({ id, kind, original }: Element) => {
-        if (original && !original.removed && application.has(original.model))
+        if (original && !isWithheld(original) && application.has(original.model))
             return idIn(`m${original.model}`)(original.element);
         return idOf(kind === "component" ? aggregateId(id) : id);
     };

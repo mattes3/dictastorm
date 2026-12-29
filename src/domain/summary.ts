@@ -1,6 +1,6 @@
 // The one-line summary of a change list: the check on Claude's words (SPEC §6.3), and what the backend
 // adds, because only it knows that for sure: about references to other Models (ADR 0015), about fields that
-// are undecided again, and about what an operation creates.
+// are undecided again, about what an operation creates, and about a Domain Event that was made private.
 
 import type { Note } from "./model";
 
@@ -45,6 +45,10 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                     .join(", ")}.`;
             case "createsEachTime":
                 return `“${note.command}” creates a new “${note.aggregate}” each time.`;
+            case "noLongerOutcome":
+                return `“${note.element}” is private now, so it is no longer an Outcome.`;
+            case "privateButReferredTo":
+                return `“${note.element}” is private now, but still referred to in ${quoted(note.models)}.`;
         }
     },
     de: (note) => {
@@ -75,6 +79,10 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 )}.`;
             case "createsEachTime":
                 return `„${note.command}“ legt jedes Mal neu an: „${note.aggregate}“.`;
+            case "noLongerOutcome":
+                return `„${note.element}“ ist jetzt privat und damit kein Outcome mehr.`;
+            case "privateButReferredTo":
+                return `„${note.element}“ ist jetzt privat, aber darauf verweisen noch: ${german(note.models.map(germanQuoted))}.`;
         }
     },
 };

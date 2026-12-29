@@ -20,7 +20,7 @@ import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
-import { modelName, type Original, placeOf } from "../../domain/references";
+import { isWithheld, modelName, type Original, placeOf } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { capitalized, enumerated, kindName } from "../../domain/words";
@@ -89,6 +89,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                     <>
                         {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
+                        {shown.private && <p>Private: it never leaves its module</p>}
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
@@ -148,10 +149,13 @@ const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: C
 const OriginalLine = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
     const { base } = where;
     const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
-    if (!original.removed) return <p>↗ {link}</p>;
+    if (!isWithheld(original)) return <p>↗ {link}</p>;
+    const reason = original.removed ? "original removed" : "original is private";
     return (
-        <Unfolds {...where} gap={{ element: of.id, reason: "original removed" }}>
-            <span class="gap">No longer in {link}</span>
+        <Unfolds {...where} gap={{ element: of.id, reason }}>
+            <span class="gap">
+                {original.removed ? "No longer in" : "Private in"} {link}
+            </span>
         </Unfolds>
     );
 };

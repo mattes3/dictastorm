@@ -81,6 +81,19 @@ describe("what the backend adds to the summary", () => {
         );
     });
 
+    test("says what making a Domain Event private does", () => {
+        const lost = { kind: "noLongerOutcome", element: "Key Generated" } as const;
+        const referred = { kind: "privateButReferredTo" as const, element: "Key Generated", models: ["Audit", "Log"] };
+        expect(withNotes("Marked it", [lost, referred], false, "en")).toBe(
+            "Marked it. “Key Generated” is private now, so it is no longer an Outcome. " +
+                "“Key Generated” is private now, but still referred to in “Audit”, “Log”.",
+        );
+        expect(withNotes("Markiert", [lost, referred], false, "de")).toBe(
+            "Markiert. „Key Generated“ ist jetzt privat und damit kein Outcome mehr. " +
+                "„Key Generated“ ist jetzt privat, aber darauf verweisen noch: „Audit“, „Log“.",
+        );
+    });
+
     test("stands alone when no change did anything, in the dictation language", () => {
         const note = { kind: "changedAtOriginal", element: "Order Placed", model: "Order" } as const;
         expect(withNotes("Renamed Order Placed", [note], true, "fr")).toBe(

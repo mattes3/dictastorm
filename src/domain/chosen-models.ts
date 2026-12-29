@@ -40,7 +40,7 @@ export interface Application {
     has: (model: number) => boolean;
     /** One of its Models has a Component. */
     designLevel: boolean;
-    /** The Models outside that refer to this Element. */
+    /** The Models outside that refer to this Element. None can use a private Domain Event, so it has none (ADR 0025). */
     referrersOf: (model: number, element: Element) => Referrer[];
 }
 
@@ -48,7 +48,8 @@ export function applicationOf({ chosen, outside }: ChosenModels): Application {
     return {
         has: (model) => chosen.some((m) => m.number === model),
         designLevel: chosen.some((m) => isDesignLevel(m.model)),
-        referrersOf: (model, { id }) => {
+        referrersOf: (model, { id, private: isPrivate }) => {
+            if (isPrivate) return [];
             const referring = modelsReferringTo({ model, element: id }, [...chosen, ...outside]);
             return outside.filter((m) => referring.includes(m.number)).map(referrer);
         },

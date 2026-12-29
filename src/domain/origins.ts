@@ -25,6 +25,7 @@ import {
 } from "./ddd";
 import { allFields, type Field, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
+import { isWithheld } from "./references";
 import { kindName, sameWord } from "./words";
 
 /** What an operation does with the aggregate it works on: make a new one, change one that is there, find or make it, or end it. */
@@ -284,7 +285,7 @@ export const issuedBy = (model: Model, policy: Element): Element[] =>
 export function dictatedOrigin(model: Model, place: Place, field: Field): Omit<KnownOrigin, "event"> | undefined {
     const origin = model.ddd?.origins?.find((o) => samePlace(o, place) && o.field === field.id);
     const from = origin && model.elements.find((e) => e.id === origin.from);
-    if (!from || from.original?.removed) return undefined;
+    if (!from || isWithheld(from.original)) return undefined;
     if (origin.fromField === undefined) return { field, from };
     const fields =
         from.kind === "component"

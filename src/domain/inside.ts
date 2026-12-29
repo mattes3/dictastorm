@@ -203,8 +203,8 @@ const REPOSITORY_COLOR = "#EEEEEE";
 const DICTATED_COLOR = "#FFFFFF";
 
 /**
- * A Command, Domain Event or Read Model: where its original is, if that is in another Model, then its fields,
- * then what is undecided about it as a whole, and then its details.
+ * A Command, Domain Event or Read Model: that it is private, or where its original is, if that is in another Model, then
+ * its fields, then what is undecided about it as a whole, and then its details.
  */
 function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
     const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
@@ -247,10 +247,18 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
     ];
 };
 
-/** "↗ Order", for an original in the Model "Order"; "no longer in Order", in red, if it was removed there. */
-function originLines({ id, original }: Element): string[] {
-    if (!original) return [];
+/**
+ * "↗ Order", for an original in the Model "Order"; in red, "no longer in Order" if it was removed there, or "private in
+ * Order" if it is private. A Domain Event that is private here says that instead.
+ */
+function originLines({ id, original, private: isPrivate }: Element): string[] {
+    if (!original) return isPrivate ? [gray("private")] : [];
     const model = modelName(original.model, original.title);
+    if (original.private) {
+        return lines(`private in ${model}`).map((line) =>
+            gapLink({ element: id, reason: "original is private" }, line),
+        );
+    }
     if (!original.removed) return lines(`↗ ${model}`).map(gray);
     return lines(`no longer in ${model}`).map((line) => gapLink({ element: id, reason: "original removed" }, line));
 }
