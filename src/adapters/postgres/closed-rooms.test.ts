@@ -14,7 +14,7 @@ import {
     apiKeyRepository,
     drawingRepository,
     modelRepository,
-    modelsWithoutDrawings,
+    modelsInOpenRooms,
     modelsWithWork,
     roomOverviewRepository,
     roomRepository,
@@ -161,10 +161,10 @@ describe("a closed Room", () => {
         const { number, ...ref } = await aRoom();
         (await admin().closeRoom(number, CLOSED_AT)).unwrap();
         expect(await modelsWithWork(sql)).not.toContainEqual(ref);
-        expect(await modelsWithoutDrawings(sql)).not.toContainEqual(ref);
+        expect(await modelsInOpenRooms(sql)).not.toContainEqual(ref);
         (await admin().reopenRoom(number, CLOSED_AT)).unwrap();
         expect(await modelsWithWork(sql)).toContainEqual(ref);
-        expect(await modelsWithoutDrawings(sql)).toContainEqual(ref);
+        expect(await modelsInOpenRooms(sql)).toContainEqual(ref);
     });
 
     test("is due for erasing by the time it was closed at, the one closed first coming first", async () => {

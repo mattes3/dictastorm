@@ -5,14 +5,16 @@ import { AsyncResult, Err, Ok } from "ts-results-es";
 import { fakeDiagramRenderer } from "../../application/fakes";
 import { modelService } from "../../application/model-service";
 import type { ChangeProposer, Transactions } from "../../application/ports";
+import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { emptyState, startProcessing, submit } from "../../domain/state";
+import { drawingSource, VIEWS } from "../../domain/views";
 import {
     apiKeyRepository,
     drawingRepository,
     modelRepository,
-    modelsWithoutDrawings,
+    modelsInOpenRooms,
     modelsWithWork,
     roomRepository,
 } from "../postgres/repositories";
@@ -23,7 +25,7 @@ import {
     DRAW_MODEL,
     deleteUnusedApiKeysDaily,
     drawModelJob,
-    drawModelsWithoutDrawings,
+    drawModels,
     ERASE_CLOSED_ROOMS,
     eraseClosedRoomsDaily,
     PROCESS_MODEL,
@@ -198,17 +200,67 @@ describe("at startup", () => {
         expect(await jobsFor(ref)).toEqual([]);
     });
 
-    test("each Model without a drawing gets one draw Model job", async () => {
+    test("each Model gets one draw Model job, drawn before or not, however many processes start", async () => {
         const undrawn = await aRoom();
         const drawn = await aRoom();
-        await drawingRepository(sql).save(drawn, "time", 1, { svg: null, hash: null });
-        await drawingRepository(sql).save(drawn, "responsibility", 1, { svg: null, hash: null });
+        for (const view of VIEWS) await drawingRepository(sql).save(drawn, view, 1, { svg: null, hash: null });
 
-        await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
-        await drawModelsWithoutDrawings(boss, await modelsWithoutDrawings(sql));
+        await drawModels(boss, await modelsInOpenRooms(sql));
+        await drawModels(boss, await modelsInOpenRooms(sql));
 
-        expect(await drawJobsFor(undrawn)).toHaveLength(1);
-        expect(await drawJobsFor(drawn)).toEqual([]);
+        expect((await drawJobsFor(undrawn)).map((j) => j.data)).toEqual([undrawn]);
+        expect((await drawJobsFor(drawn)).map((j) => j.data)).toEqual([drawn]);
+    });
+
+    test("a drawing of an older version of Dictastorm is drawn again, and one that is still right is not", async () => {
+        const outdated = await aRoom();
+        const current = await aRoom();
+        const modelWith = (label: string) =>
+            applyChanges(emptyModel(), [{ op: "add_element", id: "e1", kind: "domain_event", label }]);
+        const drawings = drawingRepository(sql);
+        const refs = [outdated, current];
+        for (const [ref, label] of [
+            [outdated, "Pizza Ordered"],
+            [current, "Pizza Baked"],
+        ] as const) {
+            const model = modelWith(label);
+            const waiting = submit({ ...emptyState(), model }, { id: "a", text: "a", modeler: "Ann" });
+            (await modelRepository(sql).save(ref, waiting, 1)).unwrap();
+            const hash = ref === outdated ? "old" : drawingSource(model, "time").hash;
+            await drawings.save(ref, "time", 2, { svg: "<svg>old</svg>", hash });
+            await drawings.save(ref, "responsibility", 2, { svg: null, hash: null });
+        }
+        const stored = async () =>
+            Promise.all(refs.map(async (ref) => (await modelRepository(sql).find(ref)).unwrap().unwrap()));
+        const before = await stored();
+        const rendered: string[] = [];
+        const renderer = fakeDiagramRenderer();
+        const { drawModel } = modelService({
+            transactions,
+            changeProposer: recordingProposer([]),
+            diagramRenderer: {
+                render(puml) {
+                    rendered.push(puml);
+                    return renderer.render(puml);
+                },
+            },
+            newStatementId: () => crypto.randomUUID(),
+        });
+
+        await drawModels(boss, refs);
+        for (const job of await boss.fetch<ModelRef>(DRAW_MODEL, { batchSize: 2, includeMetadata: true })) {
+            await drawModelJob(drawModel, job);
+        }
+
+        expect(rendered).toEqual([drawingSource(modelWith("Pizza Ordered"), "time").puml]);
+        const [redrawn, kept] = await Promise.all(
+            refs.map(async (ref) => (await drawings.find(ref, "time")).unwrap().unwrap()),
+        );
+        expect(redrawn).toMatchObject({ version: 2, hash: drawingSource(modelWith("Pizza Ordered"), "time").hash });
+        expect(redrawn!.svg).not.toBe("<svg>old</svg>");
+        expect(kept!.svg).toBe("<svg>old</svg>");
+        // The Models keep their version and their Statements.
+        expect(await stored()).toEqual(before);
     });
 
     test("each Model with work gets one job, whether it had one or not, however many processes start", async () => {

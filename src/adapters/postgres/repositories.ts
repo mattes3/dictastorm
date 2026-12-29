@@ -4,7 +4,6 @@
 import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
-import { KINDS_WITH_INSIDE } from "../../domain/inside";
 import type { Model } from "../../domain/model";
 import {
     type ApiKeyRepository,
@@ -33,7 +32,7 @@ import {
 } from "../../domain/room";
 import type { ModelOverview, RoomOverview } from "../../domain/room-overview";
 import type { State, Statement } from "../../domain/state";
-import { insideDiagram, VIEWS, type View } from "../../domain/views";
+import { VIEWS, type View } from "../../domain/views";
 
 interface ModelRow {
     room: string;
@@ -564,24 +563,10 @@ export async function modelsWithWork(sql: SQL): Promise<ModelRef[]> {
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }
 
-/**
- * The Models of open Rooms with a diagram no drawing was stored for yet: a View, or the inside of an Element. A
- * Model that existed before such drawings did, or whose "draw Model" job got lost, would show
- * "Drawing…" until its next change.
- */
-export async function modelsWithoutDrawings(sql: SQL): Promise<ModelRef[]> {
+/** All Models of open Rooms, also those taken off their Wall: they can be hung back. */
+export async function modelsInOpenRooms(sql: SQL): Promise<ModelRef[]> {
     const rows: { room: string; model: number }[] = await sql`
         SELECT m.room, m.number AS model FROM models m JOIN rooms r ON r.id = m.room
-        WHERE r.closed_at IS NULL AND ((
-            SELECT count(*) FROM drawings d
-            WHERE d.room = m.room AND d.model = m.number AND d.diagram IN ${sql(VIEWS)}
-        ) < ${VIEWS.length}
-        OR EXISTS (
-            SELECT 1 FROM jsonb_array_elements(m.model->'elements') e
-            WHERE e->>'kind' IN ${sql(KINDS_WITH_INSIDE)} AND NOT EXISTS (
-                SELECT 1 FROM drawings d
-                WHERE d.room = m.room AND d.model = m.number AND d.diagram = ${insideDiagram("")} || (e->>'id')
-            )
-        ))`;
+        WHERE r.closed_at IS NULL`;
     return rows.map((r) => ({ room: r.room, model: r.model }));
 }

@@ -185,11 +185,16 @@ export async function drawModelJob(drawModel: DrawModel, job: DrawJob): Promise<
     }
 }
 
-/** Sends a draw Model job for each Model that has no drawing yet. Every process does this at startup. */
-export async function drawModelsWithoutDrawings(boss: PgBoss, refs: ModelRef[]): Promise<void> {
-    for (const ref of refs) {
-        await boss.send(DRAW_MODEL, { room: ref.room, model: ref.model }, { singletonKey: singletonKey(ref) });
-    }
+/**
+ * Sends a draw Model job for each Model, all in one insert. Every process does this at startup for the Models
+ * of open Rooms, because a new version of Dictastorm may draw them differently (ADR 0009). The job asks PlantUML
+ * only for diagrams whose hash differs. Where a job already waits, the `stately` slot is taken and nothing is sent.
+ */
+export async function drawModels(boss: PgBoss, refs: ModelRef[]): Promise<void> {
+    await boss.insert(
+        DRAW_MODEL,
+        refs.map((ref) => ({ data: { room: ref.room, model: ref.model }, singletonKey: singletonKey(ref) })),
+    );
 }
 
 /** Registers this process's workers for the draw Model queue: each draws one Model at a time. */
