@@ -74,7 +74,7 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("Ask, don't invent.");
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
         expect(blueprint.about).toContain("The code goes on there and is marked.");
-        expect(blueprint.about).toContain("Follow the developer's mapping rules.");
+        expect(blueprint.about).toContain("Follow the developer's mapping rules. If there is none, ask.");
         expect(blueprint.about).toContain("the aggregate behaves as if it had never existed");
         expect(blueprint.about).toContain("One that 'creates if missing' makes a new one, also with the same ID.");
         expect(blueprint.about).not.toMatch(/Adding to a repository|Removing one/);
@@ -82,12 +82,27 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("it runs in the same transaction that stores the aggregate.");
         expect(blueprint.about).toContain("A Component changes only its own data.");
         // ADR 0027: "module" is no word for the inside of a Component or a Policy.
-        const [aboutModules] = blueprint.about.match(/A Bounded Context may have 'modules'.*make it a folder\./)!;
-        expect(blueprint.about.replace(aboutModules, "")).not.toMatch(/module/i);
+        const [aboutModules] = blueprint.about.match(/A Bounded Context may have 'modules'.*/)!;
+        const others = blueprint.about.replace(aboutModules, "").replace("whether a Module becomes a folder", "");
+        expect(others).not.toMatch(/module/i);
         expect(blueprint.about).toContain("Keep each Component and each Policy apart.");
         expect(blueprint.about).toContain("the System is the Bounded Context of its own Model");
         expect(blueprint.about).toContain("a published Domain Event must not be lost");
         expect(blueprint.about).toContain("a Projection must apply it only once");
+    });
+
+    test("names every choice without a mark in one place, and says what to do without a mapping rule", () => {
+        const left = alone(7, ORDERING)
+            .about.split("\n")
+            .filter((paragraph) => /left to the mapping rules|a mapping rule may/i.test(paragraph));
+        expect(left).toHaveLength(1);
+        expect(left[0]).toContain("how the code is divided into folders or packages");
+        expect(left[0]).toContain("whether each Bounded Context becomes a package");
+        expect(left[0]).toContain("how these packages avoid importing each other in a circle");
+        expect(left[0]).toContain("whether a Module becomes a folder");
+        expect(left[0]).toEndWith(
+            "If there is no mapping rule for one of these, ask about sign-in and permissions, how to erase personal data, how to keep a published Domain Event from getting lost, and how a Projection applies each only once. For the others, choose what is usual for the technology and list your choices.",
+        );
     });
 
     test("has every Element by kind, with its Links written at both ends and the Model's number in every ID", () => {
