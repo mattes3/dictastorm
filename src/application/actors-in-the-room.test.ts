@@ -92,7 +92,7 @@ async function setUp(...later: Change[][]) {
 }
 
 const FROM_ORDER = { known: ["customer ID id Order"], origins: ["from_actor" as SuppliedOrigin] };
-const NOTHING = { known: [] as string[], origins: [] as SuppliedOrigin[] };
+const NOT_SAID = { known: [] as string[], origins: ["unknown"] as SuppliedOrigin[] };
 
 describe("what a Model says about an Actor, in the other Models of the Room", () => {
     test("shows there at once, also after Undo, and is stored only where it was said", async () => {
@@ -101,7 +101,7 @@ describe("what a Model says about an Actor, in the other Models of the Room", ()
         expect(await inDelivery()).toEqual(FROM_ORDER);
         await say(ORDER);
         expect(drawnAgain()).toEqual([2, 3]);
-        expect(await inDelivery()).toEqual(NOTHING);
+        expect(await inDelivery()).toEqual(NOT_SAID);
         (await models.undo(ORDER)).unwrap();
         expect(drawnAgain()).toEqual([2, 3]);
         expect(await inDelivery()).toEqual(FROM_ORDER);
@@ -112,7 +112,7 @@ describe("what a Model says about an Actor, in the other Models of the Room", ()
         const { rooms, inDelivery, drawnAgain } = await setUp();
         (await rooms.takeOff(ORDER)).unwrap();
         expect(drawnAgain()).toEqual([2, 3]);
-        expect(await inDelivery()).toEqual(NOTHING);
+        expect(await inDelivery()).toEqual(NOT_SAID);
         (await rooms.hangBack(ORDER)).unwrap();
         expect(drawnAgain()).toEqual([2, 3]);
         expect(await inDelivery()).toEqual(FROM_ORDER);
@@ -124,10 +124,10 @@ describe("what a Model says about an Actor, in the other Models of the Room", ()
         ]);
         (await rooms.takeOff(ORDER)).unwrap();
         (await admin.eraseModel(1, 1, "Order")).unwrap();
-        expect(await inDelivery()).toEqual(NOTHING);
+        expect(await inDelivery()).toEqual(NOT_SAID);
         await say(DELIVERY);
         (await models.undo(DELIVERY)).unwrap();
-        expect(await inDelivery()).toEqual(NOTHING);
+        expect(await inDelivery()).toEqual(NOT_SAID);
     });
 
     test("isn't changed from here: the summary says where to dictate it", async () => {

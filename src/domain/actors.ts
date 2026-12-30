@@ -10,7 +10,7 @@ import { Err, Ok, type Result } from "ts-results-es";
 import { type DddLayer, isLinked, shownFields } from "./ddd";
 import { allFields, type Field, isFromOtherModel } from "./fields";
 import type { Element, Model } from "./model";
-import { isUndescribed, matching } from "./origins";
+import { idsOfItsAggregate, isUndescribed, matching, refersToSame } from "./origins";
 import { sameWord } from "./words";
 
 /** Where the value of a field comes from when an Actor issues the Command: they enter it, the application knows it, or nobody gives it. */
@@ -118,8 +118,18 @@ function knownWithId(model: Model, actor: KnownActor, id: string): Pick<KnownFie
 
 // ---------- Where the fields of a Command come from ----------
 
-/** What the Actor supplies, or that nobody knows it, because the Room's Models don't agree on the field of the Actor. */
+/** What the Actor supplies, or that nobody knows it yet. It is never said to be entered then. */
 export type SuppliedOrigin = ActorOrigin | "unknown";
+
+/**
+ * Why Dictastorm asks about a field, because names and types don't decide it (ADR 0028):
+ * - `own_id`: it is the ID of what the Command works on, which may be the Actor or somebody else.
+ * - `other_name`: it refers to the same thing as a field of the Actor with another name.
+ * - `not_known`: another Actor supplies it, and this one doesn't have it.
+ * - `said_nowhere`: a Modeler said that it comes from a field of the Actor that no Model that counts says now.
+ * - `required`: a Modeler said that this Actor leaves it out, but the Command requires it.
+ */
+export type SupplyQuestion = "own_id" | "other_name" | "not_known" | "said_nowhere" | "required";
 
 /** An outermost field of a Command, and where its value comes from when a certain Actor issues it. */
 export interface SuppliedField {
@@ -129,49 +139,137 @@ export interface SuppliedField {
     fromField?: Field;
     /** A Modeler said it. */
     dictated?: true;
+    /** The Room's Models say two different types for the field of the Actor. That is a Gap at the Actor. */
+    disputed?: true;
+    /** What Dictastorm asks about it; `theirs` is the field of the Actor that it may come from. */
+    question?: { why: SupplyQuestion; theirs?: Field };
 }
 
 /**
- * Where each field of the Command comes from when this Actor issues it; none while the Command shows no fields. What was
- * dictated with a field of the Actor rests while no Model that counts says that field.
+ * Where each field of the Command comes from when this Actor issues it; none while the Command shows no fields. A field
+ * that another Actor supplies and this one doesn't have is unknown, until a Modeler says whether this one enters it.
  */
 export function suppliedBy(model: Model, actor: Element, command: Element): SuppliedField[] {
+    const others = issuersOf(model, command)
+        .filter((other) => other.id !== actor.id)
+        .map((other) => suppliedAlone(model, other, command));
+    return suppliedAlone(model, actor, command).map(({ isSettled, ...supplied }, i): SuppliedField => {
+        if (supplied.origin !== "entered" || isSettled) return supplied;
+        const elsewhere = others.map((fields) => fields[i]!.origin);
+        const { field } = supplied;
+        if (elsewhere.includes("from_actor")) return { field, origin: "unknown", question: { why: "not_known" } };
+        // What the other Actor supplies has to be decided first. That may answer this too.
+        return elsewhere.includes("unknown") ? { field, origin: "unknown" } : supplied;
+    });
+}
+
+const issuersOf = (model: Model, command: Element): Element[] =>
+    model.elements.filter((e) => e.kind === "actor" && isLinked(model, e.id, command.id));
+
+/** `isSettled`: that it is entered is dictated or follows from another field, so no other Actor changes it. */
+type SuppliedAlone = SuppliedField & { isSettled?: true };
+
+/**
+ * The same as if no other Actor issued the Command. What was dictated with a field of the Actor rests while no Model that
+ * counts says that field. Then the computed rule holds, but it can't make the field an entered one.
+ */
+function suppliedAlone(model: Model, actor: Element, command: Element): SuppliedAlone[] {
     const known = knownOnce(model, actor);
-    return (shownFields(model, command) ?? []).map((field): SuppliedField => {
+    const single = singleFields(knownFields(model, actor).map((k) => k.field));
+    const ownIds = idsOfItsAggregate(model, command);
+    const supplied = (shownFields(model, command) ?? []).map((field): SuppliedAlone => {
         const said = model.ddd?.actorOrigins?.find((o) =>
             isSame(o, { actor: actor.id, of: command.id, field: field.id }),
         );
         const named = said?.fromField === undefined ? undefined : knownWithId(model, actor, said.fromField);
-        const isDictated = said && (said.origin !== "from_actor" || named);
+        if (said && (said.origin !== "from_actor" || named)) {
+            const isContradiction = said.origin === "left_out" && !field.optional;
+            return {
+                field,
+                ...comingFrom(named, said.origin),
+                dictated: true,
+                ...(said.origin === "entered" && { isSettled: true as const }),
+                ...(isContradiction && { question: { why: "required" as const } }),
+            };
+        }
         // While its type is disputed, nobody can say whether a field of the same name is the same one.
         const same = known.find(
             (k) => sameWord(k.field.name, field.name) && (k.disputed || matching(field, [k.field])),
         );
-        const from = isDictated ? named : same;
-        const origin = isDictated ? said.origin : from ? "from_actor" : "entered";
-        return {
-            field,
-            origin: from?.disputed ? "unknown" : origin,
-            ...(from && !from.disputed && { fromField: from.field }),
-            ...(isDictated && { dictated: true as const }),
-        };
+        if (same && !same.disputed && ownIds.includes(field.id)) return asking(field, "own_id", same.field);
+        if (same) return { field, ...comingFrom(same, "from_actor") };
+        if (said) return asking(field, "said_nowhere");
+        const theirs = single.find((f) => refersToSame(f, field));
+        return theirs ? asking(field, "other_name", theirs) : { field, origin: "entered" };
+    });
+    // The Actor is only one of those that the IDs refer to, so the others are somebody else.
+    const taken = supplied.flatMap((s) => (s.origin === "from_actor" && s.fromField ? [s.fromField] : []));
+    return supplied.map((s): SuppliedAlone => {
+        const { field, question } = s;
+        if (question?.why !== "other_name") return s;
+        if (taken.some((f) => refersToSame(f, field))) return { field, origin: "entered", isSettled: true };
+        // The Room's Models have to agree first, because then that one may come from the Actor.
+        const isWaiting = supplied.some((other) => other.disputed && refersToSame(other.field, field));
+        return isWaiting ? { field, origin: "unknown" } : s;
     });
 }
+
+const comingFrom = (
+    from: Pick<KnownField, "field" | "disputed"> | undefined,
+    origin: ActorOrigin,
+): Omit<SuppliedField, "field"> =>
+    from?.disputed ? { origin: "unknown", disputed: true } : { origin, ...(from && { fromField: from.field }) };
+
+const asking = (field: Field, why: SupplyQuestion, theirs?: Field): SuppliedField => ({
+    field,
+    origin: "unknown",
+    question: { why, ...(theirs && { theirs }) },
+});
+
+/** All fields at any depth of which there is one value only: none that is a list or inside one. */
+const singleFields = (fields: Field[]): Field[] =>
+    fields.flatMap((f) => (f.list ? [] : [f, ...singleFields(f.fields ?? [])]));
 
 /**
  * The same for each Actor who issues the Command. Empty while no such Actor has fields and nothing is dictated, because
  * then there is nothing to say: everything is entered.
  */
 export function suppliedByActors(model: Model, command: Element): { actor: Element; fields: SuppliedField[] }[] {
-    const actors = model.elements
-        .filter((e) => e.kind === "actor" && isLinked(model, e.id, command.id))
+    const actors = issuersOf(model, command)
         .map((actor) => ({ actor, fields: suppliedBy(model, actor, command) }))
         .filter(({ fields }) => fields.length > 0);
     const isSaid = actors.some(
-        ({ actor, fields }) => saidAbout(model, actor).length > 0 || fields.some((f) => f.dictated),
+        ({ actor, fields }) => saidAbout(model, actor).length > 0 || fields.some((f) => f.dictated || f.question),
     );
     return isSaid ? actors : [];
 }
+
+/** One field that Dictastorm asks about, for one Actor and one Command. */
+export interface AskedSupply {
+    /** By this, a Gap names the Actor and the Command. */
+    id: string;
+    actor: Element;
+    command: Element;
+    supplied: SuppliedField & { question: NonNullable<SuppliedField["question"]> };
+}
+
+/** Everything that Dictastorm asks about what the Actors of this Command supply. */
+export function askedSupplies(model: Model, command: Element): AskedSupply[] {
+    if (command.kind !== "command") return [];
+    return suppliedByActors(model, command).flatMap(({ actor, fields }) =>
+        fields.flatMap(({ question, ...supplied }) =>
+            question
+                ? [{ id: `${command.id}/supplied-by/${actor.id}`, actor, command, supplied: { ...supplied, question } }]
+                : [],
+        ),
+    );
+}
+
+/** The one that a Gap names by this ID and this field. */
+export const askedSupplyWith = (model: Model, id: string, field: string | undefined): AskedSupply | undefined =>
+    model.elements
+        .flatMap((e) => askedSupplies(model, e))
+        .find((asked) => asked.id === id && asked.supplied.field.id === field);
 
 /**
  * What an Actor supplies for one Command that they issue in several Models of an export: one adapter does it for all of

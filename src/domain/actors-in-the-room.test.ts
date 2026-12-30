@@ -147,14 +147,16 @@ describe("two different types for one field of an Actor", () => {
     });
 
     test("supply no value in any Model, and never say that it is entered", () => {
-        expect(supplied(models)).toEqual(["Customer ID: unknown", "sender ID: entered"]);
+        // The sender ID waits: it is entered once the customer ID comes from the Actor.
+        expect(supplied(models)).toEqual(["Customer ID: unknown", "sender ID: unknown"]);
+        expect(gapsOf(shown(models)).map((g) => g.field)).not.toContain("sender");
         const said = changed(models, [SENDER]);
         expect(supplied(said)).toEqual(["Customer ID: unknown", "sender ID: unknown"]);
     });
 
     test("don't change what was dictated without the field", () => {
         const said = changed(models, [{ ...SENDER, field: "cid", origin: "entered", fromField: "" }]);
-        expect(supplied(said)).toEqual(["Customer ID: entered", "sender ID: entered"]);
+        expect(supplied(said)![0]).toBe("Customer ID: entered");
     });
 
     test("are closed by the same type, or once only one Model says it", () => {
@@ -216,7 +218,7 @@ describe("a dictated origin with a field said in another Model", () => {
         ["Erase", []],
     ])("rests after %s in the other Model, without an error, and counts again afterwards", (_, there) => {
         const without = withOrder(there);
-        expect(supplied(without)).toBeUndefined();
+        expect(supplied(without)).toEqual(["Customer ID: entered", "sender ID: unknown"]);
         const later = changed(without, [title("Deliveries")]);
         const back = [at(ORDER, order()), later.find((m) => m.number === DELIVERY)!];
         expect(supplied(back)).toEqual(FROM_BOTH);
