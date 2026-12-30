@@ -337,6 +337,19 @@ export const GAP_EXAMPLES: GapExample[] = [
         number: NUMBER,
         models: stockItems(DEFAULT_CONTEXT),
     },
+    {
+        about: "a Command that another Model has for the same Component too",
+        reason: "Command described twice",
+        number: NUMBER,
+        models: stockItems(DEFAULT_CONTEXT, { model: OTHER, element: "stock" }).map((m) => ({
+            ...m,
+            model: applyChanges(m.model, [
+                { op: "add_element", id: "pick", kind: "command", label: "Pick Item" },
+                { op: "add_link", from: "pick", to: m.number === OTHER ? "stock" : "item" },
+                quantity("pick"),
+            ]),
+        })),
+    },
 ];
 
 /** Two Models with a Component "Stock Item": the other one is in this Bounded Context, and the first may refer to it. */

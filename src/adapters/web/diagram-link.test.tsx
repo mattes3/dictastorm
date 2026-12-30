@@ -7,8 +7,10 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
+import { resolveReferences } from "../../domain/references";
 import type { Drawing } from "../../domain/repositories";
 import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
+import { AUDIT, ORDERS, SUPPLY, threeModels } from "../../domain/stock-item-models";
 import { type Diagram, drawingSource, insideDiagram } from "../../domain/views";
 import { webApp } from "./app";
 import { openOf, openQuery } from "./diagram-link";
@@ -137,6 +139,31 @@ describe("the Model page inside an Element", () => {
             /↗ <a href="[^"]*\/models\/12\?view=responsibility&amp;inside=stock&amp;kind=component">Supplier</,
         );
         expect(barWith({ otherBoundedContext: true })).not.toContain("Supplier");
+    });
+
+    test("leads inside the same Component of another Model from whatever is of that one", () => {
+        const room = threeModels();
+        const model = resolveReferences(room.find((m) => m.number === ORDERS)!.model, room, ORDERS);
+        const { hash } = drawingSource(model, insideDiagram("item"));
+        const html = String(
+            <Main
+                {...AT}
+                state={{ ...emptyState(), model }}
+                version={1}
+                open={{ view: "time", inside: "item" }}
+                drawing={Some({ ...DRAWN, hash })}
+            />,
+        );
+        const links = [...html.matchAll(/<a href="([^"]*)" data-opened-by="([^"]*)">([^<]*)</g)].map((m) => m.slice(1));
+        const inside = (number: number, id: string) =>
+            `/app/rooms/${ROOM}/models/${number}?view=time&amp;inside=${id}&amp;kind=component`;
+        expect(links).toEqual([
+            // The Entity "Batch" too.
+            [inside(SUPPLY, "stock"), "e1 e5 d1", "Supplier delivers goods"],
+            [inside(AUDIT, "it"), "e3 e4 e7 e8", "Stock is taken"],
+        ]);
+        // Only this Model's own Elements open the field panel.
+        expect(html).toContain('data-elements="{&quot;e2&quot;:&quot;c&quot;,&quot;e6&quot;:&quot;c-e&quot;,');
     });
 
     test("“+ What can I say?” ends the tab line in every diagram, for the one that is open", () => {

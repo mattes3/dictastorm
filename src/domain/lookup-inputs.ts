@@ -3,7 +3,7 @@
 // One that isn't there is a Gap, so that a Modeler says it before a coding agent has to ask.
 
 import { commandOperationId, lookupId, shownFields, shownLookup } from "./ddd";
-import { allFields, type Field } from "./fields";
+import { allFields, type Field, idThere } from "./fields";
 import type { Element, Model } from "./model";
 import { isCarried, isUndescribed, originsOf } from "./origins";
 import { reactionsOf } from "./policies";
@@ -27,7 +27,9 @@ export function missingInputs(model: Model, e: Element): MissingInputs[] {
     const missing = (at: string, by: Element, carrier: Element, readModels: Element[]) =>
         readModels.flatMap((readModel): MissingInputs[] => {
             const inputs = notCarried(model, readModel, carrier);
-            return inputs.length > 0 ? [{ id: `${at}/${lookupId(readModel.id)}`, by, carrier, readModel, inputs }] : [];
+            return inputs.length > 0
+                ? [{ id: `${at}/${lookupId(idThere(readModel.id))}`, by, carrier, readModel, inputs }]
+                : [];
         });
     switch (e.kind) {
         case "command":

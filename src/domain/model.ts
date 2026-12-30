@@ -126,6 +126,7 @@ import {
     seenFrom,
     withOriginalComponents,
 } from "./references";
+import type { WholeComponent } from "./whole-components";
 import { capitalized, kindName, sameWord } from "./words";
 
 export const ELEMENT_KINDS = [
@@ -177,8 +178,13 @@ export interface Element {
     reference?: Reference;
     /** Never stored: `resolveReferences` sets it, together with the original's name and fields. */
     original?: Original;
-    /** Component only, never stored: the other Models of its Bounded Context that have an original of the same name. */
+    /**
+     * Never stored. Component: the other Models of its Bounded Context that have an original of the same name. Command:
+     * those that have one of the same name for the same Component.
+     */
     alsoDescribedIn?: { model: number; title: string | null }[];
+    /** Component only, never stored: all of it, if other Models of its Bounded Context describe a part of it. */
+    whole?: WholeComponent;
 }
 
 /**

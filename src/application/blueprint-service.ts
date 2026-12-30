@@ -2,7 +2,17 @@
 
 import { type AsyncResult, Err, Ok } from "ts-results-es";
 import { blueprintFileName, blueprintOf, blueprintText } from "../domain/blueprint";
-import { applicationOf, type Choice, canChoose, choices, choose, contextOf, modelsOf } from "../domain/chosen-models";
+import {
+    type AlsoExported,
+    alsoExported,
+    applicationOf,
+    type Choice,
+    canChoose,
+    choices,
+    choose,
+    contextOf,
+    modelsOf,
+} from "../domain/chosen-models";
 import type { Archetype } from "../domain/platform";
 import { modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
@@ -42,6 +52,8 @@ export interface ExportOptions {
     strict: boolean;
     /** The names of the Bounded Contexts that were ticked and that it doesn't list any more, without a Model on a Wall. */
     withoutModels: string[];
+    /** The Models that the Blueprint has although they were taken off, because a Component is described there. */
+    alsoContains: AlsoExported[];
     /** The Models of the ticked ones with a Gap or a Hot Spot, in the order of their numbers. */
     undecided: UndecidedModel[];
 }
@@ -98,6 +110,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
                             withoutModels: inRoom
                                 .filter((b) => wanted.includes(b.number) && !ticked.includes(b.number))
                                 .map((b) => b.name),
+                            alsoContains: alsoExported(ticked, open.model, room),
                             undecided: undecidedAmong(modelsOf(ticked, open.model, room), room),
                         };
                     }),

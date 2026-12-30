@@ -260,6 +260,14 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const domainEvents = shown("domain_event");
     const readModels = shown("read_model");
 
+    /** The ID of a Component: that of its original, because the Models that refer to it describe the same one. */
+    const componentId = ({ in: m, element }: Place): string => {
+        const { original } = element;
+        return original && !isWithheld(original)
+            ? idIn(`m${original.model}`)(original.element)
+            : idOf({ in: m, element });
+    };
+
     /** What is linked to the Element in any Model that shows it. */
     const linkedFrom = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "from"));
     const linkedTo = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "to"));
@@ -276,7 +284,8 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         if (command) {
             const handler = handlerOf({ in: m, element: command });
             if (!handler) return undefined;
-            if (handler.kind === "component") return { from: "inside", component: idOf({ in: m, element: handler }) };
+            if (handler.kind === "component")
+                return { from: "inside", component: componentId({ in: m, element: handler }) };
             // One of our Components will produce it, but nobody has said yet which one.
             if (handler.systemUnderDesign || hasContext(handler.boundedContext)) return { from: "inside" };
             return { from: "outside", sentBy: idOf({ in: m, element: handler }) };
@@ -299,7 +308,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     /** The ID of the Component that the Read Model belongs to. */
     const ownerOf = ({ in: m, element }: Place): string | undefined => {
         const component = componentShowing(m.model, element);
-        return component && idOf({ in: m, element: component });
+        return component && componentId({ in: m, element: component });
     };
     const projections = allOf("read_model").flatMap((place) =>
         projectionsOf(place.in.model, place.element).map(({ id, event }) => ({
@@ -324,7 +333,9 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         const built = results.flatMap((e) => linkedTo(e, "read_model").map(idOf));
         return readModels
             .filter(
-                (r) => built.includes(r.id) && ownerOf(r) === idOf({ in: command.in, element: handlerOf(command)! }),
+                (r) =>
+                    built.includes(r.id) &&
+                    ownerOf(r) === componentId({ in: command.in, element: handlerOf(command)! }),
             )
             .filter((r) => linkedTo(r, "actor").some((a) => isSame(a.element, actor)))
             .map((r) => r.id);
