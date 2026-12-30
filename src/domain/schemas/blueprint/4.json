@@ -430,6 +430,14 @@
                         "$ref": "#/$defs/id"
                     },
                     "description": "The Read Models this Actor looks at."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "minItems": 1,
+                    "description": "What the application knows about whoever uses it as this Actor, e.g. a customer ID, in the order of the dictation. None of them is optional: somebody who isn't logged in is another Actor. Missing: nobody has said that the application knows anything. This is no gap."
                 }
             }
         },
