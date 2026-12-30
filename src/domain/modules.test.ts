@@ -189,6 +189,6 @@ describe("the Blueprint", () => {
     test("explains what a Module is", () => {
         const about = blueprint(placed).about;
         expect(about).toContain("no rules of its own");
-        expect(about).toMatch(/mapping rule may make it a folder/);
+        expect(about).toContain("whether a Module becomes a folder");
     });
 });
