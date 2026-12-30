@@ -4,6 +4,7 @@
 
 import type { Result } from "ts-results-es";
 import { checkedName, type NameProblem } from "./bounded-contexts";
+import { renaming } from "./words";
 
 export interface Module {
     /** Its number in the Room, which is never used again after it is removed. */
@@ -22,13 +23,5 @@ export const NO_MODULE: NoModule = { kind: "noModule" };
 export const moduleName = (raw: string, inContext: readonly Module[]): Result<string, ModuleNameError> =>
     checkedName(raw, inContext).mapErr((reason) => ({ kind: "invalidModuleName", reason }));
 
-/** The new name of a Module. Only the names of the others are taken, so it may change only its case. */
-export const moduleRename = (
-    { number }: Module,
-    raw: string,
-    inContext: readonly Module[],
-): Result<string, ModuleNameError> =>
-    moduleName(
-        raw,
-        inContext.filter((m) => m.number !== number),
-    );
+/** The new name of a Module, under the same rules. */
+export const moduleRename = renaming(moduleName);

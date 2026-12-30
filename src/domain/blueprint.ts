@@ -8,7 +8,7 @@ import { type Application, applicationOf, type ChosenModels, idIn, type Referrer
 import { aggregateDetails, aggregateId, isLinked, lookupId, type StorageStyle, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
-import { type Field, type IdReference, modelFrom, TYPE_NAMES } from "./fields";
+import { type Field, type IdReference, modelFrom, modelId, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import type { GapReason } from "./gaps";
 import {
@@ -412,7 +412,7 @@ export function blueprintOf(models: ChosenModels, archetypes: Archetype[] = ["we
         about: ABOUT,
         boundedContexts: boundedContextsOf(models.chosen),
         models: models.chosen.map((m) => ({
-            id: `m${m.number}`,
+            id: modelId(m.number),
             title: m.model.title,
             boundedContext: contextId(m.boundedContext),
             eventStorming: eventStorming(m, application),
@@ -434,7 +434,7 @@ function boundedContextsOf(models: RoomModel[]): Blueprint["boundedContexts"] {
             id: contextId(b),
             name: b.name,
             modules: (b.modules ?? []).map((m) => ({ id: moduleId(b, m.number), name: m.name })),
-            models: models.filter((m) => m.boundedContext.number === b.number).map((m) => `m${m.number}`),
+            models: models.filter((m) => m.boundedContext.number === b.number).map((m) => modelId(m.number)),
         }));
 }
 
@@ -449,7 +449,6 @@ type Owner = Pick<Element, "id" | "fields" | "original"> & { rules?: BusinessRul
 
 /** How the fields and the marks of the Model are written, on every Layer. */
 function dataIn({ number, model }: RoomModel, application: Application) {
-    const modelId = `m${number}`;
     const { gaps } = undecidedIn(model, application.has, application.designLevel);
 
     /** The marks of an owner, or of one of its fields or rules. */
@@ -462,7 +461,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
 
     /** The aggregate or Entity that an ID refers to. */
     const identified = ({ model: its = number, element, target }: IdReference) => ({
-        refersTo: idIn(`m${its}`)(element),
+        refersTo: idIn(its)(element),
         ...(!application.has(its) && {
             outsideThisExport: true as const,
             ...(target && { refersToName: target.name }),
@@ -473,7 +472,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
     const holdsOf = ({ original }: Owner, { held }: Field): string | undefined => {
         if (!held || original) return undefined;
         const from = modelFrom(held.id);
-        if (from === undefined) return idIn(modelId)(held.id);
+        if (from === undefined) return idIn(number)(held.id);
         return application.has(from) ? held.id : undefined;
     };
 
@@ -539,7 +538,7 @@ const eventOrigin = (said: EventOrigin | undefined) =>
 function eventStorming(roomModel: RoomModel, application: Application): EventStormingSection {
     const { number, model } = roomModel;
     const { elements, links } = model;
-    const idOf = idIn(`m${number}`);
+    const idOf = idIn(number);
     const { data, lookup } = dataIn(roomModel, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
@@ -563,7 +562,7 @@ function eventStorming(roomModel: RoomModel, application: Application): EventSto
         name: e.label,
         ...(e.role && { role: e.role }),
         ...(e.original && {
-            refersTo: idIn(`m${e.original.model}`)(e.original.element),
+            refersTo: idIn(e.original.model)(e.original.element),
             ...(!application.has(e.original.model) && outside(e.original)),
         }),
     });
@@ -666,7 +665,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
             .flatMap((e) =>
                 dictatedElementsOf(model, e.id).map((d) => ({
                     ...written.dictated(d),
-                    belongsTo: idIn(`m${roomModel.number}`)(e.id),
+                    belongsTo: idIn(roomModel.number)(e.id),
                 })),
             ),
         readModels: readModelsOfNoComponent(model).map(written.readModel),
@@ -676,7 +675,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
 /** How the inside of a Component or a Policy of this Model is written. */
 function insidesIn(roomModel: RoomModel, application: Application, published: ReadonlySet<string>) {
     const { number, model } = roomModel;
-    const idOf = idIn(`m${number}`);
+    const idOf = idIn(number);
     const { data, called, fieldIn, lookup } = dataIn(roomModel, application);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
@@ -720,7 +719,7 @@ function insidesIn(roomModel: RoomModel, application: Application, published: Re
      */
     const sourceId = ({ id, kind, original }: Element) => {
         if (original && !isWithheld(original) && application.has(original.model))
-            return idIn(`m${original.model}`)(original.element);
+            return idIn(original.model)(original.element);
         return idOf(kind === "component" ? aggregateId(id) : id);
     };
     const originUnknown: { marks: Mark[] } = { marks: [{ mark: "gap", reason: "origin unknown" }] };

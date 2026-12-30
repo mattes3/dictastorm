@@ -109,6 +109,7 @@ import {
 } from "./origins";
 import { newlyPrivate, privateProblems } from "./private-events";
 import {
+    contextNumberOf,
     fieldsOfOriginal,
     idAtOriginal,
     idReferenceProblem,
@@ -651,7 +652,26 @@ function statePartsIn(change: Change): string[] {
             return [change.of];
         case "copy_fields":
             return [change.to];
-        default:
+        // Every other change is listed, so that nobody forgets a new one that belongs above.
+        case "add_element":
+        case "remove_element":
+        case "add_link":
+        case "remove_link":
+        case "set_role":
+        case "set_private":
+        case "set_title":
+        case "set_module":
+        case "set_carries_no_data":
+        case "set_reference":
+        case "end_reference":
+        case "set_creation":
+        case "set_field_origin":
+        case "add_read":
+        case "remove_read":
+        case "set_returns":
+        case "set_event_origin":
+        case "set_implied_field":
+        case "assign_command":
             return [];
     }
 }
@@ -1014,7 +1034,7 @@ function checkParentHoldsNothing(m: Model, owner: FieldOwner, parent: string | n
 const withHeldInside = (m: Model, owner: FieldOwner) => allFields(withHeld(m, owner.fields ?? []));
 
 /** What a Component loses besides its fields and Business Rules when its original describes its state from now on. */
-function stateInWords(m: Model, component: string): { inside: string[]; settings: StateSetting[] } {
+function stateBesidesFields(m: Model, component: string): { inside: string[]; settings: StateSetting[] } {
     const parts = dddElementsOf(m, component);
     const owners = [component, ...parts.map((d) => d.id)];
     const { keepsNoData, onlyOne, storageStyle } = aggregateDetails(m, component) ?? {};
@@ -1165,7 +1185,7 @@ function setReferenceOfComponent(
     const shown = withComponents(m, applying);
     const fields = shownFields(shown, { fields: aggregateDetails(shown, e.id)?.fields }) ?? [];
     const entities = dddElementsOf(m, e.id).filter((d) => d.kind === "entity");
-    const { inside, settings } = stateInWords(m, e.id);
+    const { inside, settings } = stateBesidesFields(m, e.id);
     const sentences = sentencesInState(m, e.id);
     const module = modulesOf(applying).find((x) => x.number === e.module)?.name;
     delete e.module;
@@ -1190,8 +1210,8 @@ function setReferenceOfComponent(
 }
 
 /** The Bounded Context that the Model belongs to; undefined outside a Room. */
-const contextOf = ({ number, models }: Applying) => models.find((other) => other.number === number)?.boundedContext;
-const modulesOf = (applying: Applying): Module[] => contextOf(applying)?.modules ?? [];
+const ownContext = ({ number, models }: Applying) => models.find((other) => other.number === number)?.boundedContext;
+const modulesOf = (applying: Applying): Module[] => ownContext(applying)?.modules ?? [];
 
 /** Puts a Component or a Policy into a Module of the Model's Bounded Context, or takes it out of its Module. */
 function setModule(m: Model, c: Extract<Change, { op: "set_module" }>, applying: Applying): void {
@@ -1214,7 +1234,7 @@ function setModule(m: Model, c: Extract<Change, { op: "set_module" }>, applying:
         return;
     }
     if (!modulesOf(applying).some((x) => x.number === c.module)) {
-        const context = contextOf(applying);
+        const context = ownContext(applying);
         throw new ValidationError(
             `there is no Module ${c.module} in the Bounded Context${context ? ` "${context.name}"` : ""} of this Model; ` +
                 `${leaveOut} and add a Hot Spot that says to add the Module in the Room dialog`,
@@ -1629,17 +1649,16 @@ function checkUniqueLabel(m: Model, id: string, { number, others }: Applying, mo
     const named = m.elements.find((e) => e.id === id);
     if (!named || named.kind === "hot_spot") return;
     /** The number of the Bounded Context that the Element is from, also if its original is gone from there. */
-    const contextOf = ({ reference, kind }: Element) => {
+    const contextItIsFrom = ({ reference, kind }: Element) => {
         const from = reference && (originalOf(reference, kind, others)?.model.number ?? reference.model);
-        const inRoom = (its: number | null | undefined) => models.find((other) => other.number === its);
-        return (inRoom(from) ?? inRoom(number))?.boundedContext.number;
+        return contextNumberOf(from, models) ?? contextNumberOf(number, models);
     };
     const same = m.elements.find(
         (e) =>
             e.kind === named.kind &&
             e.id !== id &&
             sameWord(labelOf(e, others), labelOf(named, others)) &&
-            contextOf(e) === contextOf(named),
+            contextItIsFrom(e) === contextItIsFrom(named),
     );
     if (same) {
         throw new ValidationError(

@@ -1,7 +1,7 @@
 // Which Models of a Room belong to an export (ADR 0016), and which Bounded Contexts a Modeler can choose, always as a
 // whole (ADR 0027). The choice is never stored.
 
-import { isFromOtherModel } from "./fields";
+import { idFrom, isFromOtherModel } from "./fields";
 import { type Element, isDesignLevel } from "./model";
 import {
     inSameContext,
@@ -84,7 +84,7 @@ export function applicationOf({ chosen, outside }: ChosenModels): Application {
 }
 
 /** An ID in the Blueprint: IDs are unique only within one Model. In a whole Component, one of another Model has its number already. */
-export const idIn = (modelId: string) => (id: string) => (isFromOtherModel(id) ? id : `${modelId}/${id}`);
+export const idIn = (model: number) => (id: string) => (isFromOtherModel(id) ? id : idFrom(model, id));
 
 /** A Bounded Context as the Export dialog lists it. It is ticked only as a whole. */
 export interface Choice {
@@ -103,16 +103,20 @@ export interface Choice {
 const exportable = (open: number, room: ModelInRoom[]): ModelInRoom[] =>
     room.filter((m) => !m.takenOff || m.number === open).toSorted((a, b) => a.number - b.number);
 
+/** Those of them that belong to one of these Bounded Contexts. */
+const exportableIn = (contexts: readonly number[], open: number, room: ModelInRoom[]): ModelInRoom[] =>
+    exportable(open, room).filter((m) => contexts.includes(m.boundedContext.number));
+
 /** Whether each of these Bounded Contexts has a Model that an export from the Model `open` can have. */
 export const canChoose = (contexts: readonly number[], open: number, room: ModelInRoom[]): boolean =>
-    contexts.every((n) => exportable(open, room).some((m) => m.boundedContext.number === n));
+    contexts.every((n) => exportableIn([n], open, room).length > 0);
 
 /**
  * The numbers of the Models in an export of these Bounded Contexts, each as a whole. The Model of an original Component
  * is among them also if it was taken off, because the state of the Component would be missing without it.
  */
 export function modelsOf(contexts: readonly number[], open: number, room: ModelInRoom[]): number[] {
-    const listed = exportable(open, room).filter((m) => contexts.includes(m.boundedContext.number));
+    const listed = exportableIn(contexts, open, room);
     return [...listed, ...originalsTakenOff(listed, room)].map((m) => m.number).toSorted((a, b) => a - b);
 }
 
@@ -124,7 +128,7 @@ export interface AlsoExported {
 
 /** Those of an export of these Bounded Contexts, in the order of their numbers. */
 export const alsoExported = (contexts: readonly number[], open: number, room: ModelInRoom[]): AlsoExported[] => {
-    const listed = exportable(open, room).filter((m) => contexts.includes(m.boundedContext.number));
+    const listed = exportableIn(contexts, open, room);
     return originalsTakenOff(listed, room).map(({ number, model, components }) => ({
         model: modelName(number, model.title),
         components,

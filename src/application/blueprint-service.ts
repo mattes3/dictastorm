@@ -122,7 +122,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
          * that the dialog doesn't list is not found, so a Model of another Room never gets into the file. Without a
          * Bounded Context or an archetype there is no Blueprint either.
          */
-        exportModels(open: ModelRef, choice: ExportChoice): AsyncResult<BlueprintFile, NotOpen | NotDecided> {
+        exportBoundedContexts(open: ModelRef, choice: ExportChoice): AsyncResult<BlueprintFile, NotOpen | NotDecided> {
             const { archetypes, strict } = choice;
             return roomOf(open)
                 .andThen((room) => {

@@ -571,5 +571,5 @@ export const placeOfOriginal = ({ model, title, boundedContext }: Original): str
     `${boundedContext ? `${boundedContext.name}: ` : ""}${modelName(model, title)}`;
 
 /** The Model that an ID refers to, in words. */
-export const placeOf = ({ model, title }: IdReference): string =>
+export const placeOfId = ({ model, title }: IdReference): string =>
     model === undefined ? "this Model" : modelName(model, title ?? null);

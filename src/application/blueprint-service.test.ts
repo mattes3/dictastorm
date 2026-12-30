@@ -45,7 +45,7 @@ async function setUp() {
 describe("exporting a Model as a Blueprint", () => {
     test("gives a file called after the Model, with the Model as it is after the last finished Statement", async () => {
         const { blueprints } = await setUp();
-        const file = (await blueprints.exportModels(REF, ONLY(REF))).unwrap();
+        const file = (await blueprints.exportBoundedContexts(REF, ONLY(REF))).unwrap();
         expect(file.name).toBe("order.blueprint.json");
         const [model] = JSON.parse(file.text).models;
         expect(model).toMatchObject({ id: "m1", title: "Order" });
@@ -54,7 +54,7 @@ describe("exporting a Model as a Blueprint", () => {
 
     test("puts in the Hot Spots, but no Statement and no Modeler's name", async () => {
         const { blueprints } = await setUp();
-        const { text } = (await blueprints.exportModels(REF, ONLY(REF))).unwrap();
+        const { text } = (await blueprints.exportBoundedContexts(REF, ONLY(REF))).unwrap();
         expect(text).toContain("Who pays?");
         for (const kept of ["hungry people", "Added it", "the kitchen bakes", "Ann Miller", "Ben Smith"]) {
             expect(text).not.toContain(kept);
@@ -89,7 +89,7 @@ describe("exporting a Model as a Blueprint", () => {
             ...state,
             model: applyChanges(state.model, [{ op: "rename_element", id: "c1", label: "Submit Order" }]),
         }));
-        const [, model] = JSON.parse((await blueprints.exportModels(other, ONLY(other))).unwrap().text).models;
+        const [, model] = JSON.parse((await blueprints.exportBoundedContexts(other, ONLY(other))).unwrap().text).models;
         expect(model.eventStorming.commands[0]).toMatchObject({ name: "Submit Order", refersTo: "m1/c1" });
     });
 
@@ -132,7 +132,7 @@ describe("exporting a Model as a Blueprint", () => {
                 },
             ),
         }));
-        const strictly = () => blueprints.exportModels(other, { ...ONLY(other), strict: true });
+        const strictly = () => blueprints.exportBoundedContexts(other, { ...ONLY(other), strict: true });
         expect((await strictly()).isOk()).toBe(true);
         setPrivate(true);
         expect((await strictly()).unwrapErr()).toMatchObject({
@@ -144,7 +144,7 @@ describe("exporting a Model as a Blueprint", () => {
     test("writes nothing", async () => {
         const { db, blueprints } = await setUp();
         const before = structuredClone(db.model(REF));
-        await blueprints.exportModels(REF, ONLY(REF));
+        await blueprints.exportBoundedContexts(REF, ONLY(REF));
         expect(db.model(REF)).toEqual(before!);
         expect(db.fired).toEqual([]);
     });
@@ -177,23 +177,23 @@ describe("exporting a Model as a Blueprint", () => {
 
     test("of several Bounded Contexts gives the same text in whatever order they were ticked, called after the open one", async () => {
         const { blueprints } = await withOthers();
-        const file = (await blueprints.exportModels(REF, choose([2, 1]))).unwrap();
+        const file = (await blueprints.exportBoundedContexts(REF, choose([2, 1]))).unwrap();
         expect(file.name).toBe("order.blueprint.json");
         expect(JSON.parse(file.text).models.map((m: { id: string }) => m.id)).toEqual(["m1", "m2"]);
-        expect((await blueprints.exportModels(REF, choose([1, 2]))).unwrap().text).toBe(file.text);
+        expect((await blueprints.exportBoundedContexts(REF, choose([1, 2]))).unwrap().text).toBe(file.text);
     });
 
     test("always has a whole Bounded Context, also if an old link names only one of its Models", async () => {
         const { blueprints, rooms } = await withOthers();
         await rooms.newModel({ room: ROOM, wall: 1 });
         const modelsIn = async (choice: ExportChoice) => {
-            const { text } = (await blueprints.exportModels(REF, choice)).unwrap();
+            const { text } = (await blueprints.exportBoundedContexts(REF, choice)).unwrap();
             return JSON.parse(text).models.map((m: { id: string }) => m.id);
         };
         expect(await modelsIn(choose([1]))).toEqual(["m1", "m3"]);
         expect(await modelsIn({ ...choose([]), models: [3] })).toEqual(["m1", "m3"]);
         expect(await modelsIn({ ...choose([2]), models: [2] })).toEqual(["m2"]);
-        expect((await blueprints.exportModels(REF, { ...choose([1]), models: [9] })).unwrapErr()).toEqual({
+        expect((await blueprints.exportBoundedContexts(REF, { ...choose([1]), models: [9] })).unwrapErr()).toEqual({
             kind: "notFound",
         });
         // Taken off, it is no longer in it.
@@ -203,7 +203,7 @@ describe("exporting a Model as a Blueprint", () => {
 
     test("has the Bounded Context of a Model that an old link names, also if that one is taken off by now", async () => {
         const { blueprints, rooms } = await withOthers();
-        const exported = (model: number) => blueprints.exportModels(REF, { ...choose([]), models: [model] });
+        const exported = (model: number) => blueprints.exportBoundedContexts(REF, { ...choose([]), models: [model] });
         const third = (await rooms.newModel({ room: ROOM, wall: 1 })).unwrap();
         (await rooms.chooseBoundedContext(third, 2)).unwrap();
         (await rooms.takeOff({ room: ROOM, model: 2 })).unwrap();
@@ -218,7 +218,7 @@ describe("exporting a Model as a Blueprint", () => {
         const { blueprints, rooms } = await withOthers();
         const notFound = { kind: "notFound" as const };
         for (const contexts of [[3], [1, 3], [1, 0], []]) {
-            expect((await blueprints.exportModels(REF, choose(contexts))).unwrapErr()).toEqual(notFound);
+            expect((await blueprints.exportBoundedContexts(REF, choose(contexts))).unwrapErr()).toEqual(notFound);
         }
         const options = (await blueprints.options(REF, choose([1, 3]))).unwrap();
         expect(options.boundedContexts.map((m) => [m.number, m.ticked])).toEqual([
@@ -228,14 +228,14 @@ describe("exporting a Model as a Blueprint", () => {
         expect(options.withoutModels).toEqual([]);
         await rooms.takeOff({ room: ROOM, model: 2 });
         expect((await blueprints.options(REF, choose([1, 2]))).unwrap().withoutModels).toEqual(["Warehouse"]);
-        expect((await blueprints.exportModels(REF, choose([1, 2]))).unwrapErr()).toEqual(notFound);
+        expect((await blueprints.exportBoundedContexts(REF, choose([1, 2]))).unwrapErr()).toEqual(notFound);
         // Opened in it, it can still be exported.
-        expect((await blueprints.exportModels({ room: ROOM, model: 2 }, choose([1, 2]))).isOk()).toBe(true);
+        expect((await blueprints.exportBoundedContexts({ room: ROOM, model: 2 }, choose([1, 2]))).isOk()).toBe(true);
     });
 
     test("is strict only if no chosen Model has a Gap or a Hot Spot, and otherwise says what stopped it", async () => {
         const { blueprints } = await withOthers();
-        const stopped = (await blueprints.exportModels(REF, choose([1, 2], true))).unwrapErr();
+        const stopped = (await blueprints.exportBoundedContexts(REF, choose([1, 2], true))).unwrapErr();
         const undecided = [
             {
                 number: 1,
@@ -255,20 +255,20 @@ describe("exporting a Model as a Blueprint", () => {
         expect(stopped as unknown).toEqual({ kind: "notDecided", undecided });
         // The dialog lists the same, strict or not.
         expect((await blueprints.options(REF, choose([1, 2]))).unwrap().undecided as unknown).toEqual(undecided);
-        const strict = (await blueprints.exportModels(REF, choose([2], true))).unwrap();
-        expect(strict.text).toBe((await blueprints.exportModels(REF, choose([2]))).unwrap().text);
+        const strict = (await blueprints.exportBoundedContexts(REF, choose([2], true))).unwrap();
+        expect(strict.text).toBe((await blueprints.exportBoundedContexts(REF, choose([2]))).unwrap().text);
     });
 
     test("has a Platform Layer for each ticked archetype, and there is none without one", async () => {
         const { blueprints } = await setUp();
         const archetypes = async (...ticked: ExportChoice["archetypes"]) => {
-            const { text } = (await blueprints.exportModels(REF, choose([1], false, ticked))).unwrap();
+            const { text } = (await blueprints.exportBoundedContexts(REF, choose([1], false, ticked))).unwrap();
             return JSON.parse(text).platforms.map((p: { archetype: string }) => p.archetype);
         };
         expect(await archetypes("CLI")).toEqual(["CLI"]);
         expect(await archetypes("CLI", "web application")).toEqual(["web application", "CLI"]);
         const none = choose([1], false, []);
-        expect((await blueprints.exportModels(REF, none)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await blueprints.exportBoundedContexts(REF, none)).unwrapErr()).toEqual({ kind: "notFound" });
         expect((await blueprints.options(REF, none)).unwrap().archetypes).toEqual([]);
     });
 
@@ -282,14 +282,16 @@ describe("exporting a Model as a Blueprint", () => {
             { op: "set_keeps_data", id: "k", keepsData: false },
         ];
         db.writeBehindTheBack(REF, (state) => ({ ...state, model: applyChanges(emptyModel(), changes) }));
-        const { text } = (await blueprints.exportModels(REF, choose([1], true))).unwrap();
+        const { text } = (await blueprints.exportBoundedContexts(REF, choose([1], true))).unwrap();
         expect(text).toContain("steps not described");
     });
 
     test("of an unknown Model is not found", async () => {
         const { blueprints } = await setUp();
         expect(
-            (await blueprints.exportModels({ room: ROOM, model: 9 }, ONLY({ room: ROOM, model: 9 }))).unwrapErr(),
+            (
+                await blueprints.exportBoundedContexts({ room: ROOM, model: 9 }, ONLY({ room: ROOM, model: 9 }))
+            ).unwrapErr(),
         ).toEqual({ kind: "notFound" });
     });
 });
