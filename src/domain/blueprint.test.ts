@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -9,7 +10,8 @@ import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/4.json";
 
 /** The Blueprint of one Model that knows no other. */
-const alone = (number: number, model: Model) => blueprintOf({ chosen: [{ number, model }], outside: [] });
+const alone = (number: number, model: Model) =>
+    blueprintOf({ chosen: [{ number, boundedContext: DEFAULT_CONTEXT, model }], outside: [] });
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
 /** Every kind of Element and of Link, with a Trigger, Outcomes, a Hot Spot on a Command and one on its own. */
@@ -354,14 +356,14 @@ describe("the fields in a Blueprint", () => {
 
 /** A Model whose Domain Event, Command and Read Model have their originals in Model 7. */
 function referring(originals: Model) {
-    const models = [{ number: 7, model: ORDERING }];
+    const models = [{ number: 7, boundedContext: DEFAULT_CONTEXT, model: ORDERING }];
     const add = (id: string, kind: "command" | "domain_event" | "read_model", original: string): Change[] => [
         { op: "add_element", id, kind, label: id },
         { op: "set_reference", id, model: 7, original },
     ];
     const changes = [...add("c", "command", "c1"), ...add("e", "domain_event", "e2"), ...add("r", "read_model", "r1")];
     const model = applyChanges(emptyModel(), changes, { room: { number: 8, models } });
-    return alone(8, resolveReferences(model, [{ number: 7, model: originals }], 8));
+    return alone(8, resolveReferences(model, [{ number: 7, boundedContext: DEFAULT_CONTEXT, model: originals }], 8));
 }
 
 describe("an Element with its original in another Model, in a Blueprint", () => {

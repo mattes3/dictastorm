@@ -2,8 +2,8 @@
 // one and never publish.
 
 import type { AsyncResult, Option } from "ts-results-es";
+import type { BoundedContext, BoundedContextInRoom } from "./bounded-contexts";
 import type { UnfinishedStatement } from "./failed-and-stuck";
-import type { Model } from "./model";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { ModelOverview, RoomOverview } from "./room-overview";
@@ -27,9 +27,20 @@ export interface WallRef {
     wall: number;
 }
 
-/** A Model with its Statements, the Wall it hangs on, and the version every write checks. */
-export interface StoredModel extends ModelRef {
+/** Where a Bounded Context is: its Room and its number in that Room. */
+export interface BoundedContextRef {
+    room: string;
+    boundedContext: number;
+}
+
+/** Where a new Model goes in its Room: the numbers of its Wall and of its Bounded Context. */
+export interface PlaceInRoom {
     wall: number;
+    boundedContext: number;
+}
+
+/** A Model with its Statements, the Wall it hangs on, its Bounded Context, and the version every write checks. */
+export interface StoredModel extends ModelRef, PlaceInRoom {
     state: State;
     version: number;
 }
@@ -43,13 +54,11 @@ export type NotFound = { kind: "notFound" };
 export const NOT_FOUND: NotFound = { kind: "notFound" };
 
 /**
- * A Model as its Wall reads it: its number, its version, the Model, and how many Statements it
- * has, failed ones left out.
+ * A Model as its Wall reads it: its number, its Bounded Context, its version, the Model, and how many
+ * Statements it has, failed ones left out.
  */
-export interface StoredModelOnWall {
-    number: number;
+export interface StoredModelOnWall extends RoomModel {
     version: number;
-    model: Model;
     statementCount: number;
 }
 
@@ -87,8 +96,10 @@ export interface ModelRepository {
     processingInRoom(room: string): AsyncResult<StoredModel[], never>;
     /** Writes where the Model hangs. Its version stays: the Model itself is as it was. */
     saveHanging(ref: ModelRef, hanging: Hanging): Promise<void>;
+    /** Gives the Model another Bounded Context of its Room. Its version stays: the Model itself is as it was. */
+    setBoundedContext(ref: ModelRef, boundedContext: number): Promise<void>;
     /** Hangs a new Model last on its Wall, at version 1. */
-    create(ref: ModelRef, wall: number, state: State): Promise<StoredModel>;
+    create(ref: ModelRef, place: PlaceInRoom, state: State): Promise<StoredModel>;
     /**
      * Writes the State if the Model is still at `seenVersion`, and raises the version.
      * Another write that came first is a conflict.
@@ -110,7 +121,9 @@ export interface RoomRepository {
     findWall(ref: WallRef): AsyncResult<Option<Wall>, never>;
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;
-    create(room: Room, walls: Wall[]): Promise<void>;
+    /** The Room's Bounded Contexts, ordered by number. */
+    boundedContexts(room: string): AsyncResult<BoundedContextInRoom[], never>;
+    create(room: Room, walls: Wall[], boundedContexts: BoundedContext[]): Promise<void>;
     rename(room: string, name: string): Promise<void>;
     /**
      * The Room, which nobody can close, reopen or erase until this transaction ends. Any number of
@@ -133,7 +146,7 @@ export interface RoomRepository {
     setClosedAt(room: string, closedAt: Date | null): Promise<void>;
     /** The numbers, on the admin pages, of the Rooms closed at `by` or earlier, the one closed first coming first. */
     closedBy(by: Date): AsyncResult<number[], never>;
-    /** Erases the Room for good, with everything in it: its Walls, Models, Statements, drawings and API Key. */
+    /** Erases the Room for good, with everything in it: its Walls, Bounded Contexts, Models, Statements, drawings and API Key. */
     erase(room: string): Promise<void>;
     /** Hands out the Room's next Model number. */
     takeModelNumber(room: string): Promise<number>;
@@ -150,6 +163,15 @@ export interface RoomRepository {
      */
     renameWall(ref: WallRef, name: string): AsyncResult<void, WallNameTaken>;
     setWallOrder(ref: WallRef, order: WallOrder): Promise<void>;
+    /** Hands out the Room's next number for a Bounded Context. */
+    takeBoundedContextNumber(room: string): Promise<number>;
+    /**
+     * Adds, renames or removes a Bounded Context. Each needs a turn in the Room (`takeTurn`), so what was
+     * checked before still holds: no other Modeler takes the name or gives it a Model meanwhile.
+     */
+    createBoundedContext(room: string, boundedContext: BoundedContext): Promise<void>;
+    renameBoundedContext(ref: BoundedContextRef, name: string): Promise<void>;
+    removeBoundedContext(ref: BoundedContextRef): Promise<void>;
     /**
      * Whether `state.json` was moved, and into which Room: null once that Room is erased. Until its
      * transaction ends, another transaction that asks waits, so that only one moves it.

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { insidesOf } from "./insides";
@@ -33,7 +34,8 @@ const origin = (command: string, of: string, from: string | null, fromField?: st
 
 /** What the Blueprint says about the operations of one Component. */
 function operations(model: Model, component: string, number = 1) {
-    const { components } = blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!.ddd;
+    const { components } = blueprintOf({ chosen: [{ number, boundedContext: DEFAULT_CONTEXT, model }], outside: [] })
+        .models[0]!.ddd;
     const { application, domain } = components.find((c) => c.from === `m${number}/${component}`)!;
     return {
         ofService: application.applicationServices.flatMap((s) => s.operations) as object[] as Record<
@@ -132,9 +134,13 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
 
     test("keeps to the schema", () => {
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
-        validate(blueprintOf({ chosen: [{ number: MENU, model: menu }], outside: [] }));
+        validate(
+            blueprintOf({ chosen: [{ number: MENU, boundedContext: DEFAULT_CONTEXT, model: menu }], outside: [] }),
+        );
         expect(validate.errors).toBeNull();
-        validate(blueprintOf({ chosen: [{ number: ORDER, model: order }], outside: [] }));
+        validate(
+            blueprintOf({ chosen: [{ number: ORDER, boundedContext: DEFAULT_CONTEXT, model: order }], outside: [] }),
+        );
         expect(validate.errors).toBeNull();
     });
 
@@ -182,7 +188,11 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
         expect(placed.ofService[0]!.reads).toEqual(["m7/r1", "m7/r2"]);
         expect(placed.aggregate!.operations[0]!.inputs).toContainEqual({ field: "price", from: "m7/r1" });
         const changed = (change: Change) => {
-            const other = { number: MENU, model: applyChanges(menuModel!.model, [change]) };
+            const other = {
+                number: MENU,
+                boundedContext: DEFAULT_CONTEXT,
+                model: applyChanges(menuModel!.model, [change]),
+            };
             return unknownOrigins(resolveReferences(stored.model, [other, stored], ORDER));
         };
         expect(changed({ op: "remove_field", id: "r1-pizzas-price" })).toEqual(["c2/operation k2-price"]);
@@ -191,6 +201,7 @@ describe("the pizza example, as in the prototype's second Blueprint", () => {
         // A Statement meanwhile keeps the origin, because an Undo there may bring the field back.
         const without = {
             number: MENU,
+            boundedContext: DEFAULT_CONTEXT,
             model: applyChanges(menuModel!.model, [{ op: "remove_field", id: "r1-pizzas-price" }]),
         };
         const later = applyChanges(stored.model, [{ op: "set_title", title: "Orders" }], {
@@ -365,7 +376,7 @@ describe("what an operation creates", () => {
         test("keeps to the schema of the Blueprint", () => {
             const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
             const model = account(id("c", "ID", "Account"), ends);
-            validate(blueprintOf({ chosen: [{ number: 1, model }], outside: [] }));
+            validate(blueprintOf({ chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }));
             expect(validate.errors).toBeNull();
         });
 
@@ -415,8 +426,8 @@ describe("where a field comes from", () => {
             id("e", "account ID", "Account"),
         );
         expect(unknownOrigins(model)).toEqual(["e e-reason"]);
-        const event = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models[0]!.eventStorming
-            .domainEvents[0]!;
+        const event = blueprintOf({ chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }], outside: [] })
+            .models[0]!.eventStorming.domainEvents[0]!;
         expect(event.fields![2]).toEqual({
             name: "reason",
             type: "text",
@@ -552,7 +563,7 @@ describe("where a field comes from", () => {
             ],
         });
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
-        validate(blueprintOf({ chosen: [{ number: 1, model }], outside: [] }));
+        validate(blueprintOf({ chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }));
         expect(validate.errors).toBeNull();
     });
 
@@ -613,7 +624,9 @@ describe("an origin in a Read Model that is given a reference, or whose referenc
         field("r", "pizzas", { type: "group", list: true }),
         amount("r", "price"),
     ]);
-    const room = (menu: Model) => ({ room: { number: 2, models: [{ number: 1, model: menu }] } });
+    const room = (menu: Model) => ({
+        room: { number: 2, models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: menu }] },
+    });
     const refer: Change = { op: "set_reference", id: "menu", model: 1, original: "r" };
     const own = account(
         field("c", "note"),
@@ -631,7 +644,8 @@ describe("an origin in a Read Model that is given a reference, or whose referenc
         expect(given.model.ddd!.origins).toEqual([
             { of: "c", field: "account-cost", from: "menu", fromField: "r-price" },
         ]);
-        const shown = (model: Model) => resolveReferences(model, [{ number: 1, model: MENU_CARE }], 2);
+        const shown = (model: Model) =>
+            resolveReferences(model, [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: MENU_CARE }], 2);
         expect(unknownOrigins(shown(given.model))).toEqual([]);
         const ended = applyWithNotes(given.model, [{ op: "end_reference", id: "menu" }], room(MENU_CARE));
         expect(ended.model.ddd!.origins).toEqual([

@@ -10,6 +10,7 @@ import type { BlueprintService } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
+import type { BoundedContextNameError, NoBoundedContext } from "../../domain/bounded-contexts";
 import { findGap } from "../../domain/gaps";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
@@ -30,6 +31,7 @@ import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
 import {
     type Answered,
     type At,
+    BoundedContextForm,
     contentDisposition,
     Dictation,
     Fragment,
@@ -42,7 +44,13 @@ import {
 import SCRIPT from "./page.client.js" with { type: "text" };
 import { notFound, number, routeOf, textOf } from "./requests";
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
-import { type ApiKeyNotKept, type RefusedName, RoomDialogBody } from "./room-dialog";
+import {
+    type ApiKeyNotKept,
+    BOUNDED_CONTEXT_NOT_CHANGED,
+    type BoundedContextNotChanged,
+    type RefusedName,
+    RoomDialogBody,
+} from "./room-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import { APP, adminUrl, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ClosedRoomPage, ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
@@ -169,8 +177,8 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
     }
 
     /**
-     * Answers from the Room dialog with its body: the Room's name and Walls as they are now, and a
-     * name it refused or why it did not keep an API Key, if so. A change makes the page poll at once.
+     * Answers from the Room dialog with its body: the Room's name, Walls and Bounded Contexts as they are now,
+     * and a name it refused, or why it did not keep an API Key or change a Bounded Context, if so. A change makes the page poll at once.
      */
     async function answerFromRoomDialog(
         c: Context,
@@ -178,15 +186,28 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         {
             refused,
             notKept,
+            notChanged,
             changed = false,
-        }: { refused?: RefusedName; notKept?: ApiKeyNotKept; changed?: boolean } = {},
+        }: {
+            refused?: RefusedName;
+            notKept?: ApiKeyNotKept;
+            notChanged?: BoundedContextNotChanged;
+            changed?: boolean;
+        } = {},
     ) {
         const found = await rooms.read(id);
         if (found.isErr()) return notOpen(c, found.error);
-        const walls = (await rooms.walls(id)).unwrap();
+        const [walls, boundedContexts] = await Promise.all([rooms.walls(id), rooms.boundedContexts(id)]);
         return c.html(
-            <RoomDialogBody room={found.value} walls={walls} refused={refused} notKept={notKept} />,
-            refused || notKept ? 400 : 200,
+            <RoomDialogBody
+                room={found.value}
+                walls={walls.unwrap()}
+                boundedContexts={boundedContexts.unwrap()}
+                refused={refused}
+                notKept={notKept}
+                notChanged={notChanged}
+            />,
+            refused || notKept || notChanged ? 400 : 200,
             changed ? ROOM_CHANGED : {},
         );
     }
@@ -213,18 +234,51 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
     }
 
     /**
-     * What a Wall shows: the Room's Walls, the Models hanging on it in the Wall's order, and those
+     * Answers adding or renaming a Bounded Context from the Room dialog: its body, saying why if the name was
+     * refused. If another Modeler removed it meanwhile, the body lists it no more.
+     */
+    async function answerContextNamed(
+        c: Context,
+        id: string,
+        change: AsyncResult<unknown, NotOpen | BoundedContextNameError | NoBoundedContext>,
+        refusedAs: (reason: BoundedContextNameError["reason"]) => RefusedName,
+    ) {
+        const result = await change;
+        if (result.isOk()) return answerFromRoomDialog(c, id, { changed: true });
+        switch (result.error.kind) {
+            case "notFound":
+            case "roomClosed":
+                return notOpen(c, result.error);
+            case "invalidBoundedContextName":
+                return answerFromRoomDialog(c, id, { refused: refusedAs(result.error.reason) });
+            case "noBoundedContext":
+                return answerFromRoomDialog(c, id, { notChanged: "gone" });
+            default:
+                return result.error satisfies never;
+        }
+    }
+
+    /**
+     * What a Wall shows: the Room's Walls and Bounded Contexts, the Models hanging on it in the Wall's order, and those
      * taken off. Pages never call PlantUML (ADR 0009). The Models come with their counts, unless
      * `withCounts` is false, so that a full page appears at once and its first poll brings them.
      */
     async function shownOn(room: Room, wall: Wall, { withCounts = true } = {}) {
         const ref = { room: room.id, wall: wall.number };
-        const [walls, modelsOnWall, takenOff] = await Promise.all([
+        const [walls, boundedContexts, modelsOnWall, takenOff] = await Promise.all([
             rooms.walls(room.id),
+            rooms.boundedContexts(room.id),
             rooms.modelsOnWall(ref, wall.order, { withCounts }),
             rooms.takenOff(ref),
         ]);
-        return { room, wall, walls: walls.unwrap(), modelsOnWall: modelsOnWall.unwrap(), takenOff: takenOff.unwrap() };
+        return {
+            room,
+            wall,
+            walls: walls.unwrap(),
+            boundedContexts: boundedContexts.unwrap(),
+            modelsOnWall: modelsOnWall.unwrap(),
+            takenOff: takenOff.unwrap(),
+        };
     }
 
     /** Answers taking a Model off its Wall or hanging it back: the Models on its Wall, or a 404. */
@@ -252,11 +306,16 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
     async function fragment(c: Context<ModelEnv>, stored: StoredModel, answers: Answered, named: Option<string>) {
         const shown = open(c);
         const sentKey = c.req.header("Diagram-Key") ?? null;
-        const drawing = await drawingOf(c.var.ref, diagramOf(shown));
+        const [drawing, boundedContexts] = await Promise.all([
+            drawingOf(c.var.ref, diagramOf(shown)),
+            rooms.boundedContexts(c.var.ref.room),
+        ]);
         return c.html(
             <>
                 <Fragment
                     {...c.var.at}
+                    boundedContext={stored.boundedContext}
+                    boundedContexts={boundedContexts.unwrap()}
                     state={stored.state}
                     version={stored.version}
                     open={shown}
@@ -316,11 +375,17 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         .get("/", async (c) => {
             const shown = open(c);
             const { stored, at, ref } = c.var;
-            const [drawing, walls] = await Promise.all([drawingOf(ref, diagramOf(shown)), rooms.walls(ref.room)]);
+            const [drawing, walls, boundedContexts] = await Promise.all([
+                drawingOf(ref, diagramOf(shown)),
+                rooms.walls(ref.room),
+                rooms.boundedContexts(ref.room),
+            ]);
             return c.html(
                 <Page
                     {...at}
                     walls={walls.unwrap()}
+                    boundedContext={stored.boundedContext}
+                    boundedContexts={boundedContexts.unwrap()}
                     state={stored.state}
                     version={stored.version}
                     open={shown}
@@ -413,6 +478,24 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
+        // Chooses the Model's Bounded Context, and answers with the select. If the Room doesn't have it any more,
+        // the select shows the one that stays.
+        .post("/bounded-context", async (c) => {
+            const { ref, at, stored } = c.var;
+            const chosen = number(textOf((await c.req.formData()).get("boundedContext"))) ?? 0;
+            const result = await rooms.chooseBoundedContext(ref, chosen);
+            if (result.isErr() && result.error.kind !== "noBoundedContext") return notOpen(c, result.error);
+            const boundedContexts = (await rooms.boundedContexts(ref.room)).unwrap();
+            return c.html(
+                <BoundedContextForm
+                    base={at.base}
+                    boundedContext={result.isOk() ? chosen : stored.boundedContext}
+                    boundedContexts={boundedContexts}
+                    problem={result.isOk() ? undefined : BOUNDED_CONTEXT_NOT_CHANGED.gone}
+                />,
+                result.isOk() ? 200 : 400,
+            );
+        })
         .post("/take-off", (c) =>
             answerWithItsWall(c, rooms.takeOff(c.var.ref), {
                 tookOff: { number: c.var.ref.model, title: c.var.stored.state.model.title },
@@ -569,6 +652,43 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             const removed = await rooms.removeApiKey(c.var.id);
             if (removed.isErr()) return notOpen(c, removed.error);
             return answerFromRoomDialog(c, c.var.id, { changed: true });
+        })
+        // Adds, renames and removes a Bounded Context from the Room dialog, and answers with the dialog's body. A
+        // number that is none is 0, which no Bounded Context has.
+        .post("/bounded-contexts", async (c) => {
+            const { id } = c.var;
+            const name = textOf((await c.req.formData()).get("name"));
+            return answerContextNamed(c, id, rooms.addBoundedContext(id, name), (reason) => ({
+                what: "newBoundedContext",
+                name,
+                reason,
+            }));
+        })
+        .post("/bounded-contexts/:boundedContext/name", async (c) => {
+            const ref = { room: c.var.id, boundedContext: number(c.req.param("boundedContext")) ?? 0 };
+            const name = textOf((await c.req.formData()).get("name"));
+            return answerContextNamed(c, ref.room, rooms.renameBoundedContext(ref, name), (reason) => ({
+                what: "boundedContext",
+                boundedContext: ref.boundedContext,
+                name,
+                reason,
+            }));
+        })
+        .post("/bounded-contexts/:boundedContext/remove", async (c) => {
+            const ref = { room: c.var.id, boundedContext: number(c.req.param("boundedContext")) ?? 0 };
+            const removed = await rooms.removeBoundedContext(ref);
+            if (removed.isOk()) return answerFromRoomDialog(c, ref.room, { changed: true });
+            switch (removed.error.kind) {
+                case "notFound":
+                case "roomClosed":
+                    return notOpen(c, removed.error);
+                case "noBoundedContext":
+                    return answerFromRoomDialog(c, ref.room, { notChanged: "gone" });
+                case "notRemovable":
+                    return answerFromRoomDialog(c, ref.room, { notChanged: removed.error.reason });
+                default:
+                    return removed.error satisfies never;
+            }
         })
         // A Room's link opens its first Wall, which every Room has.
         .get("/", async (c) => {

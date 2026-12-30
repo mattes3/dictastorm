@@ -12,13 +12,18 @@ export interface ChosenModels {
     outside: RoomModel[];
 }
 
+/** The Model with its references resolved. */
+const resolvedIn = ({ number, boundedContext, model }: RoomModel, room: RoomModel[]): RoomModel => ({
+    number,
+    boundedContext,
+    model: resolveReferences(model, room, number),
+});
+
 /** Splits the Room's Models. A number that no Model of this Room has is left out. */
 export function choose(numbers: readonly number[], room: RoomModel[]): ChosenModels {
     const byNumber = room.toSorted((a, b) => a.number - b.number);
     return {
-        chosen: byNumber
-            .filter((m) => numbers.includes(m.number))
-            .map((m) => ({ number: m.number, model: resolveReferences(m.model, room, m.number) })),
+        chosen: byNumber.filter((m) => numbers.includes(m.number)).map((m) => resolvedIn(m, room)),
         outside: byNumber.filter((m) => !numbers.includes(m.number)),
     };
 }

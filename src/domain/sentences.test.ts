@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { GAP_EXAMPLES, gapIn } from "./gap-examples";
 import { GAP_REASONS, type GapReason, gapsInPanel } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -158,7 +159,7 @@ describe("the example sentences of a Gap", () => {
             { op: "set_title", title: "Menu Care" },
             { op: "add_element", id: "r", kind: "read_model", label: "Menu" },
         ]);
-        const models = [{ number: 2, model: menu }];
+        const models = [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: menu }];
         const order = applyChanges(
             emptyModel(),
             [

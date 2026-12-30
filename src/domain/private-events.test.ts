@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { gapsOf } from "./gaps";
 import { generatePuml, generateResponsibilityPuml } from "./generator";
@@ -62,8 +63,8 @@ const START: Change[] = [
     { op: "set_reference", id: "start", model: 1, original: "generated" },
 ];
 const roomOf = (first: Model, second: Model): RoomModel[] => [
-    { number: 1, model: first },
-    { number: 2, model: second },
+    { number: 1, boundedContext: DEFAULT_CONTEXT, model: first },
+    { number: 2, boundedContext: DEFAULT_CONTEXT, model: second },
 ];
 const inSecond = (first: Model, second: Model, changes: Change[]) =>
     applyWithNotes(second, changes, { room: { number: 2, models: roomOf(first, second) } });
@@ -131,7 +132,7 @@ describe("a private Domain Event", () => {
 
     test("has its original in this Model", () => {
         const other = model({ op: "set_title", title: "Other" }, add("domain_event", "there", "Key Made"));
-        const room = { number: 1, models: [{ number: 2, model: other }] };
+        const room = { number: 1, models: [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: other }] };
         const refer: Change = { op: "set_reference", id: "generated", model: 2, original: "there" };
         const marked = model(...HANDLED, setPrivate("generated"));
         expect(() => applyChanges(marked, [refer], { room })).toThrow("original in Model 2");
@@ -389,6 +390,6 @@ describe("a Model that refers to a Domain Event that became private", () => {
 
 test("a private Domain Event is on no event bus while no Component handles its Command", () => {
     const waiting = model(...UNHANDLED, ...HANDLED.slice(4), link("generated", "keys"), setPrivate("generated"));
-    const crossings = crossingsOf(choose([1], [{ number: 1, model: waiting }]));
+    const crossings = crossingsOf(choose([1], [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: waiting }]));
     expect(crossings.filter((c) => "domainEvent" in c)).toEqual([]);
 });

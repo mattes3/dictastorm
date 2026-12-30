@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { applyChanges, type Change, emptyModel } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
@@ -11,7 +12,7 @@ const ROOM = pizzaRoomWithDelivery();
 /** The Room after a later Statement in one of its Models. */
 const changed = (number: number, changes: Change[], room = ROOM): RoomModel[] =>
     room.map((m) =>
-        m.number === number ? { number, model: applyChanges(m.model, changes, { room: { number, models: room } }) } : m,
+        m.number === number ? { ...m, model: applyChanges(m.model, changes, { room: { number, models: room } }) } : m,
     );
 const crossings = (numbers: number[], room = ROOM) => crossingsOf(choose(numbers, room));
 const web = (numbers: number[], room = ROOM) => platformOf(crossings(numbers, room), "web application");
@@ -591,7 +592,9 @@ describe("what has no crossing", () => {
             { op: "add_element", id: "s", kind: "system", label: "Us", systemUnderDesign: true },
             link("a1", "c1"),
         ]);
-        expect(crossings([1, ORDER], [...ROOM, { number: 1, model }])).toEqual(crossings([ORDER]));
+        expect(crossings([1, ORDER], [...ROOM, { number: 1, boundedContext: DEFAULT_CONTEXT, model }])).toEqual(
+            crossings([ORDER]),
+        );
     });
 });
 
@@ -620,7 +623,8 @@ describe("a Read Model that a second Component starts to update", () => {
         link("owner-registered", "registered-owners"),
         link("registered-owners", "administrator"),
     ]);
-    const adapters = (changes: Change[]) => web([1], [{ number: 1, model: applyChanges(owners, changes) }]).adapters;
+    const adapters = (changes: Change[]) =>
+        web([1], [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: applyChanges(owners, changes) }]).adapters;
 
     test("still answers the Command of the first one, although the second one stands before it in the Model", () => {
         const both = adapters([link("agent-registered", "registered-owners")]);

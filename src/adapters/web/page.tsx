@@ -5,6 +5,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { Option } from "ts-results-es";
+import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { ElementKind, Model } from "../../domain/model";
@@ -57,6 +58,12 @@ export interface Where {
     room: Room;
 }
 
+/** The Bounded Context that the Model belongs to, by its number, and all those of the Room. */
+export interface InContext {
+    boundedContext: number;
+    boundedContexts: BoundedContextInRoom[];
+}
+
 /** What the page and the main area are drawn from: the Model at `version`, the open diagram and its drawing. */
 interface Props extends At {
     state: State;
@@ -94,7 +101,7 @@ export function diagramHint(model: Model, diagram: Diagram, kind?: ElementKind):
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /**
- * The whole page, with the Room dialog, which lists the Room's Walls; `modeler` is the name this
+ * The whole page, with the Room dialog, which lists the Room's Walls and Bounded Contexts; `modeler` is the name this
  * browser dictates as, if it has given one.
  */
 export const Page = ({
@@ -103,13 +110,15 @@ export const Page = ({
     wall,
     room,
     walls,
+    boundedContext,
+    boundedContexts,
     state,
     version,
     open,
     drawing,
     modeler,
     plausibleScriptUrl,
-}: Props & Where & Tracked & { walls: Wall[]; modeler: Option<string> }) => (
+}: Props & Where & InContext & Tracked & { walls: Wall[]; modeler: Option<string> }) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -133,8 +142,15 @@ export const Page = ({
             </head>
             <body>
                 <header>
-                    <WhereLine wall={wall} room={room} />
-                    <RoomDialog room={room} walls={walls} />
+                    <div class="where-bar">
+                        <WhereLine wall={wall} room={room} />
+                        <BoundedContextForm
+                            base={base}
+                            boundedContext={boundedContext}
+                            boundedContexts={boundedContexts}
+                        />
+                    </div>
+                    <RoomDialog room={room} walls={walls} boundedContexts={boundedContexts} />
                     <Dictation base={base} modeler={modeler} />
                     <ReplacedText />
                     <StatusLine base={base} room={room.id} state={state} />
@@ -166,6 +182,42 @@ const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
     <p id="where" hx-swap-oob={oob ? "outerMorph" : undefined}>
         <a href={wall.url}>← {wall.name}</a> in <RoomName room={room} />
     </p>
+);
+
+/**
+ * The select for the Model's Bounded Context, saved at once. While the Room has only one, the form is empty, and
+ * polling can still bring the select. The select's ID has the number chosen: htmx morphs a select with the same ID,
+ * and then the browser would go on showing what was chosen in it, although another Modeler chose another one.
+ */
+export const BoundedContextForm = ({
+    base,
+    boundedContext,
+    boundedContexts,
+    problem,
+    oob = false,
+}: InContext & { base: string; problem?: string; oob?: boolean }) => (
+    <form
+        id="bounded-context"
+        hx-post={`${base}/bounded-context`}
+        hx-trigger="change"
+        hx-target="#bounded-context"
+        hx-swap="outerHTML"
+        hx-swap-oob={oob ? "outerMorph" : undefined}
+    >
+        {boundedContexts.length > 1 && (
+            <>
+                <label for={`bounded-context-${boundedContext}`}>Bounded Context</label>
+                <select id={`bounded-context-${boundedContext}`} name="boundedContext">
+                    {boundedContexts.map((b) => (
+                        <option value={String(b.number)} selected={b.number === boundedContext}>
+                            {b.name}
+                        </option>
+                    ))}
+                </select>
+            </>
+        )}
+        {problem && <span class="error">{problem}</span>}
+    </form>
 );
 
 /**
@@ -299,7 +351,7 @@ const ENDS_OUTLINE: ReadonlySet<Answered> = new Set(["statement", "undo"]);
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the line above the field, the status line, the button bar, the bar inside an Element, the field
+ * the line above the field with the Bounded Context, the status line, the button bar, the bar inside an Element, the field
  * panel if it is open, what to outline and,
  * only if the page shows another diagram than `sentKey`, the diagram. The diagram area itself
  * stays, and with it its scroll position.
@@ -314,6 +366,8 @@ export const Fragment = ({
     newModel,
     wall,
     room,
+    boundedContext,
+    boundedContexts,
     state,
     version,
     open,
@@ -321,10 +375,11 @@ export const Fragment = ({
     drawing,
     openElement = null,
     answers,
-}: Props & Where & { sentKey: string | null; openElement?: string | null; answers: Answered }) => (
+}: Props & Where & InContext & { sentKey: string | null; openElement?: string | null; answers: Answered }) => (
     <>
         <Statements base={base} state={state} />
         <WhereLine wall={wall} room={room} oob />
+        <BoundedContextForm base={base} boundedContext={boundedContext} boundedContexts={boundedContexts} oob />
         <StatusLine base={base} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
         <Tabs base={base} state={state} open={open} oob />
@@ -952,7 +1007,11 @@ body { display: flex; flex-direction: column; overflow: hidden; margin: 0; font-
 :focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
-#where { margin: 0 0 6px; font-size: .875rem; color: var(--muted); }
+.where-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 6px; }
+#bounded-context { display: flex; align-items: center; gap: 6px; font-size: .875rem; color: var(--muted); }
+#bounded-context select { font: inherit; max-width: 20rem; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); }
+#bounded-context .error { color: var(--danger); }
+#where { margin: 0; font-size: .875rem; color: var(--muted); }
 #where a { color: var(--accent); text-decoration: none; }
 #where a:hover { text-decoration: underline; }
 #dictation { display: flex; align-items: center; gap: 12px; }

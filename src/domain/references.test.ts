@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { gapsOf } from "./gaps";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { modelsReferringTo, otherModels, type RoomModel, resolveReferences, withCurrentNames } from "./references";
@@ -21,7 +22,8 @@ const order = applyChanges(emptyModel(), [
     { op: "add_field", id: "f2", of: "placed", name: "extras" },
 ]);
 
-const room = (...models: Model[]): RoomModel[] => models.map((model, i) => ({ number: i + 1, model }));
+const room = (...models: Model[]): RoomModel[] =>
+    models.map((model, i) => ({ number: i + 1, boundedContext: DEFAULT_CONTEXT, model }));
 
 /** Applies changes to a Model of the kitchen, in a Room with the order Model. */
 const inKitchen = (model: Model, changes: Change[], others = [order], language = "en") =>

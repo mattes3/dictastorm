@@ -27,8 +27,11 @@ const AT = {
         nextWall: 2,
         closedAt: null,
         nextModel: 2,
+        nextBoundedContext: 3,
         apiKey: { hint: null, deletedAt: null, refused: false },
     },
+    boundedContext: 1,
+    boundedContexts: [{ number: 1, name: "Default context", modelCount: 1 }],
 };
 
 /** An ID with a space and an umlaut, because Claude may choose any. */

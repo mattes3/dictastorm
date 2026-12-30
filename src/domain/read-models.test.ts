@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { GAP_REASONS, gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
@@ -35,7 +36,7 @@ const read = (of: string, readModel: string, on?: string): Change => ({ op: "add
 
 /** The Read Models of the Blueprint, those of a Component and then those of none. */
 const readModels = (model: Model, number = 1) =>
-    readModelsIn(blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!);
+    readModelsIn(blueprintOf({ chosen: [{ number, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }).models[0]!);
 function readModelsIn({ ddd: { components, readModels = [] } }: Blueprint["models"][number]) {
     return [...components.flatMap((c) => c.application.readModels), ...readModels];
 }
@@ -249,8 +250,10 @@ describe("where a Domain Event comes from", () => {
         when,
     });
     const sent = (...changes: Change[]) =>
-        blueprintOf({ chosen: [{ number: 1, model: tracking(...changes) }], outside: [] }).models[0]!.eventStorming
-            .domainEvents[0]!;
+        blueprintOf({
+            chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: tracking(...changes) }],
+            outside: [],
+        }).models[0]!.eventStorming.domainEvents[0]!;
 
     test("is from outside, or a point in time with a sentence that says when", () => {
         expect(sent().origin).toEqual({ kind: "outside" });
@@ -291,7 +294,10 @@ test("Policies and Commands read what Modelers say", () => {
         read("p", "prices", "sent"),
         read("tell", "tracking"),
     );
-    const { components, policies } = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models[0]!.ddd;
+    const { components, policies } = blueprintOf({
+        chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }],
+        outside: [],
+    }).models[0]!.ddd;
     const reads = [...policies, ...components].map((x) => ({
         ...x.application.applicationServices[0]!.operations[0]!,
     }));
@@ -342,7 +348,7 @@ describe("the details of a Read Model or Domain Event", () => {
         const { model, notes } = applyWithNotes(
             DETAILS,
             [{ op: "set_reference", id: "tracking", model: 2, original: "r" }],
-            { room: { number: 1, models: [{ number: 2, model: other }] } },
+            { room: { number: 1, models: [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: other }] } },
         );
         expect(notes[0]).toMatchObject({ fields: ["state", "number"], sentences: ["Set the state."] });
         expect(model.ddd!.lookups).toHaveLength(1);
@@ -353,7 +359,13 @@ describe("the details of a Read Model or Domain Event", () => {
     test("fit the schema of the Blueprint", () => {
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
         for (const model of [DETAILS, tracking({ op: "set_only_one", id: "tracking", onlyOne: false })]) {
-            validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 1, model }], outside: [] }))));
+            validate(
+                JSON.parse(
+                    JSON.stringify(
+                        blueprintOf({ chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }),
+                    ),
+                ),
+            );
             expect(validate.errors).toBeNull();
         }
     });

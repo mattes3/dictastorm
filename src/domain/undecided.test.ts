@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
@@ -109,8 +110,8 @@ describe("what is undecided in a Model", () => {
                 { room: { number: 2, models: others } },
             );
         const roomWith = (...changes: Change[]): RoomModel[] => {
-            const others = [{ number: 1, model: applyChanges(rates, changes) }];
-            return [...others, { number: 2, model: loans(others) }];
+            const others = [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: applyChanges(rates, changes) }];
+            return [...others, { number: 2, boundedContext: DEFAULT_CONTEXT, model: loans(others) }];
         };
         const wordsFor = (room: RoomModel[], numbers: number[]) =>
             choose(numbers, room)

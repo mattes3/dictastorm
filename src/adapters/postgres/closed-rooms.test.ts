@@ -43,13 +43,17 @@ let rooms = 0;
 /** A new Room with an API Key, a second Wall, and on it Model 1 with a Statement that waits and a drawing. */
 async function aRoom(): Promise<ModelRef & { number: number }> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
-    const { room, walls } = newRoom(id, "Pizza Shop");
+    const { room, walls, boundedContexts } = newRoom(id, "Pizza Shop");
     const repo = roomRepository(sql);
-    await repo.create(room, walls);
+    await repo.create(room, walls, boundedContexts);
     (await repo.createWall({ room: id, wall: 2 }, { name: "Ideas", position: 2, order: "alphabetic" })).unwrap();
     await apiKeyRepository(sql).set(id, { key: "sk-test", hint: "sk-t…" }, CLOSED_AT);
     const ref = { room: id, model: await repo.takeModelNumber(id) };
-    await modelRepository(sql).create(ref, 2, submit(emptyState(), { id: "a", text: "a", modeler: "Ann" }));
+    await modelRepository(sql).create(
+        ref,
+        { wall: 2, boundedContext: 1 },
+        submit(emptyState(), { id: "a", text: "a", modeler: "Ann" }),
+    );
     await drawingRepository(sql).save(ref, "time", 1, { svg: "<svg/>", hash: "h" });
     const [row] = await sql`SELECT admin_number AS number FROM rooms WHERE id = ${id}`;
     return { ...ref, number: row.number };
@@ -233,7 +237,15 @@ describe("erasing a Room", () => {
         const other = await aRoom();
         const before = await tracesOf(other.room);
         expect(await tracesOf(erased.room)).toEqual(before);
-        expect(Object.keys(before).sort()).toEqual(["api_keys", "drawings", "models", "rooms", "statements", "walls"]);
+        expect(Object.keys(before).sort()).toEqual([
+            "api_keys",
+            "bounded_contexts",
+            "drawings",
+            "models",
+            "rooms",
+            "statements",
+            "walls",
+        ]);
 
         const erase = await closed(erased.number);
         (await erase()).unwrap();

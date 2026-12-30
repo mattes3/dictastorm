@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type Outline, outlineOf } from "./outline";
 import { resolveReferences } from "./references";
@@ -149,7 +150,7 @@ describe("nothing is outlined", () => {
 
     test("for a new name of an original in another Model, which no Statement here dictated", () => {
         const order = applyChanges(emptyModel(), [add("placed", "domain_event", "Order Placed")]);
-        const options = { room: { number: 1, models: [{ number: 2, model: order }] } };
+        const options = { room: { number: 1, models: [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: order }] } };
         const stored = applyChanges(
             PIZZA,
             [{ op: "set_reference", id: "added", model: 2, original: "placed" } as Change],
@@ -157,7 +158,10 @@ describe("nothing is outlined", () => {
         );
         const renamed = applyChanges(order, [{ op: "rename_element", id: "placed", label: "Order Sent" }]);
         const now = applyChanges(stored, [{ op: "rename_element", id: "kitchen", label: "Oven" }]);
-        const state = processed(stored, resolveReferences(now, [{ number: 2, model: renamed }], 1));
+        const state = processed(
+            stored,
+            resolveReferences(now, [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: renamed }], 1),
+        );
         expect(inside("bake", state)).toEqual({ aliases: [], insides: ["kitchen"] });
     });
 });

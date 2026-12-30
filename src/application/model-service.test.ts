@@ -249,6 +249,17 @@ describe("processing a Model", () => {
         expect(db.fired).toEqual([]);
     });
 
+    test("says what Claude says about a Statement that changes nothing, or else “no change”", async () => {
+        const advice = "Choose the Bounded Context of this Model at the top of its page";
+        const { proposer } = fakeChangeProposer([proposal(advice), proposal("")]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "this belongs to the Warehouse context", "Ann");
+        await models.dictate(REF, "hm", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements.map((s) => s.summary)).toEqual([advice, "no change"]);
+        expect(state(db).model).toEqual({ ...emptyModel(), dictationLanguage: "en" });
+    });
+
     test("fails a Statement Claude could not handle, and stops there", async () => {
         const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy" })]);
         const { db, models } = await setUp({ proposer });

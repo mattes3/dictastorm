@@ -7,6 +7,7 @@
 // A reference holds no Room. Its number is only ever looked up among the Models of the same Room, which
 // the caller passes in, so it can't lead into another Room, whatever Claude returns.
 
+import type { BoundedContext } from "./bounded-contexts";
 import {
     dddElements,
     type FieldDetails,
@@ -29,9 +30,10 @@ export interface Reference {
     element: string;
 }
 
-/** A Model of the Room, with its number. */
+/** A Model of the Room, with its number and the Bounded Context it belongs to. */
 export interface RoomModel {
     number: number;
+    boundedContext: BoundedContext;
     model: Model;
 }
 

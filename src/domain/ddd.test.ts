@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { shownFields } from "./ddd";
 import { countFields } from "./fields";
 import { gapsOf } from "./gaps";
@@ -402,7 +403,13 @@ describe("both Layers taken together", () => {
 });
 
 describe("an original in another Model whose field holds a Value Object", () => {
-    const room = [{ number: 1, model: applyChanges(VIEWED, [{ op: "set_title", title: "Order" }]) }];
+    const room = [
+        {
+            number: 1,
+            boundedContext: DEFAULT_CONTEXT,
+            model: applyChanges(VIEWED, [{ op: "set_title", title: "Order" }]),
+        },
+    ];
     const referring = applyChanges(
         emptyModel(),
         [
@@ -420,8 +427,8 @@ describe("an original in another Model whose field holds a Value Object", () => 
         const resolved = resolveReferences(referring, room, 2);
         expect(countFields(shownFields(resolved, element(resolved, "r"))!)).toEqual({ all: 2, undecided: 0 });
         expect(
-            blueprintOf({ chosen: [{ number: 2, model: resolved }], outside: [] }).models[0]!.eventStorming
-                .readModels[0]!.fields,
+            blueprintOf({ chosen: [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: resolved }], outside: [] })
+                .models[0]!.eventStorming.readModels[0]!.fields,
         ).toEqual([
             {
                 name: "lines",
@@ -555,7 +562,10 @@ describe("the Blueprint", () => {
     ]);
 
     test("has Entities, Value Objects and the aggregate's fields, and refers to what a field holds by ID", () => {
-        const [m] = blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models;
+        const [m] = blueprintOf({
+            chosen: [{ number: 7, boundedContext: DEFAULT_CONTEXT, model }],
+            outside: [],
+        }).models;
         const cart = m!.ddd.components.find((x) => x.from === "m7/cart")!;
         expect(cart.domain.aggregate).toMatchObject({
             id: "m7/cart/aggregate",
@@ -590,7 +600,13 @@ describe("the Blueprint", () => {
             node?.type === "object" ? { ...node, additionalProperties: false } : node,
         );
         const validate = new Ajv2020({ allErrors: true }).compile(schema);
-        validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 7, model }], outside: [] }))));
+        validate(
+            JSON.parse(
+                JSON.stringify(
+                    blueprintOf({ chosen: [{ number: 7, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }),
+                ),
+            ),
+        );
         expect(validate.errors).toBeNull();
     });
 });

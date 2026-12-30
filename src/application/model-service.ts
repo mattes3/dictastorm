@@ -446,7 +446,9 @@ export function modelService({
 /** The changes, applied to the Model as it is stored; the summary also says what only the backend knows. */
 function apply(model: Model, proposal: Proposal, room: InRoom): Result<Applied, InvalidChanges> {
     if (proposal.changes.length === 0) {
-        return Ok({ model: { ...model, dictationLanguage: proposal.language }, summary: "no change" });
+        // Claude may say why nothing changes, e.g. that Modelers choose the Bounded Context on the page (#130).
+        const summary = summaryProblem(proposal.summary) ? "no change" : proposal.summary.trim();
+        return Ok({ model: { ...model, dictationLanguage: proposal.language }, summary });
     }
     const problem = summaryProblem(proposal.summary);
     if (problem) return Err({ kind: "invalidChanges", reason: problem });
