@@ -190,6 +190,13 @@ export function shownLookup(model: Model, readModel: Element): ShownLookup | und
     return inputs && { inputs: shownFields(model, { fields: inputs }) };
 }
 
+/**
+ * What an Actor has to give for the Element: the fields of a Command that they issue, or the inputs of the Lookup of a
+ * Read Model that they see. Undefined while nobody has described them; empty if the Actor has to give nothing.
+ */
+export const neededFrom = (model: Model, e: Element): Field[] | undefined =>
+    e.kind === "read_model" ? shownLookup(model, e)?.inputs : shownFields(model, e);
+
 /** Whether a Link leads from the one Element to the other. */
 export const isLinked = (model: Model, from: string, to: string): boolean =>
     model.links.some((l) => l.from === from && l.to === to);
@@ -747,7 +754,7 @@ export function tidied(model: Model): DddLayer | undefined {
         origins: origins?.filter((o) => isThere(o.field) || isAtPolicy(o)),
         returns: returns?.filter((r) => isThere(r.field) && model.elements.some((e) => e.id === r.command)),
         impliedFields: impliedFields?.filter((i) => isThere(i.field)),
-        // The Command may get its reference only after this. `settleActorOrigins` looks at the fields.
+        // The Command or Read Model may get its reference only after this. `settleActorOrigins` looks at the fields.
         actorOrigins: actorOrigins?.filter((o) =>
             [o.actor, o.of].every((id) => model.elements.some((e) => e.id === id)),
         ),

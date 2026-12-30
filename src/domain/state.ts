@@ -274,9 +274,9 @@ function sameDetails(before: Model, now: Model, { id, kind }: Element): boolean 
     return details(before) === details(now) && sameFields(inputs(before), inputs(now));
 }
 
-/** What is dictated about where the fields of this Command come from. It belongs to this Model, also if the original doesn't. */
-const actorOriginsOf = ({ ddd }: Model, command: string): string =>
-    JSON.stringify((ddd?.actorOrigins ?? []).filter((o) => o.of === command));
+/** What is dictated about where the fields of this Command, or the inputs of this Read Model, come from. It belongs to this Model, also if the original doesn't. */
+const actorOriginsOf = ({ ddd }: Model, of: string): string =>
+    JSON.stringify((ddd?.actorOrigins ?? []).filter((o) => o.of === of));
 
 function update(state: State, id: string, patch: Partial<Statement>): State {
     return { ...state, statements: state.statements.map((s) => (s.id === id ? { ...s, ...patch } : s)) };

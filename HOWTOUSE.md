@@ -132,7 +132,7 @@ Click a **Command, Domain Event, Read Model or Actor** in any diagram. Its field
 - where a Domain Event comes from that no Command produces, or that it is private
 - how a Read Model is found and updated
 - what the application knows about an Actor: "Known by customer ID"
-- for each Actor who issues a Command, [what comes from the Actor](#what-comes-from-the-actor), what they enter and what is left out
+- for each Actor who issues a Command, [what comes from the Actor](#what-comes-from-the-actor), what they enter and what is left out; the same for each Actor who sees a Read Model, for what it is found by
 - in red, what is undecided. Click a red line to unfold example sentences.
 
 You can go on dictating meanwhile. ✕ or **Esc** brings the Statements back.
@@ -287,7 +287,7 @@ Say it if the application knows who uses it, e.g. because they are logged in:
 - **Say it once.** It holds in every Model of the Room that has an Actor of the same name, also in another Bounded Context. If you say it in "Order", "Delivery" takes the customer ID from the Actor too. A Model counts as long as it hangs on a Wall, and the open one always counts.
 - If several Models say something about the Actor, it adds up. The field panel shows "↗ Order" beside a field that another Model says, with a link.
 - Change or remove a field in the Model that says it. If you dictate that elsewhere, nothing changes, and the summary says where to go.
-- If two Models say two different types for the same field, both say in red "two different types". Until that is decided, no Command takes the field from the Actor, and its origin is unknown.
+- If two Models say two different types for the same field, both say in red "two different types". Until that is decided, no Command and no Read Model takes the field from the Actor, and its origin is unknown.
 - If "Customer" means two things in your Room, give one of these Actors another name.
 
 ### What comes from the Actor
@@ -300,31 +300,36 @@ If an Actor issues a Command, a field of the Command that the Actor has too, wit
 
 > The Visitor orders without a customer ID.
 
-- Each sentence is about one Actor, one Command and one field. The Support Agent may enter the customer ID in Place Order, although it comes from the Actor when the Customer orders.
+If an Actor sees a Read Model, the same holds for what it is [found by](#how-a-read-model-is-found-and-updated). "My Orders is found by the customer ID" uses that of the Customer who is logged in, so no customer can see the orders of another one. You can say here too what is otherwise:
+
+> In the Employee File, the Manager enters the employee ID.
+
+- Each sentence is about one Actor, one Command or Read Model, and one field. The Support Agent may enter the customer ID in Place Order, although it comes from the Actor when the Customer orders.
 - If your sentence makes it clear, e.g. "a manager promotes another employee", the AI records it and says so in its summary.
-- Say something else to replace it, or take it back: "forget that the Manager enters the employee ID". Then what Dictastorm works out counts again. It also goes away when you remove the Actor, the Command, one of the two fields, or the Link between Actor and Command.
+- Say something else to replace it, or take it back: "forget that the Manager enters the employee ID". Then what Dictastorm works out counts again. It also goes away when you remove the Actor, the Command or Read Model, one of the two fields, or the Link between them.
 - The field of the Actor may be one that another Model says. If no Model on a Wall says it any more, your sentence has no effect until one does again, e.g. after Hang back. If the Actor has no other matching field, the origin is unknown until then, and Dictastorm asks.
 - It is about whole fields. For a field in a group, say it about the group.
-- If the Command is the one from [another Model](#an-element-of-another-model), say it in the Model where the Actor issues it.
+- If the Command or Read Model is the one from [another Model](#an-element-of-another-model), say it in the Model where the Actor uses it.
 - A Command gets no field by itself. "All Commands of the Customer carry the customer ID" adds it to each of them.
 - If a Policy issues the Command, no Actor is there. Its fields come from the Domain Event or a Read Model, as [described below](#what-an-operation-creates-and-where-its-data-comes-from).
-- Click the Command to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". "Origin unknown: customer ID" means that nobody knows it yet: Dictastorm [asks about it](#when-it-is-unclear-what-comes-from-the-actor), or about the same field for another Actor first, or two Models say [two different types](#what-the-application-knows-about-an-actor) for it. The panel says nothing about it while no Actor of the Command has fields and you have said none of this.
-- The Blueprint says it at each place where an Actor calls the application, and tells the coding agent never to take such a field from the request.
+- Click the Command or Read Model to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". "Origin unknown: customer ID" means that nobody knows it yet: Dictastorm [asks about it](#when-it-is-unclear-what-comes-from-the-actor), or about the same field for another Actor first, or two Models say [two different types](#what-the-application-knows-about-an-actor) for it. The panel says nothing about it while none of its Actors has fields and you have said none of this.
+- An operation, a Policy or a Projection that uses a Read Model finds it as before, by the fields of its Command or Domain Event.
+- The Blueprint says it at each place where an Actor calls the application or sees a Read Model, and tells the coding agent never to take such a field from the request.
 
 #### When it is unclear what comes from the Actor
 
 A wrong guess would be dangerous: Managers could promote themselves, or a Visitor could order as somebody else. So Dictastorm asks:
 
-- **The field is the ID of what the Command works on.** "Change Address: is the customer ID that of the Customer, or does the Customer enter it?" The same goes for Promote Employee and a Manager who is known by an employee ID. A Command that creates something new, such as Place Order with a customer ID, needs no question.
+- **The field is the ID of what the Command works on.** "Change Address: is the customer ID that of the Customer, or does the Customer enter it?" The same goes for Promote Employee and a Manager who is known by an employee ID. A Command that creates something new, such as Place Order with a customer ID, needs no question. For a Read Model, it is the ID of what it shows: a Manager may look up their own Employee File or that of somebody else. My Orders shows orders and not a customer, so its customer ID needs no question.
 - **Another Actor doesn't have the field.** The customer ID in Place Order comes from the Customer. "Place Order: does the Visitor enter the customer ID, or leave it out?"
 - **The names differ, but the IDs are of the same sort.** In Transfer Points, the sender ID and the recipient ID both identify a Customer. Once you have said that one of them comes from the Customer, the other one is entered.
-- **An Actor leaves out what the Command requires.** Make the field optional: "the customer ID of Place Order is optional". Or say that the Actor enters it.
+- **An Actor leaves out what the Command requires, or what the Read Model is found by.** Make the field optional: "the customer ID of Place Order is optional". Or say that the Actor enters it.
 
 You answer with a sentence as above, for each Actor. Until then, the origin is unknown. The field panel and the Blueprint say so, and never that the field is entered.
 
-- The questions are in Models with Components only. Click the Command inside a Component to see them in red. In a View, they are in the gray line, e.g. "2 more questions for the design". A Model without Components only shows "Origin unknown".
+- The questions are in Models with Components only. Click the Command or Read Model inside a Component to see them in red. In a View, they are in the gray line, e.g. "2 more questions for the design". A Model without Components only shows "Origin unknown".
 - If your Statement already gives the answer, e.g. "a customer changes their own address", the AI records it at once and nothing is asked.
-- Dictastorm compares the Actors who issue the Command in the same Model. If the Command is the one from another Model, answer in each Model where an Actor issues it.
+- Dictastorm compares the Actors who issue the Command or see the Read Model in the same Model. If it is the one from another Model, answer in each Model where an Actor uses it.
 
 ### What is inside a Component
 
@@ -398,7 +403,7 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 
 > The Shopping Cart is found by its ID. When a pizza is added, it gets a new line. The total uses the prices from the Menu.
 
-- Say how a Read Model is found: "the Order Status is found by the order ID", or "there is only one Menu". Until then it says "lookup undecided" in red. What you say last counts.
+- Say how a Read Model is found: "the Order Status is found by the order ID", or "there is only one Menu". Until then it says "lookup undecided" in red. What you say last counts. If an Actor sees it, this may [come from the Actor](#what-comes-from-the-actor).
 - Whatever updates or reads a Read Model has to know what it is found by. If the Shopping Cart is found by its ID, "Pizza Added" has to carry a shopping cart ID, and a Command that uses the Shopping Cart too. Name and type have to be the same. Otherwise it says "shopping cart ID to find Shopping Cart: origin unknown" in red. Say "Pizza Added also carries the shopping cart ID", or "there is only one Shopping Cart".
 - Each Domain Event that updates a Read Model has a **Projection** of its own. Dictastorm adds it by itself, and you say its steps: "when the order is baked, set the status to baked". Without them it says "steps not described", which is not a Gap.
 - A Projection knows only its Domain Event, the Read Model itself and the other Read Models it reads. If a step needs more, such as something that happened earlier, a Hot Spot proposes a Component that remembers it.
@@ -494,27 +499,27 @@ A **Gap** is a place where the structure is still undecided. Dictastorm finds th
 
 These are all the Gaps, each with a sentence that closes it:
 
-| It says                      | What is missing                                                                                   | For example, say                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| not assigned to a Component  | a Command still goes to the System under Design                                                   | "the Order component handles Place Order"                      |
-| no fields described          | nobody has said which data there is                                                               | "Place Order carries a delivery address", or "carries no data" |
-| undecided                    | a field has no type                                                                               | "the size is a choice of small, medium and large"              |
-| rejection not named          | an Invariant doesn't say with what it is rejected                                                 | "otherwise it is rejected with Cart Full"                      |
-| sort of service undecided    | nobody has said which sort of service it is                                                       | "Pricing is a Domain Service"                                  |
-| origin unknown               | a field comes from nowhere                                                                        | "Place Order takes the lines from the Shopping Cart"           |
-| lookup undecided             | nobody has said how a Read Model is found                                                         | "the Order Status is found by the order ID"                    |
-| origin undecided             | nobody has said where a Domain Event without a Command comes from                                 | "it comes from outside"                                        |
-| point in time not described  | nobody has said when it is                                                                        | "the last day of the month at midnight"                        |
-| in no Domain Event           | a field of an event-sourced Component would be lost                                               | "Order Baked also carries baked", or "sets baked to yes"       |
-| leads to no Domain Event     | a Command of an event-sourced Component stores nothing                                            | "Rename Agent results in Agent Renamed"                        |
-| original not named           | nobody has said which Command of another Bounded Context it is                                    | "Reserve Stock is the one from the Stocktaking Model"          |
-| in another Bounded Context   | the Original of a Component can't be used any more                                                | "Stock Item now belongs to this Model"                         |
-| described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component | "Stock Item is the one from the Supplier Model"                |
-| two different types          | two Models say two different types for a field of the same Actor                                  | "the customer ID of the Customer is an ID"                     |
-| origin unknown, for an Actor | it is unclear whether a field of a Command comes from the Actor                                   | "in Promote Employee, the Manager enters the employee ID"      |
-| required, but left out       | an Actor leaves out a field that the Command requires                                             | "the customer ID of Place Order is optional"                   |
-| no longer in the other Model | the Original was removed                                                                          | "Order Placed now belongs to this Model"                       |
-| private in the other Model   | the Original must not leave its Component                                                         | "Order Placed now belongs to this Model"                       |
+| It says                      | What is missing                                                                                    | For example, say                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| not assigned to a Component  | a Command still goes to the System under Design                                                    | "the Order component handles Place Order"                      |
+| no fields described          | nobody has said which data there is                                                                | "Place Order carries a delivery address", or "carries no data" |
+| undecided                    | a field has no type                                                                                | "the size is a choice of small, medium and large"              |
+| rejection not named          | an Invariant doesn't say with what it is rejected                                                  | "otherwise it is rejected with Cart Full"                      |
+| sort of service undecided    | nobody has said which sort of service it is                                                        | "Pricing is a Domain Service"                                  |
+| origin unknown               | a field comes from nowhere                                                                         | "Place Order takes the lines from the Shopping Cart"           |
+| lookup undecided             | nobody has said how a Read Model is found                                                          | "the Order Status is found by the order ID"                    |
+| origin undecided             | nobody has said where a Domain Event without a Command comes from                                  | "it comes from outside"                                        |
+| point in time not described  | nobody has said when it is                                                                         | "the last day of the month at midnight"                        |
+| in no Domain Event           | a field of an event-sourced Component would be lost                                                | "Order Baked also carries baked", or "sets baked to yes"       |
+| leads to no Domain Event     | a Command of an event-sourced Component stores nothing                                             | "Rename Agent results in Agent Renamed"                        |
+| original not named           | nobody has said which Command of another Bounded Context it is                                     | "Reserve Stock is the one from the Stocktaking Model"          |
+| in another Bounded Context   | the Original of a Component can't be used any more                                                 | "Stock Item now belongs to this Model"                         |
+| described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component  | "Stock Item is the one from the Supplier Model"                |
+| two different types          | two Models say two different types for a field of the same Actor                                   | "the customer ID of the Customer is an ID"                     |
+| origin unknown, for an Actor | it is unclear whether a field of a Command, or what a Read Model is found by, comes from the Actor | "in Promote Employee, the Manager enters the employee ID"      |
+| required, but left out       | an Actor leaves out a field that the Command requires, or that the Read Model is found by          | "the customer ID of Place Order is optional"                   |
+| no longer in the other Model | the Original was removed                                                                           | "Order Placed now belongs to this Model"                       |
+| private in the other Model   | the Original must not leave its Component                                                          | "Order Placed now belongs to this Model"                       |
 
 "Original not named" is only in a Model with Components: it sends a Command to another System that has the name of another Bounded Context of the Room. An overview without Components doesn't need it. Nor does a Bounded Context without any Model yet.
 

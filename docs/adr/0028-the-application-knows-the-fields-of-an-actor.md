@@ -18,9 +18,10 @@ While such a Gap is open, the origin is unknown, and nothing says that the field
 - IDs refer to the same thing if they refer to the same aggregate or Entity, or if they identify the same in words, such as "Customer". Every ID says what it identifies, but only a few refer to an aggregate, so asking only about those would miss most of them.
 - A dictated field of the Actor that no Model says at the moment rests. If the computed rule finds no match either, that is a Gap too. Otherwise a Take off in another Model would silently turn a value from the Actor into an entered one.
 - A process-level Model has no such Gap, but it says "origin unknown" too.
-- The Actors of a Command are those of the same Model, and a decision closes the Gap of that Model only. An Actor who issues the Command in another Model, through a reference to its original, isn't compared.
+- A Read Model shows the aggregate of the Component it belongs to. That is the one whose Domain Event was linked to it first. So the customer ID that finds "My Orders" is no question, also if a Domain Event of the Customer updates it too.
+- The Actors of a Command or Read Model are those of the same Model, and a decision closes the Gap of that Model only. An Actor who uses it in another Model, through a reference to its original, isn't compared.
 
-There is a fourth Gap for a contradiction: a Modeler said that an Actor leaves out a field that the Command requires.
+There is a fourth Gap for a contradiction: a Modeler said that an Actor leaves out a field that the Command or the Lookup requires.
 
 A Modeler can decide it for each Actor, for each Command or Read Model, and for each field: it is entered, it comes from this field of the Actor, or it is left out. That wins over what is computed. It is said about the outermost fields only, as with every other origin.
 
@@ -36,7 +37,8 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 ## Consequences
 
 - A Command gets no field by itself. It shows the field where the domain needs it, because a Policy that issues the same Command has to supply it too. For a Policy, nobody is logged in, and its Commands are computed as before.
-- One application has one adapter for each Actor and Command. If the Actor issues the Command in several exported Models, what is dictated in one of them wins over what is computed in another. If they still differ, the field comes from the Actor, because that mistake is visible.
+- One application has one adapter for each Actor and Command, and for each Actor and Read Model. If the Actor uses it in several exported Models, what is dictated in one of them wins over what is computed in another. If they still differ, the field comes from the Actor, because that mistake is visible.
+- The answer to a Command may contain Read Models. The adapter with which the same Actor sees such a Read Model says where its inputs come from, and that holds for the answer too. So the adapter of the Command doesn't repeat it, and `about` says where to look.
 - Who may do what stays a Business Rule: "Only the customer who placed the order may cancel it."
 - How the application knows the Actor, e.g. from a session or a token, stays with the mapping rules.
 - If "Customer" means two things in two Bounded Contexts, one of the Actors needs another name. An export already treats Actors with the same name as one.

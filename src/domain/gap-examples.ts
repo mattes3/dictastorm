@@ -86,6 +86,33 @@ const supplies = (actor: string, name: string, origin: "from_actor" | "left_out"
     origin,
     ...(origin === "from_actor" && { fromField: `m${OTHER}/customer-customer ID` }),
 });
+/** The customer and a visitor see the Order Status, which is found by the customer ID. */
+const SEEN: Change[] = [
+    ...ORDER,
+    ...KNOWN,
+    ...STATUS,
+    field("place", "customer ID", CUSTOMER_ID),
+    field("placed", "customer ID", CUSTOMER_ID),
+    field("status", "customer ID", { ...CUSTOMER_ID, part: "inputs" }),
+    { op: "add_element", id: "visitor", kind: "actor", label: "Visitor" },
+    { op: "add_link", from: "status", to: "customer" },
+    { op: "add_link", from: "status", to: "visitor" },
+];
+/** A manager sees the file of an employee, who may be the manager or somebody else. */
+const EMPLOYEE_FILE: Change[] = [
+    ...PROMOTE,
+    { op: "set_actor_origin", actor: "manager", of: "promote", field: "promote-employee ID", origin: "entered" },
+    field("promote", "level", { type: "whole_number" }),
+    { op: "add_element", id: "promoted", kind: "domain_event", label: "Employee Promoted" },
+    { op: "add_link", from: "employee", to: "promoted", command: "promote" },
+    field("promoted", "employee ID", EMPLOYEE_ID),
+    field("promoted", "level", { type: "whole_number" }),
+    { op: "add_element", id: "file", kind: "read_model", label: "Employee File" },
+    { op: "add_link", from: "promoted", to: "file" },
+    { op: "add_link", from: "file", to: "manager" },
+    field("file", "level", { type: "whole_number" }),
+    field("file", "employee ID", { ...EMPLOYEE_ID, part: "inputs" }),
+];
 /** A Model that says what the Customer is known by, and that is taken off now. */
 const CRM: RoomModel = {
     number: OTHER,
@@ -432,6 +459,15 @@ export const GAP_EXAMPLES: GapExample[] = [
         field("place", "customer ID", CUSTOMER_ID),
         supplies("visitor", "customer ID", "left_out"),
     ),
+    example("a Read Model that may show the Actor or somebody else", "origin unknown", ...EMPLOYEE_FILE),
+    example("an input of a Lookup that only another Actor of the Read Model has", "origin unknown", ...SEEN),
+    example("a required input of a Lookup that an Actor leaves out", "required, but left out", ...SEEN, {
+        op: "set_actor_origin",
+        actor: "visitor",
+        of: "status",
+        field: "status-customer ID",
+        origin: "left_out",
+    }),
     {
         about: "a field of an Actor that another Model says with another type",
         reason: "two different types",

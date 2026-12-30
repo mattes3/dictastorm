@@ -115,8 +115,9 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
     }
     const asked = askedSupplyWith(model, id, field);
     if (asked) {
-        const { actor, command, supplied } = asked;
-        return { name: `${named(command)} issued by ${inWords(actor)}`, fields: [supplied.field] };
+        const { actor, of, supplied } = asked;
+        const used = of.kind === "read_model" ? `Lookup of ${named(of)} seen by` : `${named(of)} issued by`;
+        return { name: `${used} ${inWords(actor)}`, fields: [supplied.field] };
     }
     const missing = missingInputsWith(model, id);
     if (missing) {
