@@ -100,6 +100,9 @@ describe("the Blueprint of a Model", () => {
         expect(left[0]).toContain("whether each Bounded Context becomes a package");
         expect(left[0]).toContain("how these packages avoid importing each other in a circle");
         expect(left[0]).toContain("whether a Module becomes a folder");
+        // Its repository adapter has the mark "database", so the agent asks and doesn't choose.
+        expect(left[0]).not.toContain("event store");
+        expect(alone(7, ORDERING).about).toContain("'database' also means its event store");
         expect(left[0]).toEndWith(
             "If there is no mapping rule for one of these, ask about sign-in and permissions, how to erase personal data, how to keep a published Domain Event from getting lost, and how a Projection applies each only once. For the others, choose what is usual for the technology and list your choices.",
         );
