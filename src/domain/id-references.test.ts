@@ -82,8 +82,8 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
         expect(blueprintField(ORDER, now, "Add Pizza").refersTo).toBe("m1/menu/aggregate");
         expect(renamed.elements[0]!.label).toBe("Speisekarte");
         expect(
-            blueprintOf({ chosen: [{ number: MENU, model: renamed }], outside: [] }).models[0]!.ddd.modules[0]!.domain
-                .aggregate!.id,
+            blueprintOf({ chosen: [{ number: MENU, model: renamed }], outside: [] }).models[0]!.ddd.components[0]!
+                .domain.aggregate!.id,
         ).toBe("m1/menu/aggregate");
         expect(gapsAt(now)).toEqual([]);
     });
@@ -452,7 +452,7 @@ describe("Business Rules on what an ID refers to", () => {
         const puml = generateInsidePuml(now, now.elements.find((e) => e.id === "cart")!, []);
         expect(puml).toContain("far ID: ID of Pizza <U+2197> Menu Care\n  --\n  § At most 20 pizzas.\n");
         expect(
-            blueprintOf({ chosen: [{ number: ORDER, model: now }], outside: [] }).models[0]!.ddd.modules[0]!.domain
+            blueprintOf({ chosen: [{ number: ORDER, model: now }], outside: [] }).models[0]!.ddd.components[0]!.domain
                 .aggregate,
         ).toMatchObject({
             fields: [{ refersTo: "m2/topping" }, { refersTo: "m2/cart/aggregate" }, { refersTo: "m1/pizza" }],

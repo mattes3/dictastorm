@@ -30,11 +30,11 @@ A Room holds Walls, and Models hang on the Walls. You dictate Statements into a 
 
 ## Hand a Model to a coding agent
 
-A `.puml` file is made for drawing. A **Blueprint** is made for building: one JSON file that says what happens in the application, which modules, objects and operations do it, and how calls enter and leave it, for a web application, a CLI or both. A coding agent that gets it, together with your own rules for language, framework and database, doesn't have to invent the structure. What is still undecided is marked, so the agent asks instead of guessing.
+A `.puml` file is made for drawing. A **Blueprint** is made for building: one JSON file that says what happens in the application, which objects and operations inside the Components and Policies do it, and how calls enter and leave it, for a web application, a CLI or both. A coding agent that gets it, together with your own rules for language, framework and database, doesn't have to invent the structure. What is still undecided is marked, so the agent asks instead of guessing.
 
 To get one, open a Model, press **Export…**, tick the Models that belong to the application and the sort of application, then press **Download** or **Copy**. Tick **Strict** to get a Blueprint only if nothing is undecided. [`HOWTOUSE.md`](HOWTOUSE.md#exporting-several-models) says more about the choice.
 
-[`docs/examples/`](docs/examples) has the Blueprint of a pizza shop, for a [web application](docs/examples/pizza-web-application.blueprint.json) and for a [CLI](docs/examples/pizza-cli.blueprint.json). The format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/3.json) that explains every property. Its version 3 is stable: a name in it changes only with a new version number.
+[`docs/examples/`](docs/examples) has the Blueprint of a pizza shop, for a [web application](docs/examples/pizza-web-application.blueprint.json) and for a [CLI](docs/examples/pizza-cli.blueprint.json). The format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/4.json) that explains every property. Its version 4 is stable: a name in it changes only with a new version number.
 
 ## Initial creator
 

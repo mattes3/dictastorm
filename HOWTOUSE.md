@@ -41,7 +41,7 @@ A Model grows from rough to fine, and you can stop at any point:
 
 1. **Process level.** You tell what happens, and who or what makes it happen. You get Domain Events, Commands, Actors, Policies, Read Models, Systems and Hot Spots.
 2. **Design level.** You split the System under Design into Components that handle its Commands.
-3. **The inside.** You say which data there is, and what each Component consists of. Dictastorm computes the module, the services, the aggregate and the repository, and you add only what it can't know.
+3. **The inside.** You say which data there is, and what each Component consists of. Dictastorm computes the services, the aggregate and the repository, and you add only what it can't know.
 4. **The Blueprint.** You export one or more Models as one file, from which a coding agent builds the application.
 
 ## Getting started
@@ -117,7 +117,7 @@ The **Time-based View** shows the process along the time line, from its Triggers
 
 Click a **Component, Policy or System** in either View to step inside it. You see one diagram of it, with its Commands on the left and its Domain Events on the right, each with its fields. A Policy has its Domain Events on the left and its Commands on the right.
 
-- Inside a Component are the parts of its module: a service, an aggregate and a repository. What Dictastorm computes has a dashed border. What you dictated has a solid one.
+- Inside a Component are its parts: a service, an aggregate and a repository. What Dictastorm computes has a dashed border. What you dictated has a solid one.
 - Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
 - Inside a System are only its Commands and Domain Events.
 
@@ -248,7 +248,7 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 
 ### What is inside a Component
 
-Dictastorm adds the module, the service, the aggregate and the repository by itself. You say what the aggregate consists of:
+Dictastorm adds the service, the aggregate and the repository by itself. You say what the aggregate consists of:
 
 > A Shopping Cart consists of Line Items. A Line Item is a Value Object with a quantity and a pizza ID.
 
@@ -428,11 +428,11 @@ You only get sentences that are allowed there, e.g. no Entity for a Policy. They
 
 ## Exporting several Models
 
-A Blueprint is for a coding agent that builds the application. It says what happens, which modules and objects do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
+A Blueprint is for a coding agent that builds the application. It says what happens, which objects inside the Components and Policies do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
 To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
-The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says which module each Component and each Policy becomes, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/3.json).
+The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/4.json).
 
 - The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
 - Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.

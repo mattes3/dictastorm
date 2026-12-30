@@ -89,7 +89,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                     <>
                         {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
-                        {shown.private && <p>Private: it never leaves its module</p>}
+                        {shown.private && <p>Private: it never leaves its Component</p>}
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}

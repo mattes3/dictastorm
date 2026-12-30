@@ -1,7 +1,7 @@
 // What the last processed Statement changed, as each diagram outlines it: the nearest visible thing
 // (#74). Inside an Element that is the changed box, and in a View the Element whose inside changed.
 
-import { insideElements, insidePumlAliases, moduleBoxes } from "./inside";
+import { insideBoxes, insideElements, insidePumlAliases } from "./inside";
 import { type Element, emptyModel, type Model } from "./model";
 import { changedElements, lastProcessed, type State } from "./state";
 import { type Diagram, diagramAliases, elementsWithInside, insideDiagram, VIEWS } from "./views";
@@ -53,7 +53,7 @@ interface ChangedBox {
 
 /**
  * The boxes inside the Element that changed: the Commands, Domain Events and Read Models around its
- * module, and each box of the module that now says something else.
+ * package, and each box in it, or the package itself, that now says something else.
  */
 function changedBoxes(before: Model, now: Model, element: Element, changed: Set<string>): ChangedBox[] {
     const aliases = insidePumlAliases(now, element);
@@ -61,18 +61,18 @@ function changedBoxes(before: Model, now: Model, element: Element, changed: Set<
         .filter((e) => changed.has(e.id))
         .map((e) => ({ alias: aliases[e.id]![0]!, because: [e.id] }));
     const old = before.elements.find((e) => e.id === element.id);
-    const oldBoxes = old ? moduleBoxes(before, old) : [];
-    const boxes = moduleBoxes(now, element);
+    const oldBoxes = old ? insideBoxes(before, old) : [];
+    const boxes = insideBoxes(now, element);
     const gone = oldBoxes.filter((old) => !boxes.some((box) => box.id === old.id));
-    const ofModule = boxes.map(({ id, alias, says }, i) => ({
+    const ofInside = boxes.map(({ id, alias, says }, i) => ({
         alias,
         because: [
             ...differences(oldBoxes.find((box) => box.id === id)?.says ?? {}, says),
-            // The module itself, the first box, shows that one inside it is gone.
+            // The package itself, the first box, shows that one inside it is gone.
             ...(i === 0 ? gone.flatMap((box) => Object.keys(box.says)) : []),
         ],
     }));
-    return [...around, ...ofModule.filter((box) => box.because.length > 0)];
+    return [...around, ...ofInside.filter((box) => box.because.length > 0)];
 }
 
 /** The keys whose text was added, removed or changed. */

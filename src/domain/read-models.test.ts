@@ -6,7 +6,7 @@ import { GAP_REASONS, gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { MENU, ORDER, pizzaRoom, resolvedIn } from "./pizza-models";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { changedElements, complete, emptyState, startProcessing, submit, undo } from "./state";
 
 const element = (kind: Extract<Change, { op: "add_element" }>["kind"], id: string, label: string): Change => ({
@@ -33,11 +33,11 @@ const step = (of: string, on: string | undefined, text: string): Change => ({
 });
 const read = (of: string, readModel: string, on?: string): Change => ({ op: "add_read", of, on, readModel });
 
-/** The Read Models of the Blueprint, those in a module and then those in none. */
+/** The Read Models of the Blueprint, those of a Component and then those of none. */
 const readModels = (model: Model, number = 1) =>
     readModelsIn(blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!);
-function readModelsIn({ ddd: { modules, readModels = [] } }: Blueprint["models"][number]) {
-    return [...modules.flatMap((m) => m.application.readModels), ...readModels];
+function readModelsIn({ ddd: { components, readModels = [] } }: Blueprint["models"][number]) {
+    return [...components.flatMap((c) => c.application.readModels), ...readModels];
 }
 const gaps = (model: Model) => gapsOf(model).map((g) => [g.element, g.field, g.reason].filter(Boolean).join(": "));
 
@@ -149,7 +149,7 @@ describe("how a Read Model is found", () => {
 describe("a Projection", () => {
     const projections = (model: Model) => readModels(model).find((r) => r.from === "m1/tracking")!.projections;
 
-    test("is there for each Domain Event that updates the Read Model, also if that is in no module", () => {
+    test("is there for each Domain Event that updates the Read Model, also if that belongs to no Component", () => {
         const notDescribed = { reads: [], marks: [{ mark: "steps not described" as const }] };
         expect(projections(tracking())).toEqual([
             { id: "m1/tracking/on-sent", domainEvent: "m1/sent", ...notDescribed },
@@ -291,8 +291,10 @@ test("Policies and Commands read what Modelers say", () => {
         read("p", "prices", "sent"),
         read("tell", "tracking"),
     );
-    const { modules } = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models[0]!.ddd;
-    const reads = modules.map((m) => m.application.applicationServices[0]!.operations[0]!).map((o) => ({ ...o }));
+    const { components, policies } = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models[0]!.ddd;
+    const reads = [...policies, ...components].map((x) => ({
+        ...x.application.applicationServices[0]!.operations[0]!,
+    }));
     expect(reads.map((o) => "reads" in o && o.reads)).toEqual([["m1/prices"], ["m1/tracking"]]);
 });
 

@@ -2,6 +2,8 @@
 
 A module changes only its own data. Others learn about it through the event bus, and may read its Read Models. So a Projection runs in the transaction that stores the aggregate only if its Read Model is in the module that produces the Domain Event. For any other Read Model, an event subscription adapter runs the Projection in a transaction of its own. A Component publishes only the Domain Events that others need: a Read Model outside the module, a Policy, or something outside the application. We chose this so that the code of one module never does work for another, and so that a Read Model is updated in the same way whichever Models are exported together. Decided in #120.
 
+_"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
+
 ## Why ADR 0016 decided otherwise
 
 [ADR 0016](0016-one-export-is-one-application.md) ran all Projections of a Domain Event in the transaction of the aggregate, so that an Actor always sees the result of their own Command. It rejected the event bus because an Actor could miss their own change. That reason still holds within a module, and there nothing changes. Across modules, we now accept the delay. Otherwise an operation would have to know and update the Read Models of every other module, and a Read Model in another Model would be updated at once or later, depending on what is exported.

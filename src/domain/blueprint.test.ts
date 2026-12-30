@@ -6,7 +6,7 @@ import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 
 /** The Blueprint of one Model that knows no other. */
 const alone = (number: number, model: Model) => blueprintOf({ chosen: [{ number, model }], outside: [] });
@@ -67,8 +67,8 @@ const PROCESS_LEVEL = build(
 describe("the Blueprint of a Model", () => {
     test("names its schema and version, and explains itself", () => {
         const blueprint = alone(7, ORDERING);
-        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/3.json");
-        expect(blueprint.schemaVersion).toBe(3);
+        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/4.json");
+        expect(blueprint.schemaVersion).toBe(4);
         expect(blueprint.about).toContain("Ask, don't invent.");
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
         expect(blueprint.about).toContain("The code goes on there and is marked.");
@@ -76,9 +76,12 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("the aggregate behaves as if it had never existed");
         expect(blueprint.about).toContain("One that 'creates if missing' makes a new one, also with the same ID.");
         expect(blueprint.about).not.toMatch(/Adding to a repository|Removing one/);
-        // ADR 0022: within a module, an Actor always sees the result of their own Command.
+        // ADR 0022: within a Component, an Actor always sees the result of their own Command.
         expect(blueprint.about).toContain("it runs in the same transaction that stores the aggregate.");
-        expect(blueprint.about).toContain("A module changes only its own data.");
+        expect(blueprint.about).toContain("A Component changes only its own data.");
+        // ADR 0027: "module" is no word for the inside of a Component or a Policy.
+        expect(blueprint.about).not.toMatch(/module/i);
+        expect(blueprint.about).toContain("Keep each Component and each Policy apart.");
         expect(blueprint.about).toContain("a published Domain Event must not be lost");
         expect(blueprint.about).toContain("a Projection must apply it only once");
     });
@@ -187,35 +190,8 @@ describe("the Blueprint of a Model", () => {
                     ],
                 },
                 ddd: {
-                    modules: [
+                    components: [
                         {
-                            id: "m7/p1/module",
-                            from: "m7/p1",
-                            name: "Bake Every Ordered Pizza",
-                            application: {
-                                applicationServices: [
-                                    {
-                                        id: "m7/p1/service",
-                                        from: "m7/p1",
-                                        name: "Bake Every Ordered Pizza Service",
-                                        operations: [
-                                            {
-                                                id: "m7/p1/on-e1",
-                                                from: "m7/p1",
-                                                name: "On Order Placed",
-                                                input: "m7/e1",
-                                                issues: ["m7/c2"],
-                                                marks: [{ mark: "steps not described" }],
-                                            },
-                                        ],
-                                    },
-                                ],
-                                readModels: [],
-                            },
-                            domain: { entities: [], valueObjects: [], domainServices: [], factories: [] },
-                        },
-                        {
-                            id: "m7/k1/module",
                             from: "m7/k1",
                             name: "Order",
                             application: {
@@ -286,6 +262,32 @@ describe("the Blueprint of a Model", () => {
                             },
                         },
                     ],
+                    policies: [
+                        {
+                            from: "m7/p1",
+                            name: "Bake Every Ordered Pizza",
+                            application: {
+                                applicationServices: [
+                                    {
+                                        id: "m7/p1/service",
+                                        from: "m7/p1",
+                                        name: "Bake Every Ordered Pizza Service",
+                                        operations: [
+                                            {
+                                                id: "m7/p1/on-e1",
+                                                from: "m7/p1",
+                                                name: "On Order Placed",
+                                                input: "m7/e1",
+                                                issues: ["m7/c2"],
+                                                marks: [{ mark: "steps not described" }],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                            domain: { valueObjects: [], domainServices: [], factories: [] },
+                        },
+                    ],
                     valueObjects: [],
                     // No Domain Event updates it.
                     readModels: [
@@ -318,7 +320,7 @@ describe("the Blueprint of a Model", () => {
         expect(model!.eventStorming.systems).toEqual([
             { id: "m3/shop", name: "Pizza Shop", systemUnderDesign: true, handles: ["m3/c1"], produces: ["m3/e1"] },
         ]);
-        expect(model!.ddd).toEqual({ modules: [], valueObjects: [], readModels: [] });
+        expect(model!.ddd).toEqual({ components: [], policies: [], valueObjects: [], readModels: [] });
     });
 });
 
@@ -410,7 +412,7 @@ describe("the Blueprint as a file", () => {
 
     test("is JSON, starting with the address of its schema and ending with a line break", () => {
         const text = blueprintText(alone(7, ORDERING));
-        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/3.json",\n');
+        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/4.json",\n');
         expect(text).toEndWith("}\n");
         expect(JSON.parse(text).models[0].id).toBe("m7");
     });
@@ -460,7 +462,7 @@ describe("the Blueprint's schema", () => {
             expect(problems(blueprintOf(chosen))).toEqual([]);
             expect(problems(blueprintOf(chosen, ["web application", "CLI"]))).toEqual([]);
         }
-        // A Read Model outside the module of its Domain Event.
+        // A Read Model of another Component than its Domain Event.
         const delivery: Change[] = [
             { op: "add_element", id: "r1", kind: "read_model", label: "Open Deliveries" },
             { op: "add_link", from: "e1", to: "r1" },

@@ -42,7 +42,7 @@ const inside = (model: Model, id: string, statements: string[] = []) =>
 const drawn = (puml: string) => puml.slice(puml.indexOf("hide empty members\n\n") + "hide empty members\n\n".length);
 
 describe("the inside of a Component", () => {
-    test("is its module, with its Commands before it and its Domain Events and Read Models after them", () => {
+    test("is its application and domain part, with its Commands before it and its Domain Events and Read Models after them", () => {
         expect(drawn(inside(PIZZA, "cart"))).toBe(`class "Add Pizza" as e1 <<Command>> #A7C7E7 {
 --
 pizza ID: ID of Pizza

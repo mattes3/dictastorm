@@ -6,7 +6,7 @@ import { gapsOf } from "./gaps";
 
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import type { RoomModel } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { undecidedIn, undecidedPlaces } from "./undecided";
 import { diagramPuml, insideDiagram } from "./views";
 
@@ -210,8 +210,8 @@ describe("the Policy's operation in the Blueprint", () => {
     const operation = (m: Model) => {
         const file = blueprintOf(choose([1], [{ number: 1, model: m }]));
         expect(validate(file) || validate.errors).toBe(true);
-        const module = file.models[0]!.ddd.modules.find((x) => x.from === "m1/always")!;
-        return module.application.applicationServices[0]!.operations[0] as { origins?: unknown; reads?: unknown };
+        const policy = file.models[0]!.ddd.policies.find((x) => x.from === "m1/always")!;
+        return policy.application.applicationServices[0]!.operations[0] as { origins?: unknown; reads?: unknown };
     };
 
     test("says where the fields of its Commands come from", () => {

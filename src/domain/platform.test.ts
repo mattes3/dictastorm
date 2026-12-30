@@ -340,14 +340,16 @@ describe("a Domain Event of a Component", () => {
     /** What its operation and the event bus publish. Both always say the same. */
     const published = (numbers: number[], room = ROOM) => {
         const { models, platforms } = blueprintOf(choose(numbers, room), ["web application", "CLI"]);
-        const services = models.flatMap((m) => m.ddd.modules).flatMap((m) => m.application.applicationServices);
+        const services = models
+            .flatMap((m) => [...m.ddd.components, ...m.ddd.policies])
+            .flatMap((m) => m.application.applicationServices);
         const operations = services.flatMap((s) => s.operations);
         const byOperations = operations.flatMap((o) => ("publishes" in o && o.publishes) || []);
         for (const { eventBus } of platforms) expect(eventBus.publishes.toSorted()).toEqual(byOperations.toSorted());
         return byOperations;
     };
 
-    test("isn't published if it only updates Read Models of its own module, which happens in the operation", () => {
+    test("isn't published if it only updates Read Models of its own Component, which happens in the operation", () => {
         expect(published([MENU])).toEqual([]);
         expect(web([MENU]).eventBus).toEqual({ publishes: [] });
         expect(web([MENU]).projections).toEqual(["m4/r1/on-e1"]);
@@ -376,7 +378,7 @@ describe("a Domain Event of a Component", () => {
 
     test("is handed over and results from its Command as before, whether it is published or not", () => {
         const [menu] = blueprintOf(choose([MENU], ROOM)).models;
-        expect(menu!.ddd.modules[0]!.domain.aggregate!.operations[0]).toMatchObject({ handsOver: ["m4/e1"] });
+        expect(menu!.ddd.components[0]!.domain.aggregate!.operations[0]).toMatchObject({ handsOver: ["m4/e1"] });
         expect(menu!.eventStorming.domainEvents[0]!.resultsFrom).toBe("m4/c1");
     });
 
@@ -459,7 +461,7 @@ describe("a Domain Event of a Component", () => {
     });
 
     test("that updates a Read Model of the first of two Components reaches it through the event bus", () => {
-        // The Shopping Cart is updated by Pizza Added of its own module, and by Order Baked of the Component "Order".
+        // The Shopping Cart is updated by its own Pizza Added, and by Order Baked of the Component "Order".
         const room = changed(ORDER, [link("e4", "r2"), link("a1", "c4")]);
         expect(published([ORDER, DELIVERY], room)).toEqual(["m7/e2", "m7/e4"]);
         const adapter = { kind: "event subscription adapter", domainEvent: "m7/e4", calls: [], runs: ["m7/r2/on-e4"] };
@@ -467,7 +469,7 @@ describe("a Domain Event of a Component", () => {
             [adapter],
             [{ ...adapter, finishedBeforeProgramEnds: true }],
         ]);
-        // Within the first module everything stays in the transaction and in the answer.
+        // Within the first Component everything stays in the transaction and in the answer.
         expect(updating("m7/r2/on-e1", [ORDER, DELIVERY], room)).toEqual([[], []]);
         expect(answers("m7/c1", [ORDER, DELIVERY], room)).toEqual([["m7/r2"], ["m7/r2"]]);
         expect(answers("m7/c4", [ORDER, DELIVERY], room)).toEqual([["m7/r3"], ["m7/r3"]]);

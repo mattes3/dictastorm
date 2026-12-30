@@ -255,7 +255,7 @@ const ownFields = (model: Model, e: Element) =>
 
 /**
  * Whether the DDD Layer says the same as before about a Read Model or a Domain Event: how the one is found and updated,
- * and where the other comes from. No box inside a module says it, so the Element itself shows the change.
+ * and where the other comes from. No box inside a Component or a Policy says it, so the Element itself shows the change.
  */
 function sameDetails(before: Model, now: Model, { id, kind }: Element): boolean {
     if (kind !== "read_model" && kind !== "domain_event") return true;

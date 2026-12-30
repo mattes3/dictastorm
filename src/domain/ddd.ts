@@ -1,6 +1,6 @@
 // The dictated DDD Elements and their rules (ADR 0012): what Modelers say about the inside of a
 // Component, Policy or Read Model and the Event Storming Layer can't know. `applyChanges` in `model.ts`
-// calls this module and stays the only way in. The computed parts of the DDD Layer are in `modules.ts`.
+// calls this module and stays the only way in. The computed parts of the DDD Layer are in `insides.ts`.
 //
 // The functions are pure. Those that change something return the new `DddLayer`. What may contain what is
 // checked once, by `dddProblems`, after a whole change list: a Statement may move things one by one.
@@ -58,7 +58,7 @@ export interface AggregateDetails {
     component: string;
     /** Left out while no fields are described; never empty. */
     fields?: Field[];
-    /** The Component keeps no data, so its module has neither an aggregate nor a repository. */
+    /** The Component keeps no data, so it has neither an aggregate nor a repository. */
     keepsNoData?: true;
     /** There is never more than one such aggregate, e.g. the Menu, so nobody has to name its ID. */
     onlyOne?: true;
@@ -149,8 +149,8 @@ export const eventsOf = (model: Model, component: string): Element[] =>
     model.elements.filter((e) => e.kind === "domain_event" && producerOf(model, e)?.id === component);
 
 /**
- * The Component whose module has the Read Model: the one that produces the Domain Event linked to it first. So a Read
- * Model of several Components is in one module only, and stays there when another Domain Event is linked to it later.
+ * The Component that the Read Model belongs to: the one that produces the Domain Event linked to it first. So a Read
+ * Model of several Components belongs to one of them only, and stays there when another Domain Event is linked to it later.
  */
 export function componentShowing(model: Model, readModel: Element): Element | undefined {
     return model.links

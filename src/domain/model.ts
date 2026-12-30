@@ -143,7 +143,7 @@ export interface Element {
     handledBy?: string | null;
     /** Domain Event only: the Command it results from. */
     resultsFrom?: string | null;
-    /** Domain Event only: it never leaves the module that produces it (ADR 0025). */
+    /** Domain Event only: it never leaves the Component that produces it (ADR 0025). */
     private?: boolean;
     /** System only: marks the System under Design. */
     systemUnderDesign?: boolean;
@@ -207,7 +207,7 @@ export type Change =
     | { op: "add_link"; from: string; to: string; command?: string | null }
     | { op: "remove_link"; from: string; to: string; command?: string | null }
     | { op: "set_role"; id: string; role: Role }
-    /** Whether the Domain Event never leaves the module that produces it. */
+    /** Whether the Domain Event never leaves the Component that produces it. */
     | { op: "set_private"; id: string; private: boolean }
     | { op: "set_title"; title: string | null }
     /**
@@ -1257,7 +1257,7 @@ function checkOutcomeCommands(m: Model): void {
 /**
  * A Domain Event that leads only to Outcome Read Models ends the process, so it is an
  * Outcome too: the Read Models are the Outcome for the user, the Domain Event is the
- * Outcome for other Systems. A private one never leaves its module, so it is no Outcome.
+ * Outcome for other Systems. A private one never leaves its Component, so it is no Outcome.
  */
 function checkOutcomeDomainEvents(m: Model): void {
     const byId = new Map(m.elements.map((e) => [e.id, e]));

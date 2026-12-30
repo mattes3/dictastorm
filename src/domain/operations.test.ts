@@ -3,10 +3,10 @@ import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
+import { insidesOf } from "./insides";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
-import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 
 const link = (from: string, to: string, command?: string): Change => ({ op: "add_link", from, to, command });
@@ -105,14 +105,14 @@ const FULL = applyChanges(PAYMENTS, [
     dddElement("letters", "domain_service", "Letter Texts", "policy"),
 ]);
 
-const moduleFrom = (model: Model, id: string) => modulesOf(model).find((m) => m.from.id === id)!;
+const insideFrom = (model: Model, id: string) => insidesOf(model).find((m) => m.from.id === id)!;
 /** Which Application Service has which Commands. */
 const services = (model: Model, id = "account") =>
     Object.fromEntries(
-        moduleFrom(model, id).application.services.map((s) => [s.id, s.operations.map((o) => o.from.id)]),
+        insideFrom(model, id).application.services.map((s) => [s.id, s.operations.map((o) => o.from.id)]),
     );
 const calls = (model: Model, command: string) =>
-    moduleFrom(model, "account")
+    insideFrom(model, "account")
         .application.services.flatMap((s) => s.operations)
         .find((o) => o.from.id === command)!.calls;
 const inside = (model: Model, id: string) =>
@@ -125,8 +125,8 @@ const refusal = (model: Model, ...changes: Change[]) => {
     }
     throw new Error("the changes were not refused");
 };
-const blueprintModule = (model: Model, from: string) =>
-    blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd.modules.find(
+const blueprintComponent = (model: Model, from: string) =>
+    blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd.components.find(
         (m) => m.from === `m7/${from}`,
     )!;
 
@@ -137,7 +137,7 @@ describe("the operations of an aggregate", () => {
         expect(calls(unused, "transfer")).toEqual(["account/aggregate/transfer"]);
         expect(calls(TRANSFER, "transfer")).toEqual(["withdraw", "deposit"]);
         expect(calls(TRANSFER, "open")).toEqual(["account/aggregate/open"]);
-        const aggregate = moduleFrom(TRANSFER, "account").domain.aggregate!;
+        const aggregate = insideFrom(TRANSFER, "account").domain.aggregate!;
         expect(aggregate.operations.map((o) => o.from.id)).toEqual(["open"]);
         expect(aggregate.ownOperations.map((o) => [o.id, ...o.usedBy.map((c) => c.id)])).toEqual([
             ["withdraw", "transfer"],
@@ -152,7 +152,7 @@ describe("the operations of an aggregate", () => {
 
     test("hand over their Domain Events, and all of a Command that uses no other operation", () => {
         const handedOver = (model: Model) =>
-            moduleFrom(model, "account").domain.aggregate!.ownOperations.map((o) => o.handsOver.map((e) => e.id));
+            insideFrom(model, "account").domain.aggregate!.ownOperations.map((o) => o.handsOver.map((e) => e.id));
         expect(handedOver(TRANSFER)).toEqual([["withdrawn"], ["deposited"]]);
         const one = applyChanges(BANK, [operation("move", "account", "Move", { commands: ["transfer"] })]);
         expect(handedOver(one)).toEqual([["withdrawn", "deposited"]]);
@@ -326,7 +326,7 @@ describe("the Application Services of a Component", () => {
 
 describe("what may have what", () => {
     test("services and factories belong to a Component or a Policy", () => {
-        expect(moduleFrom(FULL, "policy").domain.services).toMatchObject([{ id: "letters" }]);
+        expect(insideFrom(FULL, "policy").domain.services).toMatchObject([{ id: "letters" }]);
         expect(refusal(BANK, dddElement("s", "domain_service", "S", "view"))).toContain("only shows data");
         expect(refusal(FULL, { op: "add_field", id: "f", of: "interest", name: "rate" })).toContain("no fields itself");
         const rule: Change = { op: "add_rule", id: "r", of: "interest", text: "Never negative." };
@@ -342,7 +342,7 @@ describe("what may have what", () => {
             { op: "move_ddd_element", id: "opening", belongsTo: "archive" },
             { op: "remove_field", id: "owner-in" },
         ]);
-        expect(moduleFrom(moved, "archive").domain.factories).toMatchObject([{ creates: "archive/aggregate" }]);
+        expect(insideFrom(moved, "archive").domain.factories).toMatchObject([{ creates: "archive/aggregate" }]);
         expect(
             refusal(BANK, operation("o", "opening", "Make"), dddElement("opening", "factory", "F", "account", "entry")),
         ).toContain("is an operation itself");
@@ -352,8 +352,8 @@ describe("what may have what", () => {
         const change = (kind: Kind): Change => ({ op: "change_ddd_element", id: "limits", kind, name: "Limits" });
         expect(refusal(FULL, change("entity"))).toContain("remove it and add a new one");
         const decided = applyChanges(FULL, [change("domain_service")]);
-        expect(moduleFrom(decided, "account").undecidedServices).toEqual([]);
-        expect(moduleFrom(decided, "account").domain.services.map((s) => s.id)).toEqual(["interest", "limits"]);
+        expect(insideFrom(decided, "account").undecidedServices).toEqual([]);
+        expect(insideFrom(decided, "account").domain.services.map((s) => s.id)).toEqual(["interest", "limits"]);
     });
 
     test("an Entity leaves its Component through no Application Service, and nothing holds a service", () => {
@@ -547,7 +547,7 @@ describe("the inside of a Component", () => {
 });
 
 describe("the Blueprint", () => {
-    const { application, domain, undecidedServices } = blueprintModule(FULL, "account");
+    const { application, domain, undecidedServices } = blueprintComponent(FULL, "account");
     const amountField = { name: "amount", type: "amount of money" };
     const notDescribed = [{ mark: "steps not described" as const }];
 
@@ -666,7 +666,7 @@ describe("the Blueprint", () => {
             text: "Withdraw from one, deposit to the other.",
         };
         const operations = (model: Model) =>
-            blueprintModule(applyChanges(model, [step]), "account").application.applicationServices.flatMap(
+            blueprintComponent(applyChanges(model, [step]), "account").application.applicationServices.flatMap(
                 (s) => s.operations,
             );
         const transfer = (model: Model) => operations(model).find((o) => o.id === "m7/transfer/operation")!;

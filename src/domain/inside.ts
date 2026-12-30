@@ -1,5 +1,5 @@
 // The inside of a Component, Policy or System as a self-contained PlantUML class diagram (#67): its
-// module from the DDD Layer, with its Commands on the left and its Domain Events on the right. The
+// application and domain part from the DDD Layer, with its Commands on the left and its Domain Events on the right. The
 // output depends only on the Model and the Statements, so the same input always gives the same text.
 
 import type { BusinessRule, Dictated } from "./business-rules";
@@ -19,19 +19,19 @@ import {
     gapsShown,
 } from "./gaps";
 import { KIND_COLORS, oneLine, RED, wrap } from "./generator";
-import { type MissingInputs, missingInputs } from "./lookup-inputs";
-import type { Element, ElementKind, Model } from "./model";
 import {
     type Aggregate,
     type ApplicationService,
     type DictatedElement,
-    type Module,
-    moduleOf,
+    type Inside,
+    insideOfElement,
     type OtherService,
     type OwnAggregateOperation,
     type OwnOperation,
     type ServiceOperation,
-} from "./modules";
+} from "./insides";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
+import type { Element, ElementKind, Model } from "./model";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
 import { modelName, placeOf, whyWithheld } from "./references";
@@ -41,20 +41,20 @@ import { enumerated, kindName } from "./words";
 export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
 export const hasInside = (kind: ElementKind) => KINDS_WITH_INSIDE.includes(kind);
 
-/** What the inside of an Element shows. */
-interface Inside {
-    /** The Event Storming Elements around the module, from left to right. */
+/** What the diagram of the inside of an Element shows. */
+interface Drawn {
+    /** The Event Storming Elements around the package, from left to right. */
     around: Element[];
     /** A System has none: nobody designs its inside here. */
-    module?: Module;
-    /** From and to: an Element, or an Application Service of the module. */
+    inside?: Inside;
+    /** From and to: an Element, or an Application Service inside. */
     arrows: [from: Element | ApplicationService, to: Element | ApplicationService][];
 }
 
-function insideOf(model: Model, element: Element): Inside {
-    const module = moduleOf(model, element);
-    if (!module) return insideOfSystem(model, element);
-    const { services } = module.application;
+function drawnOf(model: Model, element: Element): Drawn {
+    const inside = insideOfElement(model, element);
+    if (!inside) return drawnOfSystem(model, element);
+    const { services } = inside.application;
     // A Policy's Commands are read from the Model, because it may issue them before it reacts to anything.
     const issued = model.elements.filter(
         (e) => element.kind === "policy" && e.kind === "command" && isLinked(model, element.id, e.id),
@@ -70,24 +70,24 @@ function insideOf(model: Model, element: Element): Inside {
     }));
     const inputs = served.flatMap((s) => s.inputs);
     const results = served.flatMap((s) => s.results);
-    const { readModels } = module.application;
+    const { readModels } = inside.application;
     return {
         around: [...inputs, ...results, ...readModels],
-        module,
+        inside,
         arrows: [
-            ...served.flatMap((s) => s.inputs.map((input): Inside["arrows"][number] => [input, s.service])),
-            ...served.flatMap((s) => s.results.map((result): Inside["arrows"][number] => [s.service, result])),
+            ...served.flatMap((s) => s.inputs.map((input): Drawn["arrows"][number] => [input, s.service])),
+            ...served.flatMap((s) => s.results.map((result): Drawn["arrows"][number] => [s.service, result])),
             ...results.flatMap((event) =>
                 readModels
                     .filter((r) => isLinked(model, event.id, r.id))
-                    .map((r): Inside["arrows"][number] => [event, r]),
+                    .map((r): Drawn["arrows"][number] => [event, r]),
             ),
         ],
     };
 }
 
 /** Only what goes into the System and comes out of it. */
-function insideOfSystem(model: Model, system: Element): Inside {
+function drawnOfSystem(model: Model, system: Element): Drawn {
     const commands = model.elements.filter((e) => e.kind === "command" && e.handledBy === system.id);
     const arrows = commands.flatMap((command) =>
         model.elements
@@ -101,18 +101,18 @@ function insideOfSystem(model: Model, system: Element): Inside {
 const howMany = ({ list, optional }: Field) => (list ? "*" : optional ? "0..1" : "1");
 
 /** The Commands, Domain Events and Read Models that the inside of the Element shows. */
-export const insideElements = (model: Model, element: Element): Element[] => insideOf(model, element).around;
+export const insideElements = (model: Model, element: Element): Element[] => drawnOf(model, element).around;
 
 /** The dictated DDD Elements that the inside of the Element shows. New sorts go to the end, so that the others keep their aliases. */
-const dictatedIn = (module: Module | undefined): { id: string; fields?: Field[] }[] =>
-    module
+const dictatedIn = (inside: Inside | undefined): { id: string; fields?: Field[] }[] =>
+    inside
         ? [
-              ...module.domain.entities,
-              ...module.domain.valueObjects,
-              ...module.application.services.filter((s) => !s.from),
-              ...module.undecidedServices,
-              ...module.domain.services,
-              ...module.domain.factories,
+              ...inside.domain.entities,
+              ...inside.domain.valueObjects,
+              ...inside.application.services.filter((s) => !s.from),
+              ...inside.undecidedServices,
+              ...inside.domain.services,
+              ...inside.domain.factories,
           ]
         : [];
 
@@ -120,7 +120,7 @@ const dictatedIn = (module: Module | undefined): { id: string; fields?: Field[] 
 export const insidePumlAliases = (model: Model, element: Element): Record<string, string[]> =>
     Object.fromEntries([
         ...insideElements(model, element).map((e, i) => [e.id, [aliasAt(i)]]),
-        ...dictatedIn(moduleOf(model, element)).map((d, i) => [d.id, [dictatedAliasAt(i)]]),
+        ...dictatedIn(insideOfElement(model, element)).map((d, i) => [d.id, [dictatedAliasAt(i)]]),
     ]);
 
 /** Counted in this diagram only, so that a change elsewhere in the Model leaves its `.puml` as it is. */
@@ -142,8 +142,8 @@ export function generateInsidePuml(
 }
 
 function insidePuml(model: Model, element: Element, statements: string[], style: string[]): string {
-    const { around, module, arrows } = insideOf(model, element);
-    const dictated = dictatedIn(module);
+    const { around, inside, arrows } = drawnOf(model, element);
+    const dictated = dictatedIn(inside);
     const isDrawn = (id: string) => dictated.some((d) => d.id === id);
     const dictatedAlias = (id: string) => dictatedAliasAt(dictated.findIndex((d) => d.id === id));
     const serviceAlias = ({ from, id }: ApplicationService) => (from ? "service" : dictatedAlias(id));
@@ -158,15 +158,15 @@ function insidePuml(model: Model, element: Element, statements: string[], style:
         ...around.flatMap((e) =>
             stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)), detailLines(model, e)),
         ),
-        ...(module ? moduleLines(module, fieldsOf, dictatedAlias, gapsInReplay(model, element)) : []),
+        ...(inside ? insideLines(inside, fieldsOf, dictatedAlias, gapsInReplay(model, element)) : []),
         "",
-        ...(module?.domain.aggregate
-            ? module.application.services.map((service) => `${serviceAlias(service)} ..> aggregate`)
+        ...(inside?.domain.aggregate
+            ? inside.application.services.map((service) => `${serviceAlias(service)} ..> aggregate`)
             : []),
-        ...(module?.domain.repository ? ["repository ..> aggregate"] : []),
-        ...holdingArrows("aggregate", module?.domain.aggregate),
+        ...(inside?.domain.repository ? ["repository ..> aggregate"] : []),
+        ...holdingArrows("aggregate", inside?.domain.aggregate),
         ...dictated.flatMap((d) => holdingArrows(dictatedAlias(d.id), d)),
-        ...(module?.domain.factories ?? []).map(
+        ...(inside?.domain.factories ?? []).map(
             ({ id, creates }) => `${dictatedAlias(id)} ..> ${isDrawn(creates) ? dictatedAlias(creates) : "aggregate"}`,
         ),
         ...arrows.map(([from, to]) => `${alias(from)} --> ${alias(to)}`),
@@ -263,12 +263,13 @@ function originLines({ id, original, private: isPrivate }: Element): string[] {
 }
 
 /**
- * The module as a package. What is computed has a dashed border, and what is dictated a solid one, also the
+ * The application part and the domain part in one package. Its alias stays "module", so that every `.puml` stays as
+ * it was (ADR 0027). What is computed has a dashed border, and what is dictated a solid one, also the
  * aggregate once Modelers described its fields, an Invariant or an operation, or said that it is event-sourced, and the
  * repository once it has a finder. `inReplay` has the Gaps of an event-sourced Component in the fields of its aggregate.
  */
-function moduleLines(
-    { from, name, application, undecidedServices, domain }: Module,
+function insideLines(
+    { from, name, application, undecidedServices, domain }: Inside,
     fieldsOf: (owner: { fields?: Field[] }) => Field[] | undefined,
     aliasOf: (id: string) => string,
     inReplay: Gap[],
@@ -375,8 +376,8 @@ function impliedInWords({ event, field, groups, of, holder, text }: KnownImplied
     return `${event.label} implies ${path}${of === aggregate.id ? "" : ` of ${holder}`}: ${text}`;
 }
 
-/** A box of the module, as a change to it is found: by what it says, not by where it stands. */
-export interface ModuleBox {
+/** A box inside the Element, as a change to it is found: by what it says, not by where it stands. */
+export interface InsideBox {
     /** Stays the same when anything is renamed. */
     id: string;
     alias: string;
@@ -390,11 +391,11 @@ export interface ModuleBox {
 /** Leaves out what no Statement in this Model changes: what an ID refers to in another Model as it is now. */
 const ownParts = (key: string, value: unknown) => (key === "refersTo" ? ownPart(value as IdReference) : value);
 
-/** The boxes that `moduleLines` draws for the inside of the Element; a System has none. */
-export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
-    const module = moduleOf(model, element);
-    if (!module) return [];
-    const { application, domain } = module;
+/** The boxes that `insideLines` draws for the inside of the Element; a System has none. */
+export function insideBoxes(model: Model, element: Element): InsideBox[] {
+    const inside = insideOfElement(model, element);
+    if (!inside) return [];
+    const { application, domain } = inside;
     /** What is said in the box about each dictated operation. */
     const operationsIn = (operations: (OwnOperation | OwnAggregateOperation)[]): Record<string, string> =>
         Object.fromEntries(
@@ -413,10 +414,10 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
             ]),
         );
     const describedBox = (
-        box: ModuleBox,
+        box: InsideBox,
         { id, fields, rules, ownOperations }: DictatedElement | Aggregate,
         summary = "",
-    ): ModuleBox => ({
+    ): InsideBox => ({
         ...box,
         says: {
             ...box.says,
@@ -424,20 +425,20 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
             ...operationsIn(ownOperations),
         },
     });
-    const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): ModuleBox => ({
+    const named = (alias: string, { id, from, name }: { id: string; from: Element; name: string }): InsideBox => ({
         id,
         alias,
         says: { [from.id]: name },
     });
     const calledNames = new Map(domain.aggregate?.ownOperations.map((o) => [o.id, o.name]));
-    const dictatedAlias = (id: string) => dictatedAliasAt(dictatedIn(module).findIndex((d) => d.id === id));
-    const dictatedBox = (sort: string, { id, name }: { id: string; name: string }, more = {}): ModuleBox => ({
+    const dictatedAlias = (id: string) => dictatedAliasAt(dictatedIn(inside).findIndex((d) => d.id === id));
+    const dictatedBox = (sort: string, { id, name }: { id: string; name: string }, more = {}): InsideBox => ({
         id,
         alias: dictatedAlias(id),
         says: { [id]: `${sort} ${name}`, ...more },
     });
     return [
-        named("module", module),
+        named("module", inside),
         ...application.services.map((service) => {
             const { from } = service;
             const box = from
@@ -467,7 +468,7 @@ export function moduleBoxes(model: Model, element: Element): ModuleBox[] {
         ...[...domain.entities, ...domain.valueObjects].map((d) =>
             describedBox({ id: d.id, alias: dictatedAlias(d.id), says: {} }, d, `${d.kind} ${d.name}`),
         ),
-        ...module.undecidedServices.map((s) => dictatedBox("undecided_service", s, operationsIn(s.ownOperations))),
+        ...inside.undecidedServices.map((s) => dictatedBox("undecided_service", s, operationsIn(s.ownOperations))),
         ...domain.services.map((s) => dictatedBox("domain_service", s, operationsIn(s.ownOperations))),
         ...domain.factories.map(({ creates, inputs, dictated, ...factory }) =>
             dictatedBox(`factory of ${creates}`, factory, {

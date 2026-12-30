@@ -868,7 +868,7 @@ const ALL_KINDS = KEY_ENTRIES.map(([kind]) => kind);
 
 /**
  * The Element kinds drawn in the diagram: all of the Model's in the Time-based View, those of the
- * Components' groups in the Responsibility-based View, and those around the module inside an Element.
+ * Components' groups in the Responsibility-based View, and those around the package inside an Element.
  */
 function kindsIn(state: State, diagram: Diagram): ElementKind[] {
     const kinds = new Set(drawnElements(state.model, diagram).map((e) => e.kind));

@@ -1,5 +1,5 @@
 // The Blueprint (ADR 0017): one or more Models as one JSON file from which a coding agent builds one
-// application. It is a format of its own, described by `schemas/blueprint/3.json`. A property added
+// application. It is a format of its own, described by `schemas/blueprint/4.json`. A property added
 // here is added and explained there too. The Models are in the order of their numbers, and every
 // other list has a fixed order too, so the same Models and archetypes give a byte-identical file.
 
@@ -11,37 +11,37 @@ import type { KnownImpliedField } from "./event-sourcing";
 import { type Field, type IdReference, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import type { GapReason } from "./gaps";
-import { type MissingInputs, missingInputs } from "./lookup-inputs";
-import type { Element, ElementKind, Role } from "./model";
 import {
     type AggregateOperation,
     type DictatedElement,
     dictatedElementsOf,
     type Factory,
-    type Module,
-    modulesOf,
+    type Inside,
+    insidesOf,
     type OwnAggregateOperation,
     type OwnOperation,
     type ServiceOperation,
-} from "./modules";
+} from "./insides";
+import { type MissingInputs, missingInputs } from "./lookup-inputs";
+import type { Element, ElementKind, Role } from "./model";
 import type { Creation, KnownOrigin } from "./origins";
 import { ARCHETYPES, type Archetype, crossingsOf, type Platform, platformOf, publishedIn } from "./platform";
-import { projectionsOf, readModelsWithoutModule } from "./read-models";
+import { projectionsOf, readModelsOfNoComponent } from "./read-models";
 import { isWithheld, modelName, type RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
 
 /**
- * Version 3 is stable, as the versions before it were: a name that is in it never changes. The version rises only when existing readers
+ * Version 4 is stable, as the versions before it were: a name that is in it never changes. The version rises only when existing readers
  * would break; an addition keeps it (ADR 0017).
  */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /** Always the address at dictastorm.de, whichever server made the Blueprint. */
 const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VERSION}.json`;
 
 /** For a coding agent that can't open the schema's address. */
 const ABOUT = [
-    "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result. 'ddd' says which modules and objects do it. 'platforms' says how calls enter and leave the modules.",
+    "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result. 'ddd' says which objects inside each Component and each Policy do it. 'platforms' says how calls enter and leave the Components and Policies.",
     "Each fact stands in one place. Other places refer to it by ID. 'from' names what something was computed from. Names and sentences are in the language of the people who made the Model.",
     "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder. 'mapping rule needed': the technology that 'topic' names is open on purpose. Follow the developer's mapping rules.",
@@ -52,31 +52,32 @@ const ABOUT = [
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
     "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it.",
-    "A module changes only its own data. Others learn about it through the event bus, and may read its Read Models directly. So an operation, a Policy or a Projection may read the Read Models of other modules, but never updates them.",
-    "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it stores the changed and the ended aggregates in the repository and runs the Projections of their Domain Events that update Read Models of its own module. For an event-sourced Component, these Projections may run right after the transaction instead. If another call has changed one of these aggregates in between, that change must not be lost. After the transaction it publishes those Domain Events in its 'publishes' that the aggregates handed to it. The others are needed only inside the module, or nowhere. All this is the same for every such operation. So one that calls the operation of the aggregate that was computed from the same Command has neither 'steps' nor the mark 'steps not described': see that one.",
+    "How the code is divided into folders or packages is left to the mapping rules. Keep each Component and each Policy apart.",
+    "A Component changes only its own data. Others learn about it through the event bus, and may read its Read Models directly. So an operation, a Policy or a Projection may read the Read Models of another Component or of none, but never updates them.",
+    "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it stores the changed and the ended aggregates in the repository and runs the Projections of their Domain Events that update Read Models of its own Component. For an event-sourced Component, these Projections may run right after the transaction instead. If another call has changed one of these aggregates in between, that change must not be lost. After the transaction it publishes those Domain Events in its 'publishes' that the aggregates handed to it. The others are needed only inside the Component, or nowhere. All this is the same for every such operation. So one that calls the operation of the aggregate that was computed from the same Command has neither 'steps' nor the mark 'steps not described': see that one.",
     "For a Policy, the operation issues the Commands in 'issues' instead. A Command that a Component in this Blueprint handles is then a direct call of that Component's Application Service. Every other one goes through a Gateway. The Command takes the fields with the same name and type from the Domain Event, also from inside a group, or from what the operation reads. 'origins' lists what these names don't tell. What is still open there has the gap 'origin unknown'. It stands once, at the operation for the first Domain Event that triggers the Policy. If only another Domain Event of the Policy has a required field, ask. An optional field without a source is left out.",
-    "Something without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its module. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.",
+    "Something without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its Component. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.",
     "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.",
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, a Rejection or 'not found' is only logged.",
-    "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, 'creates if missing', or 'ends' an existing one. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. 'alsoReturns' lists what the operation returns besides: fields of the aggregate, with the values that this very operation has just generated, such as an API key. A Command never returns data that was there already. Read Models are for that. If an operation changes or ends an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is never more than one such aggregate. The application gives it a fixed ID, and nothing outside the module needs it. If it has ended, the next operation that 'creates if missing' starts afresh, with the same fixed ID.",
-    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of other modules. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its module as an object: another module gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. If 'from' there is the operation itself, that operation works the value out: it belongs to a Policy, or to a Component that keeps no data, so it has no aggregate. The gap 'origin unknown' means that nobody has said where a field comes from.",
+    "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, 'creates if missing', or 'ends' an existing one. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. 'alsoReturns' lists what the operation returns besides: fields of the aggregate, with the values that this very operation has just generated, such as an API key. A Command never returns data that was there already. Read Models are for that. If an operation changes or ends an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is never more than one such aggregate. The application gives it a fixed ID, and nothing outside the Component needs it. If it has ended, the next operation that 'creates if missing' starts afresh, with the same fixed ID.",
+    "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of another Component or of none. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its Component or Policy as an object: another Component or a Policy that needs such data gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. If 'from' there is the operation itself, that operation works the value out: it belongs to a Policy, or to a Component that keeps no data, so it has no aggregate. The gap 'origin unknown' means that nobody has said where a field comes from.",
     "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type, also from inside a group. One that isn't there is listed in its 'origins', with the Read Model in 'of' and the gap 'origin unknown': ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or a Projection in its transaction reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.",
-    "Projections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. If the Read Model is in the module that produces the Domain Event, it runs in the same transaction that stores the aggregate. If it fails, the Command fails too. Only for an event-sourced Component it may run right after that transaction. Every other Projection is run by the adapter that names it in 'runs', in a transaction of its own and before that adapter calls anything. If the Domain Event comes from the event bus, the Command has already succeeded then, and the Read Model is up to date only a little later, maybe after a Policy has reacted to the same Domain Event. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that is in no module stands in 'readModels' of 'ddd'.",
+    "Projections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. If the Read Model belongs to the Component that produces the Domain Event, it runs in the same transaction that stores the aggregate. If it fails, the Command fails too. Only for an event-sourced Component it may run right after that transaction. Every other Projection is run by the adapter that names it in 'runs', in a transaction of its own and before that adapter calls anything. If the Domain Event comes from the event bus, the Command has already succeeded then, and the Read Model is up to date only a little later, maybe after a Policy has reacted to the same Domain Event. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that belongs to no Component stands in 'readModels' of 'ddd'.",
     "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached. One with 'refersTo' says it at its original.",
-    "A Domain Event with 'private' never leaves the module that produces it. It triggers no Policy, updates only Read Models of its own module, and is never published or handed to the outside. It still stands in 'handsOver' and 'resultsFrom'. While the Command it results from has the gap 'not assigned to a Component', nobody knows yet which module that is, so no adapter runs its Projections. 'private' protects the Domain Event, not its data: a Read Model that it updates can be read by other modules and shown to Actors. If an Element of another Model refers to such a Domain Event, it has the gap 'original is private' and no fields: ask, and don't take the Domain Event from there.",
-    "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same modules. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
-    "The answer to a Command contains the 'result' of its operation, if it has one, the values in its 'alsoReturns', and the Read Models in 'answersWith' as they are once the Projections of the module are done. Only Read Models of the module that handles the Command are there, because others may not be up to date yet. The Actor sees those on request. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.",
+    "A Domain Event with 'private' never leaves the Component that produces it. It triggers no Policy, updates only Read Models of that Component, and is never published or handed to the outside. It still stands in 'handsOver' and 'resultsFrom'. While the Command it results from has the gap 'not assigned to a Component', nobody knows yet which Component that is, so no adapter runs its Projections. 'private' protects the Domain Event, not its data: a Read Model that it updates can be read by other Components and by Policies, and shown to Actors. If an Element of another Model refers to such a Domain Event, it has the gap 'original is private' and no fields: ask, and don't take the Domain Event from there.",
+    "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same Components and Policies. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
+    "The answer to a Command contains the 'result' of its operation, if it has one, the values in its 'alsoReturns', and the Read Models in 'answersWith' as they are once the Projections of the Component are done. Only Read Models of the Component that handles the Command are there, because others may not be up to date yet. The Actor sees those on request. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.",
     "On the archetype 'CLI', everything that something outside starts is a call of its own: a Command, a Read Model on request, a Domain Event from outside, a point in time. A 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' reads the inputs of the 'lookup' from stdin in the same way, or nothing with 'onlyOne', and writes its Read Model to stdout. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.",
-    "The whole application has one event bus. 'eventBus' lists what is published on it: only the Domain Events that a Read Model outside the module, a Policy or something outside the application needs. An 'event subscription adapter' takes a Domain Event from there and either calls the operation of a Policy or runs the Projection of a Read Model outside the module. If its Domain Event isn't in 'eventBus', nobody has decided yet which Component handles the Command that leads to it. Once its change is stored, a published Domain Event must not be lost, and a Projection must apply it only once, also if it arrives twice. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation or the Projection is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
+    "The whole application has one event bus. 'eventBus' lists what is published on it: only the Domain Events that a Read Model of another Component or of none, a Policy or something outside the application needs. An 'event subscription adapter' takes a Domain Event from there and either calls the operation of a Policy or runs the Projection of a Read Model of another Component or of none. If its Domain Event isn't in 'eventBus', nobody has decided yet which Component handles the Command that leads to it. Once its change is stored, a published Domain Event must not be lost, and a Projection must apply it only once, also if it arrives twice. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation or the Projection is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
     "A 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed or is private.",
-    "Left to the mapping rules, without a mark: the paths of a web application and the names of the calls of a CLI, the names in JSON and in messages, the names in the database, which event store an event-sourced Component uses, how to erase personal data, the format of an ID, the interfaces for transactions and for storing Read Models, where the code goes that several modules share (such as the type of an ID, or a Gateway), sign-in and permissions, how to keep a published Domain Event from getting lost, and how a Projection applies each only once.",
+    "Left to the mapping rules, without a mark: the paths of a web application and the names of the calls of a CLI, the names in JSON and in messages, the names in the database, which event store an event-sourced Component uses, how to erase personal data, the format of an ID, the interfaces for transactions and for storing Read Models, where the code goes that several Components or Policies share (such as the type of an ID, or a Gateway), sign-in and permissions, how to keep a published Domain Event from getting lost, and how a Projection applies each only once.",
     "Repository: 'Find by ID' returns the aggregate with this ID, or none. 'Store' keeps what an operation has changed, also that the aggregate has ended. How it does that depends on the Storage Style.",
     "Storage Style: 'storageStyle' of an aggregate says how its repository keeps it. 'state-based': 'Store' keeps the current state in place of the one before, and 'Find by ID' reads it. 'event-sourced': the repository keeps only Domain Events. 'Store' appends all that the aggregate handed over in this operation, in their order, also those that are never published. It refuses if another call has appended some of the same aggregate in between. 'Find by ID' replays them: each one sets the fields with the same name and type, also inside a group or what a field holds, and what 'impliedFields' says for it. That is all that a replay does. It checks no Business Rule, runs no Projection and publishes nothing. 'impliedFields' lists the fields that follow from a Domain Event although it doesn't carry them as such: 'becomes' is a sentence that says what the field becomes. A field that is neither in a Domain Event nor implied is lost. It has the gap 'in no Domain Event': ask. If an operation changes several aggregates, all of them are stored or none. If the event store can't do that, ask. Don't store them one after the other. The Domain Events are kept as long as their aggregate exists. Once it has ended, the storage may delete them. How to erase personal data before that, or in copies elsewhere, is left to the mapping rules.",
-    "Projections of an event-sourced Component: this is about those that update Read Models of its own module. If its Domain Events and these Read Models are in the same database, they run in the transaction that stores the aggregate, as for a state-based Component. If not, they run right after the Domain Events are appended, and the answer to the Command waits for them, so 'answersWith' stays as it is. Only an event-sourced Component may do this. If such a Projection fails, the Command has already succeeded, and its answer must not say that it failed. The Projection is repeated until it is done, also after the program was stopped, and applies each Domain Event only once.",
+    "Projections of an event-sourced Component: this is about those that update its own Read Models. If its Domain Events and these Read Models are in the same database, they run in the transaction that stores the aggregate, as for a state-based Component. If not, they run right after the Domain Events are appended, and the answer to the Command waits for them, so 'answersWith' stays as it is. Only an event-sourced Component may do this. If such a Projection fails, the Command has already succeeded, and its answer must not say that it failed. The Projection is repeated until it is done, also after the program was stopped, and applies each Domain Event only once.",
     "Ending: once an operation that 'ends' its aggregate is stored, the aggregate behaves as if it had never existed. 'Find by ID' and the finders don't return it. For an operation that 'changes' or 'ends' it, that is 'not found'. One that 'creates if missing' makes a new one, also with the same ID. The storage may delete all that it has of the aggregate, or keep the history, as long as the aggregate behaves like this. The Domain Events of the operation that ends it still run their Projections and are published like all others, so deleting must not lose them.",
     "An aggregate never gets a Command, only its fields.",
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
-    "The fields of an aggregate or Entity say what it contains. Entities and aggregates never leave their module. Others know only their ID.",
+    "The fields of an aggregate or Entity say what it contains. Entities and aggregates never leave their Component. Others know only their ID.",
 ].join("\n");
 
 /** The third mark, "mapping rule needed", stands only on the Platform Layer. */
@@ -136,7 +137,7 @@ export interface EventStormingSection {
         resultsFrom?: string;
         /** Only for one that no Command produces; left out, with a mark, while nobody has said it. */
         origin?: { kind: (typeof EVENT_ORIGIN)[EventOrigin["origin"]]; when?: string };
-        /** It never leaves the module that produces it. */
+        /** It never leaves the Component that produces it. */
         private?: true;
         updates: string[];
         triggers: string[];
@@ -288,7 +289,8 @@ interface BlueprintReadModel {
     projections: BlueprintProjection[];
 }
 
-interface BlueprintModule extends Computed {
+/** What is inside a Component and a Policy alike; a Policy has nothing else. It has no ID, because nothing refers to it. */
+interface BlueprintInside extends Omit<Computed, "id"> {
     application: {
         /** A dictated one has no `from`. */
         applicationServices: (Omit<Computed, "from"> & {
@@ -315,11 +317,20 @@ interface BlueprintModule extends Computed {
                 | BlueprintOperation
             )[];
         })[];
-        readModels: BlueprintReadModel[];
     };
     /** Left out while there are none. */
     undecidedServices?: BlueprintService[];
     domain: {
+        valueObjects: BlueprintDddElement[];
+        domainServices: BlueprintService[];
+        factories: (BlueprintOperation & { creates: string })[];
+    };
+}
+
+/** The inside of a Component: also its Read Models and the data it keeps. */
+interface BlueprintComponent extends Omit<BlueprintInside, "application" | "domain"> {
+    application: BlueprintInside["application"] & { readModels: BlueprintReadModel[] };
+    domain: BlueprintInside["domain"] & {
         aggregate?: Computed & {
             onlyOne?: true;
             /** Always there, also if nobody has said it. */
@@ -343,18 +354,18 @@ interface BlueprintModule extends Computed {
             )[];
         };
         entities: BlueprintDddElement[];
-        valueObjects: BlueprintDddElement[];
-        domainServices: BlueprintService[];
-        factories: (BlueprintOperation & { creates: string })[];
         repository?: Computed & { operations: readonly string[]; finders: BlueprintOperation[] };
     };
 }
 
 export interface DddSection {
-    modules: BlueprintModule[];
-    /** The Value Objects of a Read Model stand here, because a Read Model may be in no module. */
+    /** One per Component, in the order of the Model. */
+    components: BlueprintComponent[];
+    /** One per Policy, in the order of the Model. */
+    policies: BlueprintInside[];
+    /** The Value Objects of a Read Model stand here, because a Read Model may belong to no Component. */
     valueObjects: (BlueprintDddElement & { belongsTo: string })[];
-    /** The Read Models that are in no module. */
+    /** The Read Models that belong to no Component. */
     readModels: BlueprintReadModel[];
 }
 
@@ -420,7 +431,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
         }),
     });
 
-    /** A field, with the fields inside it if it is a group. What an original's field holds is in no module here, so it is written as a group. */
+    /** A field, with the fields inside it if it is a group. What an original's field holds is in no Component here, so it is written as a group. */
     const fieldIn =
         (owner: Owner) =>
         (f: Field): BlueprintField => ({
@@ -619,7 +630,7 @@ function ddd({ number, model }: RoomModel, application: Application, published: 
     };
 
     /**
-     * A source. If its original is in another Model of the Blueprint, it has the ID there, so that every module that
+     * A source. If its original is in another Model of the Blueprint, it has the ID there, so that everything that
      * reads it names the same one. An original outside stands only at the Element that refers to it.
      */
     const sourceId = ({ id, kind, original }: Element) => {
@@ -751,54 +762,70 @@ function ddd({ number, model }: RoomModel, application: Application, published: 
         ...(groups.length > 0 && { inGroups: groups }),
         becomes: text,
     });
-    const domain = ({ aggregate, repository, entities, valueObjects, services, factories }: Module["domain"]) => ({
-        ...(aggregate && {
-            aggregate: {
-                ...computed(aggregate),
-                ...(aggregate.onlyOne && { onlyOne: true as const }),
-                storageStyle: STORAGE_STYLE[aggregate.storageStyle],
-                ...(aggregate.impliedFields.length > 0 && { impliedFields: aggregate.impliedFields.map(implied) }),
-                ...data(aggregate),
+    /** What a Component and a Policy have alike; a Policy has nothing else. */
+    const sharedInside = ({ from, name, application, undecidedServices, domain }: Inside): BlueprintInside => ({
+        from: idOf(from.id),
+        name,
+        application: {
+            applicationServices: application.services.map(({ id, from, name, operations, ownOperations }) => ({
+                id: idOf(id),
+                ...(from && { from: idOf(from.id) }),
+                name,
                 operations: [
-                    ...aggregate.operations.map(aggregateOperation),
-                    ...aggregate.ownOperations.map(ownAggregateOperation),
+                    ...operations.map(serviceOperation(new Set(domain.aggregate?.operations.map((o) => o.id)))),
+                    ...ownOperations.map(operation),
                 ],
-            },
-        }),
-        entities: entities.map(dictated),
-        valueObjects: valueObjects.map(dictated),
-        domainServices: services.map(service),
-        factories: factories.map(factory),
-        ...(repository && {
-            repository: {
-                ...computed(repository),
-                operations: repository.operations,
-                finders: repository.finders.map(operation),
-            },
-        }),
+            })),
+        },
+        ...(undecidedServices.length > 0 && { undecidedServices: undecidedServices.map(service) }),
+        domain: {
+            valueObjects: domain.valueObjects.map(dictated),
+            domainServices: domain.services.map(service),
+            factories: domain.factories.map(factory),
+        },
     });
-
-    return {
-        modules: modulesOf(model, application.designLevel).map((m) => ({
-            ...computed(m),
-            application: {
-                applicationServices: m.application.services.map(({ id, from, name, operations, ownOperations }) => ({
-                    id: idOf(id),
-                    ...(from && { from: idOf(from.id) }),
-                    name,
-                    operations: [
-                        ...operations.map(serviceOperation(new Set(m.domain.aggregate?.operations.map((o) => o.id)))),
-                        ...ownOperations.map(operation),
-                    ],
-                })),
-                readModels: m.application.readModels.map(readModel),
+    const insideOfComponent = (inside: Inside): BlueprintComponent => {
+        const shared = sharedInside(inside);
+        const { aggregate, repository, entities } = inside.domain;
+        return {
+            ...shared,
+            application: { ...shared.application, readModels: inside.application.readModels.map(readModel) },
+            domain: {
+                ...(aggregate && {
+                    aggregate: {
+                        ...computed(aggregate),
+                        ...(aggregate.onlyOne && { onlyOne: true as const }),
+                        storageStyle: STORAGE_STYLE[aggregate.storageStyle],
+                        ...(aggregate.impliedFields.length > 0 && {
+                            impliedFields: aggregate.impliedFields.map(implied),
+                        }),
+                        ...data(aggregate),
+                        operations: [
+                            ...aggregate.operations.map(aggregateOperation),
+                            ...aggregate.ownOperations.map(ownAggregateOperation),
+                        ],
+                    },
+                }),
+                entities: entities.map(dictated),
+                ...shared.domain,
+                ...(repository && {
+                    repository: {
+                        ...computed(repository),
+                        operations: repository.operations,
+                        finders: repository.finders.map(operation),
+                    },
+                }),
             },
-            ...(m.undecidedServices.length > 0 && { undecidedServices: m.undecidedServices.map(service) }),
-            domain: domain(m.domain),
-        })),
+        };
+    };
+
+    const insides = insidesOf(model, application.designLevel);
+    return {
+        components: insides.filter((i) => i.from.kind === "component").map(insideOfComponent),
+        policies: insides.filter((i) => i.from.kind === "policy").map(sharedInside),
         valueObjects: model.elements
             .filter((e) => e.kind === "read_model")
             .flatMap((e) => dictatedElementsOf(model, e.id).map((d) => ({ ...dictated(d), belongsTo: idOf(e.id) }))),
-        readModels: readModelsWithoutModule(model).map(readModel),
+        readModels: readModelsOfNoComponent(model).map(readModel),
     };
 }

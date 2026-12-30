@@ -4,6 +4,8 @@ The Platform Layer describes how calls enter and leave the modules of the DDD La
 
 _The sentences about updating Read Models are superseded by [ADR 0022](0022-a-module-changes-only-its-own-data.md): a Projection runs in the transaction of the aggregate only if its Read Model is in the same module. Otherwise the event bus brings the Domain Event there. So an Actor always sees the result of their own Command only within a module. The main decision stays: one export is one application._
 
+_"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
+
 ## Consequences
 
 - The archetype (web application, CLI or both) is chosen per export. The Model doesn't store it.

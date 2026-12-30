@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { gapsOf } from "./gaps";
+import { type Inside, insideOfElement, insidesOf } from "./insides";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
-import { type Module, moduleOf, modulesOf } from "./modules";
 
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -39,9 +39,9 @@ const PIZZA = build(
     { op: "set_carries_no_data", id: "c2", carriesNoData: true },
 );
 
-const moduleFrom = (model: Model, id: string): Module => modulesOf(model).find((m) => m.from.id === id)!;
+const insideFrom = (model: Model, id: string): Inside => insidesOf(model).find((m) => m.from.id === id)!;
 
-/** Every ID and every name in the modules, apart from the Elements they were computed from. */
+/** Every ID and every name in the insides, apart from the Elements they were computed from. */
 function computed(model: Model) {
     const ids: string[] = [];
     const names: string[] = [];
@@ -54,16 +54,16 @@ function computed(model: Model) {
             else if (key !== "field") visit(inside);
         }
     };
-    visit(modulesOf(model));
+    visit(insidesOf(model));
     return { ids, names };
 }
 
-describe("the modules of a Model", () => {
+describe("the insides of a Model", () => {
     test("are one per Component and one per Policy, in the order of the Model, and none for a System", () => {
-        expect(modulesOf(PIZZA).map((m) => [m.id, m.name])).toEqual([
-            ["k1/module", "Shopping Cart"],
-            ["k2/module", "Order"],
-            ["p1/module", "Bake Every Ordered Pizza"],
+        expect(insidesOf(PIZZA).map((m) => [m.id, m.name])).toEqual([
+            ["k1/inside", "Shopping Cart"],
+            ["k2/inside", "Order"],
+            ["p1/inside", "Bake Every Ordered Pizza"],
         ]);
     });
 
@@ -74,21 +74,21 @@ describe("the modules of a Model", () => {
             { op: "add_element", id: "p1", kind: "policy", label: "Confirm Every Order" },
             { op: "add_link", from: "e1", to: "p1" },
         );
-        expect(modulesOf(model)).toEqual([]);
+        expect(insidesOf(model)).toEqual([]);
         expect(gapsOf(model)).toContainEqual({ element: "c1", reason: "not assigned to a Component" });
     });
 
     test("can be asked for one by one, a Policy's also in a Model without Components", () => {
         const element = (id: string) => PIZZA.elements.find((e) => e.id === id)!;
-        expect(moduleOf(PIZZA, element("k1"))).toEqual(moduleFrom(PIZZA, "k1"));
-        expect(moduleOf(PIZZA, element("s1"))).toBeUndefined();
+        expect(insideOfElement(PIZZA, element("k1"))).toEqual(insideFrom(PIZZA, "k1"));
+        expect(insideOfElement(PIZZA, element("s1"))).toBeUndefined();
         const processLevel = build(
             { op: "add_element", id: "e1", kind: "domain_event", label: "Order Placed" },
             { op: "add_element", id: "p1", kind: "policy", label: "Confirm Every Order" },
             { op: "add_link", from: "e1", to: "p1" },
         );
         const policy = processLevel.elements.find((e) => e.id === "p1")!;
-        expect(moduleOf(processLevel, policy)?.application.services[0]?.operations).toMatchObject([
+        expect(insideOfElement(processLevel, policy)?.application.services[0]?.operations).toMatchObject([
             { name: "On Order Placed", input: { id: "e1" } },
         ]);
     });
@@ -121,8 +121,8 @@ describe("the modules of a Model", () => {
     });
 });
 
-describe("the module of a Component", () => {
-    const cart = moduleFrom(PIZZA, "k1");
+describe("the inside of a Component", () => {
+    const cart = insideFrom(PIZZA, "k1");
 
     test("has an Application Service with one operation per Command, which calls the aggregate", () => {
         expect(cart.application.services).toMatchObject([
@@ -167,7 +167,7 @@ describe("the module of a Component", () => {
     });
 
     test("leaves the inputs unknown while nobody has described the Command's fields", () => {
-        const [placeOrder] = moduleFrom(PIZZA, "k2").domain.aggregate!.operations;
+        const [placeOrder] = insideFrom(PIZZA, "k2").domain.aggregate!.operations;
         expect(placeOrder!.name).toBe("Place Order");
         expect(placeOrder!.inputs).toBeUndefined();
     });
@@ -182,7 +182,7 @@ describe("the module of a Component", () => {
     });
 
     test("has a Read Model of several Components only if its Domain Event was linked to it first", () => {
-        const readModels = (model: Model, id: string) => moduleFrom(model, id).application.readModels.map((r) => r.id);
+        const readModels = (model: Model, id: string) => insideFrom(model, id).application.readModels.map((r) => r.id);
         // Order Placed was linked first, although Shopping Cart stands before Order in the Model.
         expect(readModels(PIZZA, "k1")).toEqual([]);
         expect(readModels(PIZZA, "k2")).toEqual(["r1"]);
@@ -191,10 +191,10 @@ describe("the module of a Component", () => {
     });
 });
 
-describe("the module of a Policy", () => {
+describe("the inside of a Policy", () => {
     test("has an Application Service that reacts to each Domain Event, and no aggregate or repository", () => {
         const model = applyChanges(PIZZA, [{ op: "add_link", from: "e1", to: "p1" }]);
-        const policy = moduleFrom(model, "p1");
+        const policy = insideFrom(model, "p1");
         expect(policy.application.services).toMatchObject([
             {
                 id: "p1/service",

@@ -9,7 +9,7 @@ import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } fro
 import { offeredInDiagram, offeredInPanel } from "./offered-sentences";
 import { crossingsOf } from "./platform";
 import { modelsReferringTo, otherModels, type RoomModel, resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { changedElements, complete, emptyState, startProcessing, submit } from "./state";
 import { undecidedIn } from "./undecided";
 
@@ -150,7 +150,7 @@ describe("a private Domain Event", () => {
         expect(said).toThrow(/remove .*Link.*private: false.*Hot Spot/s);
     });
 
-    test("updates no Read Model outside its module, in whichever order it is dictated", () => {
+    test("updates no Read Model of another Component, in whichever order it is dictated", () => {
         const base = model(...HANDLED, link("checked", "keys"));
         const update = link("generated", "keys");
         for (const [first, second] of [
@@ -163,7 +163,7 @@ describe("a private Domain Event", () => {
         }
     });
 
-    test("may update Read Models of its own module, or nothing", () => {
+    test("may update Read Models of its own Component, or nothing", () => {
         const own = [link("generated", "keys"), setPrivate("generated")];
         expect(isPrivate(model(...HANDLED, ...own))).toBe(true);
         expect(isPrivate(model(...HANDLED, ...own.toReversed()))).toBe(true);
@@ -182,7 +182,7 @@ describe("a private Domain Event", () => {
         expect(isPrivate(applyChanges(waiting, handledBy("audit")))).toBe(true);
     });
 
-    test("keeps its Read Model in the module when another change would move it out", () => {
+    test("keeps its Read Model in the Component when another change would move it out", () => {
         // Nobody has said yet which Component produces Agents Checked, which was linked to the Read Model first.
         const waiting = model(
             ...HANDLED,
@@ -207,7 +207,7 @@ describe("a private Domain Event", () => {
         expect(() => applyChanges(marked, [outcome("generated")])).toThrow("can't be an Outcome");
     });
 
-    test("may lead only to Outcome Read Models of its own module", () => {
+    test("may lead only to Outcome Read Models of its own Component", () => {
         const base = model(...HANDLED, link("generated", "keys"), setPrivate("generated"));
         const ended = applyChanges(base, [outcome("keys")]);
         expect(roleOf(ended)).toBeNull();
@@ -364,7 +364,7 @@ describe("a Model that refers to a Domain Event that became private", () => {
             expect(event).toMatchObject({ private: true, resultsFrom: "m1/generate" });
             expect(event).not.toHaveProperty("referredToBy");
             expect(eventStorming.domainEvents.find((e) => e.id === "m1/checked")).not.toHaveProperty("private");
-            const its = ddd.modules.find((m) => m.from === "m1/agent")!;
+            const its = ddd.components.find((m) => m.from === "m1/agent")!;
             expect(its.domain.aggregate!.operations).toMatchObject([{ handsOver: ["m1/generated"] }]);
             expect(its.application.applicationServices[0]!.operations).toMatchObject([{ publishes: [] }]);
             expect(its.application.readModels.map((r) => r.from)).toEqual(["m1/keys"]);

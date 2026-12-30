@@ -153,7 +153,7 @@ The one System the Model is about; every Command whose System is not named goes 
 _Avoid_: Our system, main system, the app
 
 **Component**:
-A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. On the DDD Layer it becomes a module, usually with an Aggregate inside.
+A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. Inside, on the DDD Layer, it has an Application Service and usually an Aggregate.
 _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:
@@ -162,16 +162,12 @@ _Avoid_: Issue, problem, todo
 
 ### DDD Layer
 
-**Module**:
-What a Component or a Policy becomes on this Layer. It has an application part and a domain part, and other modules reach it only through its Application Services.
-_Avoid_: Package, bounded context, Component (for this Layer)
-
 **Application Service**:
-The DDD Element through which a module is called. It has one operation per Command, or per Domain Event for a Policy. It finds the aggregates, calls them, stores them and updates the Read Models of its module. It publishes only the Domain Events that others need: a Read Model outside the module, a Policy, or something outside the application. A module has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
+The DDD Element through which a Component or a Policy is called. Others reach the inside only through it. It has one operation per Command, or per Domain Event for a Policy. In a Component, it finds the aggregates, calls them, stores them and updates the Read Models of the Component. It publishes only the Domain Events that others need: a Read Model of another Component or of none, a Policy, or something outside the application. Each Component and each Policy has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case
 
 **Private**:
-What a Modeler says of a Domain Event that must never leave the module producing it. It may update Read Models of that module, or nothing: it triggers no Policy, is no Outcome, is never published, and other Models can't refer to it. A Domain Event that isn't private is still published only if others need it. "Private" protects the Domain Event and not its data, which a Read Model may show to others.
+What a Modeler says of a Domain Event that must never leave the Component producing it. It may update Read Models of that Component, or nothing: it triggers no Policy, is no Outcome, is never published, and other Models can't refer to it. A Domain Event that isn't private is still published only if others need it. "Private" protects the Domain Event and not its data, which a Read Model may show to others.
 _Avoid_: internal, hidden, secret, confidential
 
 **Domain Service**:
@@ -253,7 +249,7 @@ The sort of application a Blueprint is for: web application or CLI. It names no 
 _Avoid_: Platform, target, template
 
 **Crossing**:
-A place where something enters or leaves a module, such as an Actor issuing a Command. The Archetype decides what it becomes.
+A place where something enters or leaves a Component or a Policy, such as an Actor issuing a Command. The Archetype decides what it becomes.
 _Avoid_: Endpoint, interface, boundary
 
 **Gateway**:

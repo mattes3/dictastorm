@@ -6,11 +6,11 @@ import { countFields } from "./fields";
 import { gapsOf } from "./gaps";
 import { generatePuml } from "./generator";
 import { generateInsidePuml, insidePumlAliases } from "./inside";
+import { insidesOf } from "./insides";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
-import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { complete, emptyState, startProcessing, submit, undo } from "./state";
 import { withNotes } from "./summary";
 
@@ -101,7 +101,7 @@ describe("dictated DDD Elements", () => {
         const saved: Model = JSON.parse(JSON.stringify(PIZZA));
         expect(saved).not.toHaveProperty("ddd");
         expect(applyChanges(saved, [])).toStrictEqual(saved);
-        expect(modulesOf(saved)[0]!.domain.valueObjects).toEqual([]);
+        expect(insidesOf(saved)[0]!.domain.valueObjects).toEqual([]);
     });
 
     test("go away without a trace when they are removed", () => {
@@ -302,9 +302,9 @@ describe("a Component that keeps no data", () => {
             { op: "add_link", from: "price", to: "order" },
             NO_DATA,
         ]);
-        const module = modulesOf(model).find((m) => m.from.id === "order")!;
-        expect(module.domain).toEqual({ entities: [], valueObjects: [], services: [], factories: [] });
-        expect(module.application.services[0]!.operations[0]).not.toHaveProperty("calls");
+        const order = insidesOf(model).find((m) => m.from.id === "order")!;
+        expect(order.domain).toEqual({ entities: [], valueObjects: [], services: [], factories: [] });
+        expect(order.application.services[0]!.operations[0]).not.toHaveProperty("calls");
         expect(gapsOf(model).map((g) => g.element)).not.toContain("order/aggregate");
         expect(inside(model, "order")).not.toMatch(/<<(Aggregate|Repository)>>/);
 
@@ -525,7 +525,7 @@ describe("the outline of a change on the DDD Layer", () => {
         expect(outline(VIEWED, [price], "time").aliases).toEqual(outline(VIEWED, [renamed], "time").aliases);
     });
 
-    test("is the aggregate for its fields, and the module when a box is gone", () => {
+    test("is the aggregate for its fields, and the package around the boxes when one is gone", () => {
         const total: Change = { op: "add_field", id: "t", of: "cart", name: "total" };
         expect(outline(CART, [total], "inside/cart").aliases).toEqual(["aggregate"]);
         const unheld = applyChanges(CART, [{ op: "remove_field", id: "cart-lines" }]);
@@ -556,7 +556,7 @@ describe("the Blueprint", () => {
 
     test("has Entities, Value Objects and the aggregate's fields, and refers to what a field holds by ID", () => {
         const [m] = blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models;
-        const cart = m!.ddd.modules.find((x) => x.from === "m7/cart")!;
+        const cart = m!.ddd.components.find((x) => x.from === "m7/cart")!;
         expect(cart.domain.aggregate).toMatchObject({
             id: "m7/cart/aggregate",
             fields: [{ name: "lines", holds: "m7/line", list: true }],
@@ -580,7 +580,7 @@ describe("the Blueprint", () => {
             { name: "menu", holds: "m7/menu-line", list: true },
         ]);
         expect(m!.ddd.valueObjects).toMatchObject([{ id: "m7/menu-line", belongsTo: "m7/view" }]);
-        expect(m!.ddd.modules.find((x) => x.from === "m7/bake")!.domain.valueObjects).toMatchObject([
+        expect(m!.ddd.policies.find((x) => x.from === "m7/bake")!.domain.valueObjects).toMatchObject([
             { id: "m7/load" },
         ]);
     });

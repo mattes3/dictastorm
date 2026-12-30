@@ -68,8 +68,8 @@ export function fieldsFromNowhere(model: Model, e: Element): Field[] {
 }
 
 /**
- * The Read Models of this Model that are in no module, because no Component's Domain Event updates them. The
+ * The Read Models of this Model that belong to no Component, because no Component's Domain Event updates them. The
  * application runs their Projections when it receives the Domain Event.
  */
-export const readModelsWithoutModule = (model: Model): Element[] =>
+export const readModelsOfNoComponent = (model: Model): Element[] =>
     model.elements.filter((e) => e.kind === "read_model" && !e.reference && !componentShowing(model, e));
