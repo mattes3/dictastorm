@@ -11,6 +11,7 @@ A value wrongly taken from the Actor is a visible fault. One wrongly taken from 
 - The field is the ID of what the Command works on. "Change Address" by a Customer and "Promote Employee" by a Manager look the same, but only the first means the person who is logged in. The same holds for a Read Model that is found by the ID of the aggregate it shows.
 - Another Actor of the same Command or Read Model doesn't have the field.
 - The names differ, but the IDs refer to the same thing, e.g. a sender ID and a recipient ID.
+- The names are the same, but the IDs refer to different things or identify different ones in words, e.g. a customer ID of a User and one of a Customer. Two Modelers may have used two words for one thing, so taking it from the input without a word could be the security hole.
 
 While such a Gap is open, the origin is unknown, and nothing says that the field is entered. These rules follow from that:
 

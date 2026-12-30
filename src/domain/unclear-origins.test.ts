@@ -235,6 +235,65 @@ describe("IDs with other names that refer to the same thing as a field of the Ac
     });
 });
 
+describe("an ID with the same name as a field of the Actor that identifies something else", () => {
+    const changes: Change[] = [
+        ...issued("Customer", "Place Order", "Order"),
+        id("known", "actor", "customer ID", "User"),
+        id("whose", "command", "customer ID", "Customer"),
+    ];
+    const QUESTION = "Place Order: is the customer ID that of the Customer, or does the Customer enter it?";
+
+    test("is asked about and never said to be entered, until a Modeler decides it", () => {
+        const model = build(...changes);
+        expect(supplied(model)).toEqual({ Customer: ["customer ID: unknown"] });
+        expect(asked(model)).toEqual([QUESTION]);
+        for (const origin of ["entered", "from_actor"] as const) {
+            const decided = applyChanges(model, [said("actor", "command", "whose", origin)]);
+            expect(asked(decided)).toEqual([]);
+            expect(supplied(decided)).toEqual({ Customer: [`customer ID: ${origin}`] });
+        }
+    });
+
+    test("is asked about too if both refer to an aggregate, but to different ones", () => {
+        const model = build(
+            ...issued("Customer", "Place Order", "Order"),
+            add("component", "buyer", "Customer"),
+            add("component", "account", "Account"),
+            id("known", "actor", "customer ID", "Customer", { refersTo: "account" }),
+            id("whose", "command", "customer ID", "Customer", { refersTo: "buyer" }),
+        );
+        expect(asked(model)).toEqual([QUESTION]);
+    });
+
+    test("stays a question when another ID comes from the Actor", () => {
+        const model = build(...changes, id("user", "command", "user ID", "User"));
+        const decided = applyChanges(model, [said("actor", "command", "user", "from_actor", "customer ID")]);
+        expect(asked(decided)).toEqual([QUESTION]);
+    });
+
+    test("is a question for an input of a Lookup as well", () => {
+        const model = build(
+            ...changes,
+            said("actor", "command", "whose", "entered"),
+            add("read_model", "orders", "My Orders"),
+            link("orders", "actor"),
+            id("by", "orders", "customer ID", "Customer", { part: "inputs" }),
+        );
+        expect(asked(model)).toEqual([QUESTION.replace("Place Order", "My Orders")]);
+    });
+
+    test("has an unknown origin without a Gap in a process-level Model", () => {
+        const model = build(
+            add("actor", "actor", "Customer"),
+            add("command", "command", "Place Order"),
+            link("actor", "command"),
+            ...changes.slice(-2),
+        );
+        expect(asked(model)).toEqual([]);
+        expect(supplied(model)).toEqual({ Customer: ["customer ID: unknown"] });
+    });
+});
+
 describe("a required field that an Actor leaves out", () => {
     const model = build(...PLACE_ORDER, ...VISITOR, said("visitor", "command", "whose", "left_out"));
 

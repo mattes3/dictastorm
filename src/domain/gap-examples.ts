@@ -426,6 +426,13 @@ export const GAP_EXAMPLES: GapExample[] = [
         field("place", "buyer ID", CUSTOMER_ID),
     ),
     example(
+        "an ID that has the name of a field of the Actor but identifies something else",
+        "origin unknown",
+        ...ORDER,
+        field("customer", "customer ID", { type: "id", identifies: "User" }),
+        field("place", "customer ID", CUSTOMER_ID),
+    ),
+    example(
         "a field that only another Actor of the Command has",
         "origin unknown",
         ...ORDER,

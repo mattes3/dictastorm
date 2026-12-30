@@ -125,12 +125,13 @@ export type SuppliedOrigin = ActorOrigin | "unknown";
 /**
  * Why Dictastorm asks about a field, because names and types don't decide it (ADR 0028):
  * - `own_id`: it is the ID of what the Command works on or the Read Model shows, which may be the Actor or somebody else.
+ * - `other_id`: a field of the Actor has the same name and is an ID too, but of something else.
  * - `other_name`: it refers to the same thing as a field of the Actor with another name.
  * - `not_known`: another Actor supplies it, and this one doesn't have it.
  * - `said_nowhere`: a Modeler said that it comes from a field of the Actor that no Model that counts says now.
  * - `required`: a Modeler said that this Actor leaves it out, but the Command or the Lookup requires it.
  */
-export type SupplyQuestion = "own_id" | "other_name" | "not_known" | "said_nowhere" | "required";
+export type SupplyQuestion = "own_id" | "other_id" | "other_name" | "not_known" | "said_nowhere" | "required";
 
 /** An outermost field that an Actor has to give (`neededFrom`), and where its value comes from for a certain Actor. */
 export interface SuppliedField {
@@ -203,6 +204,8 @@ function suppliedAlone(model: Model, actor: Element, of: Element): SuppliedAlone
         if (same && !same.disputed && ownIds.includes(field.id)) return asking(field, "own_id", same.field);
         if (same) return { field, ...comingFrom(same, "from_actor") };
         if (said) return asking(field, "said_nowhere");
+        const sameName = single.find((f) => sameWord(f.name, field.name) && areOtherIds(f, field));
+        if (sameName) return asking(field, "other_id", sameName);
         const theirs = single.find((f) => refersToSame(f, field));
         return theirs ? asking(field, "other_name", theirs) : { field, origin: "entered" };
     });
@@ -217,6 +220,10 @@ function suppliedAlone(model: Model, actor: Element, of: Element): SuppliedAlone
         return isWaiting ? { field, origin: "unknown" } : s;
     });
 }
+
+/** Whether both are IDs, but of different things. A list of IDs never is that of the Actor. */
+const areOtherIds = (a: Field, b: Field): boolean =>
+    [a, b].every((f) => f.type === "id" && !f.list) && !refersToSame(a, b);
 
 const comingFrom = (
     from: Pick<KnownField, "field" | "disputed"> | undefined,
