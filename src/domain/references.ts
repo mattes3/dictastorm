@@ -42,6 +42,10 @@ export interface RoomModel {
 export interface Original extends Reference {
     /** The Title of its Model. */
     title: string | null;
+    /** The Bounded Context of its Model, if that is another one than this Model's; left out if nothing of it shows here. */
+    boundedContext?: BoundedContext;
+    /** Domain Event from another Bounded Context only: the ID of the Command it results from there. */
+    resultsFrom?: string;
     /** The original is no longer in its Model. */
     removed?: true;
     /** The original is private there, so only its name shows here (ADR 0025). */
@@ -207,6 +211,7 @@ function withContextsNamed(model: Model, models: RoomModel[], own: number): Mode
 function withOriginals(model: Model, models: RoomModel[], own: number): Model {
     if (!hasReferences(model)) return model;
     const elsewhere = new Set<FieldDetails>(idsElsewhere(model));
+    const ownContext = models.find((m) => m.number === own)?.boundedContext;
     // An ID of an original may lead back into this Model, and then it names no Model, like this Model's own IDs.
     const resolved = ({ model: number, element }: IdReference & Reference) =>
         number === own ? lookedUp({ element }, model) : lookedUp({ model: number, element }, modelOf(number, models));
@@ -228,7 +233,8 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
                 const title = modelOf(last.model, models)?.title ?? null;
                 return { ...e, original: { ...last, title, removed: true } };
             }
-            const { number, model: its } = found.model;
+            const { number, boundedContext, model: its } = found.model;
+            const isAcross = ownContext && ownContext.number !== boundedContext.number && !found.element.private;
             const fields = fieldsOfOriginal(found);
             // An ID there may refer to something in the Model that has it, which is another one here.
             const fromHere = (fields: Field[]) =>
@@ -242,6 +248,10 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
                     model: number,
                     element: found.element.id,
                     title: its.title,
+                    ...(isAcross && {
+                        boundedContext,
+                        ...(found.element.resultsFrom && { resultsFrom: found.element.resultsFrom }),
+                    }),
                     ...(found.element.private && { private: true as const }),
                     ...(lookup && { lookup: { ...lookup, ...(lookup.inputs && { inputs: fromHere(lookup.inputs) }) } }),
                 },
@@ -306,8 +316,13 @@ export function modelsReferringTo(target: { model: number; element?: string }, m
 export interface OtherModel {
     number: number;
     title: string | null;
-    /** `private`: a Domain Event that can't be referred to. */
-    elements: { id: string; kind: ElementKind; name: string; private?: true }[];
+    /** The name of the Bounded Context it belongs to. */
+    boundedContext: string;
+    /**
+     * `private`: a Domain Event that can't be referred to. `boundedContext`: the name of the one that the Element is
+     * from, if that is another one than the Model's.
+     */
+    elements: { id: string; kind: ElementKind; name: string; private?: true; boundedContext?: string }[];
     /** What an ID can refer to there. An aggregate has the ID of its Component, as in a change. */
     identifiables: { id: string; kind: Identifiable["kind"]; name: string; component?: string }[];
 }
@@ -323,6 +338,7 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
         .map((m) => ({
             number: m.number,
             title: m.model.title,
+            boundedContext: m.boundedContext.name,
             elements: resolveReferences(m.model, models, m.number)
                 .elements.filter((e) => REFERRING_KINDS.includes(e.kind))
                 .filter((e) => !e.original?.removed && e.original?.model !== number)
@@ -331,6 +347,7 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
                     kind: e.kind,
                     name: e.label,
                     ...((e.private || e.original?.private) && { private: true as const }),
+                    ...(e.original?.boundedContext && { boundedContext: e.original.boundedContext.name }),
                 })),
             identifiables: identifiables(m.model).map(({ id, kind, name, component }) => ({
                 id: withoutAggregate(id),
@@ -344,6 +361,10 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
 
 /** A Model as other Models name it: its Title, or its number while it has none. */
 export const modelName = (number: number, title: string | null): string => title ?? `Model ${number}`;
+
+/** Where an original is, in words: its Model, behind the name of its Bounded Context if that is another one. */
+export const placeOfOriginal = ({ model, title, boundedContext }: Original): string =>
+    `${boundedContext ? `${boundedContext.name}: ` : ""}${modelName(model, title)}`;
 
 /** The Model that an ID refers to, in words. */
 export const placeOf = ({ model, title }: IdReference): string =>

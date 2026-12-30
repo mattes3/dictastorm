@@ -307,7 +307,10 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             );
         },
 
-        /** Renames the Bounded Context, the "Default context" too. A name that is refused leaves the old one. */
+        /**
+         * Renames the Bounded Context, the "Default context" too. A name that is refused leaves the old one. The Models
+         * of other Bounded Contexts that refer to one of its Models show the name, and a System may get or lose its name, so these are drawn again.
+         */
         renameBoundedContext(
             ref: BoundedContextRef,
             rawName: string,
@@ -335,7 +338,8 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /**
          * Gives the Model a Bounded Context of its Room, by its number. It isn't part of the stored Model, so the
-         * version stays, and Undo doesn't change it.
+         * version stays, and Undo doesn't change it. Its own drawing, if it refers to other Models, and those of the
+         * Models that refer to it may show another Bounded Context now, or no longer. So may a System with its name.
          */
         chooseBoundedContext(ref: ModelRef, boundedContext: number): AsyncResult<void, NotOpen | NoBoundedContext> {
             return transactions.run((tx) =>

@@ -863,6 +863,7 @@ describe("a Model that refers to another one of its Room", () => {
             {
                 number: 1,
                 title: "Order",
+                boundedContext: "Default context",
                 elements: [{ id: "placed", kind: "domain_event", name: "Order Placed" }],
                 identifiables: [],
             },

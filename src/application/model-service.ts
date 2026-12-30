@@ -178,6 +178,7 @@ export function modelService({
     ): AsyncResult<Proposal, Failure> {
         const input = {
             model: withCurrentNames(model, models),
+            boundedContext: models.find((m) => m.number === number)!.boundedContext.name,
             otherModels: otherModels(number, models),
             earlierStatements,
             statement: statement.text,

@@ -2,12 +2,14 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import type { BoundedContext } from "./bounded-contexts";
 import { shownFields } from "./ddd";
 import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
-import { modelName, whyWithheld } from "./references";
+import { modelName, placeOfOriginal, whyWithheld } from "./references";
 import { componentGroups } from "./responsibility";
+import { sameWord } from "./words";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
@@ -99,6 +101,8 @@ interface Node {
     alias: string;
     element: Element;
     area: Area;
+    /** Another Bounded Context, shown as a System: it is computed, and no Element of the Model (ADR 0027). */
+    computed?: true;
 }
 
 /**
@@ -106,8 +110,11 @@ interface Node {
  * Elements, one per copy of an Actor, a System or a Component.
  */
 export function pumlAliases(model: Model): Record<string, string[]> {
-    return aliasesOf(timeLayout(model).nodes);
+    return aliasesOf(timeLayout(model).nodes.filter((n) => !n.computed));
 }
+
+/** What the Time-based View draws: the Model's Elements, and the Systems that other Bounded Contexts are. */
+export const timeElements = (model: Model): Element[] => [...new Set(timeLayout(model).nodes.map((n) => n.element))];
 
 /** The aliases drawn in the Responsibility-based View for each Element ID it shows: one each. */
 export function responsibilityPumlAliases(model: Model): Record<string, string[]> {
@@ -149,8 +156,35 @@ function timeLayout(model: Model) {
     /** All drawn nodes per Actor ID, in order. */
     const actorNodes = new Map<string, string[]>();
 
+    /** The alias of the copy that a Domain Event from another Bounded Context follows, per Domain Event ID. */
+    const systemBefore = new Map<string, string>();
+    /**
+     * Draws the Bounded Context as a System of its own for this Command or Domain Event, and gives its alias. A
+     * dictated System of that name is the same one, so then it is a copy of that.
+     */
+    const drawContext = ({ number, name }: BoundedContext, beside: Element, area: Area): string => {
+        const dictated = elements.find((e) => e.kind === "system" && sameWord(e.label, name));
+        const copy = `${dictated ? alias(dictated) : `bc${number}`}_${alias(beside)}`;
+        if (dictated && !firstSystemNode.has(dictated.id)) firstSystemNode.set(dictated.id, copy);
+        const system: Element = dictated ?? {
+            id: `bounded-context/${number}`,
+            kind: "system",
+            label: name,
+            role: null,
+        };
+        nodes.push({ alias: copy, element: system, area, ...(!dictated && { computed: true }) });
+        return copy;
+    };
+
     for (const e of elements) {
         if (isHandler(e.kind) || e.kind === "actor") continue;
+        const from = e.original?.boundedContext;
+        if (e.kind === "domain_event" && from) {
+            // The System stands before a Domain Event whose Command isn't shown, in the Triggers box if that is there.
+            if (!elements.some((c) => c.kind === "command" && resultsFromShown(e, c))) {
+                systemBefore.set(e.id, drawContext(from, e, e.role === "trigger" ? "triggers" : "process"));
+            }
+        }
         if (e.kind === "command") {
             // An Actor is drawn once per Command they issue, right before it, as on a real
             // event storming wall: each decision gets its own sticky.
@@ -173,6 +207,8 @@ function timeLayout(model: Model) {
             if (!firstSystemNode.has(handler.id)) firstSystemNode.set(handler.id, copy);
             // The copy for an Outcome Command goes in the Outcomes box; all others in the process area.
             nodes.push({ alias: copy, element: handler, area: e.role === "outcome" ? "outcomes" : "process" });
+        } else if (e.kind === "command" && from) {
+            systemCopyFor.set(e.id, drawContext(from, e, e.role === "outcome" ? "outcomes" : "process"));
         }
     }
     for (const e of elements) {
@@ -217,13 +253,34 @@ function timeLayout(model: Model) {
         if (targets.length > 0 && targets.every((t) => areaOfNode.get(t) === "triggers")) n.area = "triggers";
     }
 
-    return { alias, byId, nodes, systemCopyFor, firstSystemNode, actorCopyFor, actorKey, actorNodes, readModelTarget };
+    return {
+        alias,
+        byId,
+        nodes,
+        systemCopyFor,
+        systemBefore,
+        firstSystemNode,
+        actorCopyFor,
+        actorKey,
+        actorNodes,
+        readModelTarget,
+    };
 }
 
 export function generatePuml(model: Model, statements: string[]): string {
     const elements = model.elements;
-    const { alias, byId, nodes, systemCopyFor, firstSystemNode, actorCopyFor, actorKey, actorNodes, readModelTarget } =
-        timeLayout(model);
+    const {
+        alias,
+        byId,
+        nodes,
+        systemCopyFor,
+        systemBefore,
+        firstSystemNode,
+        actorCopyFor,
+        actorKey,
+        actorNodes,
+        readModelTarget,
+    } = timeLayout(model);
 
     const out: string[] = ["@startuml"];
     for (const s of statements) out.push(`' ${oneLine(s)}`);
@@ -255,9 +312,10 @@ export function generatePuml(model: Model, statements: string[]): string {
         if (!copy) continue;
         arrow(alias(e), copy);
         for (const ev of elements) {
-            if (ev.kind === "domain_event" && ev.resultsFrom === e.id) arrow(copy, alias(ev));
+            if (ev.kind === "domain_event" && resultsFromShown(ev, e)) arrow(copy, alias(ev));
         }
     }
+    for (const [event, copy] of systemBefore) arrow(copy, alias(byId.get(event)!));
     for (const l of model.links) {
         const from = byId.get(l.from);
         const to = byId.get(l.to);
@@ -328,6 +386,13 @@ export function generateResponsibilityPuml(model: Model, statements: string[]): 
     return out.join("\n");
 }
 
+/** Whether the Domain Event results from the Command, here or, if both are from the same other Bounded Context, there. */
+const resultsFromShown = (event: Element, command: Element): boolean =>
+    event.resultsFrom === command.id ||
+    (event.original?.resultsFrom !== undefined &&
+        event.original.model === command.original?.model &&
+        event.original.resultsFrom === command.original.element);
+
 function areaOf(e: Element): Area {
     if (e.role === "trigger") return "triggers";
     if (e.role === "outcome") return "outcomes";
@@ -385,16 +450,16 @@ const SMALL = 10;
 const small = (line: string) => `<size:${SMALL}>${line}</size>`;
 
 /**
- * "↗ Order", for an Element with its original in the Model "Order"; "no longer in Order", in red, if it was
+ * "↗ Order", for an Element with its original in the Model "Order"; "↗ Purchasing: Order", if that Model has another Bounded Context; "no longer in Order", in red, if it was
  * removed there, or "private in Order" if it is private. No line for an Element without a reference.
  */
 function originLines({ kind, original }: Element, language: string | undefined): string[] {
     if (!original) return [];
-    const model = label(modelName(original.model, original.title));
     const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
     const reason = whyWithheld(original);
-    if (!reason) return wrap(`↗ ${model}`, perLine).map(small);
+    if (!reason) return wrap(`↗ ${label(placeOfOriginal(original))}`, perLine).map(small);
     const { noLongerIn, privateIn } = wordsIn(language);
+    const model = label(modelName(original.model, original.title));
     return wrap(`${reason === "original removed" ? noLongerIn : privateIn} ${model}`, perLine).map((line) =>
         small(`<color:${RED}>${line}</color>`),
     );

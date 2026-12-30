@@ -149,7 +149,7 @@ The information an Actor needs to make a decision (green).
 _Avoid_: View, query, projection (for this Element kind only; a Projection updates a Read Model)
 
 **System**:
-What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink).
+What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink). Another Bounded Context is drawn as a System next to an Element that has its Original there, e.g. "Warehouse" after "Reserve Stock". Such a System is computed, never dictated, and it is no Element of the Model.
 _Avoid_: External System, third party, Aggregate (for this Element kind)
 
 **System under Design**:

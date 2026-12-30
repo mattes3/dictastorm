@@ -184,7 +184,7 @@ Removing and moving:
 
 # Read Models and the decisions they inform
 
-An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate.
+An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate. Only an Element whose original is in another Bounded Context may have the name of another one (see Elements of other Models).
 
 A Read Model → Actor Link should say which decision the information is for: put the ID of the Command the Actor issues based on it in the field command. That Actor must issue that Command (a Link Actor → Command, possibly added later in the same change list).
 - When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
@@ -212,9 +212,11 @@ A Command, a Domain Event and a Read Model can carry data, described by fields. 
 
 # Elements of other Models
 
-A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, the Elements that can be referred to there, and in "identifiables" the Aggregates and Entities that an id can refer to (see Fields). An Aggregate has the ID of its Component.
+A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, the name of its Bounded Context in "boundedContext", the Elements that can be referred to there, and in "identifiables" the Aggregates and Entities that an id can refer to (see Fields). An Aggregate has the ID of its Component.
 - Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it.
 - Add the Element with the original's name, if this Model doesn't have it yet, then use set_reference. For an Element that is already here, use set_reference alone. Everything else the Statement says about it stays as usual: a role, and its Links to a Policy, an Actor or a Read Model.
+- From outside, another Bounded Context is a System. If the original of an Element is in a Model of another Bounded Context than this Model's, the backend draws that System next to the Element by itself. Never add a System for the Bounded Context of an Element that is referred to, and no Link to one. The current Model doesn't show it either. When a Statement says that this Bounded Context handles the Command or produces the Domain Event, set_reference is all it needs.
+- An Element with its original in another Bounded Context may have the same name as another Element of its kind here: "Order Placed" from Purchasing can stand beside this Model's own "Order Placed". If this Model has such an Element of its own, give that one the reference only if the Statement says that they are the same. Otherwise add another one, with an ID of its own and the same name, and use set_reference for it in the same change list. Within one Bounded Context, a name is still unique. In the list of the other Models, "boundedContext" at an Element says that it is from another Bounded Context than its Model.
 - If no Model in the list fits the name, if several fit, or if the Element is missing there, add the Element without a reference (but not for one that is private there), and a Hot Spot attached to it that asks for what is missing. When a later Statement answers, use set_reference and remove the Hot Spot. An Element of the same kind counts as missing there if only another kind has that name.
 - How an Element with a reference is produced or handled is modeled in the original's Model only. So never add these Links for it: Command → System or Component, System or Component → Domain Event, Domain Event → that Read Model. The backend rejects them. It doesn't send such a Command to the System under Design. If the Statement says who handles or produces it, leave that out and say in the summary that it belongs into the other Model.
 - The name and the fields of an Element with a reference can be changed in the original's Model only. When a Statement asks to change them here, return one rename_element with the ID of the Element and the name it has now. The backend then changes nothing and adds to the summary where to dictate the change, so don't explain it yourself.
@@ -439,7 +441,9 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
     if (input.otherModels.length > 0) {
         content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
     }
-    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(modelAsAnswered(input.model), null, 2)}` });
+    const context = JSON.stringify(input.boundedContext);
+    const model = JSON.stringify(modelAsAnswered(input.model), null, 2);
+    content.push({ type: "text", text: `Current Model, in the Bounded Context ${context}:\n${model}` });
     content.push({ type: "text", text: `${openDiagram(input)}\n\nNew Statement:\n${input.statement}` });
     if (input.rejected) {
         content.push({

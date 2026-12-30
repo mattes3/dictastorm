@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Err, None, Ok } from "ts-results-es";
 import type { Failure } from "../domain/failure";
-import { applyChanges, emptyModel } from "../domain/model";
+import { applyChanges, type Change, emptyModel } from "../domain/model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
+import type { ModelRef } from "../domain/repositories";
 import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
@@ -562,6 +563,70 @@ describe("the Bounded Contexts of a Room", () => {
             expect(renamed).toEqual(drawn as typeof db.fired);
             expect(await gaps()).toBe(before);
             expect(await firedBy(async () => rooms.renameBoundedContext(warehouse, "Storage"))).toEqual([]);
+        });
+
+        describe("that others refer to", () => {
+            /** Model 1 has the Command "Reserve", to which Model 2 refers. Model 3 refers to nothing. */
+            async function withReference() {
+                const setup = await withWarehouse();
+                const { db, rooms, ref } = setup;
+                await rooms.newModel(WALL);
+                await rooms.newModel(WALL);
+                const add: Change = { op: "add_element", id: "c", kind: "command", label: "Reserve" };
+                const refer: Change = { op: "set_reference", id: "c", model: 1, original: "c" };
+                const proposal = (...changes: Change[]) => Ok({ summary: "Added Reserve", language: "en", changes });
+                const models = modelService({
+                    transactions: db.transactions,
+                    changeProposer: fakeChangeProposer([proposal(add), proposal(add, refer)]).proposer,
+                    diagramRenderer: fakeDiagramRenderer(),
+                    newStatementId: () => "s1",
+                });
+                await rooms.setApiKey(ROOM_ID, "sk-test");
+                const referring = { ...ref, model: 2 };
+                for (const model of [ref, referring]) {
+                    await models.dictate(model, "reserve", "Ann");
+                    await models.processModel(model);
+                }
+                db.fired.length = 0;
+                const drawn = async () => {
+                    (await models.drawModel(referring, { lastAttempt: true })).unwrap();
+                    return (await models.drawing(referring, "time")).unwrap().unwrap();
+                };
+                return { ...setup, referring, drawn };
+            }
+            const drawAgain = (ref: ModelRef) => ({ name: "fireOriginalChanged" as const, ref });
+
+            test("have these drawn again when they are chosen or renamed, without a new version", async () => {
+                const { db, rooms, ref, referring, warehouse, drawn } = await withReference();
+                const before = structuredClone(db.model(referring));
+                const first = await drawn();
+                (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+                expect(db.fired).toEqual([drawAgain(referring)]);
+                const chosen = await drawn();
+                expect(chosen.hash).not.toBe(first.hash);
+
+                db.fired.length = 0;
+                (await rooms.renameBoundedContext(warehouse, "Stock")).unwrap();
+                expect(db.fired).toEqual([drawAgain(referring)]);
+                const renamed = await drawn();
+                expect(renamed.hash).not.toBe(chosen.hash);
+                expect(renamed.version).toBe(first.version);
+                expect(db.model(referring)).toEqual(before);
+            });
+
+            test("have the Model itself drawn again if it is the one that refers", async () => {
+                const { db, rooms, referring } = await withReference();
+                (await rooms.chooseBoundedContext(referring, 2)).unwrap();
+                expect(db.fired).toEqual([drawAgain(referring)]);
+            });
+
+            test("have nothing drawn again if no drawing shows the difference", async () => {
+                const { db, rooms, ref, warehouse } = await withReference();
+                (await rooms.chooseBoundedContext(ref, 1)).unwrap();
+                (await rooms.renameBoundedContext({ ...warehouse, boundedContext: 1 }, "Ordering")).unwrap();
+                (await rooms.renameBoundedContext(warehouse, "Stock")).unwrap();
+                expect(db.fired).toEqual([]);
+            });
         });
 
         test("stay when the Model is taken off and hung back, and after Undo", async () => {
