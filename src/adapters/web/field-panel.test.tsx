@@ -193,6 +193,30 @@ describe("the field panel of an Element with its original in another Model", () 
         expect(gaps(html)).toEqual(["undecided"]);
     });
 
+    test("says for a Command where its Component is described, and leads inside it there (#133)", () => {
+        const stock: Change = { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" };
+        const room = (boundedContext = DEFAULT_CONTEXT) => [
+            { number: 12, boundedContext, model: order },
+            { number: 3, boundedContext: DEFAULT_CONTEXT, model: emptyModel() },
+        ];
+        const own = applyChanges(
+            emptyModel(),
+            [
+                stock,
+                { op: "set_reference", id: "cart", model: 12, original: "cart" },
+                { op: "add_element", id: "a", kind: "command", label: "Empty Cart" },
+                { op: "add_link", from: "a", to: "cart" },
+            ],
+            { room: { number: 3, models: room() } },
+        );
+        const html = panel(resolveReferences(own, room(), 3), "a");
+        expect(html).toContain(
+            '↗ <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12?view=time&amp;inside=cart&amp;kind=component">Order</a>',
+        );
+        const apart = panel(resolveReferences(own, room({ number: 2, name: "Purchasing" }), 3), "a");
+        expect(words(apart)).toContain("In another Bounded Context: Order");
+    });
+
     test("names its Bounded Context, if that is another one", () => {
         const models = [
             { number: 12, boundedContext: { number: 2, name: "Purchasing" }, model: order },

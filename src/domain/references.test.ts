@@ -348,6 +348,7 @@ describe("the Room's other Models for Claude", () => {
                     { id: "placed", kind: "domain_event", name: "Order Placed" },
                     { id: "open", kind: "read_model", name: "Open Orders" },
                 ],
+                components: [{ id: "cart", name: "Shopping Cart" }],
                 identifiables: [{ id: "cart", kind: "aggregate", name: "Shopping Cart" }],
             },
         ]);

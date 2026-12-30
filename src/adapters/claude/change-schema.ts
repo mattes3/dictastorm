@@ -10,6 +10,7 @@ import { EVENT_ORIGINS } from "../../domain/event-origins";
 import { FIELD_TYPES, type Field } from "../../domain/fields";
 import { type Change, ELEMENT_KINDS, type Model } from "../../domain/model";
 import { CREATIONS } from "../../domain/origins";
+import type { OtherModel } from "../../domain/references";
 
 const str = { type: "string" };
 const bool = { type: "boolean" };
@@ -191,6 +192,27 @@ export const fromAnswer = (change: object): Change =>
         return said === nothing ? null : said;
     }) as Change;
 
+/** Fields as Claude reads them: what one holds or refers to stands at the field, written as in a change. */
+const fieldsAsAnswered = (fields: Field[]): object[] =>
+    fields.map(({ held, refersTo, ...field }) => ({
+        ...field,
+        ...(held && { type: DDD_ELEMENT, holds: held.id }),
+        ...(refersTo && { refersTo: withoutAggregate(refersTo.element), refersToModel: refersTo.model ?? 0 }),
+        ...(field.fields && { fields: fieldsAsAnswered(field.fields) }),
+    }));
+
+/** The Room's other Models as Claude reads them, with the fields of their Components written in the same way. */
+export const otherModelsAsAnswered = (models: OtherModel[]): object[] =>
+    models.map(({ components, ...model }) => ({
+        ...model,
+        ...(components && {
+            components: components.map(({ fields, ...component }) => ({
+                ...component,
+                ...(fields && { fields: fieldsAsAnswered(fields) }),
+            })),
+        }),
+    }));
+
 /**
  * The Model as Claude reads it. What a field holds or refers to stands at the field, written as in a change, and not in the
  * list where the Model stores it. Otherwise a change that repeats the field's description would lose it. The language of
@@ -198,14 +220,7 @@ export const fromAnswer = (change: object): Change =>
  */
 export function modelAsAnswered({ dictationLanguage: _language, ...model }: Model): object {
     if (!model.ddd) return model;
-    const asAnswered = (fields: Field[]): object[] =>
-        fields.map(({ held, refersTo, ...field }) => ({
-            ...field,
-            ...(held && { type: DDD_ELEMENT, holds: held.id }),
-            ...(refersTo && { refersTo: withoutAggregate(refersTo.element), refersToModel: refersTo.model ?? 0 }),
-            ...(field.fields && { fields: asAnswered(field.fields) }),
-        }));
-    const shown = (fields: Field[]) => asAnswered(withHeld(model, fields));
+    const shown = (fields: Field[]) => fieldsAsAnswered(withHeld(model, fields));
     const described = <T extends { fields?: Field[]; inputs?: Field[]; result?: Field }>(owner: T) => ({
         ...owner,
         ...(owner.fields && { fields: shown(owner.fields) }),

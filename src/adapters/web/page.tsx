@@ -8,9 +8,10 @@ import type { Option } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { FailureKind } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
-import type { ElementKind, Model } from "../../domain/model";
+import type { Element, ElementKind, Model } from "../../domain/model";
 import { boxesWithOffers } from "../../domain/offered-sentences";
 import { outlineOf } from "../../domain/outline";
+import { isWithheld } from "../../domain/references";
 import type { Drawing } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
 import {
@@ -39,7 +40,7 @@ import {
 import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
 import { DIALOG_STYLE } from "./dialog";
 import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
-import { FIELD_PANEL_STYLE, FieldPanel, Openers } from "./field-panel";
+import { FIELD_PANEL_STYLE, FieldPanel, Openers, OriginalInside } from "./field-panel";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
@@ -904,8 +905,19 @@ const InsideBar = ({ base, model, open, oob = false }: { base: string; model: Mo
                 {element.label}
             </DiagramLink>
         ))}
+        <InsideOfOriginal base={base} open={open} of={model.elements.find((e) => e.id === open.inside)} />
     </nav>
 );
+
+/** Inside a Component whose original is in another Model: the link inside that one. */
+const InsideOfOriginal = ({ base, open, of }: { base: string; open: Open; of: Element | undefined }) => {
+    if (of?.kind !== "component" || !of.original || isWithheld(of.original)) return null;
+    return (
+        <span>
+            ↗ <OriginalInside base={base} view={open.view} original={of.original} />
+        </span>
+    );
+};
 
 /** What each Element kind looks like in the diagram, in the order of the Link grammar. */
 const KEY_ENTRIES: [ElementKind, string][] = [

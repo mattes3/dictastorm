@@ -34,7 +34,7 @@ import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
-import { placeOf, placeOfOriginal, whyWithheld } from "./references";
+import { isWithheld, placeOf, placeOfOriginal, whyWithheld } from "./references";
 import { enumerated, kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
@@ -250,14 +250,18 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
 };
 
 /**
- * "↗ Order", for an original in the Model "Order", or "↗ Purchasing: Order" if that is another Bounded Context; in red, "no longer in Order" if it was removed there, or "private in
- * Order" if it is private. A Domain Event that is private here says that instead.
+ * "↗ Order", for an original in the Model "Order", or "↗ Purchasing: Order" if that is another Bounded Context; in red,
+ * "no longer in Order" if it was removed there, or "private in Order" if it is private. A Domain Event that is private
+ * here says that instead. A Component says in red that its original is in another Bounded Context, or that it is
+ * described twice.
  */
-function originLines({ id, original, private: isPrivate }: Element): string[] {
+function originLines({ id, original, private: isPrivate, alsoDescribedIn }: Element): string[] {
+    if (alsoDescribedIn) return [gapLink({ element: id, reason: "Component described twice" })];
     if (!original) return isPrivate ? [gray("private")] : [];
     const model = placeOfOriginal(original);
     const reason = whyWithheld(original);
     if (!reason) return lines(`↗ ${model}`).map(gray);
+    if (reason === "original in another Bounded Context") return [gapLink({ element: id, reason })];
     const where = reason === "original removed" ? "no longer in" : "private in";
     return lines(`${where} ${model}`).map((line) => gapLink({ element: id, reason }, line));
 }
@@ -279,6 +283,7 @@ function insideLines(
         return fields && fieldLines(fields, [...gapsInFields(owner.id, fields), ...inReplay]);
     };
     const { aggregate } = domain;
+    const origin = originLines(from);
     const isEventSourced = aggregate?.storageStyle === "event_sourced";
     const isDictated =
         aggregate?.fields ||
@@ -313,17 +318,21 @@ function insideLines(
         look: string,
         computed: string[][] = [],
     ) => {
-        const sections = [...computed, ...ownOperations.map(ownLines)];
+        const sections = [...computed, ...ownOperations.map(ownLines)].filter((lines) => lines.length > 0);
         return box(alias, name, stereotype, look, sections.length > 0 ? sections : [[gray("no operations yet")]]);
     };
     const boxes = [
-        ...application.services.flatMap((service) =>
+        ...application.services.flatMap((service, i) =>
             serviceBox(
                 service.from ? "service" : aliasOf(service.id),
                 service,
                 "Application Service",
                 `${SERVICE_COLORS[from.kind]}${service.from ? ";line.dashed" : ""}`,
-                service.operations.map((o) => operationLines(o, calledIn(o, calledNames), aggregate?.name)),
+                [
+                    // Without an aggregate, the first service says where the Component is described.
+                    ...(!aggregate && i === 0 ? [origin] : []),
+                    ...service.operations.map((o) => operationLines(o, calledIn(o, calledNames), aggregate?.name)),
+                ],
             ),
         ),
         ...undecidedServices.flatMap((service) =>
@@ -337,16 +346,27 @@ function insideLines(
                   aggregate.name,
                   "Aggregate",
                   isDictated ? COMPONENT_COLOR : `${COMPONENT_COLOR};line.dashed`,
-                  isDictated
-                      ? [
-                            [
-                                ...(aggregate.onlyOne ? [gray("there is only one")] : []),
-                                ...(isEventSourced ? [gray("event-sourced")] : []),
-                            ],
-                            ...elementSections(aggregate, true),
-                            aggregate.impliedFields.flatMap((i) => sentenceLines(impliedInWords(i, aggregate))),
-                        ]
-                      : [[gapLink({ element: aggregate.id, reason: "no fields described" }, "nothing dictated yet")]],
+                  isWithheld(from.original)
+                      ? [origin]
+                      : isDictated
+                        ? [
+                              origin,
+                              [
+                                  ...(aggregate.onlyOne ? [gray("there is only one")] : []),
+                                  ...(isEventSourced ? [gray("event-sourced")] : []),
+                              ],
+                              ...elementSections(aggregate, true),
+                              aggregate.impliedFields.flatMap((i) => sentenceLines(impliedInWords(i, aggregate))),
+                          ]
+                        : [
+                              origin,
+                              [
+                                  gapLink(
+                                      { element: aggregate.id, reason: "no fields described" },
+                                      "nothing dictated yet",
+                                  ),
+                              ],
+                          ],
               )
             : []),
         ...domain.entities.flatMap(dictatedBox("Entity")),

@@ -54,6 +54,20 @@ describe("the example sentences of a Gap", () => {
         );
     });
 
+    test("say that two Components are the same, or give one another name", () => {
+        expect(about("a Component that another Model describes too")).toEqual([
+            "The component Stock Item is the one from the Model “Supplier delivers goods”.",
+            "Rename the component Stock Item to [Other Stock Item].",
+        ]);
+        expect(about("a Component that another Model describes too", "de")).toEqual([
+            "Die Komponente Stock Item ist die aus dem Model „Supplier delivers goods“.",
+            "Benenne die Komponente Stock Item in [Andere Stock Item] um.",
+        ]);
+        expect(about("a Component whose original is in another Bounded Context")).toContain(
+            "The component Stock Item now belongs to this Model.",
+        );
+    });
+
     test("say what the Domain Events of an event-sourced Component lack", () => {
         expect(about("a field of an event-sourced aggregate")).toEqual([
             "[The domain event Order Placed] also carries the field “placed” of the aggregate Order.",

@@ -119,7 +119,7 @@ export function adminService({ transactions }: AdminServiceDeps) {
         /**
          * Erases the Model for good, if it is taken off and `typed` is its Title. It takes the Room's turn
          * and holds the Model, in this order (ADR 0019), and only then looks: a Model hung back meanwhile
-         * stays. It works in a closed Room too. The Models that refer to it are drawn again. What Claude or PlantUML is working on for
+         * stays. It works in a closed Room too. The Models that show something of it are drawn again. What Claude or PlantUML is working on for
          * it is dropped, because then the Model is not found.
          */
         eraseModel(number: number, model: number, typed: string): AsyncResult<void, NotFound | OnItsWall | WrongTitle> {

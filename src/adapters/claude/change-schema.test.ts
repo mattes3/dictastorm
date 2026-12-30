@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
+import type { Field } from "../../domain/fields";
 import { applyChanges, emptyModel } from "../../domain/model";
-import { ANSWER_SCHEMA, asAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
+import { ANSWER_SCHEMA, asAnswered, fromAnswer, modelAsAnswered, otherModelsAsAnswered } from "./change-schema";
 
 /**
  * Counts what Claude's models limit in a schema: fields with a union type (`anyOf`, or a list of
@@ -414,4 +415,43 @@ describe("what a field holds or refers to", () => {
         });
         expect(modelAsAnswered({ ...emptyModel(), dictationLanguage: "de" })).toEqual(emptyModel());
     });
+});
+
+test("the fields of the other Models' Components are written as in a change", () => {
+    const base = { number: 4, title: "Supplier", boundedContext: "Default context", elements: [], identifiables: [] };
+    const fields: Field[] = [
+        {
+            id: "m4/b",
+            name: "batches",
+            type: null,
+            list: true,
+            held: { id: "m4/batch", name: "Batch" },
+        },
+        { id: "m4/o", name: "order ID", type: "id", identifies: "Order", refersTo: { element: "order/aggregate" } },
+    ];
+    expect(
+        otherModelsAsAnswered([base, { ...base, components: [{ id: "stock", name: "Stock Item", fields }] }]),
+    ).toEqual([
+        base,
+        {
+            ...base,
+            components: [
+                {
+                    id: "stock",
+                    name: "Stock Item",
+                    fields: [
+                        { id: "m4/b", name: "batches", type: "ddd_element", list: true, holds: "m4/batch" },
+                        {
+                            id: "m4/o",
+                            name: "order ID",
+                            type: "id",
+                            identifies: "Order",
+                            refersTo: "order",
+                            refersToModel: 0,
+                        },
+                    ],
+                },
+            ],
+        },
+    ]);
 });

@@ -377,7 +377,34 @@ export const OFFER_EXAMPLES: OfferExample[] = [
             },
         );
     }),
+    // Everything about its state is dictated at the original.
+    referringComponent("a Component with its original in another Model", diagram("item"), {
+        "End of the reference": [{ op: "end_reference", id: "item" }],
+    }),
+    referringComponent(
+        "the aggregate of a Component with its original in another Model",
+        box("item", "item/aggregate"),
+        {},
+    ),
 ];
+
+function referringComponent(
+    about: string,
+    offered: OfferExample["offered"],
+    means: OfferExample["means"],
+): OfferExample {
+    const room = (own: Model): RoomModel[] => [
+        ...pizzaRoomWithDelivery().filter((m) => m.number !== DELIVERY),
+        { number: DELIVERY, boundedContext: DEFAULT_CONTEXT, model: own },
+    ];
+    const own = applyChanges(
+        emptyModel(),
+        [element("component", "Order"), { op: "set_reference", id: "new-component", model: ORDER, original: "k2" }],
+        { room: { number: DELIVERY, models: room(emptyModel()) } },
+    );
+    const named = { ...own, elements: own.elements.map((e) => ({ ...e, id: "item" })) };
+    return { about, number: DELIVERY, models: room(named), inside: "item", offered, means };
+}
 
 /** The Model with its references resolved, as pages show it, and as it is stored. */
 export const modelsIn = ({ models, number }: OfferExample): { shown: Model; stored: Model } => ({

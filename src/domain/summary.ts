@@ -2,7 +2,7 @@
 // adds, because only it knows that for sure: about references to other Models (ADR 0015), about fields that
 // are undecided again, about what an operation creates or no longer ends, and about a Domain Event that was made private.
 
-import type { Note } from "./model";
+import type { Note, StateSetting } from "./model";
 
 /** Why the summary is unusable, or null if it is fine. */
 export function summaryProblem(summary: string): string | null {
@@ -15,19 +15,41 @@ export function summaryProblem(summary: string): string | null {
 
 const quoted = (names: string[]) => names.map((name) => `“${name}”`).join(", ");
 
+/** What a Component loses that was said about its state as a whole. */
+const SETTINGS: Record<"en" | "de", Record<StateSetting, string>> = {
+    en: {
+        keepsNoData: "“keeps no data”",
+        onlyOne: "“there is only one”",
+        state_based: "“state-based”",
+        event_sourced: "“event-sourced”",
+    },
+    de: {
+        keepsNoData: "„speichert keine Daten“",
+        onlyOne: "„es gibt nur ein Exemplar“",
+        state_based: "„state-based“",
+        event_sourced: "„event-sourced“",
+    },
+};
+
 /** What a note says, per dictation language; any other language gets the English words. */
 const NOTE_TEXTS: Record<string, (note: Note) => string> = {
     en: (note) => {
         switch (note.kind) {
             case "changedAtOriginal":
-                return `“${note.element}” stays as it is here: dictate changes to its name or fields in “${note.model}”.`;
+                return note.component
+                    ? `“${note.element}” is described in “${note.model}”: dictate changes to its name, data and rules there.`
+                    : `“${note.element}” stays as it is here: dictate changes to its name or fields in “${note.model}”.`;
             case "droppedForReference":
                 return `“${note.element}” is now described in “${note.model}”, so here it lost ${[
                     ...(note.fields.length > 0 ? [`its fields ${quoted(note.fields)}`] : []),
+                    ...(note.settings ? [note.settings.map((s) => SETTINGS.en[s]).join(", ")] : []),
+                    ...(note.inside ? [`what was inside it: ${quoted(note.inside)}`] : []),
                     ...(note.valueObjects ? [`its Value Objects ${quoted(note.valueObjects)}`] : []),
                     ...(note.sentences ? [`its Business Rules, steps and Rejections ${quoted(note.sentences)}`] : []),
                     ...(note.links.length > 0 ? [`the Links to ${quoted(note.links)}`] : []),
                 ].join(" and ")}.`;
+            case "endedWithoutState":
+                return `“${note.element}” keeps its name and its Commands here. Its data and rules stay in “${note.model}”, so nothing describes them here yet.`;
             case "stillReferredTo":
                 return `Still referring to “${note.element}”: ${[
                     ...(note.fields ?? []).map(({ name, of }) => `“${name}” of “${of}”`),
@@ -62,8 +84,12 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                     ...note.fields.map((name) => `Feld ${germanQuoted(name)}`),
                     ...(note.valueObjects ?? []).map((name) => `Value Object ${germanQuoted(name)}`),
                     ...(note.sentences ?? []).map(germanQuoted),
+                    ...(note.settings ?? []).map((s) => SETTINGS.de[s]),
+                    ...(note.inside ?? []).map(germanQuoted),
                     ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),
                 ])}.`;
+            case "endedWithoutState":
+                return `„${note.element}“ behält hier Name und Commands. Daten und Regeln bleiben in „${note.model}“ und fehlen hier noch.`;
             case "stillReferredTo":
                 return `Darauf verweisen noch („${note.element}“): ${german([
                     ...(note.fields ?? []).map(({ name, of }) => `${germanQuoted(name)} von ${germanQuoted(of)}`),

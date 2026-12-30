@@ -1,10 +1,10 @@
 // A small Model for each sort of place where a Gap can be, so that every example sentence is said at least once. Only
 // tests use them, and the trial that dictates each sentence to Claude.
 
-import { DEFAULT_CONTEXT } from "./bounded-contexts";
+import { type BoundedContext, DEFAULT_CONTEXT } from "./bounded-contexts";
 import { type Gap, type GapReason, gapsOf } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
-import { type RoomModel, resolveReferences } from "./references";
+import { type Reference, type RoomModel, resolveReferences } from "./references";
 
 export interface GapExample {
     /** Where the Gap is, in words. */
@@ -325,7 +325,41 @@ export const GAP_EXAMPLES: GapExample[] = [
             },
         ],
     },
+    {
+        about: "a Component whose original is in another Bounded Context",
+        reason: "original in another Bounded Context",
+        number: NUMBER,
+        models: stockItems({ number: 2, name: "Warehouse" }, { model: OTHER, element: "stock" }),
+    },
+    {
+        about: "a Component that another Model describes too",
+        reason: "Component described twice",
+        number: NUMBER,
+        models: stockItems(DEFAULT_CONTEXT),
+    },
 ];
+
+/** Two Models with a Component "Stock Item": the other one is in this Bounded Context, and the first may refer to it. */
+function stockItems(boundedContext: BoundedContext, reference?: Reference): RoomModel[] {
+    const other = applyChanges(emptyModel(), [
+        { op: "set_title", title: "Supplier delivers goods" },
+        { op: "add_element", id: "stock", kind: "component", label: "Stock Item" },
+        quantity("stock"),
+    ]);
+    const item: Change = { op: "add_element", id: "item", kind: "component", label: "Stock Item" };
+    const own = applyChanges(emptyModel(), reference ? [item] : [item, quantity("item")]);
+    return [
+        {
+            number: NUMBER,
+            boundedContext: DEFAULT_CONTEXT,
+            model: {
+                ...own,
+                elements: own.elements.map((e) => (e.id === "item" && reference ? { ...e, reference } : e)),
+            },
+        },
+        { number: OTHER, boundedContext, model: other },
+    ];
+}
 
 /** The Model with its references resolved, as pages show it, and the Gap that the example is about. */
 export function gapIn({ models, number, reason }: GapExample): { model: Model; gap: Gap } {

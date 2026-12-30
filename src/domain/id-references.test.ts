@@ -382,6 +382,7 @@ test("Claude's list of the other Models names their aggregates and Entities, and
             title: "Menu Care",
             boundedContext: "Default context",
             elements: [],
+            components: [{ id: "menu", name: "Menu" }],
             identifiables: [
                 { id: "menu", kind: "aggregate", name: "Menu" },
                 { id: "pizza", kind: "entity", name: "Pizza", component: "Menu" },

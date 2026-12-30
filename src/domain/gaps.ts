@@ -45,6 +45,8 @@ export const GAP_REASONS = [
     "in no Domain Event",
     "leads to no Domain Event",
     "original not named",
+    "original in another Bounded Context",
+    "Component described twice",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -71,7 +73,8 @@ export interface Gap {
  */
 export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] {
     const aggregates = model.elements.filter(
-        (e) => e.kind === "component" && !aggregateDetails(model, e.id)?.keepsNoData,
+        // The state of an original in another Model is a matter of that one.
+        (e) => e.kind === "component" && !e.reference && !aggregateDetails(model, e.id)?.keepsNoData,
     );
     const inRules = (id: string, of: string) => gapsInRules(id, dictatedOn(model, { of }).rules);
     const inFields = (id: string, fields: Field[] | undefined) => gapsInFields(id, fields && withHeld(model, fields));
@@ -89,6 +92,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
             ]),
+        ...model.elements.filter((e) => e.kind === "component").flatMap(gapsOfComponent),
         ...(designLevel ? model.elements : []).flatMap((policy) =>
             reactionsOf(model, policy).flatMap(({ id, unknown }) =>
                 unknown.map(({ field }) => ({ element: id, field: field.id, reason: "origin unknown" as const })),
@@ -139,6 +143,12 @@ function gapInOriginal({ id: element, original }: Element): Gap[] {
     const reason = whyWithheld(original);
     return reason ? [{ element, reason }] : [];
 }
+
+/** That the Component can't use its original, or that it is one of several originals of the same name. */
+export const gapsOfComponent = (component: Element): Gap[] =>
+    component.alsoDescribedIn
+        ? [{ element: component.id, reason: "Component described twice" }]
+        : gapInOriginal(component);
 
 /** The Gaps of an Element that are not about its data. */
 function ownGaps(model: Model, e: Element): Gap[] {
@@ -258,6 +268,12 @@ export const gapId = ({ element, field, rule, reason }: Gap): string =>
         .digest("hex")
         .slice(0, 12)}`;
 
+/** What is undecided about the state that a Component shows of its original in another Model. */
+export function gapsInState(model: Model, { id, original }: Element): Gap[] {
+    if (!original || isWithheld(original) || original.aggregate?.keepsNoData) return [];
+    return gapsInFields(aggregateId(id), aggregateDetails(model, id)?.fields);
+}
+
 /** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
     ...(isWithheld(e.original) ? gapInOriginal(e) : gapsShown(model, e)),
@@ -267,9 +283,10 @@ export const gapsInPanel = (model: Model, e: Element): Gap[] => [
 
 /** The Gap with this ID, as `gapsOf` lists it or as an Element shows it, or undefined once it is closed. */
 export const findGap = (model: Model, id: string): Gap | undefined =>
-    [...gapsOf(model), ...model.elements.filter((e) => carriesData(e.kind)).flatMap((e) => gapsInPanel(model, e))].find(
-        (gap) => gapId(gap) === id,
-    );
+    [
+        ...gapsOf(model),
+        ...model.elements.flatMap((e) => (carriesData(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
+    ].find((gap) => gapId(gap) === id);
 
 const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "not assigned to a Component",
@@ -278,6 +295,8 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "original removed",
     "original is private",
     "original not named",
+    "original in another Bounded Context",
+    "Component described twice",
 ];
 
 /**

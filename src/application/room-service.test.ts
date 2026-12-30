@@ -521,6 +521,29 @@ describe("the Bounded Contexts of a Room", () => {
             expect(db.fired).toEqual([]);
         });
 
+        test("have both Models drawn again if a Component can no longer use its original (#133)", async () => {
+            const { db, rooms, ref } = await withWarehouse();
+            const other = (await rooms.newModel(WALL)).unwrap();
+            const stock: Change = { op: "add_element", id: "stock", kind: "component", label: "Stock Item" };
+            db.writeBehindTheBack(ref, (state) => ({ ...state, model: applyChanges(state.model, [stock]) }));
+            db.writeBehindTheBack(other, (state) => {
+                const model = applyChanges(state.model, [stock]);
+                const reference = { model: ref.model, element: "stock" };
+                return { ...state, model: { ...model, elements: model.elements.map((e) => ({ ...e, reference })) } };
+            });
+            db.fired.length = 0;
+            (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+            expect(db.fired).toEqual([{ name: "fireOriginalChanged", ref: other }]);
+            // Now both are described here, because the reference is gone.
+            db.writeBehindTheBack(other, (state) => ({
+                ...state,
+                model: { ...state.model, elements: state.model.elements.map(({ reference: _, ...e }) => e) },
+            }));
+            db.fired.length = 0;
+            (await rooms.chooseBoundedContext(ref, 1)).unwrap();
+            expect(db.fired.map(({ ref }) => (ref as ModelRef).model).toSorted()).toEqual([ref.model, other.model]);
+        });
+
         test("have a Model drawn again that has a System of this name, also when it is renamed", async () => {
             const { db, rooms, ref } = await withWarehouse();
             const other = (await rooms.newModel(WALL)).unwrap();

@@ -2,26 +2,33 @@
 // it is produced or handled. An Element of another Model refers to it by that Model's number and the
 // Element's ID, and shows its name and fields. References are resolved each time and never stored
 // resolved, so a change to an original shows at once in the Models that refer to it. A field of type ID can
-// refer to an aggregate or Entity in the same way.
+// refer to an aggregate or Entity in the same way. A Component refers only to one of its own Bounded Context, and only
+// its state is that of the original: its Commands stay in the Model of their process (ADR 0027).
 //
 // A reference holds no Room. Its number is only ever looked up among the Models of the same Room, which
 // the caller passes in, so it can't lead into another Room, whatever Claude returns.
 
 import type { BoundedContext } from "./bounded-contexts";
 import {
+    aggregateDetails,
+    aggregateIdentity,
     dddElements,
+    dddElementsOf,
     type FieldDetails,
+    fieldOwners,
     identifiableIn,
     identifiables,
     lookedUp,
+    type OriginalAggregate,
     type ShownLookup,
     shownFields,
     shownLookup,
     withoutAggregate,
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
-import { allFields, type Field, type Identifiable, type IdReference } from "./fields";
+import { allFields, type Field, type Identifiable, type IdReference, idFrom, idThere } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
+import { dictatedOperations } from "./operations";
 import { fieldsFromNowhere } from "./read-models";
 import { sameWord } from "./words";
 
@@ -50,6 +57,10 @@ export interface Original extends Reference {
     removed?: true;
     /** The original is private there, so only its name shows here (ADR 0025). */
     private?: true;
+    /** Component only: the original is in another Bounded Context now, so only its name shows here. */
+    otherBoundedContext?: true;
+    /** Component only: its state, left out if only its name shows. */
+    aggregate?: OriginalAggregate;
     /** Read Model only: how it is found; left out while nobody has said it there. */
     lookup?: ShownLookup;
     /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
@@ -65,7 +76,7 @@ export interface NamedContext {
 }
 
 /** The kinds of Elements that can refer to an original in another Model. */
-export const REFERRING_KINDS: ReadonlyArray<ElementKind> = ["command", "domain_event", "read_model"];
+export const REFERRING_KINDS: ReadonlyArray<ElementKind> = ["command", "domain_event", "read_model", "component"];
 
 /** Every reference of an Element in the Model, with the kind of what it refers to. */
 const referencesOf = (model: Model): { reference: Reference; kind: ElementKind }[] =>
@@ -103,8 +114,11 @@ export const fieldsOfOriginal = ({ model, element }: { model: RoomModel; element
     element.private ? undefined : shownFields(model.model, element);
 
 /** Why this Model can't use the original; undefined if it can. That is the Gap at the Element. */
-export function whyWithheld(original: Original | undefined): "original removed" | "original is private" | undefined {
+export function whyWithheld(
+    original: Original | undefined,
+): "original removed" | "original is private" | "original in another Bounded Context" | undefined {
     if (original?.removed) return "original removed";
+    if (original?.otherBoundedContext) return "original in another Bounded Context";
     return original?.private ? "original is private" : undefined;
 }
 
@@ -113,6 +127,16 @@ export const isWithheld = (original: Original | undefined): boolean => whyWithhe
 /** The Model of the Room with this number. */
 export const modelOf = (number: number, models: RoomModel[]): Model | undefined =>
     models.find((m) => m.number === number)?.model;
+
+/** The number of the Bounded Context that the Model with this number belongs to. */
+const contextOf = (number: number | null, models: RoomModel[]): number | undefined =>
+    models.find((m) => m.number === number)?.boundedContext.number;
+
+/** Whether both Models are there and belong to the same Bounded Context. */
+export function inSameContext(a: number | null, b: number, models: RoomModel[]): boolean {
+    const context = contextOf(a, models);
+    return context !== undefined && context === contextOf(b, models);
+}
 
 /** What the Model says about each field that refers to an aggregate or Entity of another Model. */
 const idsElsewhere = (model: Model): (FieldDetails & { refersTo: IdReference & Reference })[] =>
@@ -131,6 +155,20 @@ const withReferences = (fields: Field[], turn: (r: IdReference) => IdReference):
 /** The fields of an Element in the Model `from`, with references that lead to the same places from the Model `to`. */
 export const seenFrom = (fields: Field[], from: number, to: number | null): Field[] =>
     withReferences(fields, ({ model = from, element }) => ({ ...(model !== to && { model }), element }));
+
+/**
+ * The ID with the original in the place of a Component that refers to it, seen from the Model `from`, which is one of the
+ * `models`. If that original is gone, it stays as it is.
+ */
+export function idAtOriginal(id: IdReference, from: number | null, models: RoomModel[]): IdReference {
+    const { model = from, element } = id;
+    const its = models.find((m) => m.number === model)?.model;
+    const component = its?.elements.find((e) => e.id === withoutAggregate(element) && e.kind === "component");
+    const original = component?.reference && originalOf(component.reference, "component", models);
+    if (!original) return id;
+    const { number } = original.model;
+    return { ...(number !== from && { model: number }), element: aggregateIdentity(original.element).id };
+}
 
 /** What is wrong with a new reference of the field with this name, in words that say how to correct it. */
 export function idReferenceProblem(
@@ -176,7 +214,11 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         const unknown = fieldsFromNowhere(its, its.elements.find((x) => x.id === id)!);
         return unknown.length > 0 ? { ...e, original: { ...e.original, fromNowhere: unknown.map((f) => f.id) } } : e;
     });
-    return elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown;
+    return withDescribedTwice(
+        elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown,
+        models,
+        own,
+    );
 }
 
 /** The Systems that may be a Bounded Context: never the System under Design, which is the application itself. */
@@ -207,14 +249,45 @@ function withContextsNamed(model: Model, models: RoomModel[], own: number): Mode
     };
 }
 
-/** The same without `fromNowhere`. */
-function withOriginals(model: Model, models: RoomModel[], own: number): Model {
+/** Until Modelers name a Component, Claude calls it "Component" in their language, with a number if there are several. */
+const isUnnamed = ({ label }: Element): boolean => /^(component|komponente)( \d+)?$/i.test(label.trim());
+
+/** The Model with the other places of each Component that is described more than once in its Bounded Context. */
+function withDescribedTwice(model: Model, models: RoomModel[], own: number): Model {
+    const isOriginal = (e: Element) => e.kind === "component" && !e.reference && !isUnnamed(e);
+    if (!model.elements.some(isOriginal)) return model;
+    const others = models.filter((m) => m.number !== own && inSameContext(own, m.number, models));
+    const elements = model.elements.map((e) => {
+        if (!isOriginal(e)) return e;
+        const alsoDescribedIn = others
+            .filter((m) => m.model.elements.some((x) => isOriginal(x) && sameWord(x.label.trim(), e.label.trim())))
+            .map(({ number, model: { title } }) => ({ model: number, title }));
+        return alsoDescribedIn.length > 0 ? { ...e, alsoDescribedIn } : e;
+    });
+    return elements.some((e, i) => e !== model.elements[i]) ? { ...model, elements } : model;
+}
+
+/**
+ * The Model as it is stored, but each Component that refers to an original has the state of that one in `original`. By
+ * this, `applyChanges` checks what a Statement says about the Commands of such a Component.
+ */
+export const withOriginalComponents = (model: Model, models: RoomModel[], own: number | null): Model =>
+    own !== null && model.elements.some((e) => e.kind === "component" && e.reference)
+        ? { ...model, elements: withOriginals(model, models, own, ["component"]).elements }
+        : model;
+
+/** The same without `fromNowhere` and `alsoDescribedIn`, only for Elements of these kinds. */
+function withOriginals(model: Model, models: RoomModel[], own: number, kinds = REFERRING_KINDS): Model {
     if (!hasReferences(model)) return model;
     const elsewhere = new Set<FieldDetails>(idsElsewhere(model));
     const ownContext = models.find((m) => m.number === own)?.boundedContext;
     // An ID of an original may lead back into this Model, and then it names no Model, like this Model's own IDs.
-    const resolved = ({ model: number, element }: IdReference & Reference) =>
-        number === own ? lookedUp({ element }, model) : lookedUp({ model: number, element }, modelOf(number, models));
+    const resolved = (id: IdReference & Reference) => {
+        const { model: number = own, element } = idAtOriginal(id, own, models);
+        return number === own
+            ? lookedUp({ element }, model)
+            : lookedUp({ model: number, element }, modelOf(number, models));
+    };
     return {
         ...model,
         ...(model.ddd?.fields && {
@@ -226,7 +299,7 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
             },
         }),
         elements: model.elements.map((e) => {
-            if (!e.reference) return e;
+            if (!e.reference || !kinds.includes(e.kind)) return e;
             const { way, original: found } = follow(e.reference, e.kind, models);
             if (!found) {
                 const last = way.at(-1)!;
@@ -239,6 +312,8 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
             // An ID there may refer to something in the Model that has it, which is another one here.
             const fromHere = (fields: Field[]) =>
                 withReferences(fields, ({ model = number, element }) => resolved({ model, element }));
+            const isComponent = e.kind === "component";
+            const isVisible = isComponent && inSameContext(own, number, models);
             const lookup = e.kind === "read_model" ? shownLookup(its, found.element) : undefined;
             return {
                 ...e,
@@ -253,6 +328,8 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
                         ...(found.element.resultsFrom && { resultsFrom: found.element.resultsFrom }),
                     }),
                     ...(found.element.private && { private: true as const }),
+                    ...(isComponent && !isVisible && { otherBoundedContext: true as const }),
+                    ...(isVisible && { aggregate: aggregateOfOriginal(found, fromHere) }),
                     ...(lookup && { lookup: { ...lookup, ...(lookup.inputs && { inputs: fromHere(lookup.inputs) }) } }),
                 },
             };
@@ -262,8 +339,12 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
 
 const hasReferences = (model: Model): boolean => referencesOf(model).length > 0 || idsElsewhere(model).length > 0;
 
-/** Whether what the Model shows may depend on the Room's Models: on originals, or on their Bounded Contexts. */
-export const dependsOnRoom = (model: Model): boolean => hasReferences(model) || otherSystems(model).length > 0;
+/**
+ * Whether what the Model shows may depend on the Room's Models: on originals, on their Bounded Contexts, or on other
+ * Components of the same name.
+ */
+export const dependsOnRoom = (model: Model): boolean =>
+    hasReferences(model) || otherSystems(model).length > 0 || model.elements.some((e) => e.kind === "component");
 
 /** The numbers of the Models, among those in both lists, that show something else once the Room's Models are as in `after`. */
 export function modelsShownDifferently(before: RoomModel[], after: RoomModel[]): number[] {
@@ -275,6 +356,53 @@ export function modelsShownDifferently(before: RoomModel[], after: RoomModel[]):
         .map((m) => m.number)
         .filter((number) => modelOf(number, after) && shownIn(before, number) !== shownIn(after, number));
 }
+/** The state of an original Component as a Model that refers to it shows it; `fromHere` gives its IDs as they are there. */
+function aggregateOfOriginal(
+    { model: { number, model }, element: { id } }: { model: RoomModel; element: Element },
+    fromHere: (fields: Field[]) => Field[],
+): OriginalAggregate {
+    const { component: _, fields, ...details } = aggregateDetails(model, id) ?? { component: id };
+    const numbered = (fields: Field[]): Field[] =>
+        fields.map((f) => ({
+            ...f,
+            id: idFrom(number, f.id),
+            ...(f.held && { held: { ...f.held, id: idFrom(number, f.held.id) } }),
+            ...(f.fields && { fields: numbered(f.fields) }),
+        }));
+    return {
+        ...details,
+        ...(fields && { fields: numbered(fromHere(shownFields(model, { fields })!)) }),
+        entities: dddElementsOf(model, id)
+            .filter((d) => d.kind === "entity")
+            .map(({ id, name }) => ({ id, name })),
+    };
+}
+
+/**
+ * Whether this ID is that of a field, DDD Element, operation, Business Rule or step that belongs to the state of an
+ * original Component. It may have the number of its Model in front.
+ */
+export function isOfOriginal(
+    id: string,
+    { model: { number, model }, element }: { model: RoomModel; element: Element },
+) {
+    const its = id.startsWith(idFrom(number, "")) ? idThere(id) : id;
+    const owners = [element.id, ...dddElementsOf(model, element.id).map((d) => d.id)];
+    const operations = dictatedOperations(model).filter((o) => owners.includes(o.of));
+    const places = [...owners, ...operations.map((o) => o.id)];
+    const { rules = [], steps = [] } = model.ddd ?? {};
+    return (
+        places.includes(its) ||
+        [...rules, ...steps].some((x) => x.id === its && places.includes(x.of)) ||
+        fieldOwners(model).some((o) => places.includes(o.id) && allFields(o.fields!).some((f) => f.id === its))
+    );
+}
+
+/** The fields of the aggregate of an original Component. */
+const stateFields = ({ model: { model }, element }: { model: RoomModel; element: Element }): Field[] | undefined => {
+    const { fields } = aggregateDetails(model, element.id) ?? {};
+    return fields && shownFields(model, { fields });
+};
 
 /**
  * The places in other Models that the Model shows something of: those its references lead through, and what the IDs
@@ -283,13 +411,17 @@ export function modelsShownDifferently(before: RoomModel[], after: RoomModel[]):
 function placesShown(model: Model, models: RoomModel[]): Reference[] {
     const ofElements = referencesOf(model).flatMap(({ reference, kind }) => {
         const { way, original } = follow(reference, kind, models);
-        const fields = original && fieldsOfOriginal(original);
+        const fields = original && (kind === "component" ? stateFields(original) : fieldsOfOriginal(original));
         const ids = allFields(fields ?? []).flatMap(({ refersTo }): Reference[] =>
             refersTo ? [{ model: refersTo.model ?? original!.model.number, element: refersTo.element }] : [],
         );
         return [...way, ...ids];
     });
-    return [...ofElements, ...idsElsewhere(model).map((f) => f.refersTo)];
+    const ofIds = idsElsewhere(model).flatMap(({ refersTo }): Reference[] => {
+        const { model: number = refersTo.model, element } = idAtOriginal(refersTo, null, models);
+        return [refersTo, ...(element === refersTo.element ? [] : [{ model: number, element }])];
+    });
+    return [...ofElements, ...ofIds];
 }
 
 /** The Model as stored, but with the current names of the originals: the names a Modeler sees and dictates. */
@@ -323,8 +455,25 @@ export interface OtherModel {
      * from, if that is another one than the Model's.
      */
     elements: { id: string; kind: ElementKind; name: string; private?: true; boundedContext?: string }[];
+    /** The Components of the same Bounded Context that have their original there; left out if there are none. */
+    components?: OtherComponent[];
     /** What an ID can refer to there. An aggregate has the ID of its Component, as in a change. */
     identifiables: { id: string; kind: Identifiable["kind"]; name: string; component?: string }[];
+}
+
+/** An original Component of another Model, with what a Command here can use of its aggregate. */
+export type OtherComponent = Omit<OriginalAggregate, "entities"> & { id: string; name: string };
+
+/** Its fields have the IDs that a Model which refers to it uses. */
+function componentsThere(from: number, there: RoomModel): Pick<OtherModel, "components"> {
+    const components = there.model.elements
+        .filter((e) => e.kind === "component" && !e.reference)
+        .map((element) => {
+            const fromHere = (fields: Field[]) => seenFrom(fields, there.number, from);
+            const { entities: _, ...details } = aggregateOfOriginal({ model: there, element }, fromHere);
+            return { id: element.id, name: element.label, ...details };
+        });
+    return components.length > 0 ? { components } : {};
 }
 
 /**
@@ -340,7 +489,7 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
             title: m.model.title,
             boundedContext: m.boundedContext.name,
             elements: resolveReferences(m.model, models, m.number)
-                .elements.filter((e) => REFERRING_KINDS.includes(e.kind))
+                .elements.filter((e) => REFERRING_KINDS.includes(e.kind) && e.kind !== "component")
                 .filter((e) => !e.original?.removed && e.original?.model !== number)
                 .map((e) => ({
                     id: e.id,
@@ -349,15 +498,22 @@ export function otherModels(number: number, models: RoomModel[]): OtherModel[] {
                     ...((e.private || e.original?.private) && { private: true as const }),
                     ...(e.original?.boundedContext && { boundedContext: e.original.boundedContext.name }),
                 })),
-            identifiables: identifiables(m.model).map(({ id, kind, name, component }) => ({
+            ...(inSameContext(number, m.number, models) && componentsThere(number, m)),
+            // An ID refers to the original of a Component.
+            identifiables: identifiables(withoutReferring(m.model)).map(({ id, kind, name, component }) => ({
                 id: withoutAggregate(id),
                 kind,
                 name,
                 ...(kind === "entity" && { component: component.name }),
             })),
         }))
-        .filter((m) => m.title !== null || m.elements.length > 0 || m.identifiables.length > 0);
+        .filter((m) => m.title !== null || m.elements.length + m.identifiables.length > 0 || m.components);
 }
+
+const withoutReferring = (model: Model): Model => ({
+    ...model,
+    elements: model.elements.filter((e) => e.kind !== "component" || !e.reference),
+});
 
 /** A Model as other Models name it: its Title, or its number while it has none. */
 export const modelName = (number: number, title: string | null): string => title ?? `Model ${number}`;

@@ -23,7 +23,7 @@ import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations, findersOf, operationsOf } from "./operations";
 import { originsOf } from "./origins";
 import { reactionWith } from "./policies";
-import type { Original } from "./references";
+import { modelName, type Original } from "./references";
 import { placeOfGap } from "./undecided";
 import { capitalized, sameWord } from "./words";
 
@@ -73,9 +73,13 @@ const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.re
 
 /** The original that describes what is undecided: it can be said in its own Model only. */
 function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
-    const isAboutOriginal = reason === "original is private" || (reason === "original removed" && field === undefined);
+    const isAboutOriginal =
+        reason === "original is private" ||
+        reason === "original in another Bounded Context" ||
+        (reason === "original removed" && field === undefined);
     if (isAboutOriginal) return undefined;
-    const describing = missingInputsWith(model, element)?.carrier ?? elementWith(model, withoutPart(element));
+    const describing =
+        missingInputsWith(model, element)?.carrier ?? elementWith(model, withoutAggregate(withoutPart(element)));
     return describing?.original;
 }
 
@@ -319,7 +323,7 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
         },
     ],
 
-    "original removed": (_model, _gap, place) => {
+    "original removed": (model, gap, place) => {
         if (place.field) {
             const field = fieldWords(place);
             const { identifies = place.field.name } = place.field;
@@ -330,10 +334,10 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
                 },
             ];
         }
-        return withoutOriginal(place);
+        return withoutOriginal(model, gap);
     },
 
-    "original is private": (_model, _gap, place) => withoutOriginal(place),
+    "original is private": withoutOriginal,
 
     "in no Domain Event": (model, gap, place) => {
         const field = fieldWords(place);
@@ -359,7 +363,29 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
                 en: say`${en(thing)} results in the domain event ${replace(`${its.name} Changed`)}.`,
                 de: say`${de(thing)} führt zum Domain Event ${replace(`${its.name} geändert`)}.`,
             },
-            { en: say`${en(its)} is state-based.`, de: say`${de(its)} ist state-based.` },
+            // The Storage Style is dictated at the original.
+            ...(component.reference
+                ? []
+                : [{ en: say`${en(its)} is state-based.`, de: say`${de(its)} ist state-based.` }]),
+        ];
+    },
+
+    "original in another Bounded Context": withoutOriginal,
+
+    "Component described twice": (model, gap) => {
+        const component = elementWith(model, gap.element)!;
+        const [other] = component.alsoDescribedIn!;
+        const its = thingOf(component);
+        const there = oneLine(modelName(other!.model, other!.title));
+        return [
+            {
+                en: say`${en(its)} is the one from the Model “${there}”.`,
+                de: say`${de(its)} ist die aus dem Model „${there}“.`,
+            },
+            {
+                en: say`rename ${en(its)} to ${replace(`Other ${its.name}`)}.`,
+                de: say`benenne ${de(its)} in ${replace(`Andere ${its.name}`)} um.`,
+            },
         ];
     },
 
@@ -372,11 +398,14 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
 };
 
 /** For an Element that can't use its original. */
-const withoutOriginal = ({ thing }: Place): Both[] => [
-    { en: say`${en(thing)} now belongs to this Model.`, de: say`${de(thing)} gehört jetzt zu diesem Model.` },
-    // The accusative of these three nouns is the nominative.
-    { en: say`remove ${en(thing)}.`, de: say`entferne ${de(thing)}.` },
-];
+function withoutOriginal(model: Model, { element }: Gap): Both[] {
+    const thing = thingOf(elementWith(model, element)!);
+    return [
+        { en: say`${en(thing)} now belongs to this Model.`, de: say`${de(thing)} gehört jetzt zu diesem Model.` },
+        // The accusative of these four nouns is the nominative.
+        { en: say`remove ${en(thing)}.`, de: say`entferne ${de(thing)}.` },
+    ];
+}
 
 /** A group with example fields. */
 const groupOf = (field: Record<SentenceLanguage, string>): Both => ({
