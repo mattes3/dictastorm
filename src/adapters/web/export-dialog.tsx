@@ -7,6 +7,7 @@ import type { AlsoExported, Choice } from "../../domain/chosen-models";
 import { ARCHETYPES } from "../../domain/platform";
 import type { UndecidedPlace } from "../../domain/undecided";
 import { enumerated } from "../../domain/words";
+import { counted } from "./counted";
 import { Dialog } from "./dialog";
 
 /** The button that opens the Export dialog, with the Bounded Context of the open Model ticked. */
@@ -165,10 +166,6 @@ const ContextToTick = ({ number, name, ticked, models, refersTo, referredToBy }:
         </li>
     );
 };
-
-/** "2 Gaps", as a list to join with others; empty for none. */
-export const counted = (count: number, what: string) =>
-    count === 0 ? [] : [`${count} ${what}${count === 1 ? "" : "s"}`];
 
 /** How many Gaps and Hot Spots the Models to export have, and which. */
 const Undecided = ({ models }: { models: UndecidedModel[] }) => {

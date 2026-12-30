@@ -24,7 +24,7 @@ import {
     NO_MODULE,
     type NoModule,
 } from "../domain/modules";
-import { modelsShownDifferently, type RoomModel, resolveReferences } from "../domain/references";
+import { type RoomModel, resolveReferences } from "../domain/references";
 import {
     type BoundedContextRef,
     type DrawingOnWall,
@@ -67,8 +67,9 @@ import { emptyState, hasWork, recordTimes, retryKeyFailure } from "../domain/sta
 import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
+import { drawnAgain } from "./drawn-again";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
-import type { ChangeProposer, EventBus, InTransaction, ProposeError, Transactions } from "./ports";
+import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
 
 /** How many Components, Gaps and Hot Spots a Model has. */
 export interface ModelCounts {
@@ -488,29 +489,6 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             });
         },
     };
-}
-
-/**
- * Makes a change to the Bounded Contexts or the Models of the Room, or to where they hang, while it has the Room's turn, and has every Model drawn again
- * that shows something else afterwards. Their versions stay, because the Models themselves are the same.
- */
-function drawnAgain<T>(
-    { models, eventBus }: Pick<InTransaction, "models" | "eventBus">,
-    room: string,
-    make: () => Promise<T>,
-): AsyncResult<T, never> {
-    return models.inRoom(room).andThen((before) =>
-        Ok.EMPTY.toAsyncResult()
-            .map(make)
-            .andThen((made) =>
-                models.inRoom(room).map(async (after) => {
-                    for (const model of modelsShownDifferently(before, after)) {
-                        await eventBus.fireOriginalChanged({ room, model });
-                    }
-                    return made;
-                }),
-            ),
-    );
 }
 
 /**

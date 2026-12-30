@@ -85,6 +85,7 @@ describe("the Blueprint of a Model", () => {
         const [aboutModules] = blueprint.about.match(/A Bounded Context may have 'modules'.*make it a folder\./)!;
         expect(blueprint.about.replace(aboutModules, "")).not.toMatch(/module/i);
         expect(blueprint.about).toContain("Keep each Component and each Policy apart.");
+        expect(blueprint.about).toContain("the System is the Bounded Context of its own Model");
         expect(blueprint.about).toContain("a published Domain Event must not be lost");
         expect(blueprint.about).toContain("a Projection must apply it only once");
     });

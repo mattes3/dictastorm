@@ -20,8 +20,8 @@ import {
     type WallOrder,
 } from "../../domain/room";
 import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
+import { counted } from "./counted";
 import { DIALOG_STYLE } from "./dialog";
-import { counted } from "./export-dialog";
 import { diagramHint } from "./page";
 import { Plausible, type Tracked } from "./plausible";
 import {

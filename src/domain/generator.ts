@@ -10,7 +10,6 @@ import { type Element, type ElementKind, isHandler, type Link, type Model } from
 import { modelName, placeOfOriginal, whyWithheld } from "./references";
 import { componentGroups } from "./responsibility";
 import { commandsElsewhere } from "./whole-components";
-import { sameWord } from "./words";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
@@ -164,7 +163,7 @@ function timeLayout(model: Model) {
      * dictated System of that name is the same one, so then it is a copy of that.
      */
     const drawContext = ({ number, name }: BoundedContext, beside: Element, area: Area): string => {
-        const dictated = elements.find((e) => e.kind === "system" && sameWord(e.label, name));
+        const dictated = elements.find((e) => e.boundedContext?.number === number);
         const copy = `${dictated ? alias(dictated) : `bc${number}`}_${alias(beside)}`;
         if (dictated && !firstSystemNode.has(dictated.id)) firstSystemNode.set(dictated.id, copy);
         const system: Element = dictated ?? {

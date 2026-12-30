@@ -20,7 +20,7 @@ import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
-import { isWithheld, modelName, type Original, placeOf, type Reference, whyWithheld } from "../../domain/references";
+import { isWithheld, modelName, type Original, placeOfId, type Reference, whyWithheld } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { idInWhole, otherPlace } from "../../domain/whole-components";
@@ -299,7 +299,7 @@ const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: 
 const Referred = ({ base, view, to, isRed }: Pick<Where, "base" | "view"> & { to: IdReference; isRed: boolean }) => {
     const { model, target } = to;
     if (!target) {
-        const place = model === undefined ? placeOf(to) : <a href={otherModelUrl(base, model)}>{placeOf(to)}</a>;
+        const place = model === undefined ? placeOfId(to) : <a href={otherModelUrl(base, model)}>{placeOfId(to)}</a>;
         return <span class={isRed ? "refers gap" : "refers"}>No longer in {place}</span>;
     }
     const { id, name } = target.component;
@@ -313,7 +313,7 @@ const Referred = ({ base, view, to, isRed }: Pick<Where, "base" | "view"> & { to
                 </DiagramLink>
             ) : (
                 <>
-                    <a href={`${otherModelUrl(base, model)}?${openQuery(open)}`}>{name}</a>, from “{placeOf(to)}”
+                    <a href={`${otherModelUrl(base, model)}?${openQuery(open)}`}>{name}</a>, from “{placeOfId(to)}”
                 </>
             )}
         </span>

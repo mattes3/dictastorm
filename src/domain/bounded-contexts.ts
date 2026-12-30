@@ -4,7 +4,7 @@
 
 import { Err, Ok, type Result } from "ts-results-es";
 import type { Module } from "./modules";
-import { sameWord } from "./words";
+import { renaming, sameWord } from "./words";
 
 export interface BoundedContext {
     /** Its number in the Room, which is never used again after it is removed. */
@@ -53,17 +53,8 @@ export const boundedContextName = (
 ): Result<string, BoundedContextNameError> =>
     checkedName(raw, inRoom).mapErr((reason) => ({ kind: "invalidBoundedContextName", reason }));
 
-/** The new name of a Bounded Context. Only the names of the others are taken, so it may change only its case. */
-export function boundedContextRename(
-    { number }: BoundedContext,
-    raw: string,
-    inRoom: readonly BoundedContext[],
-): Result<string, BoundedContextNameError> {
-    return boundedContextName(
-        raw,
-        inRoom.filter((b) => b.number !== number),
-    );
-}
+/** The new name of a Bounded Context, under the same rules. */
+export const boundedContextRename = renaming(boundedContextName);
 
 /** Whether the Bounded Context can be removed: no Model belongs to it, and the Room has another one. */
 export function mayRemove(

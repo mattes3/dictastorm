@@ -285,6 +285,18 @@ describe("the Gaps of a Component between Models", () => {
         expect(modelsShownDifferently(room(twice), apart)).toEqual([SUPPLIER, ORDERS]);
     });
 
+    test("described twice: in an export, only by a Model that is in it", () => {
+        const models = room(change(emptyModel(), PROCESS).model);
+        const reasonsIn = (numbers: number[]) =>
+            choose(numbers, models).chosen.flatMap((m) => gapsOf(m.model).map((g) => g.reason));
+        const reason = "Component described twice";
+        expect(reasonsIn([SUPPLIER])).not.toContain(reason);
+        expect(reasonsIn([SUPPLIER, ORDERS]).filter((r) => r === reason)).toHaveLength(2);
+        // On the page it counts, also while the other Model is taken off.
+        const takenOff = models.map((m) => ({ ...m, takenOff: m.number === ORDERS }));
+        expect(reasonsAt(resolveReferences(supplier, takenOff, SUPPLIER), "stock")).toContain(reason);
+    });
+
     test("Components that nobody has named yet are no description of the same", () => {
         const unnamed = applyChanges(emptyModel(), [
             { op: "add_element", id: "c", kind: "component", label: "Component" },

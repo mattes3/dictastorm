@@ -128,7 +128,7 @@ describe("an export when the Model of the original was taken off", () => {
         expect(options.alsoContains).toEqual([{ model: "Supplier delivers goods", components: ["Stock Item"] }]);
         expect(options.boundedContexts[0]!.models).toEqual(["Customer order is fulfilled", "Stock is taken"]);
 
-        const file = JSON.parse((await blueprints.exportModels(orders, choice)).unwrap().text);
+        const file = JSON.parse((await blueprints.exportBoundedContexts(orders, choice)).unwrap().text);
         expect(file.models.map((m: { id: string }) => m.id)).toEqual(["m2", "m5", "m9"]);
         const [component] = file.models[1].ddd.components;
         const [{ operations }] = component.application.applicationServices;
@@ -139,7 +139,7 @@ describe("an export when the Model of the original was taken off", () => {
         const { rooms, blueprints } = await setUp();
         (await rooms.takeOff(audit)).unwrap();
         const ids = async (open: ModelRef) => {
-            const { text } = (await blueprints.exportModels(open, choice)).unwrap();
+            const { text } = (await blueprints.exportBoundedContexts(open, choice)).unwrap();
             expect(text.includes("Correct Stock")).toBe(open === audit);
             return JSON.parse(text).models.map((m: { id: string }) => m.id);
         };
@@ -156,7 +156,7 @@ describe("an export when the Model of the original was taken off", () => {
                 elements: state.model.elements.map((e) => (e.id === "count" ? { ...e, label: "Reserve Stock" } : e)),
             },
         }));
-        const refused = (await blueprints.exportModels(orders, { ...choice, strict: true })).unwrapErr();
+        const refused = (await blueprints.exportBoundedContexts(orders, { ...choice, strict: true })).unwrapErr();
         if (refused.kind !== "notDecided") throw new Error(refused.kind);
         const reasons = refused.undecided.flatMap((m) => m.places.map((p) => (p.kind === "gap" ? p.reason : "")));
         expect(reasons.filter((r) => r === "Command described twice")).toHaveLength(2);

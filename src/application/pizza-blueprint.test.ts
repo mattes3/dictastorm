@@ -37,7 +37,7 @@ async function exportPizza(choice: { archetypes: Archetype[]; strict?: boolean }
         const ref = { room: ROOM, model: number };
         (await rooms.chooseBoundedContext(ref, delivery.boundedContext)).unwrap();
     }
-    return blueprintService({ transactions: db.transactions }).exportModels(
+    return blueprintService({ transactions: db.transactions }).exportBoundedContexts(
         { room: ROOM, model: ORDER },
         { boundedContexts: [DEFAULT_CONTEXT.number], models: [], strict: false, ...choice },
     );

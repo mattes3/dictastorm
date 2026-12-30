@@ -12,7 +12,6 @@ import {
     type WrongTitle,
 } from "../domain/erasing-models";
 import { type FailedOrStuck, failedAndStuck } from "../domain/failed-and-stuck";
-import { modelsShownDifferently } from "../domain/references";
 import {
     type ModelRepository,
     NOT_FOUND,
@@ -39,6 +38,7 @@ import {
     type RoomOverview,
 } from "../domain/room-overview";
 import { failInterrupted, recordTimes } from "../domain/state";
+import { drawnAgain } from "./drawn-again";
 import { enterInTurn, type NotOpen } from "./open-room";
 import type { Transactions } from "./ports";
 
@@ -119,27 +119,22 @@ export function adminService({ transactions }: AdminServiceDeps) {
         /**
          * Erases the Model for good, if it is taken off and `typed` is its Title. It takes the Room's turn
          * and holds the Model, in this order (ADR 0019), and only then looks: a Model hung back meanwhile
-         * stays. It works in a closed Room too. The Models that show something of it are drawn again. What Claude or PlantUML is working on for
-         * it is dropped, because then the Model is not found.
+         * stays. It works in a closed Room too. The Models that show something of it are drawn again. What Claude
+         * or PlantUML is working on for it is dropped, because then the Model is not found.
          */
         eraseModel(number: number, model: number, typed: string): AsyncResult<void, NotFound | OnItsWall | WrongTitle> {
-            return transactions.run(({ rooms, models, eventBus }) =>
-                roomIdOf(rooms, number).andThen((room) =>
+            return transactions.run((tx) => {
+                const { rooms, models } = tx;
+                return roomIdOf(rooms, number).andThen((room) =>
                     Ok.EMPTY.toAsyncResult()
                         .map(() => rooms.takeTurn(room))
                         .map(() => models.hold({ room, model }))
                         .andThen(() => models.inRoom(room))
-                        .andThen((inRoom) => mayEraseModel(model, inRoom, typed).map(() => inRoom))
-                        .map(async (inRoom) => {
-                            await models.erase({ room, model });
-                            // Those that refer to it, and those with a System that is its Bounded Context.
-                            const left = inRoom.filter((m) => m.number !== model);
-                            for (const number of modelsShownDifferently(inRoom, left)) {
-                                await eventBus.fireOriginalChanged({ room, model: number });
-                            }
-                        }),
-                ),
-            );
+                        .andThen((inRoom) => mayEraseModel(model, inRoom, typed))
+                        // Those that refer to it, and those with a System that is its Bounded Context.
+                        .andThen(() => drawnAgain(tx, room, () => models.erase({ room, model }))),
+                );
+            });
         },
 
         /** Removes the Room's API Key, as a Modeler can in the Room dialog. A closed Room has none to remove. */

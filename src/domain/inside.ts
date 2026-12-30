@@ -35,7 +35,7 @@ import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
-import { isWithheld, modelName, placeOf, placeOfOriginal, whyWithheld } from "./references";
+import { isWithheld, modelName, placeOfId, placeOfOriginal, whyWithheld } from "./references";
 import { idInWhole, idWhereShown, otherPlace, type WholeComponent, wholeOf } from "./whole-components";
 import { enumerated, kindName } from "./words";
 
@@ -726,8 +726,8 @@ const withPlaces = (fields: Field[], whole: WholeComponent): Field[] =>
 /** Where the aggregate or Entity is that an ID refers to, if it is in another Model, or that it is gone. */
 function whereReferred({ refersTo }: Field): string {
     if (!refersTo) return "";
-    if (refersTo.removed) return `, no longer in ${placeOf(refersTo)}`;
-    return refersTo.model ? ` ↗ ${placeOf(refersTo)}` : "";
+    if (refersTo.removed) return `, no longer in ${placeOfId(refersTo)}`;
+    return refersTo.model ? ` ↗ ${placeOfId(refersTo)}` : "";
 }
 
 /** The red text of a Gap. `escaped` leaves no bracket in a text, so no dictated one looks like this or ends it. */

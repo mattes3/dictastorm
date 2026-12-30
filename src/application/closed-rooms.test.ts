@@ -79,7 +79,7 @@ describe("closing a Room", () => {
             rooms.newModel(wall),
             models.read(ref),
             blueprintService(db).options(ref, choice),
-            blueprintService(db).exportModels(ref, choice),
+            blueprintService(db).exportBoundedContexts(ref, choice),
             models.dictate(ref, "a pizza gets baked", "Ann"),
             models.retry(ref, "s2"),
             models.remove(ref, "s2"),

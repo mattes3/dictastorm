@@ -6,10 +6,10 @@
 // other. What is from the Model of the original has its own IDs there, and what is from another one has the number of
 // that Model in front, as in the Blueprint (`idFrom`). So the IDs never clash, and the order is always the same.
 
-import { withoutAggregate } from "./ddd";
+import { type DddLayer, type OriginalAggregate, withoutAggregate } from "./ddd";
 import { type IdReference, idFrom, idThere, isFromOtherModel, modelFrom } from "./fields";
-import type { Element, Model } from "./model";
-import { inSameContext, originalOf, type RoomModel } from "./references";
+import type { Element, Link, Model } from "./model";
+import { inSameContext, type Original, originalOf, type RoomModel } from "./references";
 import { sameWord } from "./words";
 
 /** Where the Component is in one of the Models that describe it. */
@@ -142,7 +142,7 @@ function wholeComponent(
         })?.id;
     const others = models
         .filter((m) => m.number !== number && inSameContext(number, m.number, models))
-        .filter((m) => !m.takenOff || m.number === own)
+        .filter((m) => m.number === own || !(m.takenOff || m.outsideThisExport))
         .toSorted((a, b) => a.number - b.number)
         .flatMap((m): ComponentPlace[] => {
             const element = referring(m);
@@ -231,29 +231,67 @@ function together(places: ComponentPlace[], models: RoomModel[], resolved: (numb
     };
 }
 
-/** The properties of Elements, Links and the lists of the DDD Layer that hold the ID of something in the same Model. */
-const ID_PROPERTIES: ReadonlySet<string> = new Set([
-    "id",
-    "attachedTo",
-    "handledBy",
-    "resultsFrom",
-    "from",
-    "to",
-    "command",
-    "commands",
-    "belongsTo",
-    "creates",
-    "component",
-    "readModel",
-    "domainEvent",
-    "field",
-    "fromField",
-    "holds",
-    "of",
-    "on",
-    "handsOver",
-    "service",
-]);
+/** What `together` turns the IDs in. What leads into other Models, or is computed there, is handled apart. */
+type Turned =
+    | Omit<Element, "reference" | "original" | "boundedContext" | "whole">
+    | NonNullable<Original["lookup"]>
+    | OriginalAggregate
+    | Link
+    | DddLayer;
+
+/** Stands for exactly this type in a union, so that a type with more properties isn't taken for it. */
+type Exactly<T> = (value: T) => T;
+
+/** The names of all properties of T, at any depth but in `refersTo`, that hold any text or a list of texts: an ID, or not. */
+type TextProperty<T, Seen = never> = T extends readonly (infer Item)[]
+    ? TextProperty<Item, Seen>
+    : T extends object
+      ? Exactly<T> extends Seen
+          ? never
+          : {
+                [P in Exclude<keyof T, "refersTo">]-?: string extends NonNullable<T[P]>
+                    ? P
+                    : string[] extends NonNullable<T[P]>
+                      ? P
+                      : TextProperty<NonNullable<T[P]>, Seen | Exactly<T>>;
+            }[Exclude<keyof T, "refersTo">]
+      : never;
+
+/** Whether the property holds the ID of something in the same Model. A new property that isn't listed here is a type error. */
+const HOLDS_ID: Record<TextProperty<Turned>, boolean> = {
+    id: true,
+    attachedTo: true,
+    handledBy: true,
+    resultsFrom: true,
+    from: true,
+    to: true,
+    command: true,
+    commands: true,
+    belongsTo: true,
+    creates: true,
+    component: true,
+    readModel: true,
+    domainEvent: true,
+    field: true,
+    fromField: true,
+    holds: true,
+    of: true,
+    on: true,
+    handsOver: true,
+    service: true,
+    name: false,
+    label: false,
+    title: false,
+    text: false,
+    rejection: false,
+    when: false,
+    identifies: false,
+    allowedValues: false,
+    moduleName: false,
+};
+const ID_PROPERTIES: ReadonlySet<string> = new Set(
+    Object.entries(HOLDS_ID).flatMap(([name, isId]) => (isId ? [name] : [])),
+);
 
 /** The same with every ID turned, at any depth. */
 function withIds<T>(value: T, turned: (id: string) => string, refersTo: (r: IdReference) => IdReference): T {
@@ -272,14 +310,14 @@ function withIds<T>(value: T, turned: (id: string) => string, refersTo: (r: IdRe
 /** Two Models may each have a Command of the same name for the Component: each of these says where the others are. */
 function withCommandsTwice(model: Model, places: WholeComponent["places"]): Model {
     const commands = model.elements.filter(isCommandOf(places[0].element));
-    const placeOf = (id: string) => places.find((p) => p.model === (modelFrom(id) ?? places[0].model))!;
+    const placeItIsFrom = (id: string) => places.find((p) => p.model === (modelFrom(id) ?? places[0].model))!;
     return {
         ...model,
         elements: model.elements.map((e) => {
             if (!commands.includes(e)) return e;
             const alsoDescribedIn = commands
-                .filter((c) => placeOf(c.id) !== placeOf(e.id) && sameWord(c.label.trim(), e.label.trim()))
-                .map((c) => placeOf(c.id))
+                .filter((c) => placeItIsFrom(c.id) !== placeItIsFrom(e.id) && sameWord(c.label.trim(), e.label.trim()))
+                .map((c) => placeItIsFrom(c.id))
                 .map(({ model, title }) => ({ model, title }));
             return alsoDescribedIn.length > 0 ? { ...e, alsoDescribedIn } : e;
         }),

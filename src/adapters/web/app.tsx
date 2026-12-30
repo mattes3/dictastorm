@@ -15,7 +15,7 @@ import { findGap } from "../../domain/gaps";
 import type { ModuleNameError, NoModule } from "../../domain/modules";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
-import type { ModelRef, ModuleRef, StoredModel, WallRef } from "../../domain/repositories";
+import type { BoundedContextRef, ModelRef, ModuleRef, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA_1 from "../../domain/schemas/blueprint/1.json";
 import BLUEPRINT_SCHEMA_2 from "../../domain/schemas/blueprint/2.json";
@@ -129,10 +129,15 @@ function chosenArchetypes(c: Context, otherwise: Archetype[]): Archetype[] {
     return named.every((n) => known.some((a) => a === n)) ? known : [];
 }
 
-/** The Module that the path names. A number that is none is 0, which no Module has. */
-const moduleRef = (room: string, named: { boundedContext: string; module: string }): ModuleRef => ({
+/** The Bounded Context that the path names. A number that is none is 0, which no Bounded Context has. */
+const boundedContextRef = (room: string, named: { boundedContext: string }): BoundedContextRef => ({
     room,
     boundedContext: number(named.boundedContext) ?? 0,
+});
+
+/** The Module that the path names, in the same way. */
+const moduleRef = (room: string, named: { boundedContext: string; module: string }): ModuleRef => ({
+    ...boundedContextRef(room, named),
     module: number(named.module) ?? 0,
 });
 
@@ -541,7 +546,11 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         .get("/blueprint", async (c) => {
             const chosen = chosenContexts(c, [c.var.ref.model]);
             const archetypes = chosenArchetypes(c, ["web application"]);
-            const file = await blueprints.exportModels(c.var.ref, { ...chosen, archetypes, strict: isStrict(c) });
+            const file = await blueprints.exportBoundedContexts(c.var.ref, {
+                ...chosen,
+                archetypes,
+                strict: isStrict(c),
+            });
             if (file.isErr()) {
                 return file.error.kind === "notDecided"
                     ? c.text(notDecidedText(file.error.undecided), 409)
@@ -669,8 +678,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             if (removed.isErr()) return notOpen(c, removed.error);
             return answerFromRoomDialog(c, c.var.id, { changed: true });
         })
-        // Adds, renames and removes a Bounded Context from the Room dialog, and answers with the dialog's body. A
-        // number that is none is 0, which no Bounded Context has.
+        // Adds, renames and removes a Bounded Context from the Room dialog, and answers with the dialog's body.
         .post("/bounded-contexts", async (c) => {
             const { id } = c.var;
             const name = textOf((await c.req.formData()).get("name"));
@@ -681,7 +689,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             }));
         })
         .post("/bounded-contexts/:boundedContext/name", async (c) => {
-            const ref = { room: c.var.id, boundedContext: number(c.req.param("boundedContext")) ?? 0 };
+            const ref = boundedContextRef(c.var.id, c.req.param());
             const name = textOf((await c.req.formData()).get("name"));
             return answerContextNamed(c, ref.room, rooms.renameBoundedContext(ref, name), (reason) => ({
                 what: "boundedContext",
@@ -691,7 +699,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             }));
         })
         .post("/bounded-contexts/:boundedContext/remove", async (c) => {
-            const ref = { room: c.var.id, boundedContext: number(c.req.param("boundedContext")) ?? 0 };
+            const ref = boundedContextRef(c.var.id, c.req.param());
             const removed = await rooms.removeBoundedContext(ref);
             if (removed.isOk()) return answerFromRoomDialog(c, ref.room, { changed: true });
             switch (removed.error.kind) {
@@ -708,7 +716,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         })
         // Adds, renames and removes a Module of a Bounded Context, in the same way.
         .post("/bounded-contexts/:boundedContext/modules", async (c) => {
-            const ref = { room: c.var.id, boundedContext: number(c.req.param("boundedContext")) ?? 0 };
+            const ref = boundedContextRef(c.var.id, c.req.param());
             const name = textOf((await c.req.formData()).get("name"));
             return answerContextNamed(c, ref.room, rooms.addModule(ref, name), (reason) => ({
                 what: "newModule",

@@ -735,6 +735,19 @@ describe("an Element from another Bounded Context", () => {
         expect(shownLabels(generate(ordering([...dictated, ...DOMAIN_EVENT]), []), "system")).toEqual(["WAREHOUSE"]);
     });
 
+    test("doesn't use the System under Design, even if it has that name", () => {
+        const model = ordering([
+            { op: "add_element", id: "s", kind: "system", label: "Warehouse", systemUnderDesign: true },
+            ...COMMAND,
+            ...DOMAIN_EVENT,
+        ]);
+        const puml = generate(model, []);
+        const command = model.elements.findIndex((e) => e.id === "c") + 1;
+        expect(aliasesOf(puml, "Warehouse")).toContain(`bc2_e${command}`);
+        expect(arrowsOf(puml)[0]).toBe(`e${command} --> bc2_e${command}`);
+        expect(pumlAliases(model).s).toEqual(["e1"]);
+    });
+
     test("a Read Model has no System", () => {
         const puml = generate(
             ordering([

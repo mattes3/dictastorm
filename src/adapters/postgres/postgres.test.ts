@@ -6,11 +6,12 @@ import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
 import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
-import { applyChanges, emptyModel } from "../../domain/model";
+import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
 import { complete, emptyState, fail, recordTimes, type State, startProcessing, submit } from "../../domain/state";
-import { type Diagram, VIEWS } from "../../domain/views";
+import { AUDIT, ITEM, NUMBERS, ORDERS, threeModels } from "../../domain/stock-item-models";
+import { type Diagram, diagramsOf, drawingSource, insideDiagram, VIEWS } from "../../domain/views";
 import { migrate } from "./migrate";
 import {
     apiKeyRepository,
@@ -740,6 +741,79 @@ describe("two Statements dictated into one Model at the same moment", () => {
         const saved = await stored(ref);
         expect(saved.state.statements.map((s) => s.text).sort()).toEqual(["a", "b"]);
         expect(saved.version).toBe(3);
+    });
+});
+
+describe("two Statements at the same time in two Models that show one Component", () => {
+    test("leave every drawing up to date", async () => {
+        const { room } = await aRoom();
+        const at = (model: number): ModelRef => ({ room, model });
+        await apiKeyRepository(sql).set(room, { key: "sk-ant-api03-key", hint: "…-key" }, new Date());
+        for (const { number, model } of threeModels()) {
+            await modelRepository(sql).create(at(number), { wall: 1, boundedContext: 1 }, { ...emptyState(), model });
+        }
+        // As with pg-boss, an event is there only once its transaction has committed.
+        await sql`CREATE TABLE fired (id serial PRIMARY KEY, model integer)`;
+        const eventBusFor = (tx: SQL): EventBus => {
+            const quiet = async () => {};
+            const fire = async ({ model }: ModelRef) => void (await tx`INSERT INTO fired (model) VALUES (${model})`);
+            return {
+                fireStatementDictated: quiet,
+                fireStatementRetried: quiet,
+                fireStatementRemoved: quiet,
+                fireModelChanged: fire,
+                fireOriginalChanged: fire,
+                fireRoomReopened: quiet,
+                forgetRoom: quiet,
+            };
+        };
+        const bothAsked = Promise.withResolvers<void>();
+        const labels = ["Put Stock Aside", "Put Stock Right"];
+        let asked = 0;
+        const models = modelService({
+            transactions: postgresTransactions(sql, eventBusFor),
+            changeProposer: {
+                // Claude answers both at the same moment.
+                propose: (_key, { statement }) =>
+                    Ok.EMPTY.toAsyncResult().map(async () => {
+                        if (++asked === 2) bothAsked.resolve();
+                        await bothAsked.promise;
+                        const [id, label] = statement.split(": ") as [string, string];
+                        const changes: Change[] = [{ op: "rename_element", id, label }];
+                        return { summary: "Renamed the Command", language: "en", changes };
+                    }),
+                checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))),
+            },
+            diagramRenderer: { render: (puml) => Ok(`<svg>${puml}</svg>`).toAsyncResult() },
+            newStatementId: () => crypto.randomUUID(),
+        });
+        const draw = async (model: number) => (await models.drawModel(at(model), { lastAttempt: true })).unwrap();
+        for (const number of NUMBERS) await draw(number);
+        (await models.dictate(at(ORDERS), `c: ${labels[0]}`, "Ann")).unwrap();
+        (await models.dictate(at(AUDIT), `count: ${labels[1]}`, "Ben")).unwrap();
+
+        // The projection draws while the Statements are being processed, and then what is left.
+        const drawFired = async () => {
+            const fired: { model: number }[] = await sql`DELETE FROM fired RETURNING model`;
+            for (const { model } of fired) await draw(model);
+        };
+        let isProcessing = true;
+        const processed = Promise.all([models.processModel(at(ORDERS)), models.processModel(at(AUDIT))]).finally(() => {
+            isProcessing = false;
+        });
+        while (isProcessing) await drawFired();
+        for (const result of await processed) result.unwrap();
+        await drawFired();
+
+        for (const number of NUMBERS) {
+            const { model } = (await models.read(at(number))).unwrap().state;
+            for (const diagram of diagramsOf(model)) {
+                const drawing = (await models.drawing(at(number), diagram)).unwrap().unwrap();
+                expect(drawing.hash).toBe(drawingSource(model, diagram).hash);
+            }
+            const inside = (await models.drawing(at(number), insideDiagram(ITEM[number]!))).unwrap().unwrap();
+            for (const label of labels) expect(inside.svg).toContain(label);
+        }
     });
 });
 

@@ -2,7 +2,7 @@
 
 import { Err, Ok, type Result } from "ts-results-es";
 import { type BoundedContext, DEFAULT_CONTEXT } from "./bounded-contexts";
-import { isTyped } from "./words";
+import { isTyped, renaming } from "./words";
 
 export interface Room {
     /** 22 base64url characters, from 128 random bits: whoever has the link may enter. */
@@ -116,16 +116,8 @@ export function wallName(raw: string, walls: Wall[]): Result<string, WallNameErr
     return Ok(name);
 }
 
-/**
- * The new name of a Wall, under the rules of `wallName`. Only the other Walls' names are taken:
- * a Wall may keep its own name, or change only its case.
- */
-export function wallRename(wall: Wall, raw: string, walls: Wall[]): Result<string, WallNameError> {
-    return wallName(
-        raw,
-        walls.filter((w) => w.number !== wall.number),
-    );
-}
+/** The new name of a Wall, under the same rules. */
+export const wallRename = renaming(wallName);
 
 /** A new Wall: last among the Room's Walls, with its Models in alphabetic order. */
 export function newWall(number: number, name: string, walls: Wall[]): Wall {

@@ -8,7 +8,7 @@ import { type Application, applicationOf, type ChosenModels, idIn, type Referrer
 import { aggregateDetails, aggregateId, isLinked, lookupId, type StorageStyle, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
-import { type Field, type IdReference, modelFrom, TYPE_NAMES } from "./fields";
+import { type Field, type IdReference, modelFrom, modelId, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import type { GapReason } from "./gaps";
 import {
@@ -56,7 +56,7 @@ const ABOUT = [
     "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, 'boundedContextName' names its Bounded Context, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
-    "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it. The only exception is one with 'boundedContext': it is that Bounded Context of this Blueprint, so it is a part of the application, and a Command to it goes through no Gateway. The gap 'original not named' at such a Command means that nobody has said which Command of that Bounded Context it is: ask. If the Command has no such gap, its Model has no Components and gives only an overview. Then look in the Models of that Bounded Context, and ask if none of their Commands is clearly the one.",
+    "The System with 'systemUnderDesign' is the application to build, and the Components are its parts. Every other System is outside it. The only exception is one with 'boundedContext': it is that Bounded Context of this Blueprint, so it is a part of the application, and a Command to it goes through no Gateway. The gap 'original not named' at such a Command means that nobody has said which Command of that Bounded Context it is: ask. A Command without this gap goes there in two cases: its Model has no Components and gives only an overview, or the System is the Bounded Context of its own Model. Then nobody has said which Component handles it. Look in the Models of that Bounded Context, and ask if none of their Commands is clearly the one.",
     "How the code is divided into folders or packages is left to the mapping rules. Keep each Component and each Policy apart.",
     "A Component changes only its own data. Others learn about it through the event bus, and may read its Read Models directly. So an operation, a Policy or a Projection may read the Read Models of another Component or of none, but never updates them.",
     "An operation of an Application Service finds the aggregates and calls their operations. Then, in one transaction, it stores the changed and the ended aggregates in the repository and runs the Projections of their Domain Events that update Read Models of its own Component. For an event-sourced Component, these Projections may run right after the transaction instead. If another call has changed one of these aggregates in between, that change must not be lost. After the transaction it publishes those Domain Events in its 'publishes' that the aggregates handed to it. The others are needed only inside the Component, or nowhere. All this is the same for every such operation. So one that calls the operation of the aggregate that was computed from the same Command has neither 'steps' nor the mark 'steps not described': see that one.",
@@ -412,7 +412,7 @@ export function blueprintOf(models: ChosenModels, archetypes: Archetype[] = ["we
         about: ABOUT,
         boundedContexts: boundedContextsOf(models.chosen),
         models: models.chosen.map((m) => ({
-            id: `m${m.number}`,
+            id: modelId(m.number),
             title: m.model.title,
             boundedContext: contextId(m.boundedContext),
             eventStorming: eventStorming(m, application),
@@ -434,7 +434,7 @@ function boundedContextsOf(models: RoomModel[]): Blueprint["boundedContexts"] {
             id: contextId(b),
             name: b.name,
             modules: (b.modules ?? []).map((m) => ({ id: moduleId(b, m.number), name: m.name })),
-            models: models.filter((m) => m.boundedContext.number === b.number).map((m) => `m${m.number}`),
+            models: models.filter((m) => m.boundedContext.number === b.number).map((m) => modelId(m.number)),
         }));
 }
 
@@ -449,7 +449,6 @@ type Owner = Pick<Element, "id" | "fields" | "original"> & { rules?: BusinessRul
 
 /** How the fields and the marks of the Model are written, on every Layer. */
 function dataIn({ number, model }: RoomModel, application: Application) {
-    const modelId = `m${number}`;
     const { gaps } = undecidedIn(model, application.has, application.designLevel);
 
     /** The marks of an owner, or of one of its fields or rules. */
@@ -462,7 +461,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
 
     /** The aggregate or Entity that an ID refers to. */
     const identified = ({ model: its = number, element, target }: IdReference) => ({
-        refersTo: idIn(`m${its}`)(element),
+        refersTo: idIn(its)(element),
         ...(!application.has(its) && {
             outsideThisExport: true as const,
             ...(target && { refersToName: target.name }),
@@ -473,7 +472,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
     const holdsOf = ({ original }: Owner, { held }: Field): string | undefined => {
         if (!held || original) return undefined;
         const from = modelFrom(held.id);
-        if (from === undefined) return idIn(modelId)(held.id);
+        if (from === undefined) return idIn(number)(held.id);
         return application.has(from) ? held.id : undefined;
     };
 
@@ -539,7 +538,7 @@ const eventOrigin = (said: EventOrigin | undefined) =>
 function eventStorming(roomModel: RoomModel, application: Application): EventStormingSection {
     const { number, model } = roomModel;
     const { elements, links } = model;
-    const idOf = idIn(`m${number}`);
+    const idOf = idIn(number);
     const { data, lookup } = dataIn(roomModel, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
@@ -563,7 +562,7 @@ function eventStorming(roomModel: RoomModel, application: Application): EventSto
         name: e.label,
         ...(e.role && { role: e.role }),
         ...(e.original && {
-            refersTo: idIn(`m${e.original.model}`)(e.original.element),
+            refersTo: idIn(e.original.model)(e.original.element),
             ...(!application.has(e.original.model) && outside(e.original)),
         }),
     });
@@ -666,7 +665,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
             .flatMap((e) =>
                 dictatedElementsOf(model, e.id).map((d) => ({
                     ...written.dictated(d),
-                    belongsTo: idIn(`m${roomModel.number}`)(e.id),
+                    belongsTo: idIn(roomModel.number)(e.id),
                 })),
             ),
         readModels: readModelsOfNoComponent(model).map(written.readModel),
@@ -676,7 +675,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
 /** How the inside of a Component or a Policy of this Model is written. */
 function insidesIn(roomModel: RoomModel, application: Application, published: ReadonlySet<string>) {
     const { number, model } = roomModel;
-    const idOf = idIn(`m${number}`);
+    const idOf = idIn(number);
     const { data, called, fieldIn, lookup } = dataIn(roomModel, application);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
@@ -720,7 +719,7 @@ function insidesIn(roomModel: RoomModel, application: Application, published: Re
      */
     const sourceId = ({ id, kind, original }: Element) => {
         if (original && !isWithheld(original) && application.has(original.model))
-            return idIn(`m${original.model}`)(original.element);
+            return idIn(original.model)(original.element);
         return idOf(kind === "component" ? aggregateId(id) : id);
     };
     const originUnknown: { marks: Mark[] } = { marks: [{ mark: "gap", reason: "origin unknown" }] };

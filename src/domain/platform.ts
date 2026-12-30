@@ -226,7 +226,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const { has, hasContext, designLevel, referrersOf } = applicationOf(models);
     if (!designLevel) return [];
 
-    const idOf = ({ in: { number }, element }: Place) => idIn(`m${number}`)(element.id);
+    const idOf = ({ in: { number }, element }: Place) => idIn(number)(element.id);
     const allOf = (kind: ElementKind): Place[] =>
         chosen.flatMap((m) => m.model.elements.filter((e) => e.kind === kind).map((element) => ({ in: m, element })));
 
@@ -239,7 +239,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         for (const place of allOf(kind)) {
             const { original } = place.element;
             if (isWithheld(original)) continue;
-            const key = original ? idIn(`m${original.model}`)(original.element) : idOf(place);
+            const key = original ? idIn(original.model)(original.element) : idOf(place);
             const known = byOriginal.get(key);
             if (known) {
                 known.places.push(place);
@@ -263,9 +263,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     /** The ID of a Component: that of its original, because the Models that refer to it describe the same one. */
     const componentId = ({ in: m, element }: Place): string => {
         const { original } = element;
-        return original && !isWithheld(original)
-            ? idIn(`m${original.model}`)(original.element)
-            : idOf({ in: m, element });
+        return original && !isWithheld(original) ? idIn(original.model)(original.element) : idOf({ in: m, element });
     };
 
     /** What is linked to the Element in any Model that shows it. */
@@ -299,7 +297,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const operationOf = ({ in: { number }, element: input }: Place, of: Element): string => {
         const its = insides.find((m) => m.number === number)!.insides.find((i) => i.from.id === of.id)!;
         const operations = its.application.services.flatMap((s) => s.operations);
-        return idIn(`m${number}`)(operations.find((o) => o.input.id === input.id)!.id);
+        return idIn(number)(operations.find((o) => o.input.id === input.id)!.id);
     };
 
     /** The Policies' operations that the Domain Event calls. */
@@ -312,7 +310,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     };
     const projections = allOf("read_model").flatMap((place) =>
         projectionsOf(place.in.model, place.element).map(({ id, event }) => ({
-            id: idIn(`m${place.in.number}`)(id),
+            id: idIn(place.in.number)(id),
             event: idOf({ in: place.in, element: event }),
             owner: ownerOf(place),
         })),
@@ -487,7 +485,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     ? [
                           {
                               crossing: "aggregate is stored",
-                              implements: idIn(`m${number}`)(repository.id),
+                              implements: idIn(number)(repository.id),
                               topic: "database",
                           },
                       ]
