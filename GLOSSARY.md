@@ -215,7 +215,7 @@ What the operation of a Command does with its Aggregate: make a new one, change 
 _Avoid_: Constructor, insert
 
 **Origin**:
-Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time.
+Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time. A field of a Command can come from the Actor who issues it: then the application knows the value, and nobody enters it.
 _Avoid_: Original (that is an Element in another Model), mapping
 
 **Returned Value**:

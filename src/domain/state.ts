@@ -213,6 +213,7 @@ export function changedElements(state: State): string[] {
         const old = before.get(e.id);
         return (
             sameElement(old, e) &&
+            actorOriginsOf(modelBefore, e.id) === actorOriginsOf(state.model, e.id) &&
             (!!e.reference ||
                 (sameFields(ownFields(modelBefore, old!), ownFields(state.model, e)) &&
                     sameDetails(modelBefore, state.model, e)))
@@ -272,6 +273,10 @@ function sameDetails(before: Model, now: Model, { id, kind }: Element): boolean 
     const inputs = (model: Model) => shownFields(model, { fields: lookupOf(model, id)?.inputs });
     return details(before) === details(now) && sameFields(inputs(before), inputs(now));
 }
+
+/** What is dictated about where the fields of this Command come from. It belongs to this Model, also if the original doesn't. */
+const actorOriginsOf = ({ ddd }: Model, command: string): string =>
+    JSON.stringify((ddd?.actorOrigins ?? []).filter((o) => o.of === command));
 
 function update(state: State, id: string, patch: Partial<Statement>): State {
     return { ...state, statements: state.statements.map((s) => (s.id === id ? { ...s, ...patch } : s)) };

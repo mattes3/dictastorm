@@ -12,7 +12,7 @@ A value wrongly taken from the Actor is a visible fault. One wrongly taken from 
 - Another Actor of the same Command or Read Model doesn't have the field.
 - The names differ, but the IDs refer to the same thing, e.g. a sender ID and a recipient ID.
 
-A Modeler can decide it for each Actor, for each Command or Read Model, and for each field: it is entered, it comes from this field of the Actor, or it is left out. That wins over what is computed.
+A Modeler can decide it for each Actor, for each Command or Read Model, and for each field: it is entered, it comes from this field of the Actor, or it is left out. That wins over what is computed. It is said about the outermost fields only, as with every other origin.
 
 ## What the fields of an Actor are
 
@@ -24,6 +24,7 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 ## Consequences
 
 - A Command gets no field by itself. It shows the field where the domain needs it, because a Policy that issues the same Command has to supply it too. For a Policy, nobody is logged in, and its Commands are computed as before.
+- One application has one adapter for each Actor and Command. If the Actor issues the Command in several exported Models, what is dictated in one of them wins over what is computed in another. If they still differ, the field comes from the Actor, because that mistake is visible.
 - Who may do what stays a Business Rule: "Only the customer who placed the order may cancel it."
 - How the application knows the Actor, e.g. from a session or a token, stays with the mapping rules.
 - If "Customer" means two things in two Bounded Contexts, one of the Actors needs another name. An export already treats Actors with the same name as one.
