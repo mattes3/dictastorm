@@ -32,7 +32,7 @@ export type Crossing =
       } & Supplied)
     /** Policies in Models outside the export issue it. */
     | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string[] }
-    | { crossing: "Actor sees Read Model"; actor: string; shows: string }
+    | ({ crossing: "Actor sees Read Model"; actor: string; shows: string } & Supplied)
     | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string[] }
     /** One for each Projection, wherever it runs. */
     | { crossing: "Domain Event updates Read Model"; runs: string }
@@ -379,11 +379,11 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             )
             .map(referrer);
 
-    /** What the Actor supplies when they issue the Command, taken together from every chosen Model where they do. */
-    const suppliedIn = (command: Shown, actor: Element): Supplied => {
+    /** What the Actor supplies when they issue the Command or see the Read Model, taken together from every chosen Model where they do. */
+    const suppliedIn = (of: Shown, actor: Element): Supplied => {
         const fields = combined(
-            command.places.flatMap((place) =>
-                linked(place, "actor", "from")
+            of.places.flatMap((place) =>
+                linked(place, "actor", place.element.kind === "read_model" ? "to" : "from")
                     .filter((a) => isSame(a.element, actor))
                     .map((a) => ({
                         actor: idOf(a),
@@ -460,7 +460,12 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             .filter((r) => !r.outside)
             .flatMap((r) =>
                 distinct(linkedTo(r, "actor")).map(
-                    (actor): Crossing => ({ crossing: "Actor sees Read Model", actor: idOf(actor), shows: r.id }),
+                    (actor): Crossing => ({
+                        crossing: "Actor sees Read Model",
+                        actor: idOf(actor),
+                        shows: r.id,
+                        ...suppliedIn(r, actor.element),
+                    }),
                 ),
             ),
         ...events

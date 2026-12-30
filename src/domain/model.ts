@@ -53,8 +53,10 @@ import {
     identifiableIn,
     identifiables,
     isDictated,
+    isLinked,
     lookupFieldOwner,
     moveDddElement,
+    neededFrom,
     removeDddElement,
     removeDddElementsOf,
     removeOperation,
@@ -538,7 +540,7 @@ export function applyWithNotes(
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
     const actorOrigins = settleActorOrigins(model, withActorsElsewhere(m, applying.models, applying.number), (e) =>
-        fieldsAnywhere(m, e, applying),
+        neededAnywhere(m, e, applying),
     );
     m.ddd = actorOrigins.layer;
     m.ddd = withOwnIdsKept(model, m);
@@ -830,6 +832,14 @@ function originalFields(e: Element, others: RoomModel[]): Field[] | undefined {
 const fieldsAnywhere = (m: Model, e: Element, { others }: Applying): Field[] | undefined =>
     e.reference ? originalFields(e, others) : shownFields(m, e);
 
+/** What an Actor has to give for the Command or Read Model (`neededFrom`), also if its original is in another Model. */
+function neededAnywhere(m: Model, e: Element, applying: Applying): Field[] | undefined {
+    if (e.kind !== "read_model") return fieldsAnywhere(m, e, applying);
+    const original = e.reference && originalOf(e.reference, e.kind, applying.others);
+    if (e.reference && !original) return undefined;
+    return original ? neededFrom(original.model.model, original.element) : neededFrom(m, e);
+}
+
 /**
  * The fields that the Element shows of its original, as this Model can have them for its own. What a field holds
  * there isn't here, and an ID refers to the same thing as before.
@@ -1006,7 +1016,7 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(setEventOrigin(m, change));
             return;
         case "set_actor_origin":
-            m.ddd = checked(setActorOrigin(m, change, (e) => fieldsAnywhere(m, e, applying)));
+            m.ddd = checked(setActorOrigin(m, change, (e) => neededAnywhere(m, e, applying)));
             return;
         case "set_implied_field":
             m.ddd = checked(setImpliedField(withComponents(m, applying), change));
@@ -1242,6 +1252,7 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
     if (e.kind === "component") return setReferenceOfComponent(m, e, reference, original, applying);
 
     const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
+    const neededBefore = neededAnywhere(m, e, applying) ?? [];
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
     const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
@@ -1255,7 +1266,12 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
         return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
     };
     const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, sameField);
-    m.ddd = withActorOriginsMoved(followed.layer, e.id, sameField);
+    const neededThere = neededFrom(original.model.model, original.element) ?? [];
+    const sameNeeded = (id: string) => {
+        const name = neededBefore.find((f) => f.id === id)?.name.toLowerCase();
+        return neededThere.find((f) => f.name.toLowerCase() === name)?.id;
+    };
+    m.ddd = withActorOriginsMoved(followed.layer, e.id, sameNeeded);
     lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;
@@ -1582,7 +1598,11 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
         m.ddd = withoutPlaces(m.ddd, ({ of, on }) => of === toId && on === fromId);
         tidyDddLayer(m);
     }
-    // An Actor who no longer issues a Command decides nothing on it any more.
+    // What was said about an Actor who no longer issues the Command, or sees the Read Model, doesn't count any more.
+    if (from.kind === "read_model" && to.kind === "actor" && !isLinked(m, fromId, toId)) {
+        m.ddd = withoutActorOriginsOf(m.ddd ?? {}, toId, fromId);
+        tidyDddLayer(m);
+    }
     if (from.kind === "actor" && to.kind === "command") {
         m.links = m.links.filter((l) => !(l.to === fromId && l.command === toId));
         m.ddd = withoutActorOriginsOf(m.ddd ?? {}, fromId, toId);

@@ -21,6 +21,7 @@ import {
     fieldOwners,
     type Identity,
     isLinked,
+    neededFrom,
     shownFields,
     shownLookup,
 } from "./ddd";
@@ -366,17 +367,28 @@ export const isIdOf = (f: Field, { id, name, model }: Identity): boolean =>
     f.type === "id" &&
     (f.refersTo ? f.refersTo.model === model && f.refersTo.element === id : sameWord(f.identifies ?? "", name));
 
-/** The IDs of one sort, at any depth, each with whether there may be several or none of it. */
 /**
- * The IDs of the outermost fields of the Command by which it names the aggregate that it works on. None if it makes a
- * new one, because then nobody has that ID yet but whoever gives it.
+ * The IDs of the outermost fields of the Command by which it names the aggregate that it works on, or of the inputs by
+ * which a Read Model is found that shows this aggregate.
  */
-export function idsOfItsAggregate(model: Model, command: Element): string[] {
-    if (command.original) return command.original.ownIds ?? [];
+export function idsOfItsAggregate(model: Model, e: Element): string[] {
+    if (e.original) return e.original.ownIds ?? [];
+    const component = e.kind === "read_model" ? showing(model, e) : workedOn(model, e);
+    if (!component) return [];
+    const own = aggregateIdentity(component);
+    return (neededFrom(model, e) ?? []).filter((f) => isIdOf(f, own)).map((f) => f.id);
+}
+
+/** The Component whose aggregate the Command works on. None if it makes a new one, because then nobody has that ID yet but whoever gives it. */
+function workedOn(model: Model, command: Element): Element | undefined {
     const { creation } = originsOf(model, command) ?? {};
-    if (!creation || creation === "creates") return [];
-    const own = aggregateIdentity(model.elements.find((e) => e.id === command.handledBy)!);
-    return (shownFields(model, command) ?? []).filter((f) => isIdOf(f, own)).map((f) => f.id);
+    return creation && creation !== "creates" ? model.elements.find((e) => e.id === command.handledBy) : undefined;
+}
+
+/** The Component whose aggregate the Read Model shows: the one it belongs to, if that keeps data. */
+function showing(model: Model, readModel: Element): Element | undefined {
+    const component = componentShowing(model, readModel);
+    return component && !aggregateDetails(model, component.id)?.keepsNoData ? component : undefined;
 }
 
 /** Whether both are the ID of one thing of the same sort, whatever they are called, e.g. of a Customer. */
@@ -389,6 +401,7 @@ export function refersToSame(a: Field, b: Field): boolean {
     return isNamed(a, b) || isNamed(b, a);
 }
 
+/** The IDs of one sort, at any depth, each with whether there may be several or none of it. */
 const idsIn = (
     fields: Field[],
     isIt: (f: Field) => boolean,

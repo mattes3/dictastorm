@@ -112,7 +112,7 @@ const CHANGE_VARIANTS = [
     variant("set_returns", { command: str, field: str, returns: bool }),
     // `when`: the sentence that says when a point in time is reached.
     variant("set_event_origin", { domainEvent: str, when: str, origin: oneOf(...EVENT_ORIGINS, UNDECIDED) }),
-    // Where a field of the Command `of` comes from when this Actor issues it. `field` and `fromField` as in set_field_origin.
+    // Where a field of the Command `of` comes from when this Actor issues it, or an input of the lookup of the Read Model `of` when they see it. `field` and `fromField` as in set_field_origin.
     variant("set_actor_origin", {
         actor: str,
         of: str,

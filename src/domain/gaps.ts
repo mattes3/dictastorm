@@ -60,7 +60,7 @@ export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
      * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
-     * for a field of a Command it issues, what an Actor supplies for a Command (`AskedSupply`), or the lookup of a Read Model (`lookupId`), also where something has to find
+     * for a field of a Command it issues, what an Actor supplies for a Command or Read Model (`AskedSupply`), or the lookup of a Read Model (`lookupId`), also where something has to find
      * that Read Model (`MissingInputs`).
      */
     element: string;
@@ -147,9 +147,9 @@ export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined)
 export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
     inputs.map((f) => ({ element: id, field: f.id, reason: "origin unknown" }));
 
-/** One for each field of the Command of which nobody knows whether it comes from an Actor, or that one must not leave out. */
-const gapsInSupply = (model: Model, command: Element): Gap[] =>
-    askedSupplies(model, command).map(({ id, supplied: { field, question } }) => ({
+/** One for each field of the Command, or input of the Read Model's Lookup, of which nobody knows whether it comes from an Actor, or that one must not leave out. */
+const gapsInSupply = (model: Model, of: Element): Gap[] =>
+    askedSupplies(model, of).map(({ id, supplied: { field, question } }) => ({
         element: id,
         field: field.id,
         reason: question.why === "required" ? "required, but left out" : "origin unknown",

@@ -440,8 +440,8 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
     ],
 };
 
-/** What Dictastorm asks about a field of a Command that an Actor issues. */
-function questionAbout({ actor, command, supplied: { field, question } }: AskedSupply): string {
+/** What Dictastorm asks about a field of a Command that an Actor issues, or an input of a Read Model that they see. */
+function questionAbout({ actor, of, supplied: { field, question } }: AskedSupply): string {
     const [by, name] = [`the ${oneLine(actor.label)}`, `the ${oneLine(field.name)}`];
     const { theirs, why } = question;
     const isTheirs =
@@ -451,44 +451,54 @@ function questionAbout({ actor, command, supplied: { field, question } }: AskedS
         other_name: `is ${name} ${isTheirs}, or does ${by} enter it?`,
         not_known: `does ${by} enter ${name}, or leave it out?`,
         said_nowhere: `${name} comes from ${by}, but no Model on a Wall says any more that ${by} is known by it. Does ${by} enter it, or leave it out?`,
-        required: `${by} leaves out ${name}, but the Command requires it. Is it optional, or does ${by} enter it?`,
+        required: `${by} leaves out ${name}, but the ${of.kind === "read_model" ? "Lookup" : "Command"} requires it. Is it optional, or does ${by} enter it?`,
     }[why];
-    return `${oneLine(command.label)}: ${asked}`;
+    return `${oneLine(of.label)}: ${asked}`;
 }
 
-/** The two answers to that question. What the original of the Command says can't be changed here. */
-function decisionsOn({ actor, command, supplied: { field, question } }: AskedSupply): Both[] {
-    const [by, of] = [thingOf(actor), thingOf(command)];
+/** The two answers to that question. What the original of the Element says can't be changed here. */
+function decisionsOn({ actor, of: element, supplied: { field, question } }: AskedSupply): Both[] {
+    const [by, of] = [thingOf(actor), thingOf(element)];
+    // The Read Model itself may show a field of the same name.
+    const isInLookup = element.kind === "read_model";
+    const inIt = isInLookup
+        ? { en: `in the lookup of ${en(of)}`, de: `im Lookup ${de(of, "genitive")}` }
+        : { en: `in ${en(of)}`, de: `im ${of.noun.de} ${of.name}` };
     const name = oneLine(field.name);
     const enters: Both = {
-        en: say`in ${en(of)}, ${en(by)} enters the field “${name}”.`,
-        de: say`im ${of.noun.de} ${of.name} gibt ${de(by)} das Feld „${name}“ ein.`,
+        en: say`${inIt.en}, ${en(by)} enters the field “${name}”.`,
+        de: say`${inIt.de} gibt ${de(by)} das Feld „${name}“ ein.`,
     };
     const { theirs, why } = question;
     if (theirs) {
         const other = sameWord(theirs.name, name) ? undefined : oneLine(theirs.name);
         const isTheirs: Both = {
-            en: say`in ${en(of)}, the field “${name}” is ${other ? `the field “${other}”` : "that"} of ${en(by)}.`,
-            de: say`im ${of.noun.de} ${of.name} ist das Feld „${name}“ das ${other ? `Feld „${other}“ ` : ""}${de(by, "genitive")}.`,
+            en: say`${inIt.en}, the field “${name}” is ${other ? `the field “${other}”` : "that"} of ${en(by)}.`,
+            de: say`${inIt.de} ist das Feld „${name}“ das ${other ? `Feld „${other}“ ` : ""}${de(by, "genitive")}.`,
         };
         return [isTheirs, enters];
     }
-    const mayBecomeOptional = !field.optional && !command.original;
+    const mayBecomeOptional = !field.optional && !element.original;
     if (why === "required") {
-        const isOptional: Both = {
-            en: say`the field “${name}” of ${en(of)} is optional.`,
-            de: say`das Feld „${name}“ ${de(of, "genitive")} ist optional.`,
-        };
+        const isOptional: Both = isInLookup
+            ? {
+                  en: say`${inIt.en}, the field “${name}” is optional.`,
+                  de: say`${inIt.de} ist das Feld „${name}“ optional.`,
+              }
+            : {
+                  en: say`the field “${name}” of ${en(of)} is optional.`,
+                  de: say`das Feld „${name}“ ${de(of, "genitive")} ist optional.`,
+              };
         return [...(mayBecomeOptional ? [isOptional] : []), enters];
     }
     const leavesOut: Both = mayBecomeOptional
         ? {
-              en: say`in ${en(of)}, the field “${name}” is optional, and ${en(by)} leaves it out.`,
-              de: say`im ${of.noun.de} ${of.name} ist das Feld „${name}“ optional, und ${de(by)} lässt es weg.`,
+              en: say`${inIt.en}, the field “${name}” is optional, and ${en(by)} leaves it out.`,
+              de: say`${inIt.de} ist das Feld „${name}“ optional, und ${de(by)} lässt es weg.`,
           }
         : {
-              en: say`in ${en(of)}, ${en(by)} leaves out the field “${name}”.`,
-              de: say`im ${of.noun.de} ${of.name} lässt ${de(by)} das Feld „${name}“ weg.`,
+              en: say`${inIt.en}, ${en(by)} leaves out the field “${name}”.`,
+              de: say`${inIt.de} lässt ${de(by)} das Feld „${name}“ weg.`,
           };
     return [enters, leavesOut];
 }

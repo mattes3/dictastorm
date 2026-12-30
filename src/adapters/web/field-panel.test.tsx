@@ -562,6 +562,56 @@ describe("what each Actor of a Command supplies, in the field panel", () => {
     });
 });
 
+describe("what each Actor of a Read Model supplies, in the field panel", () => {
+    const customerId = { type: "id", identifies: "Customer" } as const;
+    const MY_ORDERS: Change[] = [
+        { op: "add_element", id: "mine", kind: "read_model", label: "My Orders" },
+        { op: "add_element", id: "agent", kind: "actor", label: "Support Agent" },
+        { op: "add_link", from: "mine", to: "customer" },
+        { op: "add_link", from: "mine", to: "agent" },
+        field("known", { ...customerId, of: "customer", name: "customer ID" }),
+        field("whose", { ...customerId, of: "mine", part: "inputs", name: "customer ID" }),
+        field("year", { of: "mine", part: "inputs", type: "whole_number", optional: true }),
+    ];
+    const says = (field: string, origin: "entered" | "left_out"): Change => ({
+        op: "set_actor_origin",
+        actor: "agent",
+        of: "mine",
+        field,
+        origin,
+    });
+
+    test("stands below what it is found by, for each Actor on their own, in a View too", () => {
+        const model = pizza([...MY_ORDERS, says("whose", "entered"), says("year", "left_out")]);
+        for (const html of [panel(model, "mine"), panelInView(model, "mine")]) {
+            expect(words(html)).toContain(
+                "Found by customer ID ID of Customer year optional whole number " +
+                    "When Customer sees it From the Actor: customer ID Entered: year " +
+                    "When Support Agent sees it Entered: customer ID Left out: year",
+            );
+        }
+    });
+
+    test("has a red question for each input that nobody has decided, and in a View one in the gray line", () => {
+        const model = pizza(MY_ORDERS);
+        const question = "My Orders: does the Support Agent enter the customer ID, or leave it out?";
+        const html = panel(model, "mine");
+        expect(gaps(html)).toContain("Origin unknown: customer ID");
+        expect(words(html)).toContain(question);
+        const inView = panelInView(model, "mine");
+        expect(gaps(inView)).not.toContain("Origin unknown: customer ID");
+        expect(words(inView)).toContain("When Support Agent sees it Entered: year Origin unknown: customer ID");
+        expect(words(inView)).toContain(question);
+    });
+
+    test("is left out without a Lookup, and if there is only one", () => {
+        const without = MY_ORDERS.filter((c) => c.op !== "add_field" || c.of !== "mine");
+        for (const changes of [without, [...without, { op: "set_only_one", id: "mine", onlyOne: true } as Change]]) {
+            expect(words(panel(pizza(changes), "mine"))).not.toContain("sees it");
+        }
+    });
+});
+
 describe("what opens the field panel", () => {
     const booked = pizza([
         { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },

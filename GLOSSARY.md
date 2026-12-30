@@ -215,7 +215,7 @@ What the operation of a Command does with its Aggregate: make a new one, change 
 _Avoid_: Constructor, insert
 
 **Origin**:
-Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time. A field of a Command can come from the Actor who issues it: then the application knows the value, and nobody enters it. It is unknown while names and types don't decide whether it comes from the Actor and no Modeler has said it, or while two Models say two different types for that field of the Actor.
+Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time. A field of a Command can come from the Actor who issues it, and an input of a Lookup from the Actor who sees the Read Model: then the application knows the value, and nobody enters it. It is unknown while names and types don't decide whether it comes from the Actor and no Modeler has said it, or while two Models say two different types for that field of the Actor.
 _Avoid_: Original (that is an Element in another Model), mapping
 
 **Returned Value**:
@@ -223,7 +223,7 @@ A field of the Aggregate that a Command returns besides the ID of a new Aggregat
 _Avoid_: Result (that is what a dictated operation returns), response, output
 
 **Lookup**:
-How a Read Model is found: by its inputs, such as a customer ID, or there is only one.
+How a Read Model is found: by its inputs, such as a customer ID, or there is only one. If an Actor sees the Read Model, an input can come from this Actor.
 _Avoid_: Key, index, filter, Finder (that returns Aggregates)
 
 **Finder**:

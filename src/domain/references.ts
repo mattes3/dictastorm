@@ -73,7 +73,10 @@ export interface Original extends Reference {
     lookup?: ShownLookup;
     /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
     fromNowhere?: string[];
-    /** Command only: the IDs of those of its fields that are the ID of the aggregate it works on; left out if there are none. */
+    /**
+     * The IDs of those fields of a Command that are the ID of the aggregate it works on, or of those inputs of a Read
+     * Model's Lookup that are the ID of the aggregate it shows; left out if there are none.
+     */
     ownIds?: string[];
 }
 
@@ -226,7 +229,7 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         const its = modelWith(number);
         const there = its.elements.find((x) => x.id === id)!;
         const unknown = fieldsFromNowhere(its, there);
-        const ownIds = e.kind === "command" ? idsOfItsAggregate(its, there) : [];
+        const ownIds = e.kind === "command" || e.kind === "read_model" ? idsOfItsAggregate(its, there) : [];
         if (unknown.length + ownIds.length === 0) return e;
         return {
             ...e,

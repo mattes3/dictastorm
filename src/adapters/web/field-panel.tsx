@@ -103,7 +103,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         ) : (
                             <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         )}
-                        <Supplied {...where} of={shown} />
+                        {shown.kind === "command" && <Supplied {...where} of={shown} />}
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
@@ -290,12 +290,11 @@ const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefine
 );
 
 /**
- * For each Actor who issues the Command, which fields come from the Actor, which are entered and which are left out. What
- * Dictastorm asks about is red with its question, unless `isRed` leaves it to the gray line for the design.
+ * For each Actor who issues the Command, which fields come from the Actor, which are entered and which are left out. The
+ * same for the inputs by which an Actor finds a Read Model. What Dictastorm asks about is red with its question, unless `isRed` leaves it to the gray line for the design.
  */
 const Supplied = ({ of, ...where }: Where & { of: Element }) => {
     const { model, isRed } = where;
-    if (of.kind !== "command") return null;
     const gaps = gapsInPanel(model, of).filter(isRed);
     const asked = askedSupplies(model, of).flatMap(({ id, actor, supplied: { field } }) => {
         const gap = gaps.find((g) => g.element === id && g.field === field.id);
@@ -315,7 +314,9 @@ const Supplied = ({ of, ...where }: Where & { of: Element }) => {
         ];
         return (
             <>
-                <h3>When {actor.label} issues it</h3>
+                <h3>
+                    When {actor.label} {of.kind === "read_model" ? "sees" : "issues"} it
+                </h3>
                 {lines
                     .filter(({ names }) => names.length > 0)
                     .map(({ what, names, isRed }) => (
@@ -426,6 +427,7 @@ const ReadModel = ({ of, ...where }: Where & { of: Element }) => {
             {lookup?.onlyOne && <p>There is only one</p>}
             {lookup?.inputs && <p>Found by</p>}
             <Fields {...where} fields={lookup?.inputs} gaps={gaps} />
+            <Supplied {...where} of={of} />
             {projectionsOf(model, of).map((projection) => (
                 <ProjectionSteps {...where} of={of} projection={projection} />
             ))}
