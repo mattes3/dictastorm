@@ -6,7 +6,7 @@ import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
 import { applyWithNotes, type Change, type Model, ValidationError } from "../domain/model";
 import {
-    hasReferences,
+    dependsOnRoom,
     modelsReferringTo,
     otherModels,
     type RoomModel,
@@ -128,7 +128,7 @@ export function modelService({
     /** The Model with its references resolved, as everybody but `change` gets it: it is for showing, not for saving. */
     function shown(stored: StoredModel): AsyncResult<StoredModel, never> {
         const { model } = stored.state;
-        if (!hasReferences(model)) return Ok(stored).toAsyncResult();
+        if (!dependsOnRoom(model)) return Ok(stored).toAsyncResult();
         return transactions
             .read(({ models }) => models.inRoom(stored.room))
             .map((models) => ({

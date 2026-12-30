@@ -16,7 +16,7 @@ import {
     type NoBoundedContext,
     type NotRemovable,
 } from "../domain/bounded-contexts";
-import { hasReferences, modelsReferringTo, type RoomModel, resolveReferences } from "../domain/references";
+import { modelsShownDifferently, type RoomModel, resolveReferences } from "../domain/references";
 import {
     type BoundedContextRef,
     type DrawingOnWall,
@@ -59,7 +59,7 @@ import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
-import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
+import type { ChangeProposer, EventBus, InTransaction, ProposeError, Transactions } from "./ports";
 
 /** How many Components, Gaps and Hot Spots a Model has. */
 export interface ModelCounts {
@@ -94,14 +94,6 @@ export interface RoomServiceDeps {
 export type RoomService = ReturnType<typeof roomService>;
 
 export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
-    /**
-     * Fires `originalChanged` for each of these Models, because another Bounded Context may be drawn differently in
-     * them. The Models stay as they are, and so do their versions.
-     */
-    async function drawAgain(eventBus: EventBus, room: string, numbers: number[]): Promise<void> {
-        for (const model of new Set(numbers)) await eventBus.fireOriginalChanged({ room, model });
-    }
-
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
      * itself, its version and its drawings stay as they were. The Model is held, so that it is either
@@ -317,24 +309,21 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /**
          * Renames the Bounded Context, the "Default context" too. A name that is refused leaves the old one. The Models
-         * of other Bounded Contexts that refer to one of its Models show the name, so they are drawn again.
+         * of other Bounded Contexts that refer to one of its Models show the name, and a System may get or lose its name, so these are drawn again.
          */
         renameBoundedContext(
             ref: BoundedContextRef,
             rawName: string,
         ): AsyncResult<BoundedContext, NotOpen | NoBoundedContext | BoundedContextNameError> {
-            return transactions.run(({ rooms, models, eventBus }) =>
-                boundedContextInTurn(rooms, ref)
+            return transactions.run((tx) =>
+                boundedContextInTurn(tx.rooms, ref)
                     .andThen(({ found, inRoom }) => boundedContextRename(found, rawName, inRoom))
-                    .andThen((name) => models.inRoom(ref.room).map((inRoom) => ({ name, inRoom })))
-                    .map(async ({ name, inRoom }) => {
-                        await rooms.renameBoundedContext(ref, name);
-                        const its = inRoom.filter((m) => m.boundedContext.number === ref.boundedContext);
-                        const referring = its.flatMap((m) => modelsReferringTo({ model: m.number }, inRoom));
-                        const elsewhere = referring.filter((number) => !its.some((m) => m.number === number));
-                        await drawAgain(eventBus, ref.room, elsewhere);
-                        return { number: ref.boundedContext, name };
-                    }),
+                    .andThen((name) =>
+                        drawnAgain(tx, ref.room, () => tx.rooms.renameBoundedContext(ref, name)).map(() => ({
+                            number: ref.boundedContext,
+                            name,
+                        })),
+                    ),
             );
         },
 
@@ -350,23 +339,14 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
         /**
          * Gives the Model a Bounded Context of its Room, by its number. It isn't part of the stored Model, so the
          * version stays, and Undo doesn't change it. Its own drawing, if it refers to other Models, and those of the
-         * Models that refer to it may show another Bounded Context now, or no longer.
+         * Models that refer to it may show another Bounded Context now, or no longer. So may a System with its name.
          */
         chooseBoundedContext(ref: ModelRef, boundedContext: number): AsyncResult<void, NotOpen | NoBoundedContext> {
-            return transactions.run(({ rooms, models, eventBus }) =>
-                boundedContextInTurn(rooms, { room: ref.room, boundedContext })
-                    .andThen(() => models.findHanging(ref))
+            return transactions.run((tx) =>
+                boundedContextInTurn(tx.rooms, { room: ref.room, boundedContext })
+                    .andThen(() => tx.models.findHanging(ref))
                     .andThen((found) => found.toResult(NOT_FOUND))
-                    .andThen(() => models.inRoom(ref.room))
-                    .map(async (inRoom) => {
-                        const own = inRoom.find((m) => m.number === ref.model)!;
-                        if (own.boundedContext.number === boundedContext) return;
-                        await models.setBoundedContext(ref, boundedContext);
-                        await drawAgain(eventBus, ref.room, [
-                            ...(hasReferences(own.model) ? [ref.model] : []),
-                            ...modelsReferringTo({ model: ref.model }, inRoom),
-                        ]);
-                    }),
+                    .andThen(() => drawnAgain(tx, ref.room, () => tx.models.setBoundedContext(ref, boundedContext))),
             );
         },
 
@@ -436,20 +416,50 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /** New: hangs a new, empty Model on the Wall. It belongs to the Bounded Context with the lowest number. */
         newModel(wall: WallRef): AsyncResult<ModelRef, NotOpen> {
-            return transactions.run(({ rooms, models }) =>
-                enterInTurn(rooms, wall.room)
+            return transactions.run((tx) => {
+                const { rooms, models } = tx;
+                return enterInTurn(rooms, wall.room)
                     .andThen(() => rooms.findWall(wall))
                     .andThen((found) => found.toResult(NOT_FOUND))
                     .andThen(() => rooms.boundedContexts(wall.room))
-                    .map(async (inRoom) => {
-                        const ref = { room: wall.room, model: await rooms.takeModelNumber(wall.room) };
-                        const place = { wall: wall.wall, boundedContext: forNewModel(inRoom).number };
-                        await models.create(ref, place, emptyState());
-                        return ref;
-                    }),
-            );
+                    .andThen((inRoom) => {
+                        const { number, modelCount } = forNewModel(inRoom);
+                        const create = async () => {
+                            const ref = { room: wall.room, model: await rooms.takeModelNumber(wall.room) };
+                            await models.create(ref, { wall: wall.wall, boundedContext: number }, emptyState());
+                            return ref;
+                        };
+                        // With its first Model, a System of its name in another Model becomes this Bounded Context.
+                        return modelCount > 0
+                            ? Ok.EMPTY.toAsyncResult().map(create)
+                            : drawnAgain(tx, wall.room, create);
+                    });
+            });
         },
     };
+}
+
+/**
+ * Makes a change to the Bounded Contexts or the Models of the Room, which has the turn, and has every Model drawn again
+ * that shows something else afterwards. Their versions stay, because the Models themselves are the same.
+ */
+function drawnAgain<T>(
+    { models, eventBus }: Pick<InTransaction, "models" | "eventBus">,
+    room: string,
+    make: () => Promise<T>,
+): AsyncResult<T, never> {
+    return models.inRoom(room).andThen((before) =>
+        Ok.EMPTY.toAsyncResult()
+            .map(make)
+            .andThen((made) =>
+                models.inRoom(room).map(async (after) => {
+                    for (const model of modelsShownDifferently(before, after)) {
+                        await eventBus.fireOriginalChanged({ room, model });
+                    }
+                    return made;
+                }),
+            ),
+    );
 }
 
 /**
@@ -470,7 +480,7 @@ function boundedContextInTurn(
         );
 }
 
-/** The Gaps and Hot Spots are those that the Export dialog lists when only this Model is ticked. */
+/** The Gaps and Hot Spots of what the Model shows, so those of its originals count too. */
 function countsOf({ number, model }: RoomModel, room: RoomModel[]): ModelCounts {
     const { gaps, hotSpots } = undecidedIn(resolveReferences(model, room, number));
     return {

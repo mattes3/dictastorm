@@ -6,7 +6,7 @@ import { getCookie, setCookie } from "hono/cookie";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import { type AsyncResult, None, type Option, Some } from "ts-results-es";
-import type { BlueprintService } from "../../application/blueprint-service";
+import type { BlueprintService, ExportChoice } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
@@ -109,10 +109,15 @@ const BROKEN =
     "Dictastorm can't reach its database right now. Your last action may not have been saved; try again in a moment.";
 const TRY_AGAIN = "Someone changed this Model at the same moment. Please try again.";
 
-/** The numbers of the Models chosen for an export, or `otherwise` if the query names none. A broken one is 0, which no Model has. */
-function chosenModels(c: Context, otherwise: number[]): number[] {
-    const named = c.req.queries("model");
-    return named ? named.map((n) => number(n) ?? 0) : otherwise;
+/**
+ * What is chosen for an export: the Bounded Contexts that the query names in `context`, and Models in `model`, which
+ * only old links have. Each Model stands for its Bounded Context, and so do those in `otherwise` if the query names
+ * nothing. A broken number is 0, which none of them has.
+ */
+function chosenContexts(c: Context, otherwise: number[]): Pick<ExportChoice, "boundedContexts" | "models"> {
+    const numbers = (name: string) => c.req.queries(name)?.map((n) => number(n) ?? 0);
+    const boundedContexts = numbers("context");
+    return { boundedContexts: boundedContexts ?? [], models: numbers("model") ?? (boundedContexts ? [] : otherwise) };
 }
 
 /** The archetypes chosen for an export, or `otherwise` if the query names none. With an unknown one, it is none of them. */
@@ -510,22 +515,22 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })
-        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the open Model and the
-        // web application.
+        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the Bounded Context of
+        // the open Model and the web application.
         .get("/export", async (c) => {
             const isOpening = c.req.query("chosen") === undefined;
-            const models = chosenModels(c, isOpening ? [c.var.ref.model] : []);
+            const chosen = chosenContexts(c, isOpening ? [c.var.ref.model] : []);
             const archetypes = chosenArchetypes(c, isOpening ? ["web application"] : []);
-            const options = await blueprints.options(c.var.ref, { models, archetypes, strict: isStrict(c) });
+            const options = await blueprints.options(c.var.ref, { ...chosen, archetypes, strict: isStrict(c) });
             if (options.isErr()) return notOpen(c, options.error);
             return c.html(<ExportDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
         })
-        // The chosen Models as one Blueprint; without a choice, the open one for a web application. `?inline`
-        // serves the same text for Copy.
+        // The chosen Bounded Contexts as one Blueprint; without a choice, that of the open Model for a web application.
+        // `?inline` serves the same text for Copy.
         .get("/blueprint", async (c) => {
-            const models = chosenModels(c, [c.var.ref.model]);
+            const chosen = chosenContexts(c, [c.var.ref.model]);
             const archetypes = chosenArchetypes(c, ["web application"]);
-            const file = await blueprints.exportModels(c.var.ref, { models, archetypes, strict: isStrict(c) });
+            const file = await blueprints.exportModels(c.var.ref, { ...chosen, archetypes, strict: isStrict(c) });
             if (file.isErr()) {
                 return file.error.kind === "notDecided"
                     ? c.text(notDecidedText(file.error.undecided), 409)

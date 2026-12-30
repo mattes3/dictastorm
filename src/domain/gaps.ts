@@ -44,6 +44,7 @@ export const GAP_REASONS = [
     "original is private",
     "in no Domain Event",
     "leads to no Domain Event",
+    "original not named",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -150,10 +151,21 @@ function ownGaps(model: Model, e: Element): Gap[] {
         return origin === "point_in_time" && !when ? [{ element, reason: "point in time not described" }] : [];
     }
     if (leadsToNoEvent(model, e)) return [{ element, reason: "leads to no Domain Event" }];
+    if (sentToOtherContext(model, e)) return [{ element, reason: "original not named" }];
     const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
     return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
         ? [{ element, reason: "not assigned to a Component" }]
         : [];
+}
+
+/**
+ * Whether the Command is sent to the System of another Bounded Context, though nobody has said which Command it is
+ * there. In a Model without Components, such as an overview, nobody has to say it.
+ */
+function sentToOtherContext(model: Model, { kind, handledBy }: Element): boolean {
+    if (kind !== "command" || !isDesignLevel(model)) return false;
+    const context = model.elements.find((x) => x.id === handledBy)?.boundedContext;
+    return context !== undefined && !context.own;
 }
 
 /**
@@ -265,6 +277,7 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "type undecided",
     "original removed",
     "original is private",
+    "original not named",
 ];
 
 /**

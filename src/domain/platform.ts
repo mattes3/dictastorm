@@ -223,7 +223,7 @@ type Source = { from: "inside"; component?: string } | { from: "outside"; sentBy
  */
 export function crossingsOf(models: ChosenModels): Crossing[] {
     const { chosen, outside } = models;
-    const { has, designLevel, referrersOf } = applicationOf(models);
+    const { has, hasContext, designLevel, referrersOf } = applicationOf(models);
     if (!designLevel) return [];
 
     const idOf = ({ in: { number }, element }: Place) => idIn(`m${number}`)(element.id);
@@ -264,7 +264,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const linkedFrom = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "from"));
     const linkedTo = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "to"));
 
-    /** The Component or System that handles the Command. */
+    /** The Component or System that handles the Command. A System may be another Bounded Context of the export. */
     const handlerOf = ({ in: m, element }: Place): Element | undefined =>
         m.model.elements.find((e) => e.id === element.handledBy);
     const isHandledHere = (c: Shown) => !c.outside && handlerOf(c)?.kind === "component";
@@ -278,7 +278,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             if (!handler) return undefined;
             if (handler.kind === "component") return { from: "inside", component: idOf({ in: m, element: handler }) };
             // One of our Components will produce it, but nobody has said yet which one.
-            if (handler.systemUnderDesign) return { from: "inside" };
+            if (handler.systemUnderDesign || hasContext(handler.boundedContext)) return { from: "inside" };
             return { from: "outside", sentBy: idOf({ in: m, element: handler }) };
         }
         const said = eventOriginOf(m.model, element.id);
@@ -463,7 +463,8 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             commands.filter((c) => linkedFrom(c, "policy").length > 0),
             (c) => {
                 const system = handlerOf(c);
-                return system?.kind === "system" && !system.systemUnderDesign
+                // A Bounded Context in the export is a part of the application.
+                return system?.kind === "system" && !system.systemUnderDesign && !hasContext(system.boundedContext)
                     ? { id: idOf({ in: c.in, element: system }), name: system.label }
                     : undefined;
             },

@@ -1072,13 +1072,30 @@ describe("exporting a Model as a Blueprint", () => {
         expect((await app.request(`/app/rooms/${ROOM}/models/9/blueprint`)).status).toBe(404);
     });
 
-    test("of several Models is one file, whatever the order in the query, and only of this Room", async () => {
-        const { app, post } = await withRoom();
-        await post(`${WALL_URL}/models`, {}, {});
+    /** The Room with its Models 1 and 3 in the "Default context", and Model 2 in the Bounded Context 2. */
+    async function withTwoContexts() {
+        const set = await withRoom();
+        for (let i = 0; i < 2; i++) await set.post(`${WALL_URL}/models`, {}, {});
+        await set.post(`/app/rooms/${ROOM}/bounded-contexts`, { name: "Warehouse" });
+        await set.post(`/app/rooms/${ROOM}/models/2/bounded-context`, { boundedContext: "2" });
+        expect(set.db.model({ room: ROOM, model: 2 })!.boundedContext).toBe(2);
+        return set;
+    }
+
+    test("of several Bounded Contexts is one file, whatever the order in the query, and only of this Room", async () => {
+        const { app } = await withTwoContexts();
         const text = async (query: string) => (await app.request(`${MODEL_URL}/blueprint?${query}`)).text();
-        expect(JSON.parse(await text("model=2&model=1")).models.map((m: { id: string }) => m.id)).toEqual(["m1", "m2"]);
-        expect(await text("model=2&model=1")).toBe(await text("model=1&model=2"));
+        const models = async (query: string) => JSON.parse(await text(query)).models.map((m: { id: string }) => m.id);
+        expect(await models("context=2&context=1")).toEqual(["m1", "m2", "m3"]);
+        expect(await text("context=2&context=1")).toBe(await text("context=1&context=2"));
+        expect(await models("context=2")).toEqual(["m2"]);
+        // An old link names Models. Each stands for its whole Bounded Context.
+        expect(await text("model=3")).toBe(await text("context=1"));
+        expect(await text("model=2&model=1")).toBe(await text("context=1&context=2"));
+        expect(await text("")).toBe(await text("context=1"));
         for (const other of ["3", "x", "-1", "", "ZbCdEfGhIjKlMnOpQr-_09%2F1", "..%2F1"]) {
+            expect((await app.request(`${MODEL_URL}/blueprint?context=1&context=${other}`)).status).toBe(404);
+            if (other === "3") continue;
             expect((await app.request(`${MODEL_URL}/blueprint?model=1&model=${other}`)).status).toBe(404);
         }
     });
@@ -1107,20 +1124,19 @@ describe("exporting a Model as a Blueprint", () => {
         expect(await res.text()).toContain("Model 1: Domain Event “Pizza Ordered”: origin undecided");
     });
 
-    test("starts in the dialog with the open Model ticked and strict off, and shows what is ticked then", async () => {
-        const { app, post } = await withRoom();
-        await post(`${WALL_URL}/models`, {}, {});
+    test("starts in the dialog with the Bounded Context of the open Model ticked and strict off, and shows what is ticked then", async () => {
+        const { app } = await withTwoContexts();
         const dialog = async (query = "") => (await app.request(`${MODEL_URL}/export${query}`)).text();
         const opened = await dialog();
-        expect(opened).toMatch(/name="model" value="1" checked/);
-        expect(opened).not.toMatch(/name="model" value="2" checked/);
+        expect(opened).toMatch(/name="context" value="1" checked/);
+        expect(opened).not.toMatch(/name="context" value="2" checked/);
         expect(opened).not.toMatch(/name="strict" checked/);
-        expect(opened).toContain(`href="${MODEL_URL}/blueprint?model=1&amp;archetype=web%20application"`);
-        expect(await dialog("?chosen=yes&model=2&model=1&archetype=CLI&strict=on")).toContain(
-            `href="${MODEL_URL}/blueprint?model=1&amp;model=2&amp;archetype=CLI&amp;strict=on"`,
+        expect(opened).toContain(`href="${MODEL_URL}/blueprint?context=1&amp;archetype=web%20application"`);
+        expect(await dialog("?chosen=yes&context=2&context=1&archetype=CLI&strict=on")).toContain(
+            `href="${MODEL_URL}/blueprint?context=1&amp;context=2&amp;archetype=CLI&amp;strict=on"`,
         );
         const nothing = await dialog("?chosen=yes");
-        expect(nothing).toContain("Tick at least one Model.");
+        expect(nothing).toContain("Tick at least one Bounded Context.");
         expect(nothing).toContain("Tick at least one archetype.");
         expect((await app.request(`/app/rooms/${ROOM}/models/9/export`)).status).toBe(404);
     });

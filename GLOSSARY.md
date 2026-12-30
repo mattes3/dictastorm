@@ -75,7 +75,7 @@ One View of a Model, or the inside of one Component, Policy or System, as PlantU
 _Avoid_: Rendering, image, cached SVG
 
 **Blueprint**:
-One or more Models of a Room, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
+One or more Bounded Contexts of a Room, each as a whole with its Models, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
 _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 
 **Strict**:
@@ -257,7 +257,7 @@ A place where something enters or leaves a Component or a Policy, such as an Act
 _Avoid_: Endpoint, interface, boundary
 
 **Gateway**:
-The Platform Element through which the application sends Commands to another System, with one operation per Command.
+The Platform Element through which the application sends Commands to another System, with one operation per Command. Another Bounded Context in the same Blueprint is a part of the application and needs none.
 _Avoid_: Client, connector, proxy
 
 **Inbound Event Adapter**:

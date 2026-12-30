@@ -1,4 +1,4 @@
-// The Export dialog of the Model page: a Modeler ticks the Models that belong to the application and the archetypes it
+// The Export dialog of the Model page: a Modeler ticks the Bounded Contexts that belong to the application and the archetypes it
 // is for, and gets one Blueprint, as a file or on the clipboard. Pure, like page.tsx. The page script opens it and
 // copies. htmx fetches its body when it opens and after each change, so the choice is only ever in the browser.
 
@@ -8,7 +8,7 @@ import { ARCHETYPES } from "../../domain/platform";
 import type { UndecidedPlace } from "../../domain/undecided";
 import { Dialog } from "./dialog";
 
-/** The button that opens the Export dialog, with the open Model ticked. */
+/** The button that opens the Export dialog, with the Bounded Context of the open Model ticked. */
 export const OpensExport = ({ base }: { base: string }) => (
     <button
         type="button"
@@ -37,26 +37,26 @@ export const ExportDialog = () => (
 );
 
 /** The query of the Blueprint's route for what is ticked. The order of ticking doesn't show in it. */
-const blueprintQuery = ({ models, archetypes, strict }: ExportOptions): string =>
+const blueprintQuery = ({ boundedContexts, archetypes, strict }: ExportOptions): string =>
     [
-        ...models
-            .filter((m) => m.ticked)
-            .map((m) => m.number)
+        ...boundedContexts
+            .filter((b) => b.ticked)
+            .map((b) => b.number)
             .toSorted((a, b) => a - b)
-            .map((n) => `model=${n}`),
+            .map((n) => `context=${n}`),
         ...ARCHETYPES.filter((a) => archetypes.includes(a)).map((a) => `archetype=${encodeURIComponent(a)}`),
         ...(strict ? ["strict=on"] : []),
     ].join("&");
 
 /**
- * What a Modeler can choose, what is undecided in the ticked Models, and Download and Copy, which give the same text.
- * Neither is offered while no Model or no archetype is ticked, or while something stops a strict Blueprint. The hidden
+ * What a Modeler can choose, what is undecided in the Models of the ticked Bounded Contexts, and Download and Copy,
+ * which give the same text. Neither is offered while no Bounded Context or no archetype is ticked, or while something stops a strict Blueprint. The hidden
  * `chosen` tells the server that nothing is ticked on purpose.
  */
 export const ExportDialogBody = ({ base, options }: { base: string; options: ExportOptions }) => {
-    const { models, archetypes, strict, takenOff, undecided } = options;
-    const isEmpty = !models.some((m) => m.ticked);
-    const missing = [...(isEmpty ? ["Model"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
+    const { boundedContexts, archetypes, strict, withoutModels, undecided } = options;
+    const isEmpty = !boundedContexts.some((b) => b.ticked);
+    const missing = [...(isEmpty ? ["Bounded Context"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
     const isStopped = strict && undecided.length > 0;
     const file = `${base}/blueprint?${blueprintQuery(options)}`;
     return (
@@ -69,12 +69,12 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
             hx-sync="this:replace"
         >
             <input type="hidden" name="chosen" value="yes" />
-            {takenOff.length > 0 && <p class="stopped">{takenOffText(takenOff)}</p>}
+            {withoutModels.length > 0 && <p class="stopped">{withoutModelsText(withoutModels)}</p>}
             <fieldset>
-                <legend>Models of the application</legend>
+                <legend>Bounded Contexts of the application</legend>
                 <ul>
-                    {models.map((model) => (
-                        <ModelToTick {...model} />
+                    {boundedContexts.map((boundedContext) => (
+                        <ContextToTick {...boundedContext} />
                     ))}
                 </ul>
             </fieldset>
@@ -131,15 +131,13 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
     );
 };
 
-const takenOffText = (names: string[]) => {
-    const [what, so] =
-        names.length === 1
-            ? ["was taken off its Wall", "it is no longer ticked"]
-            : ["were taken off their Walls", "they are no longer ticked"];
-    return `${names.map((name) => `“${name}”`).join(", ")} ${what} meanwhile, so ${so}.`;
+const withoutModelsText = (names: string[]) => {
+    const [have, so] = names.length === 1 ? ["has", "it is"] : ["have", "they are"];
+    return `${names.map((name) => `“${name}”`).join(", ")} ${have} no Model on a Wall any more, so ${so} no longer ticked.`;
 };
 
-const ModelToTick = ({ number, name, ticked, refersTo, referredToBy }: Choice) => {
+/** One line with a checkbox, and the Models of the Bounded Context below, which can't be ticked on their own. */
+const ContextToTick = ({ number, name, ticked, models, refersTo, referredToBy }: Choice) => {
     const relations = [
         ...(refersTo.length > 0 ? [`refers to ${refersTo.join(", ")}`] : []),
         ...(referredToBy.length > 0 ? [`referred to by ${referredToBy.join(", ")}`] : []),
@@ -147,10 +145,15 @@ const ModelToTick = ({ number, name, ticked, refersTo, referredToBy }: Choice) =
     return (
         <li>
             <label>
-                <input type="checkbox" id={`export-model-${number}`} name="model" value={number} checked={ticked} />{" "}
+                <input type="checkbox" id={`export-context-${number}`} name="context" value={number} checked={ticked} />{" "}
                 {name}
                 {relations.length > 0 && <small> {relations.join("; ")}</small>}
             </label>
+            <ul class="models">
+                {models.map((model) => (
+                    <li>{model}</li>
+                ))}
+            </ul>
         </li>
     );
 };
@@ -159,7 +162,7 @@ const ModelToTick = ({ number, name, ticked, refersTo, referredToBy }: Choice) =
 export const counted = (count: number, what: string) =>
     count === 0 ? [] : [`${count} ${what}${count === 1 ? "" : "s"}`];
 
-/** How many Gaps and Hot Spots the ticked Models have, and which. */
+/** How many Gaps and Hot Spots the Models to export have, and which. */
 const Undecided = ({ models }: { models: UndecidedModel[] }) => {
     const count = (kind: UndecidedPlace["kind"]) =>
         models.reduce((sum, m) => sum + m.places.filter((p) => p.kind === kind).length, 0);
@@ -202,7 +205,8 @@ export const EXPORT_DIALOG_STYLE = `
 #export-dialog fieldset { margin: 0 0 12px; padding: 0; border: none; }
 #export-dialog legend, #export-dialog h3 { margin: 0 0 4px; padding: 0; font-size: .875rem; font-weight: bold; }
 #export-dialog ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-#export-dialog fieldset ul { max-height: 30vh; overflow: auto; }
+#export-dialog fieldset > ul { max-height: 30vh; overflow: auto; }
+#export-dialog .models { padding-left: 24px; color: var(--muted); }
 #export-dialog li { padding: 2px 0; }
 #export-dialog small { color: var(--muted); }
 #export-dialog .undecided { max-height: 25vh; overflow: auto; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; }

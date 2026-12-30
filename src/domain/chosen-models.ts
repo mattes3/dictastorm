@@ -1,7 +1,8 @@
-// Which Models of a Room belong to an export (ADR 0016), and which a Modeler can choose. The choice is never stored.
+// Which Models of a Room belong to an export (ADR 0016), and which Bounded Contexts a Modeler can choose, always as a
+// whole (ADR 0027). The choice is never stored.
 
 import { type Element, isDesignLevel } from "./model";
-import { modelName, modelsReferringTo, type RoomModel, resolveReferences } from "./references";
+import { modelName, modelsReferringTo, type NamedContext, type RoomModel, resolveReferences } from "./references";
 import type { ModelInRoom } from "./repositories";
 
 /** The Room's Models, as an export sees them: those that belong to the application, and all others. */
@@ -43,6 +44,10 @@ export const referrer = ({ number, model }: RoomModel): Referrer => ({
 export interface Application {
     /** Whether the Model with this number is in the export. */
     has: (model: number) => boolean;
+    /** Whether this is a Bounded Context in the export, given what a System is. */
+    hasContext: (context: NamedContext | undefined) => boolean;
+    /** The name of the Bounded Context of the Model with this number; undefined once the Model is erased. */
+    contextNameOf: (model: number) => string | undefined;
     /** One of its Models has a Component. */
     designLevel: boolean;
     /** The Models outside that refer to this Element. None can use a private Domain Event, so it has none (ADR 0025). */
@@ -52,6 +57,8 @@ export interface Application {
 export function applicationOf({ chosen, outside }: ChosenModels): Application {
     return {
         has: (model) => chosen.some((m) => m.number === model),
+        hasContext: (context) => chosen.some((m) => m.boundedContext.number === context?.number),
+        contextNameOf: (model) => [...chosen, ...outside].find((m) => m.number === model)?.boundedContext.name,
         designLevel: chosen.some((m) => isDesignLevel(m.model)),
         referrersOf: (model, { id, private: isPrivate }) => {
             if (isPrivate) return [];
@@ -64,46 +71,61 @@ export function applicationOf({ chosen, outside }: ChosenModels): Application {
 /** An ID in the Blueprint: IDs are unique only within one Model. */
 export const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
 
-/** A Model as the Export dialog lists it. */
+/** A Bounded Context as the Export dialog lists it. It is ticked only as a whole. */
 export interface Choice {
     number: number;
     name: string;
     ticked: boolean;
-    /** The names of the other ticked Models that it refers to. */
+    /** The names of its Models that an export has. */
+    models: string[];
+    /** The names of the other ticked Bounded Contexts that one of these Models refers to. */
     refersTo: string[];
-    /** The names of the other ticked Models that refer to it. */
+    /** The names of the other ticked Bounded Contexts with a Model that refers to one of these. */
     referredToBy: string[];
 }
 
-/** Whether the Export dialog that was opened in the Model `open` lists this one. */
-const isListed = (m: ModelInRoom, open: number) => !m.takenOff || m.number === open;
+/** The Models that an export from the Model `open` can have: those on a Wall, and the open one, also if it is taken off. */
+const exportable = (open: number, room: ModelInRoom[]): ModelInRoom[] =>
+    room.filter((m) => !m.takenOff || m.number === open).toSorted((a, b) => a.number - b.number);
 
-/** Whether all of them can be chosen in the Export dialog that was opened in the Model `open`. */
-export const canChoose = (numbers: readonly number[], open: number, room: ModelInRoom[]): boolean =>
-    numbers.every((n) => room.some((m) => m.number === n && isListed(m, open)));
+/** Whether each of these Bounded Contexts has a Model that an export from the Model `open` can have. */
+export const canChoose = (contexts: readonly number[], open: number, room: ModelInRoom[]): boolean =>
+    contexts.every((n) => exportable(open, room).some((m) => m.boundedContext.number === n));
+
+/** The numbers of the Models in an export of these Bounded Contexts, each as a whole. */
+export const modelsOf = (contexts: readonly number[], open: number, room: ModelInRoom[]): number[] =>
+    exportable(open, room)
+        .filter((m) => contexts.includes(m.boundedContext.number))
+        .map((m) => m.number);
+
+/** The number of the Bounded Context of a Model that an export from the Model `open` can have. */
+export const contextOf = (model: number, open: number, room: ModelInRoom[]): number | undefined =>
+    exportable(open, room).find((m) => m.number === model)?.boundedContext.number;
 
 /**
- * The Models to choose from: those on a Wall, and the open one. The ticked ones, and those that refer to one of them
- * or that one of them refers to, come first; within both parts they are in the order of their names.
+ * The Bounded Contexts to choose from. The ticked ones, and those that refer to one of them or that one of them refers
+ * to, come first; within both parts they are in the order of their names.
  */
 export function choices(open: number, ticked: readonly number[], room: ModelInRoom[]): Choice[] {
-    const listed = room.filter((m) => isListed(m, open));
-    const nameOf = (m: RoomModel) => modelName(m.number, m.model.title);
-    const tickedOnes = listed
-        .filter((m) => ticked.includes(m.number))
-        .map((m) => ({ number: m.number, name: nameOf(m), referring: modelsReferringTo({ model: m.number }, room) }));
-    const all = listed.map((m): Choice => {
-        const others = tickedOnes.filter((t) => t.number !== m.number);
-        const referringTo = modelsReferringTo({ model: m.number }, room);
+    const listed = exportable(open, room);
+    const contexts = new Map(listed.map(({ boundedContext }) => [boundedContext.number, boundedContext]));
+    const all = [...contexts.values()].map(({ number, name }) => {
+        const models = listed.filter((m) => m.boundedContext.number === number);
+        const referring = new Set(models.flatMap((m) => modelsReferringTo({ model: m.number }, room)));
+        return { number, name, ticked: ticked.includes(number), models, referring };
+    });
+    type Listed = (typeof all)[number];
+    const refersTo = (from: Listed, to: Listed) => from.models.some((m) => to.referring.has(m.number));
+    const choicesOfAll = all.map(({ referring: _, ...context }, i): Choice => {
+        const others = all.filter((o) => o.ticked && o.number !== context.number);
         return {
-            number: m.number,
-            name: nameOf(m),
-            ticked: ticked.includes(m.number),
-            refersTo: others.filter((t) => t.referring.includes(m.number)).map((t) => t.name),
-            referredToBy: others.filter((t) => referringTo.includes(t.number)).map((t) => t.name),
+            ...context,
+            models: context.models.map((m) => modelName(m.number, m.model.title)),
+            refersTo: others.filter((o) => refersTo(all[i]!, o)).map((o) => o.name),
+            referredToBy: others.filter((o) => refersTo(o, all[i]!)).map((o) => o.name),
         };
     });
     const isNear = (c: Choice) => c.ticked || c.refersTo.length > 0 || c.referredToBy.length > 0;
-    const byName = all.toSorted((a, b) => a.name.localeCompare(b.name, "en") || a.number - b.number);
+    const byName = choicesOfAll.toSorted((a, b) => a.name.localeCompare(b.name, "en") || a.number - b.number);
     return [...byName.filter(isNear), ...byName.filter((c) => !isNear(c))];
 }

@@ -23,6 +23,7 @@ import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { allFields, type Field, type Identifiable, type IdReference } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
 import { fieldsFromNowhere } from "./read-models";
+import { sameWord } from "./words";
 
 /** Where an original is: the number of its Model in the same Room, and its ID there. */
 export interface Reference {
@@ -53,6 +54,14 @@ export interface Original extends Reference {
     lookup?: ShownLookup;
     /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
     fromNowhere?: string[];
+}
+
+/** The Bounded Context that a dictated System is, because it has its name (ADR 0027). */
+export interface NamedContext {
+    /** Its number in the Room. */
+    number: number;
+    /** The Model with the System belongs to it. */
+    own?: true;
 }
 
 /** The kinds of Elements that can refer to an original in another Model. */
@@ -152,7 +161,7 @@ export function idReferenceProblem(
  * what pages, diagrams, Gaps and the Blueprint are made from. It is never stored. `own` is the Model's number.
  */
 export function resolveReferences(model: Model, models: RoomModel[], own: number): Model {
-    const shown = withOriginals(model, models, own);
+    const shown = withOriginals(withContextsNamed(model, models, own), models, own);
     // Where a field comes from depends on what the original's Model shows of others, but not on what is unknown there.
     const theirs = new Map<number, Model>();
     const modelWith = (number: number) => {
@@ -168,6 +177,34 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         return unknown.length > 0 ? { ...e, original: { ...e.original, fromNowhere: unknown.map((f) => f.id) } } : e;
     });
     return elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown;
+}
+
+/** The Systems that may be a Bounded Context: never the System under Design, which is the application itself. */
+const otherSystems = (model: Model): Element[] =>
+    model.elements.filter((e) => e.kind === "system" && !e.systemUnderDesign);
+
+/**
+ * The Model with the Bounded Context at each System that has the name of one, ignoring case. A Bounded Context
+ * without Models isn't known here. There is nothing in it that a Command could be yet.
+ */
+function withContextsNamed(model: Model, models: RoomModel[], own: number): Model {
+    const ownContext = models.find((m) => m.number === own)?.boundedContext.number;
+    const found = new Map(
+        otherSystems(model).flatMap((system): [Element, NamedContext][] => {
+            const named = models.find((m) => sameWord(m.boundedContext.name, system.label.trim()));
+            if (!named) return [];
+            const { number } = named.boundedContext;
+            return [[system, { number, ...(number === ownContext && { own: true as const }) }]];
+        }),
+    );
+    if (found.size === 0) return model;
+    return {
+        ...model,
+        elements: model.elements.map((e) => {
+            const boundedContext = found.get(e);
+            return boundedContext ? { ...e, boundedContext } : e;
+        }),
+    };
 }
 
 /** The same without `fromNowhere`. */
@@ -223,8 +260,21 @@ function withOriginals(model: Model, models: RoomModel[], own: number): Model {
     };
 }
 
-export const hasReferences = (model: Model): boolean =>
-    referencesOf(model).length > 0 || idsElsewhere(model).length > 0;
+const hasReferences = (model: Model): boolean => referencesOf(model).length > 0 || idsElsewhere(model).length > 0;
+
+/** Whether what the Model shows may depend on the Room's Models: on originals, or on their Bounded Contexts. */
+export const dependsOnRoom = (model: Model): boolean => hasReferences(model) || otherSystems(model).length > 0;
+
+/** The numbers of the Models, among those in both lists, that show something else once the Room's Models are as in `after`. */
+export function modelsShownDifferently(before: RoomModel[], after: RoomModel[]): number[] {
+    const shownIn = (models: RoomModel[], number: number) => {
+        const model = modelOf(number, models);
+        return model && JSON.stringify(resolveReferences(model, models, number));
+    };
+    return before
+        .map((m) => m.number)
+        .filter((number) => modelOf(number, after) && shownIn(before, number) !== shownIn(after, number));
+}
 
 /**
  * The places in other Models that the Model shows something of: those its references lead through, and what the IDs

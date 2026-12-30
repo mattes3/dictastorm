@@ -521,6 +521,50 @@ describe("the Bounded Contexts of a Room", () => {
             expect(db.fired).toEqual([]);
         });
 
+        test("have a Model drawn again that has a System of this name, also when it is renamed", async () => {
+            const { db, rooms, ref } = await withWarehouse();
+            const other = (await rooms.newModel(WALL)).unwrap();
+            db.writeBehindTheBack(ref, (state) => ({
+                ...state,
+                model: applyChanges(state.model, [
+                    { op: "add_element", id: "order", kind: "component", label: "Order" },
+                    { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+                    { op: "add_element", id: "warehouse", kind: "system", label: "Warehouse" },
+                    { op: "add_link", from: "reserve", to: "warehouse" },
+                ]),
+            }));
+            const gaps = async () => {
+                const wall = (await rooms.modelsOnWall(WALL, "oldestFirst", { withCounts: true })).unwrap();
+                return wall.find((m) => m.number === ref.model)!.counts!.gaps;
+            };
+            const firedBy = async (change: () => Promise<unknown>) => {
+                const before = db.fired.length;
+                await change();
+                return db.fired.slice(before);
+            };
+            const drawn = [{ name: "fireOriginalChanged", ref }];
+            const before = await gaps();
+
+            // The Bounded Context has no Model until now.
+            expect(await firedBy(async () => rooms.chooseBoundedContext(other, 2))).toEqual(drawn as typeof db.fired);
+            expect(await gaps()).toBe(before + 1);
+            const models = modelService({
+                transactions: db.transactions,
+                changeProposer: fakeChangeProposer([]).proposer,
+                diagramRenderer: fakeDiagramRenderer(),
+                newStatementId: () => "s1",
+            });
+            const { elements } = (await models.read(ref)).unwrap().state.model;
+            expect(elements.find((e) => e.id === "warehouse")).toMatchObject({ boundedContext: { number: 2 } });
+            // It is never stored.
+            expect(JSON.stringify(db.model(ref)!.state)).not.toContain("boundedContext");
+            const warehouse = { room: ROOM_ID, boundedContext: 2 };
+            const renamed = await firedBy(async () => rooms.renameBoundedContext(warehouse, "Stock"));
+            expect(renamed).toEqual(drawn as typeof db.fired);
+            expect(await gaps()).toBe(before);
+            expect(await firedBy(async () => rooms.renameBoundedContext(warehouse, "Storage"))).toEqual([]);
+        });
+
         describe("that others refer to", () => {
             /** Model 1 has the Command "Reserve", to which Model 2 refers. Model 3 refers to nothing. */
             async function withReference() {
