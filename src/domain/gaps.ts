@@ -2,7 +2,7 @@
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
 import { createHash } from "node:crypto";
-import { type KnownField, knownFields } from "./actors";
+import { askedSupplies, type KnownField, knownFields } from "./actors";
 import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
 import {
     aggregateDetails,
@@ -52,6 +52,7 @@ export const GAP_REASONS = [
     "Component described twice",
     "Command described twice",
     "two different types",
+    "required, but left out",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -59,7 +60,7 @@ export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
      * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
-     * for a field of a Command it issues, or the lookup of a Read Model (`lookupId`), also where something has to find
+     * for a field of a Command it issues, what an Actor supplies for a Command (`AskedSupply`), or the lookup of a Read Model (`lookupId`), also where something has to find
      * that Read Model (`MissingInputs`).
      */
     element: string;
@@ -74,7 +75,8 @@ export interface Gap {
  * Every Gap of the Model, in the order of its Elements, then those of the Policies, of the aggregates, of the dictated DDD Elements
  * and of the dictated operations; those of fields and then of rules follow the owner's own. The Model's references
  * are resolved, or an original that was removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
- * Policies have operations, and so Gaps in them, only if the application is `designLevel`.
+ * Policies have operations, and so Gaps in them, only if the application is `designLevel`. The same goes for what an
+ * Actor supplies.
  */
 export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] {
     const aggregates = model.elements.filter(
@@ -98,6 +100,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
             ]),
+        ...(designLevel ? model.elements : []).flatMap((e) => gapsInSupply(model, e)),
         ...model.elements.filter((e) => e.kind === "component").flatMap(gapsOfComponent),
         ...(designLevel ? model.elements : []).flatMap((policy) =>
             reactionsOf(model, policy).flatMap(({ id, unknown }) =>
@@ -143,6 +146,14 @@ export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined)
 /** One for each input that is missing where something has to find a Read Model. */
 export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
     inputs.map((f) => ({ element: id, field: f.id, reason: "origin unknown" }));
+
+/** One for each field of the Command of which nobody knows whether it comes from an Actor, or that one must not leave out. */
+const gapsInSupply = (model: Model, command: Element): Gap[] =>
+    askedSupplies(model, command).map(({ id, supplied: { field, question } }) => ({
+        element: id,
+        field: field.id,
+        reason: question.why === "required" ? "required, but left out" : "origin unknown",
+    }));
 
 /** That the original of the Element can't be used here, because it was removed or is private. */
 function gapInOriginal({ id: element, original }: Element): Gap[] {
@@ -321,8 +332,14 @@ export function gapsInState(model: Model, { id, original }: Element): Gap[] {
     return gapsInFields(aggregateId(id), aggregateDetails(model, id)?.fields);
 }
 
-/** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
+/** All that the field panel of an Element shows as undecided: also what its Actors supply, in a Model with Components. */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
+    ...gapsOfElement(model, e),
+    ...(isDesignLevel(model) ? gapsInSupply(model, e) : []),
+];
+
+/** What is undecided about an Element and, for a Read Model, about how it is found and updated. */
+export const gapsOfElement = (model: Model, e: Element): Gap[] => [
     ...(isWithheld(e.original) ? gapInOriginal(e) : gapsShown(model, e)),
     ...(e.kind === "read_model" && !e.original?.removed ? gapsInLookup(e.id, shownLookup(model, e)) : []),
     ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),

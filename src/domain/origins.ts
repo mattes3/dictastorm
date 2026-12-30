@@ -367,6 +367,28 @@ export const isIdOf = (f: Field, { id, name, model }: Identity): boolean =>
     (f.refersTo ? f.refersTo.model === model && f.refersTo.element === id : sameWord(f.identifies ?? "", name));
 
 /** The IDs of one sort, at any depth, each with whether there may be several or none of it. */
+/**
+ * The IDs of the outermost fields of the Command by which it names the aggregate that it works on. None if it makes a
+ * new one, because then nobody has that ID yet but whoever gives it.
+ */
+export function idsOfItsAggregate(model: Model, command: Element): string[] {
+    if (command.original) return command.original.ownIds ?? [];
+    const { creation } = originsOf(model, command) ?? {};
+    if (!creation || creation === "creates") return [];
+    const own = aggregateIdentity(model.elements.find((e) => e.id === command.handledBy)!);
+    return (shownFields(model, command) ?? []).filter((f) => isIdOf(f, own)).map((f) => f.id);
+}
+
+/** Whether both are the ID of one thing of the same sort, whatever they are called, e.g. of a Customer. */
+export function refersToSame(a: Field, b: Field): boolean {
+    if (a.type !== "id" || b.type !== "id" || a.list || b.list) return false;
+    if (isSameReferent(a, b)) return true;
+    // Only one of them may refer to the aggregate itself, and the other one says it in words.
+    const isNamed = (x: Field, y: Field) =>
+        !y.refersTo && !!x.refersTo?.target && sameWord(x.refersTo.target.name, y.identifies ?? "");
+    return isNamed(a, b) || isNamed(b, a);
+}
+
 const idsIn = (
     fields: Field[],
     isIt: (f: Field) => boolean,

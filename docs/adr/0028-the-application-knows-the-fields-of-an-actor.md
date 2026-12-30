@@ -12,6 +12,16 @@ A value wrongly taken from the Actor is a visible fault. One wrongly taken from 
 - Another Actor of the same Command or Read Model doesn't have the field.
 - The names differ, but the IDs refer to the same thing, e.g. a sender ID and a recipient ID.
 
+While such a Gap is open, the origin is unknown, and nothing says that the field is entered. These rules follow from that:
+
+- The questions are asked for a whole Command. What one Actor supplies is decided first. Until then, the origin is unknown for another Actor who doesn't have the field, without a Gap of its own, because the first answer may settle both.
+- IDs refer to the same thing if they refer to the same aggregate or Entity, or if they identify the same in words, such as "Customer". Every ID says what it identifies, but only a few refer to an aggregate, so asking only about those would miss most of them.
+- A dictated field of the Actor that no Model says at the moment rests. If the computed rule finds no match either, that is a Gap too. Otherwise a Take off in another Model would silently turn a value from the Actor into an entered one.
+- A process-level Model has no such Gap, but it says "origin unknown" too.
+- The Actors of a Command are those of the same Model, and a decision closes the Gap of that Model only. An Actor who issues the Command in another Model, through a reference to its original, isn't compared.
+
+There is a fourth Gap for a contradiction: a Modeler said that an Actor leaves out a field that the Command requires.
+
 A Modeler can decide it for each Actor, for each Command or Read Model, and for each field: it is entered, it comes from this field of the Actor, or it is left out. That wins over what is computed. It is said about the outermost fields only, as with every other origin.
 
 ## What the fields of an Actor are
@@ -21,7 +31,7 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 - An Actor without fields is normal, and no Gap. So nobody has to say that an Actor "carries no data", and such a change is refused. A field without a type is a Gap, as elsewhere.
 - They are said once and hold in every Model of the Room that has an Actor with that name, across Bounded Contexts. Otherwise a Model where nobody repeated the sentence would silently take the ID from the input. They are changed where they were said. A Model that is taken off doesn't count, except the open one.
 - Several Models add up. If two say two different types for one field, that is a Gap in each of them, and the field supplies no value in any Model. Then nobody knows where a field of that name comes from, whatever its type, and the panel and the adapter say so. A type that is still undecided is no different type.
-- What another Model says is never stored here. A dictated origin may name such a field. It stays stored when that Model is taken off, erased or undone, and rests until a Model that counts says the field again. If another Model says a field of the same name, it goes on with that one.
+- What another Model says is never stored here. A dictated origin may name such a field. It stays stored when that Model is taken off, erased or undone, and rests until a Model that counts says the field again. While it rests, the field is never entered because of that. If another Model says a field of the same name, it goes on with that one.
 
 ## Consequences
 

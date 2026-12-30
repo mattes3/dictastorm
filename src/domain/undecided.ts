@@ -1,7 +1,7 @@
 // What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
 // `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
 
-import { knownFields } from "./actors";
+import { askedSupplyWith, knownFields } from "./actors";
 import { dictatedOn } from "./business-rules";
 import {
     aggregateDetails,
@@ -14,7 +14,7 @@ import {
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { type Field, wayTo } from "./fields";
-import { type Gap, type GapReason, gapsInPanel, gapsInState, gapsOf, gapsOfActorElsewhere } from "./gaps";
+import { type Gap, type GapReason, gapsInState, gapsOf, gapsOfActorElsewhere, gapsOfElement } from "./gaps";
 import { missingInputsWith } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
@@ -44,7 +44,7 @@ export function undecidedIn(
     return {
         gaps: [
             ...gapsOf(model, designLevel),
-            ...originals.flatMap((e) => (e.kind === "component" ? gapsInState(model, e) : gapsInPanel(model, e))),
+            ...originals.flatMap((e) => (e.kind === "component" ? gapsInState(model, e) : gapsOfElement(model, e))),
             ...model.elements
                 .filter((e) => e.kind === "actor")
                 .flatMap((e) => gapsOfActorElsewhere(model, e))
@@ -112,6 +112,11 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
             const fields = e.handledBy ? aggregateDetails(model, e.handledBy)?.fields : undefined;
             return { name: `Operation of ${inWords(e)}`, fields };
         }
+    }
+    const asked = askedSupplyWith(model, id, field);
+    if (asked) {
+        const { actor, command, supplied } = asked;
+        return { name: `${named(command)} issued by ${inWords(actor)}`, fields: [supplied.field] };
     }
     const missing = missingInputsWith(model, id);
     if (missing) {

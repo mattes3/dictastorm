@@ -84,6 +84,11 @@ test("Claude is told when to say what an Actor supplies, and when to leave it to
         '"A manager promotes another employee" makes it clear',
         '"The sender ID is the customer ID of the Customer" is origin "from_actor"',
         '"The Visitor orders without a customer ID" is origin "left_out"',
+        "record the answer at once, so that nobody is asked",
+        '"A customer changes their own address"',
+        '"A customer sends points to another customer"',
+        '"An agent orders for a customer on the phone"',
+        "Never guess the answer, and add no Hot Spot for it",
         "is one add_field for each Command",
         "set_actor_origin {actor, of, field, origin, fromField}",
     ]) {

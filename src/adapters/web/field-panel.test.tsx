@@ -532,6 +532,29 @@ describe("what each Actor of a Command supplies, in the field panel", () => {
         );
     });
 
+    test("has a red question for each field that nobody has decided, and in a View one gray line for them", () => {
+        const model = pizza([...carried, ...visitor, known]);
+        const question = "Add Pizza: does the Visitor enter the customer ID, or leave it out?";
+        const html = panel(model, "add");
+        expect(gaps(html)).toContain("Origin unknown: customer ID");
+        expect(words(html)).toContain(question);
+        expect(html).toContain("the actor Visitor enters the field “customer ID”.");
+        const inView = panelInView(model, "add");
+        expect(gaps(inView)).toEqual([]);
+        expect(words(inView)).toContain(
+            "When Visitor issues it Entered: size Origin unknown: customer ID 1 more question",
+        );
+        expect(words(inView)).toContain(question);
+    });
+
+    test("shows red that an Actor leaves out what the Command requires", () => {
+        const html = panel(pizza([...carried, ...visitor, known, leftOut]), "add");
+        expect(gaps(html)).toContain("Required, but left out: customer ID");
+        expect(words(html)).toContain(
+            "Add Pizza: the Visitor leaves out the customer ID, but the Command requires it.",
+        );
+    });
+
     test("is left out while no Actor of the Command has fields and nothing is dictated", () => {
         expect(words(panel(pizza([...carried, ...visitor]), "add"))).not.toContain("issues it");
         expect(words(panel(pizza([...visitor, known]), "add"))).not.toContain("issues it");

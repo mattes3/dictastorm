@@ -292,7 +292,7 @@ Say it if the application knows who uses it, e.g. because they are logged in:
 
 ### What comes from the Actor
 
-If an Actor issues a Command, a field of the Command that the Actor has too, with the same name and type, comes from the Actor. Nobody enters it, so no customer can order as another one. Everything else is entered. Dictastorm works this out. If it is otherwise, say so:
+If an Actor issues a Command, a field of the Command that the Actor has too, with the same name and type, comes from the Actor. Nobody enters it, so no customer can order as another one. Everything else is entered. Dictastorm works this out, and [asks where it can't](#when-it-is-unclear-what-comes-from-the-actor). If it is otherwise, say so:
 
 > In Promote Employee, the Manager enters the employee ID.
 
@@ -303,13 +303,28 @@ If an Actor issues a Command, a field of the Command that the Actor has too, wit
 - Each sentence is about one Actor, one Command and one field. The Support Agent may enter the customer ID in Place Order, although it comes from the Actor when the Customer orders.
 - If your sentence makes it clear, e.g. "a manager promotes another employee", the AI records it and says so in its summary.
 - Say something else to replace it, or take it back: "forget that the Manager enters the employee ID". Then what Dictastorm works out counts again. It also goes away when you remove the Actor, the Command, one of the two fields, or the Link between Actor and Command.
-- The field of the Actor may be one that another Model says. If no Model on a Wall says it any more, your sentence has no effect until one does again, e.g. after Hang back.
+- The field of the Actor may be one that another Model says. If no Model on a Wall says it any more, your sentence has no effect until one does again, e.g. after Hang back. If the Actor has no other matching field, the origin is unknown until then, and Dictastorm asks.
 - It is about whole fields. For a field in a group, say it about the group.
 - If the Command is the one from [another Model](#an-element-of-another-model), say it in the Model where the Actor issues it.
 - A Command gets no field by itself. "All Commands of the Customer carry the customer ID" adds it to each of them.
 - If a Policy issues the Command, no Actor is there. Its fields come from the Domain Event or a Read Model, as [described below](#what-an-operation-creates-and-where-its-data-comes-from).
-- Click the Command to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". A red "Origin unknown: customer ID" means that two Models say [two different types](#what-the-application-knows-about-an-actor) for it. The panel says nothing about it while no Actor of the Command has fields and you have said none of this.
+- Click the Command to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". "Origin unknown: customer ID" means that nobody knows it yet: Dictastorm [asks about it](#when-it-is-unclear-what-comes-from-the-actor), or about the same field for another Actor first, or two Models say [two different types](#what-the-application-knows-about-an-actor) for it. The panel says nothing about it while no Actor of the Command has fields and you have said none of this.
 - The Blueprint says it at each place where an Actor calls the application, and tells the coding agent never to take such a field from the request.
+
+#### When it is unclear what comes from the Actor
+
+A wrong guess would be dangerous: Managers could promote themselves, or a Visitor could order as somebody else. So Dictastorm asks:
+
+- **The field is the ID of what the Command works on.** "Change Address: is the customer ID that of the Customer, or does the Customer enter it?" The same goes for Promote Employee and a Manager who is known by an employee ID. A Command that creates something new, such as Place Order with a customer ID, needs no question.
+- **Another Actor doesn't have the field.** The customer ID in Place Order comes from the Customer. "Place Order: does the Visitor enter the customer ID, or leave it out?"
+- **The names differ, but the IDs are of the same sort.** In Transfer Points, the sender ID and the recipient ID both identify a Customer. Once you have said that one of them comes from the Customer, the other one is entered.
+- **An Actor leaves out what the Command requires.** Make the field optional: "the customer ID of Place Order is optional". Or say that the Actor enters it.
+
+You answer with a sentence as above, for each Actor. Until then, the origin is unknown. The field panel and the Blueprint say so, and never that the field is entered.
+
+- The questions are in Models with Components only. Click the Command inside a Component to see them in red. In a View, they are in the gray line, e.g. "2 more questions for the design". A Model without Components only shows "Origin unknown".
+- If your Statement already gives the answer, e.g. "a customer changes their own address", the AI records it at once and nothing is asked.
+- Dictastorm compares the Actors who issue the Command in the same Model. If the Command is the one from another Model, answer in each Model where an Actor issues it.
 
 ### What is inside a Component
 
@@ -496,6 +511,8 @@ These are all the Gaps, each with a sentence that closes it:
 | in another Bounded Context   | the Original of a Component can't be used any more                                                | "Stock Item now belongs to this Model"                         |
 | described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component | "Stock Item is the one from the Supplier Model"                |
 | two different types          | two Models say two different types for a field of the same Actor                                  | "the customer ID of the Customer is an ID"                     |
+| origin unknown, for an Actor | it is unclear whether a field of a Command comes from the Actor                                   | "in Promote Employee, the Manager enters the employee ID"      |
+| required, but left out       | an Actor leaves out a field that the Command requires                                             | "the customer ID of Place Order is optional"                   |
 | no longer in the other Model | the Original was removed                                                                          | "Order Placed now belongs to this Model"                       |
 | private in the other Model   | the Original must not leave its Component                                                         | "Order Placed now belongs to this Model"                       |
 

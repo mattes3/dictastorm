@@ -31,6 +31,7 @@ import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { allFields, type Field, type Identifiable, type IdReference, idFrom, idThere, modelFrom } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations } from "./operations";
+import { idsOfItsAggregate } from "./origins";
 import { fieldsFromNowhere } from "./read-models";
 import { withWholeComponents } from "./whole-components";
 import { sameWord } from "./words";
@@ -72,6 +73,8 @@ export interface Original extends Reference {
     lookup?: ShownLookup;
     /** The IDs of those of its fields that come from nowhere there; left out if there are none. */
     fromNowhere?: string[];
+    /** Command only: the IDs of those of its fields that are the ID of the aggregate it works on; left out if there are none. */
+    ownIds?: string[];
 }
 
 /** The Bounded Context that a dictated System is, because it has its name (ADR 0027). */
@@ -221,8 +224,18 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         if (!e.original || isWithheld(e.original)) return e;
         const { model: number, element: id } = e.original;
         const its = modelWith(number);
-        const unknown = fieldsFromNowhere(its, its.elements.find((x) => x.id === id)!);
-        return unknown.length > 0 ? { ...e, original: { ...e.original, fromNowhere: unknown.map((f) => f.id) } } : e;
+        const there = its.elements.find((x) => x.id === id)!;
+        const unknown = fieldsFromNowhere(its, there);
+        const ownIds = e.kind === "command" ? idsOfItsAggregate(its, there) : [];
+        if (unknown.length + ownIds.length === 0) return e;
+        return {
+            ...e,
+            original: {
+                ...e.original,
+                ...(unknown.length > 0 && { fromNowhere: unknown.map((f) => f.id) }),
+                ...(ownIds.length > 0 && { ownIds }),
+            },
+        };
     });
     const withOrigins = elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown;
     return withWholeComponents(

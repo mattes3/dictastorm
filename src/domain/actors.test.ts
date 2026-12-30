@@ -64,8 +64,8 @@ const supplied = (model: Model, command = "place") =>
 
 const COMPUTED = {
     Customer: ["Customer ID: from_actor customer ID", "lines: entered"],
-    "Support Agent": ["Customer ID: entered", "lines: entered"],
-    Visitor: ["Customer ID: entered", "lines: entered"],
+    "Support Agent": ["Customer ID: unknown", "lines: entered"],
+    Visitor: ["Customer ID: unknown", "lines: entered"],
 };
 
 describe("a field of a Command that an Actor issues", () => {
@@ -76,9 +76,9 @@ describe("a field of a Command that an Actor issues", () => {
     test("is entered if only the name or only the type is the same", () => {
         const other = shop(
             { op: "change_field", id: "known", name: "customer ID", type: "text" },
-            id("number", "customer", "customer number"),
+            id("number", "customer", "account ID", "Account"),
         );
-        expect(supplied(other).Customer).toEqual(COMPUTED.Visitor);
+        expect(supplied(other).Customer).toEqual(["Customer ID: entered", "lines: entered"]);
     });
 
     test("says nothing while no Actor of the Command has fields and nothing is dictated", () => {
@@ -235,7 +235,7 @@ describe("a Command whose original is in another Model", () => {
             said("a", "c", "gone", "left_out"),
         ]);
         const given = change(own, [{ op: "set_reference", id: "c", model: 1, original: "transfer" }]);
-        expect(supplied(shown(given), "c").Customer).toEqual(["sender ID: left_out", "recipient ID: entered"]);
+        expect(supplied(shown(given), "c").Customer).toEqual(["sender ID: left_out", "recipient ID: unknown"]);
         expect(given.ddd?.actorOrigins).toHaveLength(1);
         const ended = change(given, [{ op: "end_reference", id: "c" }]);
         expect(supplied(ended, "c").Customer).toEqual(["sender ID: left_out", "recipient ID: entered"]);

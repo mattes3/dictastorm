@@ -3,7 +3,13 @@
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
-import { type KnownElsewhere, knownFields, type SuppliedField, suppliedByActors } from "../../domain/actors";
+import {
+    askedSupplies,
+    type KnownElsewhere,
+    knownFields,
+    type SuppliedField,
+    suppliedByActors,
+} from "../../domain/actors";
 import { producerOf, shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
@@ -97,7 +103,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         ) : (
                             <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         )}
-                        <Supplied model={model} of={shown} />
+                        <Supplied {...where} of={shown} />
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
@@ -283,17 +289,29 @@ const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefine
     </>
 );
 
-/** For each Actor who issues the Command, which fields come from the Actor, which are entered and which are left out. */
-const Supplied = ({ model, of }: { model: Model; of: Element }) =>
-    of.kind === "command" &&
-    suppliedByActors(model, of).map(({ actor, fields }) => {
-        const named = (origin: SuppliedField["origin"]) =>
-            fields.filter((f) => f.origin === origin).map(suppliedInWords);
+/**
+ * For each Actor who issues the Command, which fields come from the Actor, which are entered and which are left out. What
+ * Dictastorm asks about is red with its question, unless `isRed` leaves it to the gray line for the design.
+ */
+const Supplied = ({ of, ...where }: Where & { of: Element }) => {
+    const { model, isRed } = where;
+    if (of.kind !== "command") return null;
+    const gaps = gapsInPanel(model, of).filter(isRed);
+    const asked = askedSupplies(model, of).flatMap(({ id, actor, supplied: { field } }) => {
+        const gap = gaps.find((g) => g.element === id && g.field === field.id);
+        return gap ? [{ gap, actor, field }] : [];
+    });
+    return suppliedByActors(model, of).map(({ actor, fields }) => {
+        const red = asked.filter((a) => a.actor.id === actor.id);
+        const named = (isIt: (f: SuppliedField) => boolean) =>
+            fields.filter((f) => isIt(f) && !red.some((a) => a.field.id === f.field.id)).map(suppliedInWords);
         const lines = [
-            { what: "From the Actor", names: named("from_actor") },
-            { what: "Entered", names: named("entered") },
-            { what: "Left out", names: named("left_out") },
-            { what: "Origin unknown", names: named("unknown"), isRed: true },
+            { what: "From the Actor", names: named((f) => f.origin === "from_actor") },
+            { what: "Entered", names: named((f) => f.origin === "entered") },
+            { what: "Left out", names: fields.filter((f) => f.origin === "left_out").map(suppliedInWords) },
+            { what: "Origin unknown", names: named((f) => f.origin === "unknown" && !f.disputed) },
+            // The Gap is at the Actor, and red in a View too.
+            { what: "Origin unknown", names: named((f) => !!f.disputed), isRed: true },
         ];
         return (
             <>
@@ -305,9 +323,20 @@ const Supplied = ({ model, of }: { model: Model; of: Element }) =>
                             {what}: {names.join(", ")}
                         </p>
                     ))}
+                {red.map(({ gap, field }) => (
+                    <details id={gapId(gap)}>
+                        <summary>
+                            <span class="gap">
+                                {capitalized(gap.reason)}: {field.name}
+                            </span>
+                        </summary>
+                        <Explained base={where.base} model={model} gap={gap} />
+                    </details>
+                ))}
             </>
         );
     });
+};
 
 /** "sender ID (their customer ID)", or only its name if the field of the Actor has the same one. */
 const suppliedInWords = ({ field, fromField }: SuppliedField): string =>
