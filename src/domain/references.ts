@@ -199,15 +199,17 @@ export function idReferenceProblem(
 /**
  * The Model with the current name and fields of the original at each Element that refers to one, and with
  * what is known about that original in `original`; with what each ID refers to in another Model; and with all of each
- * Component that several Models describe, in `whole`. This is
- * what pages, diagrams, Gaps and the Blueprint are made from. It is never stored. `own` is the Model's number.
+ * Component that several Models describe, in `whole`. This is what pages, diagrams, Gaps and the Blueprint are made from.
+ * It is never stored. `own` is the Model's number.
  */
 export function resolveReferences(model: Model, models: RoomModel[], own: number): Model {
-    const shown = withOriginals(withContextsNamed(model, models, own), models, own);
+    const shown = withModuleNames(withOriginals(withContextsNamed(model, models, own), models, own), models, own);
     // Where a field comes from depends on what the original's Model shows of others, but not on what is unknown there.
     const theirs = new Map<number, Model>();
     const modelWith = (number: number) => {
-        const its = theirs.get(number) ?? withOriginals(modelOf(number, models)!, models, number);
+        const its =
+            theirs.get(number) ??
+            withModuleNames(withOriginals(modelOf(number, models)!, models, number), models, number);
         theirs.set(number, its);
         return its;
     };
@@ -228,6 +230,34 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         own,
         (number) => withDescribedTwice(modelWith(number), models, number),
     );
+}
+
+/** The Model with only those Modules at its Components and Policies that its Bounded Context has now. */
+export const withModulesOf = ({ modules = [] }: BoundedContext, model: Model): Model => ({
+    ...model,
+    elements: model.elements.map((e) => {
+        if (e.module === undefined || modules.some((m) => m.number === e.module)) return e;
+        const { module: _, ...others } = e;
+        return others;
+    }),
+});
+
+/** The Model with the Module at each Component and Policy that belongs to one. That of a Component is said at its original. */
+function withModuleNames(model: Model, models: RoomModel[], own: number): Model {
+    const context = models.find((m) => m.number === own)?.boundedContext;
+    if (!context) return model;
+    const atOriginal = (e: Element): Element => {
+        if (e.kind !== "component" || !e.original || isWithheld(e.original)) return e;
+        const { model: number, element: id } = e.original;
+        const module = modelOf(number, models)?.elements.find((x) => x.id === id)?.module;
+        return module === undefined ? e : { ...e, module };
+    };
+    const known = withModulesOf(context, { ...model, elements: model.elements.map(atOriginal) });
+    const nameOf = (number: number) => context.modules!.find((m) => m.number === number)!.name;
+    return {
+        ...known,
+        elements: known.elements.map((e) => (e.module === undefined ? e : { ...e, moduleName: nameOf(e.module) })),
+    };
 }
 
 /** The Systems that may be a Bounded Context: never the System under Design, which is the application itself. */
@@ -333,7 +363,7 @@ function withOriginals(model: Model, models: RoomModel[], own: number, kinds = R
                     element: found.element.id,
                     title: its.title,
                     ...(isAcross && {
-                        boundedContext,
+                        boundedContext: { number: boundedContext.number, name: boundedContext.name },
                         ...(found.element.resultsFrom && { resultsFrom: found.element.resultsFrom }),
                     }),
                     ...(found.element.private && { private: true as const }),
@@ -349,11 +379,13 @@ function withOriginals(model: Model, models: RoomModel[], own: number, kinds = R
 const hasReferences = (model: Model): boolean => referencesOf(model).length > 0 || idsElsewhere(model).length > 0;
 
 /**
- * Whether what the Model shows may depend on the Room's Models: on originals, on their Bounded Contexts, or on other
- * Components of the same name.
+ * Whether what the Model shows may depend on the Room's Models: on originals, on Bounded Contexts and their Modules, or
+ * on other Components of the same name.
  */
 export const dependsOnRoom = (model: Model): boolean =>
-    hasReferences(model) || otherSystems(model).length > 0 || model.elements.some((e) => e.kind === "component");
+    hasReferences(model) ||
+    otherSystems(model).length > 0 ||
+    model.elements.some((e) => e.kind === "component" || e.module !== undefined);
 
 /** The numbers of the Models, among those in both lists, that show something else once the Room's Models are as in `after`. */
 export function modelsShownDifferently(before: RoomModel[], after: RoomModel[]): number[] {

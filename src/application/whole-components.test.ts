@@ -147,7 +147,7 @@ describe("an export when the Model of the original was taken off", () => {
         expect(await ids(audit)).toEqual(["m2", "m5", "m9"]);
     });
 
-    test("is not strict because of a Command that is described twice", async () => {
+    test("gives no strict Blueprint while a Command is described twice", async () => {
         const { db, blueprints } = await setUp();
         db.writeBehindTheBack(audit, (state) => ({
             ...state,

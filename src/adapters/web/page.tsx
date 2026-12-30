@@ -886,7 +886,8 @@ const Tabs = ({ base, state, open, oob = false }: { base: string; state: State; 
 
 /**
  * The bar above the diagram while a Modeler is inside an Element: back to the View whose tab is open,
- * which Esc does too, and to every Component, Policy and System, with the one that is open marked. The
+ * which Esc does too, and to every Component, Policy and System, with the one that is open marked and its Module
+ * beside it. The
  * page script marks those that the last Statement changed (`Outline`).
  */
 const InsideBar = ({ base, model, open, oob = false }: { base: string; model: Model; open: Open; oob?: boolean }) => (
@@ -896,16 +897,19 @@ const InsideBar = ({ base, model, open, oob = false }: { base: string; model: Mo
             <kbd>Esc</kbd>
         </DiagramLink>
         {elementsWithInside(model).map((element) => (
-            <DiagramLink
-                base={base}
-                open={stepInside(open.view, element)}
-                class="inside"
-                data-inside={element.id}
-                style={`border-left-color:${KIND_COLORS[element.kind][1]}`}
-                aria-current={element.id === open.inside ? "page" : undefined}
-            >
-                {element.label}
-            </DiagramLink>
+            <>
+                <DiagramLink
+                    base={base}
+                    open={stepInside(open.view, element)}
+                    class="inside"
+                    data-inside={element.id}
+                    style={`border-left-color:${KIND_COLORS[element.kind][1]}`}
+                    aria-current={element.id === open.inside ? "page" : undefined}
+                >
+                    {element.label}
+                </DiagramLink>
+                {element.id === open.inside && element.moduleName && <span>Module: {element.moduleName}</span>}
+            </>
         ))}
         <InsideOfOriginal base={base} open={open} of={model.elements.find((e) => e.id === open.inside)} />
     </nav>

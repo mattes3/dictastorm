@@ -1,6 +1,6 @@
 // The application service for Rooms: create and rename a Room, read it and its Walls, read what
 // hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
-// a Model off its Wall and hang it back, add, rename and remove a Bounded Context and choose that of a Model, set and remove the Room's API Key, delete API Keys unused
+// a Model off its Wall and hang it back, add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
@@ -16,6 +16,14 @@ import {
     type NoBoundedContext,
     type NotRemovable,
 } from "../domain/bounded-contexts";
+import {
+    type Module,
+    type ModuleNameError,
+    moduleName,
+    moduleRename,
+    NO_MODULE,
+    type NoModule,
+} from "../domain/modules";
 import { modelsShownDifferently, type RoomModel, resolveReferences } from "../domain/references";
 import {
     type BoundedContextRef,
@@ -23,6 +31,7 @@ import {
     type ModelRef,
     type ModelRepository,
     type ModelTakenOff,
+    type ModuleRef,
     NOT_FOUND,
     type RoomRepository,
     type StoredDrawingOnWall,
@@ -339,6 +348,45 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             );
         },
 
+        /** Adds a Module to the Bounded Context under the Room's next number for one. */
+        addModule(
+            ref: BoundedContextRef,
+            rawName: string,
+        ): AsyncResult<ModuleRef, NotOpen | NoBoundedContext | ModuleNameError> {
+            return transactions.run(({ rooms }) =>
+                boundedContextInTurn(rooms, ref)
+                    .andThen(({ found }) => moduleName(rawName, found.modules ?? []))
+                    .map(async (name) => {
+                        const number = await rooms.takeModuleNumber(ref.room);
+                        await rooms.createModule(ref, { number, name });
+                        return { ...ref, module: number };
+                    }),
+            );
+        },
+
+        /**
+         * Renames the Module. A name that is refused leaves the old one. The Models store only its number, and no
+         * diagram shows it, so nothing is drawn again.
+         */
+        renameModule(
+            ref: ModuleRef,
+            rawName: string,
+        ): AsyncResult<Module, NotOpen | NoBoundedContext | NoModule | ModuleNameError> {
+            return transactions.run(({ rooms }) =>
+                moduleInTurn(rooms, ref)
+                    .andThen(({ found, inContext }) => moduleRename(found, rawName, inContext))
+                    .map(async (name) => {
+                        await rooms.renameModule(ref, name);
+                        return { number: ref.module, name };
+                    }),
+            );
+        },
+
+        /** Removes the Module, which is always possible. What belonged to it shows none from then on. */
+        removeModule(ref: ModuleRef): AsyncResult<void, NotOpen | NoBoundedContext | NoModule> {
+            return transactions.run(({ rooms }) => moduleInTurn(rooms, ref).map(() => rooms.removeModule(ref)));
+        },
+
         /**
          * Gives the Model a Bounded Context of its Room, by its number. It isn't part of the stored Model, so the
          * version stays, and Undo doesn't change it. Its own drawing, if it refers to other Models, and those of the
@@ -500,4 +548,17 @@ function drawingsOf(m: StoredModelOnWall, onWall: StoredDrawingOnWall[]): Record
         return found ? Some(found.drawing) : None;
     };
     return Object.fromEntries(VIEWS.map((view) => [view, drawingOfView(view)])) as Record<View, Option<DrawingOnWall>>;
+}
+
+/** A Module and all those of its Bounded Context, in the same way. */
+function moduleInTurn(
+    rooms: RoomRepository,
+    ref: ModuleRef,
+): AsyncResult<{ found: Module; inContext: Module[] }, NotOpen | NoBoundedContext | NoModule> {
+    return boundedContextInTurn(rooms, ref).andThen(
+        ({ found: { modules = [] } }): Result<{ found: Module; inContext: Module[] }, NoModule> => {
+            const found = modules.find((m) => m.number === ref.module);
+            return found ? Ok({ found, inContext: modules }) : Err(NO_MODULE);
+        },
+    );
 }

@@ -3,12 +3,15 @@
 // choose it on the page; it is never dictated, and it isn't part of the stored Model.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import type { Module } from "./modules";
 import { sameWord } from "./words";
 
 export interface BoundedContext {
     /** Its number in the Room, which is never used again after it is removed. */
     number: number;
     name: string;
+    /** Its Modules, ordered by number; left out if there are none. */
+    modules?: Module[];
 }
 
 /** A Bounded Context as its Room lists it: with how many Models belong to it, those taken off included. */
@@ -21,10 +24,10 @@ export const DEFAULT_CONTEXT: BoundedContext = { number: 1, name: "Default conte
 
 export const BOUNDED_CONTEXT_NAME_MAX = 80;
 
-export type BoundedContextNameError = {
-    kind: "invalidBoundedContextName";
-    reason: "empty" | "tooLong" | "taken";
-};
+/** Why a name is refused, of a Bounded Context or of a Module. */
+export type NameProblem = "empty" | "tooLong" | "taken";
+
+export type BoundedContextNameError = { kind: "invalidBoundedContextName"; reason: NameProblem };
 
 /** The Room has no Bounded Context of that number, e.g. because another Modeler has just removed it. */
 export type NoBoundedContext = { kind: "noBoundedContext" };
@@ -34,19 +37,21 @@ export const NO_BOUNDED_CONTEXT: NoBoundedContext = { kind: "noBoundedContext" }
 /** The Bounded Context has Models, or it is the last one of its Room. */
 export type NotRemovable = { kind: "notRemovable"; reason: "hasModels" | "last" };
 
-/** The name as kept: trimmed, 1 to 80 characters, and unique in the Room, ignoring case. */
-export function boundedContextName(
-    raw: string,
-    inRoom: readonly BoundedContext[],
-): Result<string, BoundedContextNameError> {
-    const refused = (reason: BoundedContextNameError["reason"]) =>
-        Err({ kind: "invalidBoundedContextName" as const, reason });
+/** The name as kept: trimmed, 1 to 80 characters, and none of the others', ignoring case. */
+export function checkedName(raw: string, others: readonly { name: string }[]): Result<string, NameProblem> {
     const name = raw.trim();
-    if (!name) return refused("empty");
-    if (name.length > BOUNDED_CONTEXT_NAME_MAX) return refused("tooLong");
-    if (inRoom.some((b) => sameWord(b.name, name))) return refused("taken");
+    if (!name) return Err("empty");
+    if (name.length > BOUNDED_CONTEXT_NAME_MAX) return Err("tooLong");
+    if (others.some((o) => sameWord(o.name, name))) return Err("taken");
     return Ok(name);
 }
+
+/** The name as kept, unique in the Room. */
+export const boundedContextName = (
+    raw: string,
+    inRoom: readonly BoundedContext[],
+): Result<string, BoundedContextNameError> =>
+    checkedName(raw, inRoom).mapErr((reason) => ({ kind: "invalidBoundedContextName", reason }));
 
 /** The new name of a Bounded Context. Only the names of the others are taken, so it may change only its case. */
 export function boundedContextRename(

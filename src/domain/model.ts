@@ -77,6 +77,7 @@ import {
     withOwnIdsKept,
 } from "./event-sourcing";
 import { addField, allFields, changeField, type Field, type InvalidField, idThere, removeField } from "./fields";
+import type { Module } from "./modules";
 import {
     addOperation,
     assignCommand,
@@ -159,6 +160,10 @@ export interface Element {
     systemUnderDesign?: boolean;
     /** System only. Never stored: `resolveReferences` sets it, if the System is a Bounded Context of the Room. */
     boundedContext?: NamedContext;
+    /** Component and Policy only: the number of the Module it belongs to, which may be gone by now (`withModulesOf`). */
+    module?: number;
+    /** Never stored: `resolveReferences` sets it, together with the Module of a Component's original. */
+    moduleName?: string;
     /** Hot Spot only: the question asking what the System under Design is called. */
     asksSystemUnderDesignName?: boolean;
     /**
@@ -229,6 +234,8 @@ export type Change =
     /** Whether the Domain Event never leaves the Component that produces it. */
     | { op: "set_private"; id: string; private: boolean }
     | { op: "set_title"; title: string | null }
+    /** `module`: the number of a Module of this Model's Bounded Context, or 0 for none. */
+    | { op: "set_module"; id: string; module: number }
     /**
      * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
      * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
@@ -303,6 +310,8 @@ export type Note =
           sentences?: string[];
           inside?: string[];
           settings?: StateSetting[];
+          /** The name of the Module that the Component belonged to here. */
+          module?: string;
       }
     /** A Component is no longer one of another Model, and has no state now. */
     | { kind: "endedWithoutState"; element: string; model: string }
@@ -777,6 +786,8 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
         }
         case "set_private":
             return setPrivate(m, change, applying);
+        case "set_module":
+            return setModule(m, change, applying);
         case "set_title": {
             const title = change.title?.trim();
             m.title = title ? title : null;
@@ -1156,13 +1167,15 @@ function setReferenceOfComponent(
     const entities = dddElementsOf(m, e.id).filter((d) => d.kind === "entity");
     const { inside, settings } = stateInWords(m, e.id);
     const sentences = sentencesInState(m, e.id);
+    const module = modulesOf(applying).find((x) => x.number === e.module)?.name;
+    delete e.module;
     m.ddd = removeDddElementsOf(m, e.id);
     e.reference = reference;
     e.label = original.element.label;
     sentences.push(...giveStateOfOriginal(m, e, { fields, entities }, applying));
     tidyDddLayer(m);
     const lost = (owned ?? []).map((f) => f.name);
-    if ([lost, inside, settings, sentences].every((list) => list.length === 0)) return;
+    if (!module && [lost, inside, settings, sentences].every((list) => list.length === 0)) return;
     applying.notes.push({
         kind: "droppedForReference",
         element: e.label,
@@ -1172,7 +1185,42 @@ function setReferenceOfComponent(
         ...(sentences.length > 0 && { sentences }),
         ...(inside.length > 0 && { inside }),
         ...(settings.length > 0 && { settings }),
+        ...(module && { module }),
     });
+}
+
+/** The Bounded Context that the Model belongs to; undefined outside a Room. */
+const contextOf = ({ number, models }: Applying) => models.find((other) => other.number === number)?.boundedContext;
+const modulesOf = (applying: Applying): Module[] => contextOf(applying)?.modules ?? [];
+
+/** Puts a Component or a Policy into a Module of the Model's Bounded Context, or takes it out of its Module. */
+function setModule(m: Model, c: Extract<Change, { op: "set_module" }>, applying: Applying): void {
+    const e = find(m, c.id);
+    const leaveOut = "leave this change out";
+    if (e.kind !== "component" && e.kind !== "policy") {
+        throw new ValidationError(
+            `only a Component or a Policy can belong to a Module, and "${e.id}" is a ${kindName(e.kind)}; ${leaveOut} ` +
+                "and say so in the summary",
+        );
+    }
+    if (e.reference) {
+        throw new ValidationError(
+            `"${e.id}" has its original in Model ${e.reference.model}, and only there it is dictated to which Module it ` +
+                `belongs, if any; ${leaveOut} and say so in the summary`,
+        );
+    }
+    if (c.module === 0) {
+        delete e.module;
+        return;
+    }
+    if (!modulesOf(applying).some((x) => x.number === c.module)) {
+        const context = contextOf(applying);
+        throw new ValidationError(
+            `there is no Module ${c.module} in the Bounded Context${context ? ` "${context.name}"` : ""} of this Model; ` +
+                `${leaveOut} and add a Hot Spot that says to add the Module in the Room dialog`,
+        );
+    }
+    e.module = c.module;
 }
 
 /** Marks a Domain Event as private or takes that back. Whether it can be private is checked after all changes. */

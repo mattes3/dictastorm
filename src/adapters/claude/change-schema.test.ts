@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import type { Field } from "../../domain/fields";
-import { applyChanges, emptyModel } from "../../domain/model";
+import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import { ANSWER_SCHEMA, asAnswered, fromAnswer, modelAsAnswered, otherModelsAsAnswered } from "./change-schema";
 
 /**
@@ -63,6 +63,13 @@ describe("the change schema", () => {
         const names = ops.map((v) => v.properties.op.const);
         expect(new Set(names).size).toBe(names.length);
     });
+});
+
+test("a Module can be said in the change schema, and taken back with 0", () => {
+    const said = [1, 0].map((module) => ({ op: "set_module", id: "stock", module }));
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    expect(validate({ language: "en", changes: said, summary: "Put Stock Item into Storage" })).toBe(true);
+    expect(said.map(fromAnswer)).toEqual(said as Change[]);
 });
 
 test("a Storage Style and an Implied Field can be said in the change schema, and taken back", () => {

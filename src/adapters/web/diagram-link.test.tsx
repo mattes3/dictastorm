@@ -30,6 +30,7 @@ const AT = {
         closedAt: null,
         nextModel: 2,
         nextBoundedContext: 3,
+        nextModule: 1,
         apiKey: { hint: null, deletedAt: null, refused: false },
     },
     boundedContext: 1,
@@ -108,6 +109,22 @@ describe("the Model page inside an Element", () => {
             ["Say Thanks", `${BASE}?view=responsibility&amp;inside=thanks&amp;kind=policy`],
         ]);
         expect(html.match(/aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Cart");
+    });
+
+    test("says to which Module the open Component or Policy belongs, beside its name", () => {
+        const elements = pizza.model.elements.map((e) =>
+            e.id === CART
+                ? { ...e, module: 1, moduleName: "Buying" }
+                : e.id === "thanks"
+                  ? { ...e, module: 2, moduleName: "Afterwards" }
+                  : e,
+        );
+        const barIn = (inside: string) =>
+            bar(main(inside, undefined, { ...pizza, model: { ...pizza.model, elements } }));
+        expect(barIn(CART)).toMatch(/>Cart<\/a><span>Module: Buying<\/span>/);
+        expect(barIn(CART)).not.toContain("Afterwards");
+        expect(barIn("thanks")).toMatch(/>Say Thanks<\/a><span>Module: Afterwards<\/span>/);
+        expect(bar(main(CART))).not.toContain("Module");
     });
 
     test("leads inside the original of a Component that has it in another Model, unless it can't be used", () => {

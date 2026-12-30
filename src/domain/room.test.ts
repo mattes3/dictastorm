@@ -74,6 +74,7 @@ describe("a new Room", () => {
             nextWall: 2,
             nextModel: 1,
             nextBoundedContext: 2,
+            nextModule: 1,
             apiKey: { hint: null, deletedAt: null, refused: false },
             closedAt: null,
         });

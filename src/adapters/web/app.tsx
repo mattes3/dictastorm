@@ -10,11 +10,12 @@ import type { BlueprintService, ExportChoice } from "../../application/blueprint
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
-import type { BoundedContextNameError, NoBoundedContext } from "../../domain/bounded-contexts";
+import type { BoundedContextNameError, NameProblem, NoBoundedContext } from "../../domain/bounded-contexts";
 import { findGap } from "../../domain/gaps";
+import type { ModuleNameError, NoModule } from "../../domain/modules";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
-import type { ModelRef, StoredModel, WallRef } from "../../domain/repositories";
+import type { ModelRef, ModuleRef, StoredModel, WallRef } from "../../domain/repositories";
 import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA_1 from "../../domain/schemas/blueprint/1.json";
 import BLUEPRINT_SCHEMA_2 from "../../domain/schemas/blueprint/2.json";
@@ -128,6 +129,13 @@ function chosenArchetypes(c: Context, otherwise: Archetype[]): Archetype[] {
     return named.every((n) => known.some((a) => a === n)) ? known : [];
 }
 
+/** The Module that the path names. A number that is none is 0, which no Module has. */
+const moduleRef = (room: string, named: { boundedContext: string; module: string }): ModuleRef => ({
+    room,
+    boundedContext: number(named.boundedContext) ?? 0,
+    module: number(named.module) ?? 0,
+});
+
 const isStrict = (c: Context): boolean => c.req.query("strict") !== undefined;
 
 /** Answers into the status line, in place of the Statements the request asked for. */
@@ -239,14 +247,14 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
     }
 
     /**
-     * Answers adding or renaming a Bounded Context from the Room dialog: its body, saying why if the name was
-     * refused. If another Modeler removed it meanwhile, the body lists it no more.
+     * Answers adding or renaming a Bounded Context or a Module from the Room dialog: its body,
+     * saying why if the name was refused. If another Modeler removed it meanwhile, the body lists it no more.
      */
     async function answerContextNamed(
         c: Context,
         id: string,
-        change: AsyncResult<unknown, NotOpen | BoundedContextNameError | NoBoundedContext>,
-        refusedAs: (reason: BoundedContextNameError["reason"]) => RefusedName,
+        change: AsyncResult<unknown, NotOpen | BoundedContextNameError | ModuleNameError | NoBoundedContext | NoModule>,
+        refusedAs: (reason: NameProblem) => RefusedName,
     ) {
         const result = await change;
         if (result.isOk()) return answerFromRoomDialog(c, id, { changed: true });
@@ -255,9 +263,12 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             case "roomClosed":
                 return notOpen(c, result.error);
             case "invalidBoundedContextName":
+            case "invalidModuleName":
                 return answerFromRoomDialog(c, id, { refused: refusedAs(result.error.reason) });
             case "noBoundedContext":
                 return answerFromRoomDialog(c, id, { notChanged: "gone" });
+            case "noModule":
+                return answerFromRoomDialog(c, id, { notChanged: "moduleGone" });
             default:
                 return result.error satisfies never;
         }
@@ -691,6 +702,42 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
                     return answerFromRoomDialog(c, ref.room, { notChanged: "gone" });
                 case "notRemovable":
                     return answerFromRoomDialog(c, ref.room, { notChanged: removed.error.reason });
+                default:
+                    return removed.error satisfies never;
+            }
+        })
+        // Adds, renames and removes a Module of a Bounded Context, in the same way.
+        .post("/bounded-contexts/:boundedContext/modules", async (c) => {
+            const ref = { room: c.var.id, boundedContext: number(c.req.param("boundedContext")) ?? 0 };
+            const name = textOf((await c.req.formData()).get("name"));
+            return answerContextNamed(c, ref.room, rooms.addModule(ref, name), (reason) => ({
+                what: "newModule",
+                boundedContext: ref.boundedContext,
+                name,
+                reason,
+            }));
+        })
+        .post("/bounded-contexts/:boundedContext/modules/:module/name", async (c) => {
+            const ref = moduleRef(c.var.id, c.req.param());
+            const name = textOf((await c.req.formData()).get("name"));
+            return answerContextNamed(c, ref.room, rooms.renameModule(ref, name), (reason) => ({
+                what: "module",
+                module: ref.module,
+                name,
+                reason,
+            }));
+        })
+        .post("/bounded-contexts/:boundedContext/modules/:module/remove", async (c) => {
+            const removed = await rooms.removeModule(moduleRef(c.var.id, c.req.param()));
+            if (removed.isOk()) return answerFromRoomDialog(c, c.var.id, { changed: true });
+            switch (removed.error.kind) {
+                case "notFound":
+                case "roomClosed":
+                    return notOpen(c, removed.error);
+                case "noBoundedContext":
+                    return answerFromRoomDialog(c, c.var.id, { notChanged: "gone" });
+                case "noModule":
+                    return answerFromRoomDialog(c, c.var.id, { notChanged: "moduleGone" });
                 default:
                     return removed.error satisfies never;
             }

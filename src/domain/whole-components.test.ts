@@ -275,3 +275,17 @@ test("putting a Model behind a number changes nothing in what is computed from i
         expect(drawn(own)).toBe(drawn(alone));
     }
 });
+
+test("the Component stands in the Blueprint with the Module it has at its original, and with none that was removed", () => {
+    const module = { number: 1, name: "Stocktaking" };
+    const roomWith = (modules: { number: number; name: string }[]) =>
+        withChanges(
+            threeModels().map((m) => ({ ...m, boundedContext: { ...DEFAULT_CONTEXT, modules: [module] } })),
+            SUPPLY,
+            [{ op: "set_module", id: "stock", module: 1 }],
+        ).map((m) => ({ ...m, boundedContext: { ...DEFAULT_CONTEXT, modules } }));
+    const moduleIn = (room: RoomModel[]) =>
+        blueprintOf(choose(NUMBERS, room)).models.find((m) => m.id === "m5")!.ddd.components[0]!.module;
+    expect(moduleIn(roomWith([module]))).toBe("b1/mod1");
+    expect(moduleIn(roomWith([]))).toBeUndefined();
+});
