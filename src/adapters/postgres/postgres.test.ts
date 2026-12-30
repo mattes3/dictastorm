@@ -5,6 +5,7 @@ import { adminService } from "../../application/admin-service";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
+import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
 import { applyChanges, emptyModel } from "../../domain/model";
 import type { ModelRef } from "../../domain/repositories";
 import { newRoom } from "../../domain/room";
@@ -32,10 +33,10 @@ let rooms = 0;
 /** A new Room with its empty Model 1, under a fresh ID. */
 async function aRoom(): Promise<ModelRef> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
-    const { room, walls } = newRoom(id, "Pizza Shop");
-    await roomRepository(sql).create(room, walls);
+    const { room, walls, boundedContexts } = newRoom(id, "Pizza Shop");
+    await roomRepository(sql).create(room, walls, boundedContexts);
     const model = await roomRepository(sql).takeModelNumber(id);
-    await modelRepository(sql).create({ room: id, model }, 1, emptyState());
+    await modelRepository(sql).create({ room: id, model }, { wall: 1, boundedContext: 1 }, emptyState());
     return { room: id, model };
 }
 
@@ -48,7 +49,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(9);
+        expect(row.n).toBe(10);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -111,14 +112,105 @@ describe("the migration for the admin pages", () => {
 
             await migrate(sql);
 
-            const { room, walls } = newRoom("r3", "r3");
-            await roomRepository(sql).create(room, walls);
+            const { room, walls, boundedContexts } = newRoom("r3", "r3");
+            await roomRepository(sql).create(room, walls, boundedContexts);
             const rooms = (await roomOverviewRepository(sql).rooms()).unwrap();
             expect(rooms.map((r) => r.number).sort()).toEqual([1, 2, 3]);
             expect(rooms.find((r) => r.name === "r1")).toMatchObject({ statementCount: 1, lastActivity: null });
         } finally {
             await old.drop();
         }
+    });
+});
+
+describe("the migration for Bounded Contexts", () => {
+    test("gives every Room a Default context with all its Models, on each Wall and taken off", async () => {
+        const old = await testDatabase({ upTo: 9 });
+        try {
+            const { sql } = old;
+            await sql`INSERT INTO rooms (id, name, next_wall, next_model) VALUES ('r1', 'Pizza Shop', 3, 4), ('r2', 'New', 2, 1)`;
+            await sql`INSERT INTO walls (room, number, name, position)
+                      VALUES ('r1', 1, 'default', 1), ('r1', 2, 'Ideas', 2), ('r2', 1, 'default', 1)`;
+            await sql`INSERT INTO models (room, number, wall, position, taken_off_at, model, version)
+                      VALUES ('r1', 1, 1, 1, NULL, ${emptyModel()}, 5),
+                             ('r1', 2, 2, 1, NULL, ${emptyModel()}, 1),
+                             ('r1', 3, 1, 2, now(), ${emptyModel()}, 1)`;
+
+            await migrate(sql);
+
+            const rooms = roomRepository(sql);
+            expect((await rooms.boundedContexts("r1")).unwrap()).toEqual([{ ...DEFAULT_CONTEXT, modelCount: 3 }]);
+            expect((await rooms.boundedContexts("r2")).unwrap()).toEqual([{ ...DEFAULT_CONTEXT, modelCount: 0 }]);
+            const models = (await modelRepository(sql).inRoom("r1")).unwrap();
+            expect(models.map((m) => [m.number, m.boundedContext, m.takenOff])).toEqual([
+                [1, DEFAULT_CONTEXT, false],
+                [2, DEFAULT_CONTEXT, false],
+                [3, DEFAULT_CONTEXT, true],
+            ]);
+            expect((await modelRepository(sql).find({ room: "r1", model: 1 })).unwrap().unwrap().version).toBe(5);
+            expect(await rooms.takeBoundedContextNumber("r1")).toBe(2);
+        } finally {
+            await old.drop();
+        }
+    });
+});
+
+describe("the Bounded Contexts of a Room", () => {
+    const service = () =>
+        roomService({
+            transactions: postgresTransactions(sql, () => ({}) as EventBus),
+            newRoomId: () => "",
+            changeProposer: { checkApiKey: () => new AsyncResult(Promise.reject(new Error("not asked"))) },
+        });
+
+    test("are kept with their names and numbers of Models, taken off or not", async () => {
+        const ref = await aRoom();
+        const other = await aRoom();
+        const rooms = service();
+        const warehouse = (await rooms.addBoundedContext(ref.room, "Lager")).unwrap();
+        (await rooms.addBoundedContext(ref.room, "Ordering")).unwrap();
+        (await rooms.renameBoundedContext(warehouse, "Warehouse")).unwrap();
+        (await rooms.chooseBoundedContext(ref, warehouse.boundedContext)).unwrap();
+        (await rooms.takeOff(ref)).unwrap();
+        (await rooms.removeBoundedContext({ room: ref.room, boundedContext: 1 })).unwrap();
+
+        expect((await rooms.boundedContexts(ref.room)).unwrap()).toEqual([
+            { number: 2, name: "Warehouse", modelCount: 1 },
+            { number: 3, name: "Ordering", modelCount: 0 },
+        ]);
+        expect((await rooms.boundedContexts(other.room)).unwrap()).toEqual([{ ...DEFAULT_CONTEXT, modelCount: 1 }]);
+        expect(await stored(ref)).toMatchObject({ boundedContext: 2, version: 1 });
+    });
+
+    test("added, chosen and removed at the same moment take turns", async () => {
+        const ref = await aRoom();
+        const rooms = service();
+        const added = await Promise.all([
+            rooms.addBoundedContext(ref.room, "Warehouse"),
+            rooms.addBoundedContext(ref.room, "WAREHOUSE"),
+        ]);
+        expect(added.filter((a) => a.isOk())).toHaveLength(1);
+        expect(added.find((a) => a.isErr())?.unwrapErr()).toMatchObject({ reason: "taken" });
+        const { boundedContext } = added.find((a) => a.isOk())!.unwrap();
+
+        const [chosen, removed] = await Promise.all([
+            rooms.chooseBoundedContext(ref, boundedContext),
+            rooms.removeBoundedContext({ room: ref.room, boundedContext }),
+        ]);
+        expect([chosen.isOk(), removed.isOk()].filter(Boolean)).toHaveLength(1);
+        expect((await stored(ref)).boundedContext).toBe(chosen.isOk() ? boundedContext : 1);
+    });
+
+    test("are the only ones its Models can have: Postgres refuses one of another Room", async () => {
+        const ref = await aRoom();
+        const other = await aRoom();
+        const elsewhere = (await service().addBoundedContext(other.room, "Tickets")).unwrap();
+        expect((await service().chooseBoundedContext(ref, elsewhere.boundedContext)).unwrapErr()).toEqual({
+            kind: "noBoundedContext",
+        });
+        const written = modelRepository(sql).setBoundedContext(ref, elsewhere.boundedContext);
+        expect(await written.catch((e: Error) => e.message)).toContain("foreign key");
+        expect((await stored(ref)).boundedContext).toBe(1);
     });
 });
 
@@ -130,12 +222,12 @@ describe("a Room as the Admin sees it", () => {
             const models = modelRepository(own.sql);
             const overviews = roomOverviewRepository(own.sql);
             const id = "x".repeat(22);
-            const { room, walls } = newRoom(id, "Pizza Shop");
-            await rooms.create(room, walls);
+            const { room, walls, boundedContexts } = newRoom(id, "Pizza Shop");
+            await rooms.create(room, walls, boundedContexts);
             const empty = emptyState();
             const titled = { ...empty, model: { ...empty.model, title: "Order a Pizza" } };
-            await models.create({ room: id, model: 1 }, 1, titled);
-            await models.create({ room: id, model: 2 }, 1, empty);
+            await models.create({ room: id, model: 1 }, { wall: 1, boundedContext: 1 }, titled);
+            await models.create({ room: id, model: 2 }, { wall: 1, boundedContext: 1 }, empty);
             await models.saveHanging({ room: id, model: 2 }, { wall: 1, position: 2, takenOffAt: new Date() });
             const [first, second] = [new Date(Date.UTC(2026, 11, 8, 10)), new Date(Date.UTC(2026, 11, 9, 11))];
             const one = recordTimes(empty, dictated(empty, "a", "a pizza gets ordered"), first);
@@ -225,7 +317,7 @@ describe("a Model", () => {
         const saved = (await models.save(ref, state, 1)).unwrap();
 
         expect(saved.version).toBe(2);
-        expect(await stored(ref)).toEqual({ ...ref, wall: 1, version: 2, state });
+        expect(await stored(ref)).toEqual({ ...ref, wall: 1, boundedContext: 1, version: 2, state });
     });
 
     test("saved from a version another write has passed is a conflict, and stays as that write left it", async () => {
@@ -265,6 +357,7 @@ describe("a Room", () => {
                 name: "Pizza Shop",
                 nextWall: 2,
                 nextModel: 2,
+                nextBoundedContext: 2,
                 apiKey: { hint: null, deletedAt: null, refused: false },
                 closedAt: null,
             }),
@@ -283,7 +376,11 @@ describe("a Room", () => {
         expect(await repo.takeWallNumber(ref.room)).toBe(3);
         await repo.createWall({ room: ref.room, wall: 3 }, { name: "Ideas", position: 2, order: "newestFirst" });
         const takenOff = await repo.takeModelNumber(ref.room);
-        await modelRepository(sql).create({ room: ref.room, model: takenOff }, 1, emptyState());
+        await modelRepository(sql).create(
+            { room: ref.room, model: takenOff },
+            { wall: 1, boundedContext: 1 },
+            emptyState(),
+        );
         await sql`UPDATE models SET taken_off_at = now() WHERE room = ${ref.room} AND number = ${takenOff}`;
 
         expect((await repo.walls(ref.room)).unwrap()).toEqual([
@@ -377,7 +474,7 @@ describe("a Room", () => {
         const repo = roomRepository(sql);
         expect(await repo.takeModelNumber(ref.room)).toBe(2);
         expect(await repo.takeModelNumber(ref.room)).toBe(3);
-        await modelRepository(sql).create({ room: ref.room, model: 3 }, 1, emptyState());
+        await modelRepository(sql).create({ room: ref.room, model: 3 }, { wall: 1, boundedContext: 1 }, emptyState());
         const positions = await sql`SELECT number, position FROM models WHERE room = ${ref.room} ORDER BY number`;
         expect([...positions]).toEqual([
             { number: 1, position: 1 },
@@ -486,7 +583,7 @@ describe("a failed Statement", () => {
         const ref = await aRoom();
         const models = modelRepository(sql);
         const other = { room: ref.room, model: await roomRepository(sql).takeModelNumber(ref.room) };
-        await models.create(other, 1, emptyState());
+        await models.create(other, { wall: 1, boundedContext: 1 }, emptyState());
         const state = fail(startProcessing(dictated(emptyState(), "a", "x"), "a"), "a", { kind: "claudeBusy" });
         await models.save(ref, state, 1);
         await models.save(other, dictated(emptyState(), "b", "y"), 1);
@@ -503,7 +600,7 @@ describe("a Model taken off its Wall", () => {
         const models = modelRepository(sql);
         const rooms = roomRepository(sql);
         const second = { room: ref.room, model: await rooms.takeModelNumber(ref.room) };
-        await models.create(second, 1, emptyState());
+        await models.create(second, { wall: 1, boundedContext: 1 }, emptyState());
         const titled = applyChanges(emptyState().model, [{ op: "set_title", title: "Pizza Delivery" }]);
         await models.save(second, { ...emptyState(), model: titled }, 1);
         const wall = { room: ref.room, wall: 1 };
@@ -736,7 +833,7 @@ describe("a Wall", () => {
         const rooms = roomRepository(sql);
         await sql`INSERT INTO walls (room, number, name, position) VALUES (${ref.room}, 2, 'Ideas', 2)`;
         const second = { room: ref.room, model: await rooms.takeModelNumber(ref.room) };
-        await models.create(second, 1, emptyState());
+        await models.create(second, { wall: 1, boundedContext: 1 }, emptyState());
         let state = dictated(dictated(emptyState(), "a", "a pizza gets ordered"), "b", "it gets baked");
         state = startProcessing(state, "a");
         const model = applyChanges(state.model, [{ op: "set_title", title: "Pizza Delivery" }]);
@@ -746,9 +843,13 @@ describe("a Wall", () => {
         });
         state = dictated(state, "c", "it gets delivered");
         await models.save(second, state, 1);
-        await models.create({ room: ref.room, model: await rooms.takeModelNumber(ref.room) }, 2, emptyState());
+        await models.create(
+            { room: ref.room, model: await rooms.takeModelNumber(ref.room) },
+            { wall: 2, boundedContext: 1 },
+            emptyState(),
+        );
         const takenOff = await rooms.takeModelNumber(ref.room);
-        await models.create({ room: ref.room, model: takenOff }, 1, emptyState());
+        await models.create({ room: ref.room, model: takenOff }, { wall: 1, boundedContext: 1 }, emptyState());
         await sql`UPDATE models SET taken_off_at = now() WHERE room = ${ref.room} AND number = ${takenOff}`;
         return ref;
     }
@@ -867,11 +968,11 @@ describe("the Models of a Room", () => {
         await aRoom();
         const models = modelRepository(sql);
         const second = { room: first.room, model: await roomRepository(sql).takeModelNumber(first.room) };
-        await models.create(second, 1, emptyState());
+        await models.create(second, { wall: 1, boundedContext: 1 }, emptyState());
         await models.saveHanging(first, { wall: 1, position: 1, takenOffAt: new Date() });
         expect((await models.inRoom(first.room)).unwrap()).toEqual([
-            { number: 1, model: emptyModel(), takenOff: true },
-            { number: 2, model: emptyModel(), takenOff: false },
+            { number: 1, boundedContext: DEFAULT_CONTEXT, model: emptyModel(), takenOff: true },
+            { number: 2, boundedContext: DEFAULT_CONTEXT, model: emptyModel(), takenOff: false },
         ]);
     });
 
@@ -1000,7 +1101,11 @@ describe("erasing a Model", () => {
     test("leaves nothing of it behind, and touches no other Model", async () => {
         const ref = await aTakenOffModel();
         const other = { room: ref.room, model: await roomRepository(sql).takeModelNumber(ref.room) };
-        await modelRepository(sql).create(other, 1, dictated(emptyState(), "b", "a pizza gets baked"));
+        await modelRepository(sql).create(
+            other,
+            { wall: 1, boundedContext: 1 },
+            dictated(emptyState(), "b", "a pizza gets baked"),
+        );
         await drawingRepository(sql).save(other, "time", 1, SVG);
         const number = await numberOf(ref);
         (await adminService({ transactions: transactions() }).eraseModel(number, 1, "Untitled")).unwrap();

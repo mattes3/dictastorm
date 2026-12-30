@@ -1,6 +1,7 @@
 // A place for each sort of sentence that `offered-sentences.ts` offers, and the changes that each sentence means. Only
 // tests use them, and the trial that dictates each sentence to Claude.
 
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type OfferedSentence, offeredInBox, offeredInDiagram, offeredInPanel } from "./offered-sentences";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery, resolvedIn } from "./pizza-models";
@@ -83,7 +84,7 @@ const alone = (
 ): OfferExample => ({
     about,
     number: 1,
-    models: [{ number: 1, model: applyChanges(emptyModel(), changes) }],
+    models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: applyChanges(emptyModel(), changes) }],
     inside,
     offered,
     means,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { findGap, gapId, gapsInPanel, gapsOf, isOfEventStorming } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -168,7 +169,7 @@ describe("a missing input of a lookup", () => {
 
     test("is said in the other Model if the original of the Domain Event is there", () => {
         const other = applyChanges(emptyModel(), CART);
-        const room = { number: 2, models: [{ number: 1, model: other }] };
+        const room = { number: 2, models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: other }] };
         const here = applyChanges(
             emptyModel(),
             [
@@ -187,7 +188,7 @@ describe("a missing input of a lookup", () => {
     });
 
     test("is marked in the Blueprint where the Read Model is needed, and stops a strict one", () => {
-        const file = blueprintOf(choose([1], [{ number: 1, model: m }]));
+        const file = blueprintOf(choose([1], [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: m }]));
         const validate = new Ajv2020().compile(SCHEMA);
         expect(validate(file) || validate.errors).toBe(true);
         const marks = [{ mark: "gap", reason: "origin unknown" }] as const;

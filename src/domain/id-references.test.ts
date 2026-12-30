@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { allFields, type Field } from "./fields";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
@@ -31,7 +32,8 @@ const menu = applyChanges(emptyModel(), [
     { op: "add_ddd_element", id: "price", kind: "value_object", name: "Price", belongsTo: "menu" },
 ]);
 
-const room = (...models: Model[]): RoomModel[] => models.map((model, i) => ({ number: i + 1, model }));
+const room = (...models: Model[]): RoomModel[] =>
+    models.map((model, i) => ({ number: i + 1, boundedContext: DEFAULT_CONTEXT, model }));
 
 const BASE = applyChanges(emptyModel(), [
     { op: "set_title", title: "Order" },
@@ -51,9 +53,10 @@ const fieldOf = (model: Model, element: string): Field =>
 /** The Gaps of the Command. */
 const gapsAt = (model: Model) => gapsOf(model).filter((g) => g.element === "add");
 const blueprintField = (number: number, model: Model, name: string) =>
-    blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!.eventStorming.commands.find(
-        (c) => c.name === name,
-    )!.fields![0]!;
+    blueprintOf({
+        chosen: [{ number, boundedContext: DEFAULT_CONTEXT, model }],
+        outside: [],
+    }).models[0]!.eventStorming.commands.find((c) => c.name === name)!.fields![0]!;
 const without = (model: Model, ...changes: Change[]) => applyChanges(model, changes);
 const NO_PIZZA: Change = { op: "remove_ddd_element", id: "pizza" };
 
@@ -82,8 +85,8 @@ describe("an ID that refers to an aggregate or Entity of another Model", () => {
         expect(blueprintField(ORDER, now, "Add Pizza").refersTo).toBe("m1/menu/aggregate");
         expect(renamed.elements[0]!.label).toBe("Speisekarte");
         expect(
-            blueprintOf({ chosen: [{ number: MENU, model: renamed }], outside: [] }).models[0]!.ddd.components[0]!
-                .domain.aggregate!.id,
+            blueprintOf({ chosen: [{ number: MENU, boundedContext: DEFAULT_CONTEXT, model: renamed }], outside: [] })
+                .models[0]!.ddd.components[0]!.domain.aggregate!.id,
         ).toBe("m1/menu/aggregate");
         expect(gapsAt(now)).toEqual([]);
     });
@@ -267,7 +270,9 @@ describe("an original whose field is an ID with a reference", () => {
 
     test("leads to the same places from the Model that refers to it", () => {
         const fields = blueprintOf({
-            chosen: [{ number: KITCHEN, model: resolveReferences(kitchen, now, KITCHEN) }],
+            chosen: [
+                { number: KITCHEN, boundedContext: DEFAULT_CONTEXT, model: resolveReferences(kitchen, now, KITCHEN) },
+            ],
             outside: [],
         }).models[0]!.eventStorming.commands[0]!;
         expect(fields.fields!.map((f) => f.refersTo)).toEqual(["m1/pizza", "m2/cart/aggregate"]);
@@ -452,8 +457,8 @@ describe("Business Rules on what an ID refers to", () => {
         const puml = generateInsidePuml(now, now.elements.find((e) => e.id === "cart")!, []);
         expect(puml).toContain("far ID: ID of Pizza <U+2197> Menu Care\n  --\n  § At most 20 pizzas.\n");
         expect(
-            blueprintOf({ chosen: [{ number: ORDER, model: now }], outside: [] }).models[0]!.ddd.components[0]!.domain
-                .aggregate,
+            blueprintOf({ chosen: [{ number: ORDER, boundedContext: DEFAULT_CONTEXT, model: now }], outside: [] })
+                .models[0]!.ddd.components[0]!.domain.aggregate,
         ).toMatchObject({
             fields: [{ refersTo: "m2/topping" }, { refersTo: "m2/cart/aggregate" }, { refersTo: "m1/pizza" }],
             rules: [{ rule: "At most 20 pizzas.", marks: [{ mark: "gap", reason: "rejection not named" }] }],

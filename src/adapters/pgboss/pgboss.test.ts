@@ -68,11 +68,11 @@ let rooms = 0;
 /** A new Room with its API Key and its empty Model 1, under a fresh ID. */
 async function aRoom(): Promise<ModelRef> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
-    const { room, walls } = newRoom(id, "Pizza Shop");
-    await roomRepository(sql).create(room, walls);
+    const { room, walls, boundedContexts } = newRoom(id, "Pizza Shop");
+    await roomRepository(sql).create(room, walls, boundedContexts);
     await apiKeyRepository(sql).set(id, { key: "sk-test", hint: "sk-t…" }, new Date());
     const model = await roomRepository(sql).takeModelNumber(id);
-    await modelRepository(sql).create({ room: id, model }, 1, emptyState());
+    await modelRepository(sql).create({ room: id, model }, { wall: 1, boundedContext: 1 }, emptyState());
     return { room: id, model };
 }
 

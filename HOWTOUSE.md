@@ -14,8 +14,9 @@ If you are new, read the first four sections, up to [Working as a small group](#
 Think of a building with exhibition rooms.
 
 - A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
-- A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day or per subdomain.
+- A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day.
 - A **Model** is one event storming model of one process. It hangs on exactly one Wall.
+- A **Bounded Context** is a part of the application in which each word has one meaning, e.g. Warehouse. Each Model belongs to exactly one, and several Models can share one. A Room starts with one, the "Default context". It has nothing to do with the Walls: Models of one Bounded Context may hang on different Walls.
 - A **Statement** is what you dictate into a Model at one time, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
 
 ```
@@ -158,6 +159,8 @@ On a Mac, press ⌘ for Ctrl and ⌥ for Alt.
 
 On the **Wall** you see each Model's Title, how many Statements it has, and both Views in small. A line such as "5 Components · 3 Gaps · 1 Hot Spot" says how far it has come and what is still undecided; what it has none of is left out. Click the Title or one of the Views to work on the Model.
 
+As soon as the Room has more than one Bounded Context, each Model also shows the name of its own below its Title.
+
 - **+** next to the Walls adds a Wall.
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
 - **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
@@ -165,6 +168,17 @@ On the **Wall** you see each Model's Title, how many Statements it has, and both
 The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, and save or remove the API Key. Anyone in the Room can do all of this.
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
+
+### Bounded Contexts
+
+If a word such as "Order" means one thing in the warehouse and another in accounting, give each part of the application its own Bounded Context.
+
+- **Add, rename or remove one** in the Room dialog, under "Bounded Contexts". Each needs a name of its own. You can remove one only when no Model belongs to it. Models that are taken off count too. The last one always stays.
+- **Choose the one of a Model** at the top of the Model page, in the list "Bounded Context". It appears as soon as the Room has more than one. The choice is saved at once, for everyone in the Room, and you can change it at any time.
+- A new Model belongs to the oldest Bounded Context of the Room, until you choose another one.
+- You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
+
+The diagrams, the Gaps and the Blueprint don't depend on it.
 
 ### If the Room is closed
 

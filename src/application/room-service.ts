@@ -1,16 +1,30 @@
 // The application service for Rooms: create and rename a Room, read it and its Walls, read what
 // hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
-// a Model off its Wall and hang it back, set and remove the Room's API Key, delete API Keys unused
+// a Model off its Wall and hang it back, add, rename and remove a Bounded Context and choose that of a Model, set and remove the Room's API Key, delete API Keys unused
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
-import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
+import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import {
+    type BoundedContext,
+    type BoundedContextInRoom,
+    type BoundedContextNameError,
+    boundedContextName,
+    boundedContextRename,
+    forNewModel,
+    mayRemove,
+    NO_BOUNDED_CONTEXT,
+    type NoBoundedContext,
+    type NotRemovable,
+} from "../domain/bounded-contexts";
 import { type RoomModel, resolveReferences } from "../domain/references";
 import {
+    type BoundedContextRef,
     type DrawingOnWall,
     type ModelRef,
     type ModelRepository,
     type ModelTakenOff,
     NOT_FOUND,
+    type RoomRepository,
     type StoredDrawingOnWall,
     type StoredModel,
     type StoredModelOnWall,
@@ -149,12 +163,12 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             return roomName(rawName)
                 .toAsyncResult()
                 .andThen((name) => {
-                    const { room, walls } = newRoom(newRoomId(), name);
+                    const { room, walls, boundedContexts } = newRoom(newRoomId(), name);
                     return transactions.run(({ rooms }) =>
                         Ok({ room: room.id, wall: walls[0].number })
                             .toAsyncResult()
                             .map(async (ref) => {
-                                await rooms.create(room, walls);
+                                await rooms.create(room, walls, boundedContexts);
                                 return ref;
                             }),
                     );
@@ -271,6 +285,65 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             );
         },
 
+        /** The Room's Bounded Contexts, ordered by number, each with how many Models belong to it. */
+        boundedContexts(room: string): AsyncResult<BoundedContextInRoom[], never> {
+            return transactions.read(({ rooms }) => rooms.boundedContexts(room));
+        },
+
+        /** Adds a Bounded Context under the Room's next number for one. */
+        addBoundedContext(
+            room: string,
+            rawName: string,
+        ): AsyncResult<BoundedContextRef, NotOpen | BoundedContextNameError> {
+            return transactions.run(({ rooms }) =>
+                enterInTurn(rooms, room)
+                    .andThen(() => rooms.boundedContexts(room))
+                    .andThen((inRoom) => boundedContextName(rawName, inRoom))
+                    .map(async (name) => {
+                        const number = await rooms.takeBoundedContextNumber(room);
+                        await rooms.createBoundedContext(room, { number, name });
+                        return { room, boundedContext: number };
+                    }),
+            );
+        },
+
+        /** Renames the Bounded Context, the "Default context" too. A name that is refused leaves the old one. */
+        renameBoundedContext(
+            ref: BoundedContextRef,
+            rawName: string,
+        ): AsyncResult<BoundedContext, NotOpen | NoBoundedContext | BoundedContextNameError> {
+            return transactions.run(({ rooms }) =>
+                boundedContextInTurn(rooms, ref)
+                    .andThen(({ found, inRoom }) => boundedContextRename(found, rawName, inRoom))
+                    .map(async (name) => {
+                        await rooms.renameBoundedContext(ref, name);
+                        return { number: ref.boundedContext, name };
+                    }),
+            );
+        },
+
+        /** Removes the Bounded Context, if no Model belongs to it and the Room has another one. */
+        removeBoundedContext(ref: BoundedContextRef): AsyncResult<void, NotOpen | NoBoundedContext | NotRemovable> {
+            return transactions.run(({ rooms }) =>
+                boundedContextInTurn(rooms, ref)
+                    .andThen(({ found, inRoom }) => mayRemove(found, inRoom))
+                    .map(() => rooms.removeBoundedContext(ref)),
+            );
+        },
+
+        /**
+         * Gives the Model a Bounded Context of its Room, by its number. It isn't part of the stored Model, so the
+         * version stays, and Undo doesn't change it.
+         */
+        chooseBoundedContext(ref: ModelRef, boundedContext: number): AsyncResult<void, NotOpen | NoBoundedContext> {
+            return transactions.run(({ rooms, models }) =>
+                boundedContextInTurn(rooms, { room: ref.room, boundedContext })
+                    .andThen(() => models.findHanging(ref))
+                    .andThen((found) => found.toResult(NOT_FOUND))
+                    .map(() => models.setBoundedContext(ref, boundedContext)),
+            );
+        },
+
         /** Takes the Model off its Wall. Nothing is deleted, and its link keeps working (#18). */
         takeOff(ref: ModelRef): AsyncResult<WallRef, NotOpen> {
             return moveOnOrOffWall(ref, (hanging) => takeOff(hanging, now()));
@@ -322,10 +395,11 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
                 rooms.stateFileMovedTo().map(async (movedTo): Promise<FirstRoom> => {
                     if (movedTo.isSome()) return { room: movedTo.value.room, moved: false };
                     const state = stateFromFile(file);
-                    const { room, walls } = newRoom(newRoomId(), FIRST_ROOM_EVER);
-                    await rooms.create(room, walls);
+                    const { room, walls, boundedContexts } = newRoom(newRoomId(), FIRST_ROOM_EVER);
+                    await rooms.create(room, walls, boundedContexts);
                     const ref = { room: room.id, model: await rooms.takeModelNumber(room.id) };
-                    await models.create(ref, FIRST_WALL, state);
+                    const boundedContext = forNewModel(boundedContexts).number;
+                    await models.create(ref, { wall: FIRST_WALL, boundedContext }, state);
                     await rooms.markStateFileMoved(room.id);
                     await eventBus.fireModelChanged(ref);
                     if (hasWork(state)) await eventBus.fireStatementDictated(ref);
@@ -334,20 +408,40 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             );
         },
 
-        /** New: hangs a new, empty Model on the Wall. */
+        /** New: hangs a new, empty Model on the Wall. It belongs to the Bounded Context with the lowest number. */
         newModel(wall: WallRef): AsyncResult<ModelRef, NotOpen> {
             return transactions.run(({ rooms, models }) =>
                 enterInTurn(rooms, wall.room)
                     .andThen(() => rooms.findWall(wall))
                     .andThen((found) => found.toResult(NOT_FOUND))
-                    .map(async () => {
+                    .andThen(() => rooms.boundedContexts(wall.room))
+                    .map(async (inRoom) => {
                         const ref = { room: wall.room, model: await rooms.takeModelNumber(wall.room) };
-                        await models.create(ref, wall.wall, emptyState());
+                        const place = { wall: wall.wall, boundedContext: forNewModel(inRoom).number };
+                        await models.create(ref, place, emptyState());
                         return ref;
                     }),
             );
         },
     };
+}
+
+/**
+ * A Bounded Context and all those of its Room, for a change that depends on them: until the transaction ends, no
+ * other one adds, renames or removes one, or gives one a Model.
+ */
+function boundedContextInTurn(
+    rooms: RoomRepository,
+    ref: BoundedContextRef,
+): AsyncResult<{ found: BoundedContextInRoom; inRoom: BoundedContextInRoom[] }, NotOpen | NoBoundedContext> {
+    return enterInTurn(rooms, ref.room)
+        .andThen(() => rooms.boundedContexts(ref.room))
+        .andThen(
+            (inRoom): Result<{ found: BoundedContextInRoom; inRoom: BoundedContextInRoom[] }, NoBoundedContext> => {
+                const found = inRoom.find((b) => b.number === ref.boundedContext);
+                return found ? Ok({ found, inRoom }) : Err(NO_BOUNDED_CONTEXT);
+            },
+        );
 }
 
 /** The Gaps and Hot Spots are those that the Export dialog lists when only this Model is ticked. */

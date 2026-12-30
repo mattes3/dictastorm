@@ -490,10 +490,11 @@ const ruleIn = ({ text, rejection, cannotBeBroken }: BusinessRule): BlueprintRul
 const eventOrigin = (said: EventOrigin | undefined) =>
     said && { origin: { kind: EVENT_ORIGIN[said.origin], ...(said.when && { when: said.when }) } };
 
-function eventStorming({ number, model }: RoomModel, application: Application): EventStormingSection {
+function eventStorming(roomModel: RoomModel, application: Application): EventStormingSection {
+    const { number, model } = roomModel;
     const { elements, links } = model;
     const idOf = idIn(`m${number}`);
-    const { data, lookup } = dataIn({ number, model }, application);
+    const { data, lookup } = dataIn(roomModel, application);
     const ofKind = (kind: ElementKind) => elements.filter((e) => e.kind === kind);
     const idsOf = (wanted: (e: Element) => boolean) => elements.filter(wanted).map((e) => idOf(e.id));
 
@@ -590,9 +591,10 @@ function eventStorming({ number, model }: RoomModel, application: Application): 
 }
 
 /** `published`: the IDs of the Domain Events that Components publish. */
-function ddd({ number, model }: RoomModel, application: Application, published: ReadonlySet<string>): DddSection {
+function ddd(roomModel: RoomModel, application: Application, published: ReadonlySet<string>): DddSection {
+    const { number, model } = roomModel;
     const idOf = idIn(`m${number}`);
-    const { data, called, fieldIn, lookup } = dataIn({ number, model }, application);
+    const { data, called, fieldIn, lookup } = dataIn(roomModel, application);
     const idsOf = (elements: Element[]) => elements.map((e) => idOf(e.id));
 
     const computed = (c: { id: string; from: Element; name: string }): Computed => ({

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -50,7 +51,7 @@ const agent = (...changes: Change[]): Model => applyChanges(emptyModel(), [...AG
 const worksOutKey = (command: string) => origin(command, "agent-key", "agent");
 
 const operation = (model: Model, command: string) => {
-    const [its] = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models;
+    const [its] = blueprintOf({ chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }).models;
     const operations = its!.ddd.components.flatMap((c) =>
         c.application.applicationServices.flatMap((s) => s.operations),
     );
@@ -213,7 +214,10 @@ describe("what a Command returns besides the ID", () => {
         const model = agent(worksOutKey("register"), returns("register", "agent-key"));
         const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
         for (const archetype of ["web application", "CLI"] as const) {
-            const blueprint = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }, [archetype]);
+            const blueprint = blueprintOf(
+                { chosen: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }], outside: [] },
+                [archetype],
+            );
             validate(blueprint);
             expect(validate.errors).toBeNull();
             expect(JSON.stringify(blueprint.models)).toContain('"alsoReturns":[{"name":"key","type":"text"}]');

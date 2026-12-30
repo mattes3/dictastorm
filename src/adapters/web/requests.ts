@@ -18,7 +18,7 @@ export function routeOf(c: Context): string {
 /** A form field's text; a missing field, or a file, is empty. */
 export const textOf = (value: FormDataEntryValue | null): string => (typeof value === "string" ? value : "");
 
-/** A Room's, Model's or Wall's number as it appears in a URL: a positive integer, without leading zeros. */
+/** A Room's, Model's, Wall's or Bounded Context's number as it appears in a URL: a positive integer, without leading zeros. */
 export function number(param: string | undefined): number | null {
     return param && /^[1-9][0-9]{0,8}$/.test(param) ? Number(param) : null;
 }

@@ -1,6 +1,7 @@
 // Rooms and their Walls (#18). All functions here are pure: the Room ID comes in as an argument.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { type BoundedContext, DEFAULT_CONTEXT } from "./bounded-contexts";
 import { isTyped } from "./words";
 
 export interface Room {
@@ -11,6 +12,8 @@ export interface Room {
     nextWall: number;
     /** The number the next new Model gets. */
     nextModel: number;
+    /** The number the next new Bounded Context gets. */
+    nextBoundedContext: number;
     apiKey: RoomApiKey;
     /** Since when the Room is closed, or null while Modelers may enter it. */
     closedAt: Date | null;
@@ -78,18 +81,23 @@ export const FIRST_WALL = 1;
 /** The name of the Room that `state.json`, kept from before Rooms, is moved into. */
 export const FIRST_ROOM_EVER = "First Room Ever";
 
-/** A new Room, without an API Key: its first Wall, named "default", empty. New hangs the first Model on it. */
-export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
+/**
+ * A new Room, without an API Key: its first Wall, named "default", empty, and its first Bounded Context, the
+ * "Default context". New hangs the first Model on that Wall.
+ */
+export function newRoom(id: string, name: string): { room: Room; walls: [Wall]; boundedContexts: [BoundedContext] } {
     return {
         room: {
             id,
             name,
             nextWall: FIRST_WALL + 1,
             nextModel: 1,
+            nextBoundedContext: DEFAULT_CONTEXT.number + 1,
             apiKey: NO_API_KEY,
             closedAt: null,
         },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
+        boundedContexts: [DEFAULT_CONTEXT],
     };
 }
 

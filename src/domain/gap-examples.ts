@@ -1,6 +1,7 @@
 // A small Model for each sort of place where a Gap can be, so that every example sentence is said at least once. Only
 // tests use them, and the trial that dictates each sentence to Claude.
 
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { type Gap, type GapReason, gapsOf } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type RoomModel, resolveReferences } from "./references";
@@ -61,7 +62,7 @@ const example = (about: string, reason: GapReason, ...changes: Change[]): GapExa
     about,
     reason,
     number: NUMBER,
-    models: [{ number: NUMBER, model: applyChanges(emptyModel(), changes) }],
+    models: [{ number: NUMBER, boundedContext: DEFAULT_CONTEXT, model: applyChanges(emptyModel(), changes) }],
 });
 
 /** A Model that refers to another one, in which something was removed or made private afterwards. */
@@ -74,14 +75,14 @@ function afterChange(about: string, reason: GapReason, changes: Change[], later:
         { op: "add_link", from: "menu", to: "changed", command: "change" },
         { op: "add_ddd_element", id: "pizza", kind: "entity", name: "Pizza", belongsTo: "menu" },
     ]);
-    const room = { number: NUMBER, models: [{ number: OTHER, model: other }] };
+    const room = { number: NUMBER, models: [{ number: OTHER, boundedContext: DEFAULT_CONTEXT, model: other }] };
     return {
         about,
         reason,
         number: NUMBER,
         models: [
-            { number: NUMBER, model: applyChanges(emptyModel(), changes, { room }) },
-            { number: OTHER, model: applyChanges(other, [later]) },
+            { number: NUMBER, boundedContext: DEFAULT_CONTEXT, model: applyChanges(emptyModel(), changes, { room }) },
+            { number: OTHER, boundedContext: DEFAULT_CONTEXT, model: applyChanges(other, [later]) },
         ],
     };
 }

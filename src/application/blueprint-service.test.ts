@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "../domain/bounded-contexts";
 import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { complete, startProcessing, submit } from "../domain/state";
@@ -75,7 +76,12 @@ describe("exporting a Model as a Blueprint", () => {
                     { op: "add_element", id: "c", kind: "command", label: "Place Order" },
                     { op: "set_reference", id: "c", model: 1, original: "c1" },
                 ],
-                { room: { number: 2, models: [{ number: 1, model: db.model(REF)!.state.model }] } },
+                {
+                    room: {
+                        number: 2,
+                        models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: db.model(REF)!.state.model }],
+                    },
+                },
             ),
         }));
         db.writeBehindTheBack(REF, (state) => ({
@@ -114,7 +120,12 @@ describe("exporting a Model as a Blueprint", () => {
                     { op: "add_element", id: "e", kind: "domain_event", label: "Order Placed" },
                     { op: "set_reference", id: "e", model: 1, original: "e1" },
                 ],
-                { room: { number: 2, models: [{ number: 1, model: db.model(REF)!.state.model }] } },
+                {
+                    room: {
+                        number: 2,
+                        models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: db.model(REF)!.state.model }],
+                    },
+                },
             ),
         }));
         const strictly = () => blueprints.exportModels(other, { ...ONLY(other), strict: true });

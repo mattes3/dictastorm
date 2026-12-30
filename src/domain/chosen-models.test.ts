@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintOf, blueprintText } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { canChoose, choices, choose } from "./chosen-models";
 import { applyChanges, type Change } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
@@ -13,7 +14,7 @@ const modelIn = (blueprint: Blueprint, number: number) => blueprint.models.find(
 const named = <T extends { name: string }>(list: T[], name: string) => list.find((x) => x.name === name)!;
 /** The Room after more changes to one of its Models. */
 const changed = (number: number, ...changes: Change[]): RoomModel[] =>
-    ROOM.map((m) => (m.number === number ? { number, model: applyChanges(m.model, changes) } : m));
+    ROOM.map((m) => (m.number === number ? { ...m, model: applyChanges(m.model, changes) } : m));
 
 /** Every ID that leads out of the Blueprint, though nothing beside it says so. */
 function danglingIds(blueprint: Blueprint): string[] {
@@ -173,7 +174,11 @@ describe("what is outside a Blueprint", () => {
 
 describe("the Models to choose from", () => {
     const hanging = ROOM.map((m) => ({ ...m, takenOff: false }));
-    const bookings = { number: 2, model: applyChanges(ROOM[0]!.model, [{ op: "set_title", title: "Bookings" }]) };
+    const bookings = {
+        number: 2,
+        boundedContext: DEFAULT_CONTEXT,
+        model: applyChanges(ROOM[0]!.model, [{ op: "set_title", title: "Bookings" }]),
+    };
     const room = [{ ...bookings, takenOff: false }, ...hanging];
     const names = (open: number, ticked: number[], models = room) => choices(open, ticked, models).map((c) => c.name);
 

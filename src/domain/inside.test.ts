@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { generateInsidePuml, insidePumlAliases } from "./inside";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type RoomModel, resolveReferences } from "./references";
@@ -186,7 +187,7 @@ describe("an Element with its original in another Model", () => {
         { op: "add_field", id: "f1", of: "placed", name: "order ID", type: "id", identifies: "Order" },
         { op: "add_field", id: "f2", of: "placed", name: "extras" },
     );
-    const room = (model: Model): RoomModel[] => [{ number: 1, model }];
+    const room = (model: Model): RoomModel[] => [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }];
     const kitchen = applyChanges(
         emptyModel(),
         [

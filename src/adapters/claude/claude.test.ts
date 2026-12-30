@@ -50,6 +50,20 @@ test("Claude is told the rules of the Storage Style, and to leave what was said 
     }
 });
 
+test("Claude is told to change nothing about Bounded Contexts, and to say where a Modeler does that", () => {
+    const rule = INSTRUCTIONS.split("\n").find((l) => l.startsWith("- Bounded Contexts are not dictated"));
+    for (const said of [
+        "this belongs to the Warehouse context",
+        "Warehouse is a Bounded Context",
+        "return an empty change list",
+        "Room dialog",
+        "top of the Model page",
+    ]) {
+        expect(rule).toContain(said);
+    }
+    expect(INSTRUCTIONS).toContain('For an empty change list, "no change", unless');
+});
+
 describe("checking an API Key", () => {
     test("counts tokens with the Room's key, never the host's, and takes a key Claude takes", async () => {
         process.env.ANTHROPIC_API_KEY = "sk-ant-api03-the-host-s-own-key";

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
 import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
 import { resolveReferences } from "../../domain/references";
 import { diagramAliases, type View } from "../../domain/views";
@@ -179,9 +180,10 @@ describe("the field panel of an Element with its original in another Model", () 
             { op: "add_element", id: "a", kind: "command", label: "Add Pizza" },
             { op: "set_reference", id: "a", model: 12, original: "add" },
         ],
-        { room: { number: 3, models: [{ number: 12, model: order }] } },
+        { room: { number: 3, models: [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: order }] } },
     );
-    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }], 3), "a");
+    const shown = (original: Model) =>
+        panel(resolveReferences(kitchen, [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: original }], 3), "a");
 
     test("shows the original's fields, undecided ones red, and links to its Model", () => {
         const html = shown(order);
@@ -271,9 +273,13 @@ describe("a Read Model or Domain Event in the field panel", () => {
                 { op: "add_element", id: "start", kind: "domain_event", label: "Pizza Added" },
                 { op: "set_reference", id: "start", model: 1, original: "added" },
             ],
-            { room: { number: 2, models: [{ number: 1, model }] } },
+            { room: { number: 2, models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }] } },
         );
-        const shown = resolveReferences(referring, [{ number: 1, model: withPrivate }], 2);
+        const shown = resolveReferences(
+            referring,
+            [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: withPrivate }],
+            2,
+        );
         const inView = panelInView(shown, "start");
         expect(words(inView)).toContain("Private in Model 1");
         expect(inView).toContain("The domain event Pizza Added now belongs to this Model.</button>");
@@ -331,7 +337,7 @@ describe("a Gap in the field panel", () => {
 
     test("leads to the Model of the original, if it can be closed only there", () => {
         const order = applyChanges(pizza(), [{ op: "set_title", title: "Order" }]);
-        const models = [{ number: 12, model: order }];
+        const models = [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: order }];
         const kitchen = applyChanges(
             emptyModel(),
             [
@@ -355,9 +361,10 @@ describe("an ID in the field panel", () => {
     ]);
     const reference = { type: "id", identifies: "Pizza", refersTo: "p", refersToModel: 12 } as const;
     const order = applyChanges(pizza(), [field("pizza ID", reference)], {
-        room: { number: 3, models: [{ number: 12, model: menu }] },
+        room: { number: 3, models: [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: menu }] },
     });
-    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }], 3), "add");
+    const shown = (now: Model) =>
+        panel(resolveReferences(order, [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: now }], 3), "add");
 
     test("shows the Entity of another Model, with a link inside its Component there", () => {
         const html = shown(menu);

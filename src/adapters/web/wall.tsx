@@ -4,6 +4,7 @@
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
+import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
     dueAt,
@@ -137,6 +138,8 @@ interface WallProps {
     wall: Wall;
     /** The Room's Walls, in the order they stand, each with how many Models hang on it. */
     walls: WallInRoom[];
+    /** The Room's Bounded Contexts, ordered by number. */
+    boundedContexts: BoundedContextInRoom[];
     /** The Models hanging on the Wall, in the Wall's order. */
     modelsOnWall: ModelOnWallData[];
     /** Every Model taken off the Wall, newest first. */
@@ -179,7 +182,7 @@ export const WallPage = ({
                 <RoomHeading room={room} />
                 <RoomButton room={room}>Room…</RoomButton>
             </header>
-            <RoomDialog room={room} walls={props.walls} />
+            <RoomDialog room={room} walls={props.walls} boundedContexts={props.boundedContexts} />
             <nav class="wall-bar" aria-label="Walls">
                 <WallTabs {...props} />
                 <AddWall room={room} wall={wall} refused={addWall} />
@@ -215,7 +218,12 @@ const RoomHeading = ({ room, oob = false }: { room: Room; oob?: boolean }) => (
 );
 
 /** The Room's Walls as tabs, this one marked, each with its number of Models. */
-const WallTabs = ({ room, wall, walls, oob = false }: Omit<WallProps, "modelsOnWall"> & { oob?: boolean }) => (
+const WallTabs = ({
+    room,
+    wall,
+    walls,
+    oob = false,
+}: Pick<WallProps, "room" | "wall" | "walls"> & { oob?: boolean }) => (
     <ul id="wall-tabs" class="tabs" hx-swap-oob={oob ? "true" : undefined}>
         {walls.map((w) => (
             <li>
@@ -286,14 +294,22 @@ export const WallUpdate = (props: ModelsOnWallProps) => (
 /**
  * What the Wall shows, as a short string that changes whenever any of it does: the Room's name and
  * whether it has an API Key; each Model's
- * number, version, Title, Statement count, its line of counts and its drawings, in the order they hang; the Wall's
+ * number, version, Title, the name of its Bounded Context if that is shown, Statement count, its line of counts and its drawings, in the order they hang; the Wall's
  * order; the Room's Walls with their names and numbers of Models; and the Models taken off.
  */
-export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = [] }: WallProps): string {
+export function wallFingerprint({
+    room,
+    modelsOnWall,
+    wall,
+    walls,
+    boundedContexts,
+    takenOff = [],
+}: WallProps): string {
     const shown = modelsOnWall.map((m) => [
         m.number,
         m.version,
         m.model.title,
+        shownContext(m, boundedContexts),
         m.statementCount,
         countsLine(m),
         VIEWS.map((view) => m.drawings[view].unwrapOr(null)),
@@ -305,6 +321,10 @@ export function wallFingerprint({ room, modelsOnWall, wall, walls, takenOff = []
         JSON.stringify([room.name, hasApiKey, room.apiKey.refused, shown, wall.order, tabs, listedTakenOff]),
     ).toString(36);
 }
+
+/** The name of the Model's Bounded Context, which its Wall shows unless the Room has only one. */
+const shownContext = (m: ModelOnWallData, inRoom: BoundedContextInRoom[]): string | null =>
+    inRoom.length > 1 ? m.boundedContext.name : null;
 
 /** "5 Components · 3 Gaps · 1 Hot Spot", without zeros; empty if there is nothing to count, or if nobody has counted yet. */
 const countsLine = ({ counts }: { counts?: ModelCounts }): string =>
@@ -323,54 +343,57 @@ const countsLine = ({ counts }: { counts?: ModelCounts }): string =>
  * while it is unchanged the answer is 204, and htmx swaps nothing. A thumbnail's URL changes only
  * with its drawing's content, so after a change the browser fetches only the thumbnails that changed.
  */
-export const ModelsOnWall = ({ room, wall, walls, modelsOnWall, takenOff = [], tookOff }: ModelsOnWallProps) => (
-    <div
-        id="models-on-wall"
-        hx-get={modelsOnWallUrl(wallRef(room, wall))}
-        hx-vals={JSON.stringify({ fingerprint: wallFingerprint({ room, wall, walls, modelsOnWall, takenOff }) })}
-        hx-trigger={`${modelsOnWall.some((m) => !m.counts) ? "load, " : ""}every 5s [document.visibilityState === 'visible'], roomChanged from:body`}
-        hx-swap="outerMorph"
-    >
-        {tookOff && (
-            <p class="took-off" role="status">
-                “{tookOff.title ?? "Untitled"}” taken off {wall.name}.{" "}
-                <HangBack room={room} model={tookOff.number}>
-                    Undo
-                </HangBack>
-            </p>
-        )}
-        {modelsOnWall.length === 0 ? (
-            <p class="empty">No Model hangs on this Wall yet.</p>
-        ) : (
-            <ul>
-                {modelsOnWall.map((m) => (
-                    <ModelOnWall room={room} modelOnWall={m} />
-                ))}
-            </ul>
-        )}
-        {takenOff.length > 0 && (
-            // Closed; the Wall's script keeps it open in the browser that opened it.
-            <details class="taken-off">
-                <summary>Taken off ({takenOff.length})</summary>
+export const ModelsOnWall = ({ tookOff, ...shown }: ModelsOnWallProps) => {
+    const { room, wall, boundedContexts, modelsOnWall, takenOff = [] } = shown;
+    return (
+        <div
+            id="models-on-wall"
+            hx-get={modelsOnWallUrl(wallRef(room, wall))}
+            hx-vals={JSON.stringify({ fingerprint: wallFingerprint(shown) })}
+            hx-trigger={`${modelsOnWall.some((m) => !m.counts) ? "load, " : ""}every 5s [document.visibilityState === 'visible'], roomChanged from:body`}
+            hx-swap="outerMorph"
+        >
+            {tookOff && (
+                <p class="took-off" role="status">
+                    “{tookOff.title ?? "Untitled"}” taken off {wall.name}.{" "}
+                    <HangBack room={room} model={tookOff.number}>
+                        Undo
+                    </HangBack>
+                </p>
+            )}
+            {modelsOnWall.length === 0 ? (
+                <p class="empty">No Model hangs on this Wall yet.</p>
+            ) : (
                 <ul>
-                    {takenOff.map((m) => (
-                        <li>
-                            <a
-                                class={m.title ? undefined : "untitled"}
-                                href={modelUrl({ room: room.id, model: m.number })}
-                            >
-                                {m.title ?? "Untitled"}
-                            </a>{" "}
-                            <HangBack room={room} model={m.number}>
-                                Hang back
-                            </HangBack>
-                        </li>
+                    {modelsOnWall.map((m) => (
+                        <ModelOnWall room={room} modelOnWall={m} boundedContext={shownContext(m, boundedContexts)} />
                     ))}
                 </ul>
-            </details>
-        )}
-    </div>
-);
+            )}
+            {takenOff.length > 0 && (
+                // Closed; the Wall's script keeps it open in the browser that opened it.
+                <details class="taken-off">
+                    <summary>Taken off ({takenOff.length})</summary>
+                    <ul>
+                        {takenOff.map((m) => (
+                            <li>
+                                <a
+                                    class={m.title ? undefined : "untitled"}
+                                    href={modelUrl({ room: room.id, model: m.number })}
+                                >
+                                    {m.title ?? "Untitled"}
+                                </a>{" "}
+                                <HangBack room={room} model={m.number}>
+                                    Hang back
+                                </HangBack>
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+        </div>
+    );
+};
 
 /** Hangs a Model taken off back where it hung, and answers with its Wall. */
 const HangBack = ({ room, model, children }: { room: Room; model: number; children: unknown }) => (
@@ -384,8 +407,16 @@ const HangBack = ({ room, model, children }: { room: Room; model: number; childr
     </button>
 );
 
-/** One Model: its Title, how many Statements it has, its line of counts, and both Views in small. */
-const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWallData }) => {
+/** One Model: its Title, its Bounded Context, how many Statements it has, its line of counts, and both Views in small. */
+const ModelOnWall = ({
+    room,
+    modelOnWall,
+    boundedContext,
+}: {
+    room: Room;
+    modelOnWall: ModelOnWallData;
+    boundedContext: string | null;
+}) => {
     const url = modelUrl({ room: room.id, model: modelOnWall.number });
     const title = modelOnWall.model.title;
     const count = modelOnWall.statementCount;
@@ -396,6 +427,7 @@ const ModelOnWall = ({ room, modelOnWall }: { room: Room; modelOnWall: ModelOnWa
             <a class={title ? "title" : "title untitled"} href={url}>
                 {title ?? "Untitled"}
             </a>
+            {boundedContext !== null && <p class="bounded-context">{boundedContext}</p>}
             <p class="count">
                 {count} {count === 1 ? "Statement" : "Statements"}
             </p>
@@ -483,7 +515,7 @@ select { font: inherit; padding: 4px 6px; border: 1px solid #ccc; border-radius:
 .model-on-wall .title { font-weight: 600; color: inherit; text-decoration: none; }
 .model-on-wall .title:hover { text-decoration: underline; }
 .model-on-wall .title.untitled { color: #6b6b6b; font-style: italic; }
-.model-on-wall .count, .model-on-wall .counts { margin: 2px 0 0; font-size: .8rem; color: #6b6b6b; }
+.model-on-wall .count, .model-on-wall .counts, .model-on-wall .bounded-context { margin: 2px 0 0; font-size: .8rem; color: #6b6b6b; }
 .views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 /* The full SVG, scaled down to fit. */
 .thumbnail { display: flex; align-items: center; justify-content: center; height: 9rem; padding: 4px; border: 1px solid #eee; border-radius: 4px; color: #6b6b6b; text-decoration: none; overflow: hidden; }

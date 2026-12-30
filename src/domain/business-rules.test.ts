@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
@@ -52,7 +53,8 @@ const refusal = (model: Model, ...changes: Change[]) => {
     }
     throw new Error("the changes were not refused");
 };
-const dddOf = (model: Model) => blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd;
+const dddOf = (model: Model) =>
+    blueprintOf({ chosen: [{ number: 7, boundedContext: DEFAULT_CONTEXT, model }], outside: [] }).models[0]!.ddd;
 const componentIn = (model: Model, id: string) => dddOf(model).components.find((c) => c.from === `m7/${id}`)!;
 
 describe("the steps of an operation", () => {
@@ -196,7 +198,7 @@ describe("what is dictated on something", () => {
             { op: "add_element", id: "c", kind: "command", label: "Add Pizza" },
             { op: "add_element", id: "e", kind: "domain_event", label: "Pizza Added" },
         ]);
-        const room = { number: 1, models: [{ number: 2, model: sales }] };
+        const room = { number: 1, models: [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: sales }] };
         const refer = (id: string, original: string) =>
             applyWithNotes(FULL, [{ op: "set_reference", id, model: 2, original }], { room });
         const { model, notes } = refer("add", "c");
@@ -355,7 +357,16 @@ describe("the Blueprint", () => {
             node?.type === "object" ? { ...node, additionalProperties: false } : node,
         );
         const validate = new Ajv2020({ allErrors: true }).compile(schema);
-        validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 7, model: DESCRIBED }], outside: [] }))));
+        validate(
+            JSON.parse(
+                JSON.stringify(
+                    blueprintOf({
+                        chosen: [{ number: 7, boundedContext: DEFAULT_CONTEXT, model: DESCRIBED }],
+                        outside: [],
+                    }),
+                ),
+            ),
+        );
         expect(validate.errors).toBeNull();
     });
 });
