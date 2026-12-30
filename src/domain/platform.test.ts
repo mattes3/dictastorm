@@ -687,6 +687,76 @@ describe("the fields of a Command that an Actor supplies", () => {
         expect(suppliers("m7/c2", [ORDER, DELIVERY], entered)).toEqual([{ by: "m7/a1" }]);
     });
 
+    describe("if two Models of the export differ", () => {
+        const optional: Change = {
+            op: "change_field",
+            id: "ordered-by",
+            name: "customer ID",
+            type: "id",
+            identifies: "Customer",
+            optional: true,
+        };
+        /** The Support Agent issues Place Order in both Models, and the Customer has the customer ID. */
+        const both = (inOrder: Change[], inDelivery: Change[]): RoomModel[] =>
+            changed(
+                DELIVERY,
+                [
+                    add("actor", "a1", "Customer"),
+                    add("actor", "a2", "Support Agent"),
+                    link("a1", "c2"),
+                    link("a2", "c2"),
+                    ...inDelivery,
+                ],
+                changed(ORDER, [
+                    customerId("known", "a1"),
+                    customerId("ordered-by", "c2"),
+                    add("actor", "a2", "Support Agent"),
+                    link("a2", "c2"),
+                    ...inOrder,
+                ]),
+            );
+        const agent = (room: RoomModel[]) =>
+            suppliers("m7/c2", [ORDER, DELIVERY], room)!.find(({ by }) => by === "m7/a2");
+        const inOrder = (origin: "entered" | "from_actor" | "left_out", fromField?: string) =>
+            said("a2", "c2", "ordered-by", origin, fromField);
+        const inDelivery = (origin: "entered" | "from_actor" | "left_out", fromField?: string) =>
+            said("a2", "c2", "customer ID", origin, fromField);
+        const marked = (...reasons: GapReason[]) => ({
+            by: "m7/a2",
+            origins: [{ field: "customer ID", marks: reasons.map((reason) => ({ mark: "gap" as const, reason })) }],
+        });
+
+        test("an open question wins over what is dictated in the other one", () => {
+            expect(agent(both([inOrder("entered")], []))).toEqual(marked("origin unknown"));
+            expect(agent(both([], [inDelivery("entered")]))).toEqual(marked("origin unknown"));
+            expect(agent(both([inOrder("entered")], [inDelivery("entered")]))).toEqual({ by: "m7/a2" });
+        });
+
+        test("two contradicting decisions make the origin unknown, in whatever order the Models are", () => {
+            expect(agent(both([optional, inOrder("entered")], [inDelivery("left_out")]))).toEqual(
+                marked("origin unknown"),
+            );
+            expect(agent(both([optional, inOrder("left_out")], [inDelivery("entered")]))).toEqual(
+                marked("origin unknown"),
+            );
+            const agentId = (name: string) => ({ ...customerId(name, "a2"), name }) as Change;
+            const known = [agentId("agent ID"), agentId("employee ID")];
+            expect(
+                agent(both([...known, inOrder("from_actor", "agent ID")], [inDelivery("from_actor", "employee ID")])),
+            ).toEqual(marked("origin unknown"));
+        });
+
+        test("that one leaves out a required field is always marked", () => {
+            const contradiction = marked("origin unknown", "required, but left out");
+            expect(agent(both([inOrder("entered")], [inDelivery("left_out")]))).toEqual(contradiction);
+            expect(agent(both([inOrder("left_out")], [inDelivery("entered")]))).toEqual(contradiction);
+            expect(agent(both([inOrder("left_out")], [inDelivery("left_out")]))).toEqual({
+                ...marked("required, but left out"),
+                leavesOut: ["customer ID"],
+            });
+        });
+    });
+
     describe("if another Model says what the Actor is known by", () => {
         /** Place Order carries the customer ID, and only Models outside the export describe the Customer. */
         const outside = (...types: ("id" | "text")[]): RoomModel[] => [

@@ -255,51 +255,85 @@ export function suppliedByActors(model: Model, of: Element): { actor: Element; f
     return isSaid ? actors : [];
 }
 
-/** One field that Dictastorm asks about, for one Actor and one Command or Read Model. */
-export interface AskedSupply {
+/** One field that an Actor supplies for one Command or Read Model. */
+export interface Supply {
     /** By this, a Gap names the Actor and the Command or Read Model. */
     id: string;
     actor: Element;
     /** The Command or Read Model. */
     of: Element;
+    supplied: SuppliedField;
+}
+
+/** One that Dictastorm asks about. */
+export interface AskedSupply extends Supply {
     supplied: SuppliedField & { question: NonNullable<SuppliedField["question"]> };
 }
 
+/** Everything that the Actors of this Command or Read Model supply; none for any other Element. */
+export const suppliesOf = (model: Model, of: Element): Supply[] =>
+    isNeeding(of)
+        ? suppliedByActors(model, of).flatMap(({ actor, fields }) =>
+              fields.map((supplied) => ({ id: `${of.id}/supplied-by/${actor.id}`, actor, of, supplied })),
+          )
+        : [];
+
+const isAsked = (supply: Supply): supply is AskedSupply => supply.supplied.question !== undefined;
+
 /** Everything that Dictastorm asks about what the Actors of this Command or Read Model supply. */
-export function askedSupplies(model: Model, of: Element): AskedSupply[] {
-    if (!isNeeding(of)) return [];
-    return suppliedByActors(model, of).flatMap(({ actor, fields }) =>
-        fields.flatMap(({ question, ...supplied }) =>
-            question
-                ? [{ id: `${of.id}/supplied-by/${actor.id}`, actor, of, supplied: { ...supplied, question } }]
-                : [],
-        ),
-    );
-}
+export const askedSupplies = (model: Model, of: Element): AskedSupply[] => suppliesOf(model, of).filter(isAsked);
 
 /** The one that a Gap names by this ID and this field. */
-export const askedSupplyWith = (model: Model, id: string, field: string | undefined): AskedSupply | undefined =>
+export const supplyWith = (model: Model, id: string, field: string | undefined): Supply | undefined =>
     model.elements
-        .flatMap((e) => askedSupplies(model, e))
-        .find((asked) => asked.id === id && asked.supplied.field.id === field);
+        .flatMap((e) => suppliesOf(model, e))
+        .find((supply) => supply.id === id && supply.supplied.field.id === field);
+
+/** The same if Dictastorm asks about it. */
+export function askedSupplyWith(model: Model, id: string, field: string | undefined): AskedSupply | undefined {
+    const supply = supplyWith(model, id, field);
+    return supply && isAsked(supply) ? supply : undefined;
+}
+
+/** What an Actor supplies for a Command or Read Model in one Model of an export. `actor` is their ID in the Blueprint. */
+export interface SuppliedInModel {
+    actor: string;
+    fields: SuppliedField[];
+}
 
 /**
- * What an Actor supplies for one Command or Read Model that they use in several Models of an export: one adapter does it for all of
- * them. For each field, what is dictated wins over what is computed. If two Models still differ, it is unknown if one of
- * them says so, and otherwise it comes from the Actor, because that mistake is visible (ADR 0028).
+ * What an Actor supplies for one Command or Read Model that they use in several Models of an export: one adapter does it
+ * for all of them (ADR 0028). For each field, the first of these rules decides, in whatever order the Models are:
+ * 1. It is unknown if one of the Models says so, or if two of them contradict each other.
+ * 2. What is dictated wins over what is computed.
+ * 3. It comes from the Actor if one of them says so, because that mistake is visible.
+ * That an Actor leaves out a required field stays a question whatever the others say.
  */
-export function combined<A>(places: { actor: A; fields: SuppliedField[] }[]): (SuppliedField & { actor: A })[] {
-    const all = places.flatMap(({ actor, fields }) => fields.map((f) => ({ ...f, actor })));
-    const weights: Record<SuppliedOrigin, number> = { entered: 0, left_out: 0, from_actor: 1, unknown: 2 };
-    const weight = (f: SuppliedField) => (f.dictated ? 3 : 0) + weights[f.origin];
-    return all
-        .filter((f, i) => all.findIndex((other) => sameWord(other.field.name, f.field.name)) === i)
-        .map((f) =>
-            all
-                .filter((other) => sameWord(other.field.name, f.field.name))
-                .reduce((best, other) => (weight(other) > weight(best) ? other : best)),
-        );
+export function suppliedInExport(models: SuppliedInModel[]): (SuppliedField & { actor: string })[] {
+    const all = models.flatMap(({ actor, fields }) => fields.map((f) => ({ ...f, actor })));
+    const isSameField = (a: SuppliedField, b: SuppliedField) => sameWord(a.field.name, b.field.name);
+    const firstOfEach = all.filter((f, i) => all.findIndex((other) => isSameField(other, f)) === i);
+    return firstOfEach.map((first) => {
+        const said = all.filter((f) => isSameField(f, first));
+        const { actor, field } = first;
+        const isUnknown = said.some((f) => f.origin === "unknown") || contradict(said);
+        const decided = said.find((f) => f.dictated) ?? said.find((f) => f.origin === "from_actor") ?? first;
+        const question = said.find((f) => f.question?.why === "required")?.question;
+        return { ...(isUnknown ? { actor, field, origin: "unknown" } : decided), ...(question && { question }) };
+    });
 }
+
+/** Whether Modelers dictated different origins for one field, each in another Model. */
+export function contradict(said: SuppliedField[]): boolean {
+    const [first, ...others] = said.filter((f) => f.dictated);
+    return others.some(({ origin, fromField }) => {
+        if (origin !== first!.origin) return true;
+        return !!fromField && !!first!.fromField && !isSameKnown(fromField, first!.fromField);
+    });
+}
+
+/** Whether both are the same field of an Actor, as two Models show it. */
+const isSameKnown = (a: Field, b: Field): boolean => sameWord(a.name, b.name) && haveSameType(a, b);
 
 const isSame = (a: Pick<DictatedActorOrigin, "actor" | "of" | "field">, b: typeof a) =>
     a.actor === b.actor && a.of === b.of && a.field === b.field;

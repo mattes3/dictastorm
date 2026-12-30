@@ -5,7 +5,6 @@ import { blueprintFileName, blueprintOf, blueprintText } from "../domain/bluepri
 import {
     type AlsoExported,
     alsoExported,
-    applicationOf,
     type Choice,
     canChoose,
     choices,
@@ -15,7 +14,7 @@ import {
 import type { Archetype } from "../domain/platform";
 import { contextNumberOf, modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
-import { type UndecidedPlace, undecidedIn, undecidedPlaces } from "../domain/undecided";
+import { type UndecidedPlace, undecidedInExport, undecidedPlaces } from "../domain/undecided";
 import { type NotOpen, openRoom } from "./open-room";
 import type { Transactions } from "./ports";
 
@@ -80,13 +79,11 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
             .andThen((room) => (room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND)));
 
     const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] => {
-        const models = choose(numbers, room);
-        const { has, designLevel } = applicationOf(models);
-        return models.chosen
-            .map(({ number, model }) => ({
+        return undecidedInExport(choose(numbers, room))
+            .map(({ number, model, undecided }) => ({
                 number,
                 name: modelName(number, model.title),
-                places: undecidedPlaces(model, undecidedIn(model, has, designLevel)),
+                places: undecidedPlaces(model, undecided),
             }))
             .filter(({ places }) => places.length > 0);
     };

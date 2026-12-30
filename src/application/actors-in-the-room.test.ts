@@ -4,7 +4,7 @@ import { knownFields, type SuppliedOrigin, suppliedByActors } from "../domain/ac
 import type { Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { adminService } from "./admin-service";
-import { blueprintService } from "./blueprint-service";
+import { blueprintService, type NotDecided } from "./blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
 import { roomService } from "./room-service";
@@ -219,5 +219,64 @@ describe("a strict Blueprint", () => {
         expect(stopped.split('"reason":')).toHaveLength(2);
         await say(CRM);
         expect((await strictly()).unwrap().text).toContain('"employee ID"');
+    });
+
+    test("isn't made while two Models contradict each other about what an Actor supplies", async () => {
+        const PROMOTE_TOO: Change[] = [
+            ...named("Review").slice(0, 1),
+            { op: "add_element", id: "boss", kind: "actor", label: "Manager" },
+            { op: "add_element", id: "again", kind: "command", label: "Promote Employee" },
+            { op: "set_reference", id: "again", model: 3, original: "promote" },
+            { op: "add_link", from: "boss", to: "again" },
+        ];
+        const inReview = (origin: "entered" | "from_actor"): Change => ({
+            op: "set_actor_origin",
+            actor: "boss",
+            of: "again",
+            field: "employee ID",
+            origin,
+        });
+        const { say, transactions } = await setUp(
+            [...PROMOTE, entered("promote", "whom")],
+            [...PROMOTE_TOO, inReview("from_actor")],
+            [inReview("entered")],
+        );
+        // Order is in the same Bounded Context, and Delivery in another one.
+        const strictly = () =>
+            blueprintService({ transactions }).exportBoundedContexts(CRM, {
+                boundedContexts: [1],
+                models: [],
+                archetypes: ["web application"],
+                strict: true,
+            });
+        await say(CRM);
+        expect((await strictly()).isOk()).toBe(true);
+        await say(ORDER);
+        const reason = "origin unknown";
+        const { undecided } = (await strictly()).unwrapErr() as NotDecided;
+        expect(undecided.map(({ name, places }) => ({ name, places }))).toEqual([
+            {
+                name: "Review",
+                places: [
+                    {
+                        kind: "gap",
+                        where: "Command “Promote Employee” from “Promotion” issued by Actor “Manager”, field “employee ID”",
+                        reason,
+                    },
+                ],
+            },
+            {
+                name: "Promotion",
+                places: [
+                    {
+                        kind: "gap",
+                        where: "Command “Promote Employee” issued by Actor “Manager”, field “employee ID”",
+                        reason,
+                    },
+                ],
+            },
+        ]);
+        await say(ORDER);
+        expect((await strictly()).isOk()).toBe(true);
     });
 });

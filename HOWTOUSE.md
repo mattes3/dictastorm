@@ -331,6 +331,7 @@ You answer with a sentence as above, for each Actor. Until then, the origin is u
 - The questions are in Models with Components only. Click the Command or Read Model inside a Component to see them in red. In a View, they are in the gray line, e.g. "2 more questions for the design". A Model without Components only shows "Origin unknown".
 - If your Statement already gives the answer, e.g. "a customer changes their own address", the AI records it at once and nothing is asked.
 - Dictastorm compares the Actors who issue the Command or see the Read Model in the same Model. If it is the one from another Model, answer in each Model where an Actor uses it.
+- If you export Models that contradict each other, e.g. the Visitor enters the customer ID in one and leaves it out in the other, the Blueprint says "origin unknown". The Export dialog names each of these Models. Say the same in all of them.
 
 ### What is inside a Component
 
@@ -500,27 +501,27 @@ A **Gap** is a place where the structure is still undecided. Dictastorm finds th
 
 These are all the Gaps, each with a sentence that closes it:
 
-| It says                      | What is missing                                                                                    | For example, say                                               |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| not assigned to a Component  | a Command still goes to the System under Design                                                    | "the Order component handles Place Order"                      |
-| no fields described          | nobody has said which data there is                                                                | "Place Order carries a delivery address", or "carries no data" |
-| undecided                    | a field has no type                                                                                | "the size is a choice of small, medium and large"              |
-| rejection not named          | an Invariant doesn't say with what it is rejected                                                  | "otherwise it is rejected with Cart Full"                      |
-| sort of service undecided    | nobody has said which sort of service it is                                                        | "Pricing is a Domain Service"                                  |
-| origin unknown               | a field comes from nowhere                                                                         | "Place Order takes the lines from the Shopping Cart"           |
-| lookup undecided             | nobody has said how a Read Model is found                                                          | "the Order Status is found by the order ID"                    |
-| origin undecided             | nobody has said where a Domain Event without a Command comes from                                  | "it comes from outside"                                        |
-| point in time not described  | nobody has said when it is                                                                         | "the last day of the month at midnight"                        |
-| in no Domain Event           | a field of an event-sourced Component would be lost                                                | "Order Baked also carries baked", or "sets baked to yes"       |
-| leads to no Domain Event     | a Command of an event-sourced Component stores nothing                                             | "Rename Agent results in Agent Renamed"                        |
-| original not named           | nobody has said which Command of another Bounded Context it is                                     | "Reserve Stock is the one from the Stocktaking Model"          |
-| in another Bounded Context   | the Original of a Component can't be used any more                                                 | "Stock Item now belongs to this Model"                         |
-| described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component  | "Stock Item is the one from the Supplier Model"                |
-| two different types          | two Models say two different types for a field of the same Actor                                   | "the customer ID of the Customer is an ID"                     |
-| origin unknown, for an Actor | it is unclear whether a field of a Command, or what a Read Model is found by, comes from the Actor | "in Promote Employee, the Manager enters the employee ID"      |
-| required, but left out       | an Actor leaves out a field that the Command requires, or that the Read Model is found by          | "the customer ID of Place Order is optional"                   |
-| no longer in the other Model | the Original was removed                                                                           | "Order Placed now belongs to this Model"                       |
-| private in the other Model   | the Original must not leave its Component                                                          | "Order Placed now belongs to this Model"                       |
+| It says                      | What is missing                                                                                                                                           | For example, say                                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| not assigned to a Component  | a Command still goes to the System under Design                                                                                                           | "the Order component handles Place Order"                      |
+| no fields described          | nobody has said which data there is                                                                                                                       | "Place Order carries a delivery address", or "carries no data" |
+| undecided                    | a field has no type                                                                                                                                       | "the size is a choice of small, medium and large"              |
+| rejection not named          | an Invariant doesn't say with what it is rejected                                                                                                         | "otherwise it is rejected with Cart Full"                      |
+| sort of service undecided    | nobody has said which sort of service it is                                                                                                               | "Pricing is a Domain Service"                                  |
+| origin unknown               | a field comes from nowhere                                                                                                                                | "Place Order takes the lines from the Shopping Cart"           |
+| lookup undecided             | nobody has said how a Read Model is found                                                                                                                 | "the Order Status is found by the order ID"                    |
+| origin undecided             | nobody has said where a Domain Event without a Command comes from                                                                                         | "it comes from outside"                                        |
+| point in time not described  | nobody has said when it is                                                                                                                                | "the last day of the month at midnight"                        |
+| in no Domain Event           | a field of an event-sourced Component would be lost                                                                                                       | "Order Baked also carries baked", or "sets baked to yes"       |
+| leads to no Domain Event     | a Command of an event-sourced Component stores nothing                                                                                                    | "Rename Agent results in Agent Renamed"                        |
+| original not named           | nobody has said which Command of another Bounded Context it is                                                                                            | "Reserve Stock is the one from the Stocktaking Model"          |
+| in another Bounded Context   | the Original of a Component can't be used any more                                                                                                        | "Stock Item now belongs to this Model"                         |
+| described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component                                                         | "Stock Item is the one from the Supplier Model"                |
+| two different types          | two Models say two different types for a field of the same Actor                                                                                          | "the customer ID of the Customer is an ID"                     |
+| origin unknown, for an Actor | it is unclear whether a field of a Command, or what a Read Model is found by, comes from the Actor, or two exported Models contradict each other about it | "in Promote Employee, the Manager enters the employee ID"      |
+| required, but left out       | an Actor leaves out a field that the Command requires, or that the Read Model is found by                                                                 | "the customer ID of Place Order is optional"                   |
+| no longer in the other Model | the Original was removed                                                                                                                                  | "Order Placed now belongs to this Model"                       |
+| private in the other Model   | the Original must not leave its Component                                                                                                                 | "Order Placed now belongs to this Model"                       |
 
 "Original not named" is only in a Model with Components: it sends a Command to another System that has the name of another Bounded Context of the Room. An overview without Components doesn't need it. Nor does a Bounded Context without any Model yet.
 

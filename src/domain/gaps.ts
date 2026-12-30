@@ -2,7 +2,7 @@
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
 import { createHash } from "node:crypto";
-import { askedSupplies, type KnownField, knownFields } from "./actors";
+import { askedSupplies, type KnownField, knownFields, type SuppliedField } from "./actors";
 import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
 import {
     aggregateDetails,
@@ -149,11 +149,15 @@ export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
 
 /** One for each field of the Command, or input of the Read Model's Lookup, of which nobody knows whether it comes from an Actor, or that one must not leave out. */
 const gapsInSupply = (model: Model, of: Element): Gap[] =>
-    askedSupplies(model, of).map(({ id, supplied: { field, question } }) => ({
-        element: id,
-        field: field.id,
-        reason: question.why === "required" ? "required, but left out" : "origin unknown",
-    }));
+    askedSupplies(model, of).flatMap(({ id, supplied }) =>
+        reasonsInSupply(supplied).map((reason) => ({ element: id, field: supplied.field.id, reason })),
+    );
+
+/** Why it is undecided what an Actor supplies. Both reasons hold only if two Models of an export contradict each other. */
+export const reasonsInSupply = ({ origin, question }: SuppliedField): GapReason[] => [
+    ...(origin === "unknown" ? ["origin unknown" as const] : []),
+    ...(question?.why === "required" ? ["required, but left out" as const] : []),
+];
 
 /** That the original of the Element can't be used here, because it was removed or is private. */
 function gapInOriginal({ id: element, original }: Element): Gap[] {

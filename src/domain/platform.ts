@@ -6,11 +6,12 @@
 // Nothing is computed for what is undecided or whose original was removed or is private: that is a Gap, and it
 // stands at the Element.
 
-import { combined, suppliedBy } from "./actors";
+import { suppliedBy, suppliedInExport } from "./actors";
 import type { Mark } from "./blueprint";
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
+import { reasonsInSupply } from "./gaps";
 import { insidesOf } from "./insides";
 import type { Element, ElementKind } from "./model";
 import { projectionsOf } from "./read-models";
@@ -73,8 +74,8 @@ type SuppliedOrigins = NonNullable<Supplied["origins"]>;
 /** Which fields the person who uses an adapter doesn't enter. */
 interface Supplied {
     /**
-     * The fields that come from a field of the Actor. Those with a mark don't: nobody knows it yet, or the Actor leaves
-     * out what the Command requires. Left out while there are none.
+     * The fields that come from a field of the Actor. Those with a mark don't: nobody knows it yet, or two Models
+     * contradict each other, or the Actor leaves out what the Command requires. Left out while there are none.
      */
     origins?: { field: string; from?: string; fromField?: string; marks?: Mark[] }[];
     /** The names of the fields that this Actor doesn't give at all; left out while there are none. */
@@ -381,7 +382,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
 
     /** What the Actor supplies when they issue the Command or see the Read Model, taken together from every chosen Model where they do. */
     const suppliedIn = (of: Shown, actor: Element): Supplied => {
-        const fields = combined(
+        const fields = suppliedInExport(
             of.places.flatMap((place) =>
                 linked(place, "actor", place.element.kind === "read_model" ? "to" : "from")
                     .filter((a) => isSame(a.element, actor))
@@ -392,12 +393,10 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             ),
         );
         const origins = fields.flatMap((supplied): SuppliedOrigins => {
-            const { actor, origin, fromField, question } = supplied;
+            const { actor, origin, fromField } = supplied;
             const field = supplied.field.name;
-            if (question?.why === "required") {
-                return [{ field, marks: [{ mark: "gap", reason: "required, but left out" }] }];
-            }
-            if (origin === "unknown") return [{ field, marks: [{ mark: "gap", reason: "origin unknown" }] }];
+            const reasons = reasonsInSupply(supplied);
+            if (reasons.length > 0) return [{ field, marks: reasons.map((reason) => ({ mark: "gap", reason })) }];
             return origin === "from_actor"
                 ? [{ field, from: actor, ...(fromField && { fromField: fromField.name }) }]
                 : [];
