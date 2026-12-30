@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import {
     ACTOR_ICON,
     generatePuml,
@@ -7,9 +8,10 @@ import {
     pumlAliases,
     pumlFileName,
     responsibilityPumlAliases,
+    timeElements,
 } from "./generator";
 import { applyChanges, type Change, type Element, emptyModel, type Model } from "./model";
-import type { Original } from "./references";
+import { type Original, type RoomModel, resolveReferences } from "./references";
 
 const build = (changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
@@ -657,5 +659,106 @@ describe("an Element with its original in another Model", () => {
             "<size:10><color:#B00020>Order</color></size>",
         ]);
         expect(shown(gone, "de").join(" ")).toContain("nicht mehr in");
+    });
+});
+
+describe("an Element from another Bounded Context", () => {
+    const supplier = build([
+        { op: "set_title", title: "Supplier delivers goods" },
+        { op: "add_element", id: "stock", kind: "component", label: "Stock Item" },
+        { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+        { op: "add_element", id: "reserved", kind: "domain_event", label: "Stock Reserved" },
+        { op: "add_element", id: "level", kind: "read_model", label: "Stock Level" },
+        { op: "add_link", from: "reserve", to: "stock" },
+        { op: "add_link", from: "stock", to: "reserved", command: "reserve" },
+        { op: "add_link", from: "reserved", to: "level" },
+    ]);
+    const COMMAND: Change[] = [
+        { op: "add_element", id: "c", kind: "command", label: "Reserve Stock" },
+        { op: "set_reference", id: "c", model: 1, original: "reserve" },
+    ];
+    const DOMAIN_EVENT: Change[] = [
+        { op: "add_element", id: "e", kind: "domain_event", label: "Stock Reserved" },
+        { op: "set_reference", id: "e", model: 1, original: "reserved" },
+    ];
+    /** An ordering Model after these changes, its references resolved; the supplier Model is in "Warehouse". */
+    const ordering = (changes: Change[], its = supplier, warehouse = { number: 2, name: "Warehouse" }): Model => {
+        const room = (theirs: Model, own: Model): RoomModel[] => [
+            { number: 1, boundedContext: warehouse, model: theirs },
+            { number: 3, boundedContext: DEFAULT_CONTEXT, model: own },
+        ];
+        const own = applyChanges(emptyModel(), changes, { room: { number: 3, models: room(supplier, emptyModel()) } });
+        return resolveReferences(own, room(its, own), 3);
+    };
+    const arrowsOf = (puml: string) => puml.split("\n").filter((l) => l.includes(" --> "));
+
+    test("names its Bounded Context and its Model below its name", () => {
+        const puml = generatePuml(ordering(DOMAIN_EVENT), []);
+        const shown = shownLabels(puml, "event")[0]!.replaceAll(/<\/?size[^>]*>/g, "");
+        expect(unwrap(shown)).toBe("Stock Reserved ↗ Warehouse: Supplier delivers goods");
+    });
+
+    test("a Command goes to that System, and its Domain Event follows it", () => {
+        const model = ordering([...DOMAIN_EVENT, ...COMMAND]);
+        const puml = generate(model, []);
+        expect(aliasesOf(puml, "Warehouse")).toEqual(["bc2_e2"]);
+        expect(arrowsOf(puml)).toEqual(["e2 --> bc2_e2", "bc2_e2 --> e1"]);
+        expect(pumlAliases(model)).toEqual({ e: ["e1"], c: ["e2"] });
+        // The key of the diagram explains the color of the System too.
+        expect(timeElements(model).map((e) => e.kind)).toContain("system");
+    });
+
+    test("a Domain Event without its Command has the System before it, also as a Trigger", () => {
+        const puml = generate(ordering(DOMAIN_EVENT), []);
+        expect(aliasesOf(puml, "Warehouse")).toEqual(["bc2_e1"]);
+        expect(arrowsOf(puml)).toEqual(["bc2_e1 --> e1"]);
+        const trigger = generate(ordering([...DOMAIN_EVENT, { op: "set_role", id: "e", role: "trigger" }]), []);
+        expect(boxBody(trigger, "Triggers")!.map((l) => l.split(" as ")[1])).toEqual(["bc2_e1", "e1"]);
+    });
+
+    test("a Command that is an Outcome has the System beside it", () => {
+        const puml = generate(ordering([...COMMAND, { op: "set_role", id: "c", role: "outcome" }]), []);
+        expect(boxBody(puml, "Outcomes")!.map((l) => l.split(" as ")[1])).toEqual(["e1", "bc2_e1"]);
+    });
+
+    test("uses a dictated System of the same name, ignoring case, and what is attached to it", () => {
+        const dictated: Change[] = [
+            { op: "add_element", id: "s", kind: "system", label: "WAREHOUSE" },
+            { op: "add_element", id: "h", kind: "hot_spot", label: "Which one?", attachedTo: "s" },
+        ];
+        const model = ordering([...dictated, ...COMMAND, ...DOMAIN_EVENT]);
+        const puml = generate(model, []);
+        expect(shownLabels(puml, "system")).toEqual(["WAREHOUSE"]);
+        expect(arrowsOf(puml)).toEqual(["e3 --> e1_e3", "e1_e3 --> e4"]);
+        expect(puml).toContain("e2 .. e1_e3");
+        expect(pumlAliases(model).s).toEqual(["e1_e3"]);
+        expect(shownLabels(generate(ordering([...dictated, ...DOMAIN_EVENT]), []), "system")).toEqual(["WAREHOUSE"]);
+    });
+
+    test("a Read Model has no System", () => {
+        const puml = generate(
+            ordering([
+                { op: "add_element", id: "r", kind: "read_model", label: "Stock Level" },
+                { op: "set_reference", id: "r", model: 1, original: "level" },
+            ]),
+            [],
+        );
+        expect(shownLabels(puml, "system")).toEqual([]);
+    });
+
+    test("has no System if its original was removed or is private, or within the same Bounded Context", () => {
+        const removed = applyChanges(supplier, [{ op: "remove_element", id: "reserved" }]);
+        const hidden = applyChanges(supplier, [{ op: "set_private", id: "reserved", private: true }]);
+        for (const model of [
+            ordering(DOMAIN_EVENT, removed),
+            ordering(DOMAIN_EVENT, hidden),
+            ordering([...COMMAND, ...DOMAIN_EVENT], supplier, DEFAULT_CONTEXT),
+        ]) {
+            expect(shownLabels(generatePuml(model, []), "system")).toEqual([]);
+        }
+    });
+
+    test("changes nothing in the Responsibility-based View", () => {
+        expect(generateResponsibilityPuml(ordering([...COMMAND, ...DOMAIN_EVENT]), [])).not.toContain("Warehouse");
     });
 });

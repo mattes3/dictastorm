@@ -116,7 +116,7 @@ import {
     type RoomModel,
     seenFrom,
 } from "./references";
-import { capitalized, kindName } from "./words";
+import { capitalized, kindName, sameWord } from "./words";
 
 export const ELEMENT_KINDS = [
     "domain_event",
@@ -385,6 +385,8 @@ interface Applying {
     lostOrigins: FieldOrigin[];
     /** The places and fields whose origin the Statement says. */
     saidOrigins: Pick<FieldOrigin, "of" | "on" | "field">[];
+    /** The Elements that got a name, each with the last change that gave it: whether it is taken is checked after all changes. */
+    named: Map<string, Change>;
 }
 
 /** `applyWithNotes` for a caller that needs only the new Model. */
@@ -412,17 +414,25 @@ export function applyWithNotes(
         described: new Set(),
         lostOrigins: [],
         saidOrigins: [],
+        named: new Map(),
     };
-    changes.forEach((change, i) => {
+    const during = (change: Change, step: () => void) => {
         try {
-            applyChange(m, change, applying);
+            step();
         } catch (e) {
             if (e instanceof ValidationError) {
-                throw new ValidationError(`change ${i + 1} (${JSON.stringify(change)}): ${e.message}`);
+                throw new ValidationError(
+                    `change ${changes.indexOf(change) + 1} (${JSON.stringify(change)}): ${e.message}`,
+                );
             }
             throw e;
         }
-    });
+    };
+    for (const change of changes) during(change, () => applyChange(m, change, applying));
+    // The last one first, so that the error names the change that took a name, and not the one that had it before.
+    for (const [id, change] of [...applying.named].reverse()) {
+        during(change, () => checkUniqueLabel(m, id, applying, room?.models ?? []));
+    }
     checkRoles(m);
     checkReadModelCommands(m);
     ensureSystemUnderDesign(m, language ?? "en");
@@ -628,12 +638,12 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
     }
     switch (change.op) {
         case "add_element":
-            return addElement(m, change, others);
+            applying.named.set(change.id, change);
+            return addElement(m, change);
         case "rename_element": {
             const e = find(m, change.id);
-            const label = requireLabel(change.label);
-            checkUniqueLabel(m, e.kind, label, e.id, others);
-            e.label = label;
+            e.label = requireLabel(change.label);
+            applying.named.set(e.id, change);
             return;
         }
         case "remove_element":
@@ -796,8 +806,10 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(removeRejection(m, change));
             return;
         case "set_reference":
+            applying.named.set(change.id, change);
             return setReference(m, change, applying);
         case "end_reference":
+            applying.named.set(change.id, change);
             return endReference(m, change.id, applying);
         default:
             throw new ValidationError(`unknown operation ${JSON.stringify((change as { op: unknown }).op)}`);
@@ -919,7 +931,6 @@ function setReference(
         (x) => x.id !== e.id && x.reference?.model === reference.model && x.reference.element === reference.element,
     );
     if (same) throw new ValidationError(`"${same.id}" already refers to that original; reuse that Element`);
-    checkUniqueLabel(m, e.kind, original.element.label, e.id, others);
 
     const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
@@ -1007,7 +1018,6 @@ function endReference(m: Model, id: string, applying: Applying): void {
     const { others } = applying;
     const label = labelOf(e, others);
     const fields = fieldsForOwn(e, applying);
-    checkUniqueLabel(m, e.kind, label, e.id, others);
     delete e.reference;
     e.label = label;
     const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
@@ -1026,7 +1036,7 @@ function checkOriginalIsHere(e: Element, how: "handled" | "produced"): void {
     );
 }
 
-function addElement(m: Model, c: Extract<Change, { op: "add_element" }>, others: RoomModel[]): void {
+function addElement(m: Model, c: Extract<Change, { op: "add_element" }>): void {
     if (typeof c.id !== "string" || c.id.trim() === "") throw new ValidationError("an Element needs an ID");
     if (m.elements.some((e) => e.id === c.id) || isDictated(m, c.id))
         throw new ValidationError(`an Element with ID "${c.id}" already exists`);
@@ -1036,7 +1046,6 @@ function addElement(m: Model, c: Extract<Change, { op: "add_element" }>, others:
     const role = c.role ?? null;
     checkRoleKind(c.kind, role);
     const element: Element = { id: c.id, kind: c.kind, label: requireLabel(c.label), role };
-    checkUniqueLabel(m, c.kind, element.label, null, others);
 
     if (c.attachedTo != null) {
         if (c.kind !== "hot_spot") throw new ValidationError("only a Hot Spot can be attached to an Element");
@@ -1339,24 +1348,29 @@ function firstFree(base: string, isTaken: (id: string) => boolean): string {
 
 /**
  * Every thing appears once in the Model: no two Elements of a kind share a label (Hot Spots excepted). An Element
- * with an original in another Model counts with the name it shows.
+ * with an original in another Model counts with the name it shows. The Bounded Context counts as part of the name,
+ * because each word has one meaning only within it (ADR 0027).
  */
-function checkUniqueLabel(
-    m: Model,
-    kind: ElementKind,
-    label: string,
-    exceptId: string | null,
-    others: RoomModel[],
-): void {
-    if (kind === "hot_spot") return;
-    const key = label.toLowerCase();
+function checkUniqueLabel(m: Model, id: string, { number, others }: Applying, models: RoomModel[]): void {
+    const named = m.elements.find((e) => e.id === id);
+    if (!named || named.kind === "hot_spot") return;
+    /** The number of the Bounded Context that the Element is from, also if its original is gone from there. */
+    const contextOf = ({ reference, kind }: Element) => {
+        const from = reference && (originalOf(reference, kind, others)?.model.number ?? reference.model);
+        const inRoom = (its: number | null | undefined) => models.find((other) => other.number === its);
+        return (inRoom(from) ?? inRoom(number))?.boundedContext.number;
+    };
     const same = m.elements.find(
-        (e) => e.kind === kind && e.id !== exceptId && labelOf(e, others).toLowerCase() === key,
+        (e) =>
+            e.kind === named.kind &&
+            e.id !== id &&
+            sameWord(labelOf(e, others), labelOf(named, others)) &&
+            contextOf(e) === contextOf(named),
     );
     if (same) {
         throw new ValidationError(
-            `there already is a ${kindName(kind)} "${labelOf(same, others)}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
-                (kind === "actor" ? "The diagram draws an Actor once per Command they issue by itself." : ""),
+            `there already is a ${kindName(same.kind)} "${labelOf(same, others)}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
+                (same.kind === "actor" ? "The diagram draws an Actor once per Command they issue by itself." : ""),
         );
     }
 }

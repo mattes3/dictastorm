@@ -145,12 +145,19 @@ const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: C
     </details>
 );
 
-/** Where the original of the Element is, with a link to its Model. */
+/** Where the original of the Element is, with a link to its Model, behind its Bounded Context if that is another one. */
 const OriginalLine = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
     const { base } = where;
     const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
     const reason = whyWithheld(original);
-    if (!reason) return <p>↗ {link}</p>;
+    if (!reason) {
+        return (
+            <p>
+                ↗ {original.boundedContext && `${original.boundedContext.name}: `}
+                {link}
+            </p>
+        );
+    }
     return (
         <Unfolds {...where} gap={{ element: of.id, reason }}>
             <span class="gap">

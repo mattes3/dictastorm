@@ -342,6 +342,7 @@ describe("the Room's other Models for Claude", () => {
             {
                 number: ORDER,
                 title: "Order",
+                boundedContext: "Default context",
                 elements: [
                     { id: "place", kind: "command", name: "Place Order" },
                     { id: "placed", kind: "domain_event", name: "Order Placed" },
@@ -354,9 +355,88 @@ describe("the Room's other Models for Claude", () => {
 
     test("leave out what leads back to this Model or to nothing", () => {
         expect(otherModels(ORDER, room(order, kitchen))).toEqual([
-            { number: KITCHEN, title: "Kitchen", elements: [], identifiables: [] },
+            { number: KITCHEN, title: "Kitchen", boundedContext: "Default context", elements: [], identifiables: [] },
         ]);
         const removed = applyChanges(order, [{ op: "remove_element", id: "placed" }]);
         expect(otherModels(3, room(removed, kitchen))[1]?.elements).toEqual([]);
+    });
+});
+
+describe("an Element from another Bounded Context", () => {
+    const WAREHOUSE = { number: 2, name: "Warehouse" };
+    /** The Room with the kitchen in the Default context and the order Model in the Bounded Context "Warehouse". */
+    const across = (its: Model, own: Model): RoomModel[] => [
+        { number: ORDER, boundedContext: WAREHOUSE, model: its },
+        { number: KITCHEN, boundedContext: DEFAULT_CONTEXT, model: own },
+    ];
+    const change = (own: Model, changes: Change[], its = order) =>
+        applyChanges(own, changes, { room: { number: KITCHEN, models: across(its, own) } });
+    const add = (id: string, label = "Order Placed"): Change => ({
+        op: "add_element",
+        id,
+        kind: "domain_event",
+        label,
+    });
+    const names = (model: Model) => model.elements.map((e) => [e.id, e.label]);
+
+    test("says which one, and which Command a Domain Event results from there", () => {
+        const shown = elementOf(resolveReferences(kitchen, across(order, kitchen), KITCHEN), "start");
+        expect(shown.original).toMatchObject({ boundedContext: WAREHOUSE, resultsFrom: "place" });
+    });
+
+    test("says neither if the original was removed or is private", () => {
+        for (const its of [
+            applyChanges(order, [{ op: "remove_element", id: "placed" }]),
+            applyChanges(order, [{ op: "set_private", id: "placed", private: true }]),
+        ]) {
+            const { original } = elementOf(resolveReferences(kitchen, across(its, kitchen), KITCHEN), "start");
+            expect(original).not.toHaveProperty("boundedContext");
+            expect(original).not.toHaveProperty("resultsFrom");
+        }
+    });
+
+    test("can have the name of one of this Model, in whichever order they are added", () => {
+        const both = [
+            ["own", "Order Placed"],
+            ["theirs", "Order Placed"],
+        ];
+        expect(names(change(emptyModel(), [add("own"), add("theirs"), refer("theirs", "placed")]))).toEqual(both);
+        expect(names(change(change(emptyModel(), [add("own")]), [add("theirs"), refer("theirs", "placed")]))).toEqual(
+            both,
+        );
+        const theirsFirst = [both[1]!, both[0]!];
+        expect(names(change(emptyModel(), [add("theirs"), add("own"), refer("theirs", "placed")]))).toEqual(
+            theirsFirst,
+        );
+        const referring = change(emptyModel(), [add("theirs"), refer("theirs", "placed")]);
+        expect(names(change(referring, [add("own")]))).toEqual(theirsFirst);
+        expect(
+            names(change(referring, [add("own", "Paid"), { op: "rename_element", id: "own", label: "Order Placed" }])),
+        ).toEqual(theirsFirst);
+    });
+
+    test("keeps apart from one of this Model when its original is removed", () => {
+        const removed = applyChanges(order, [{ op: "remove_element", id: "placed" }]);
+        expect(change(kitchen, [add("own")], removed).elements).toHaveLength(kitchen.elements.length + 1);
+    });
+
+    test("needs another name once it is this Model's own", () => {
+        const both = change(kitchen, [add("own")]);
+        expect(() => change(both, [{ op: "end_reference", id: "start" }])).toThrow(/change 1 .*\(ID "own"\)/);
+    });
+
+    test("leaves names unique within each Bounded Context", () => {
+        expect(() => change(kitchen, [add("own"), add("again")])).toThrow(/change 2 .*\(ID "own"\)/);
+        expect(() => inKitchen(kitchen, [add("own")])).toThrow(/\(ID "start"\)/);
+    });
+
+    test("is listed for Claude with its Bounded Context, as each Model is", () => {
+        const [its, own] = otherModels(3, across(order, kitchen));
+        expect(its).toMatchObject({ title: "Order", boundedContext: "Warehouse" });
+        expect(its!.elements[1]).toEqual({ id: "placed", kind: "domain_event", name: "Order Placed" });
+        expect(own).toMatchObject({ title: "Kitchen", boundedContext: "Default context" });
+        expect(own!.elements).toEqual([
+            { id: "start", kind: "domain_event", name: "Order Placed", boundedContext: "Warehouse" },
+        ]);
     });
 });

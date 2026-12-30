@@ -61,6 +61,8 @@ export interface Proposal {
 
 export interface ProposeInput {
     model: Model;
+    /** The name of the Bounded Context that the Model belongs to. */
+    boundedContext: string;
     /** The Room's other Models, with what this one can refer to there. */
     otherModels: OtherModel[];
     earlierStatements: string[];

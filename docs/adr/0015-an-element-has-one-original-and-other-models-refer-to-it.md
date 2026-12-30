@@ -18,5 +18,5 @@ A Domain Event, Command or Read Model can matter to several Models of a Room: "O
 
 - **Each Model describes the Element with fields of its own.** Rejected: the descriptions can drift apart, and a coding agent would have to guess how one maps to the other.
 - **Copy the fields when the reference is made.** Rejected for the same reason: the copies are independent from then on.
-- **Draw the other Model as a System.** Rejected: two places would say who handles a Command, and they could contradict each other.
+- **Draw the other Model as a System.** Rejected: two places would say who handles a Command, and they could contradict each other. This is about a dictated System. If the original is in another Bounded Context, Dictastorm now draws that one as a System. It is computed from the original each time and never stored, so there is still only one place ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md)).
 - **A Hot Spot in the other Model when an original is removed.** Rejected: a Statement in one Model would write into another, where someone may be working.

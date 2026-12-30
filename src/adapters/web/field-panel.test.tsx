@@ -192,6 +192,14 @@ describe("the field panel of an Element with its original in another Model", () 
         expect(gaps(html)).toEqual(["undecided"]);
     });
 
+    test("names its Bounded Context, if that is another one", () => {
+        const models = [
+            { number: 12, boundedContext: { number: 2, name: "Purchasing" }, model: order },
+            { number: 3, boundedContext: DEFAULT_CONTEXT, model: kitchen },
+        ];
+        expect(words(panel(resolveReferences(kitchen, models, 3), "a"))).toContain("↗ Purchasing: Order size");
+    });
+
     test("says red that the original was removed", () => {
         const html = shown(applyChanges(order, [{ op: "remove_element", id: "add" }]));
         expect(words(html)).toEndWith("Add Pizza Command ✕ No longer in Order");

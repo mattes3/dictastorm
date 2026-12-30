@@ -92,6 +92,7 @@ describe("checking an API Key", () => {
 /** A Statement to propose changes for; what it says does not matter to a failed call. */
 const INPUT: ProposeInput = {
     model: emptyModel(),
+    boundedContext: "Default context",
     otherModels: [],
     earlierStatements: [],
     statement: "uhm",
@@ -392,11 +393,20 @@ describe("proposing changes", () => {
         const elements = [{ id: "placed", kind: "domain_event" as const, name: "Order Placed" }];
         const withOthers = await said({
             ...INPUT,
-            otherModels: [{ number: 4, title: "Order", elements, identifiables: [] }],
+            otherModels: [
+                { number: 4, title: "Order", boundedContext: "Default context", elements, identifiables: [] },
+            ],
         });
         expect(withOthers).toContain("The Room's other Models:");
         expect(withOthers).toContain("Order Placed");
         expect(await said(INPUT)).not.toContain("other Models");
+    });
+
+    test("tells Claude the Bounded Context of this Model and of each other one", async () => {
+        const others = [{ number: 4, title: "Order", boundedContext: "Ordering", elements: [], identifiables: [] }];
+        const text = await said({ ...INPUT, boundedContext: "Warehouse", otherModels: others });
+        expect(text).toContain('Current Model, in the Bounded Context "Warehouse":');
+        expect(text).toContain('"boundedContext": "Ordering"');
     });
 
     test("keeps every other value, an empty label included", async () => {

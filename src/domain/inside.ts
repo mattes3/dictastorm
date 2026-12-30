@@ -34,7 +34,7 @@ import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
-import { modelName, placeOf, whyWithheld } from "./references";
+import { placeOf, placeOfOriginal, whyWithheld } from "./references";
 import { enumerated, kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
@@ -250,12 +250,12 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
 };
 
 /**
- * "↗ Order", for an original in the Model "Order"; in red, "no longer in Order" if it was removed there, or "private in
+ * "↗ Order", for an original in the Model "Order", or "↗ Purchasing: Order" if that is another Bounded Context; in red, "no longer in Order" if it was removed there, or "private in
  * Order" if it is private. A Domain Event that is private here says that instead.
  */
 function originLines({ id, original, private: isPrivate }: Element): string[] {
     if (!original) return isPrivate ? [gray("private")] : [];
-    const model = modelName(original.model, original.title);
+    const model = placeOfOriginal(original);
     const reason = whyWithheld(original);
     if (!reason) return lines(`↗ ${model}`).map(gray);
     const where = reason === "original removed" ? "no longer in" : "private in";

@@ -380,6 +380,7 @@ test("Claude's list of the other Models names their aggregates and Entities, and
         {
             number: MENU,
             title: "Menu Care",
+            boundedContext: "Default context",
             elements: [],
             identifiables: [
                 { id: "menu", kind: "aggregate", name: "Menu" },
