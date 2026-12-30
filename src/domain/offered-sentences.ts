@@ -1,6 +1,6 @@
 // The example sentences for what is optional and never a Gap, so that no red text leads to them (#76): what a Modeler
-// can say about the open diagram, about one box inside a Component or Policy, and about one Command, Domain Event or
-// Read Model. They are made like those in `sentences.ts`.
+// can say about the open diagram, about one box inside a Component or Policy, and about one Command, Domain Event,
+// Read Model or Actor. They are made like those in `sentences.ts`.
 //
 // Only what `applyChanges` allows at that place is offered. `offer-examples.ts` says for each sentence which changes it
 // means, and the tests apply them.
@@ -86,9 +86,9 @@ export function boxesWithOffers(model: Model, inside: Element): Record<string, s
     return Object.fromEntries(insideBoxes(model, inside).flatMap((b) => (ids.has(b.id) ? [[b.alias, b.id]] : [])));
 }
 
-/** What else can be said about a Command, Domain Event or Read Model, as its field panel offers it. */
+/** What else can be said about a Command, Domain Event, Read Model or Actor, as its field panel offers it. */
 export const offeredInPanel = (model: Model, element: Element): OfferedSentence[] =>
-    inLanguage(model, aboutElement(model, element));
+    inLanguage(model, element.kind === "actor" ? aboutActor(element) : aboutElement(model, element));
 
 // ---------- The open diagram ----------
 
@@ -490,6 +490,31 @@ function aboutElement(model: Model, element: Element): Offer[] {
         ...another(element.fields, its, element.kind === "read_model" ? SHOWS : CARRIES),
         ...what,
         ...(isDescribedHere(model, element) ? [] : [fromAnotherModel(its)]),
+    ];
+}
+
+/** What the application knows about an Actor: first their ID, and under a name that is free. */
+function aboutActor(actor: Element): Offer[] {
+    const its = thingOf(actor);
+    const names = namesOf(actor.fields);
+    const field = [
+        {
+            en: `the ${its.name} ID`,
+            de: `die ${its.name}-ID`,
+            names: [`${its.name} ID`, `${its.name}-ID`].map((name) => name.toLowerCase()),
+        },
+        {
+            en: "an email address (text)",
+            de: "eine E-Mail-Adresse (Text)",
+            names: ["email address", "e-mail-adresse"],
+        },
+    ].find((f) => !f.names.some((name) => names.includes(name)));
+    if (!field) return [];
+    return [
+        offer("Field", {
+            en: say`${en(its)} is known by ${replace(field.en)}.`,
+            de: say`${de(its)} ist über ${replace(field.de)} bekannt.`,
+        }),
     ];
 }
 

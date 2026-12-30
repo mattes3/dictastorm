@@ -429,6 +429,27 @@ describe("an ID in the field panel", () => {
     });
 });
 
+describe("the field panel of an Actor", () => {
+    const known = [
+        field("customer ID", { of: "customer", type: "id", identifies: "Customer" }),
+        field("tier", { of: "customer" }),
+    ];
+
+    test("says what the application knows about them, and what is undecided, in a View too", () => {
+        for (const html of [panel(pizza(known), "customer"), panelInView(pizza(known), "customer")]) {
+            expect(words(html)).toBe("Customer Actor ✕ Known by customer ID ID of Customer tier undecided");
+            expect(gaps(html)).toEqual(["undecided"]);
+        }
+    });
+
+    test("has nothing red while nobody has said it", () => {
+        const html = panel(pizza(), "customer");
+        expect(words(html)).toBe("Customer Actor ✕ Nobody has said what this Actor is known by");
+        expect(gaps(html)).toEqual([]);
+        expect(html).toContain("The actor Customer is known by");
+    });
+});
+
 describe("what opens the field panel", () => {
     const booked = pizza([
         { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
@@ -438,11 +459,13 @@ describe("what opens the field panel", () => {
     ]);
 
     test.each<View>(["time", "responsibility"])(
-        "is every copy of a Command, Domain Event or Read Model, in the %s View",
+        "is every copy of a Command, Domain Event, Read Model or Actor, in the %s View",
         (view) => {
             const aliases = diagramAliases(booked, view);
             const opens = openedBy(booked, aliases);
-            const drawn = ["add", "pay", "view", "added"].flatMap((id) => (aliases[id] ?? []).map((a) => [a, id]));
+            const drawn = ["customer", "add", "pay", "view", "added"].flatMap((id) =>
+                (aliases[id] ?? []).map((a) => [a, id]),
+            );
             expect(Object.entries(opens).sort()).toEqual(drawn.sort() as [string, string][]);
             expect(Object.values(opens)).toContain("add");
             expect(Object.values(opens)).toContain("added");
@@ -453,6 +476,7 @@ describe("what opens the field panel", () => {
         expect(openedBy(booked, { add: ["left", "right"], customer: ["c"], why: ["w"], gone: ["g"] })).toEqual({
             left: "add",
             right: "add",
+            c: "customer",
         });
     });
 

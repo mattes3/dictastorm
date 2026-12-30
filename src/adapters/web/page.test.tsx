@@ -1148,9 +1148,13 @@ describe("the field panel on the page", () => {
         expect(tagWithId(html, "field-panel")).toContain('data-element="book"');
     });
 
-    test.each<View>(["time", "responsibility"])("is opened by the Command in the %s View, not by others", (view) => {
+    test.each<[View, string]>([
+        ["time", "{&quot;e1&quot;:&quot;book&quot;,&quot;e3&quot;:&quot;customer&quot;}"],
+        // It draws no Actors.
+        ["responsibility", "{&quot;e1&quot;:&quot;book&quot;}"],
+    ])("is opened by the Command and the Actor in the %s View, not by others", (view, opened) => {
         const html = pageHtml(booking, view, drawnFrom(booking, view));
-        expect(tagWithId(html, "openers")).toContain('data-elements="{&quot;e1&quot;:&quot;book&quot;}"');
+        expect(tagWithId(html, "openers")).toContain(`data-elements="${opened}"`);
         expect(hashOn(html, "openers")).toBe(hashOn(html, "picture")!);
     });
 

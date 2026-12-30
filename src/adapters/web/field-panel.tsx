@@ -1,4 +1,4 @@
-// The field panel: the fields of one Command, Domain Event or Read Model, how a Read Model is found and updated, and
+// The field panel: the fields of one Command, Domain Event, Read Model or Actor, how a Read Model is found and updated, and
 // where a Domain Event comes from, next to the diagram and in place of the Statements. Pure, like page.tsx. The page script opens it from any diagram that
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
@@ -16,7 +16,7 @@ import {
     isOfEventStorming,
 } from "../../domain/gaps";
 import { missingInputs } from "../../domain/lookup-inputs";
-import { carriesData, type Element, type Model } from "../../domain/model";
+import { type Element, type Model, mayHaveFields } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
@@ -74,7 +74,7 @@ export const FieldPanel = ({
 );
 
 const Content = ({ base, model, open, element }: { base: string; model: Model; open: Open; element: string }) => {
-    const shown = model.elements.find((e) => e.id === element && carriesData(e.kind));
+    const shown = model.elements.find((e) => e.id === element && mayHaveFields(e.kind));
     const isRed = open.inside ? () => true : isOfEventStorming;
     const where: Where = { base, model, view: open.view, isRed };
     return (
@@ -91,6 +91,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
                         {shown.private && <p>Private: it never leaves its Component</p>}
+                        {shown.kind === "actor" && <KnownBy of={shown} />}
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
@@ -245,6 +246,10 @@ const Handler = ({ of, ...where }: Where & { of: Element }) => {
     );
 };
 
+/** Above the fields of an Actor. Nobody has to describe them, so nothing is red without them. */
+const KnownBy = ({ of }: { of: Element }) =>
+    of.fields ? <p>Known by</p> : <p class="undescribed">Nobody has said what this Actor is known by</p>;
+
 const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefined; gaps: Gap[] }) => (
     <>
         {gaps
@@ -374,9 +379,9 @@ const ProjectionSteps = ({ of, projection, ...where }: Where & { of: Element; pr
     );
 };
 
-/** The Element each alias in a diagram opens: every copy of those that carry data, and no other. */
+/** The Element each alias in a diagram opens: every copy of those that may have fields, and no other. */
 export function openedBy(model: Model, aliases: Record<string, string[]>): Record<string, string> {
-    const open = model.elements.filter((e) => carriesData(e.kind));
+    const open = model.elements.filter((e) => mayHaveFields(e.kind));
     return Object.fromEntries(open.flatMap((e) => (aliases[e.id] ?? []).map((alias) => [alias, e.id])));
 }
 

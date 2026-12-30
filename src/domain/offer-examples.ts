@@ -26,6 +26,9 @@ type AddField = Extract<Change, { op: "add_field" }>;
 const text = (of: string, name = "comment", more: Partial<AddField> = {}): Change[] => [
     { op: "add_field", id: "new-field", of, name, type: "text", ...more },
 ];
+const customerId = (id: string): Change[] => [
+    { op: "add_field", id, of: "a1", name: "customer ID", type: "id", identifies: "Customer" },
+];
 const element = (kind: Extract<Change, { op: "add_element" }>["kind"], label: string, more = {}): Change => ({
     op: "add_element",
     id: `new-${kind}`,
@@ -333,6 +336,15 @@ export const OFFER_EXAMPLES: OfferExample[] = [
         ],
         "End of the reference": [{ op: "end_reference", id: "e1" }],
     }),
+    inPizzaRoom("an Actor", ORDER, null, panel("a1"), { Field: customerId("new-field") }),
+    inPizzaRoom(
+        "an Actor with an ID",
+        ORDER,
+        null,
+        panel("a1"),
+        { Field: text("a1", "email address") },
+        { order: customerId("customer-id") },
+    ),
     inPizzaRoom("a Command from another Model", DELIVERY, null, panel("c2"), {
         "End of the reference": [{ op: "end_reference", id: "c2" }],
     }),

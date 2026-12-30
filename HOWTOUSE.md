@@ -126,11 +126,12 @@ The bar above the diagram leads back to the View and to the other Components, Po
 
 ### The field panel
 
-Click a **Command, Domain Event or Read Model** in any diagram. Its fields take the place of the Statements, with their types. The panel also shows:
+Click a **Command, Domain Event, Read Model or Actor** in any diagram. Its fields take the place of the Statements, with their types. The panel also shows:
 
 - which Component or System handles the Command or produces the Domain Event, with a link inside it
 - where a Domain Event comes from that no Command produces, or that it is private
 - how a Read Model is found and updated
+- what the application knows about an Actor: "Known by customer ID"
 - in red, what is undecided. Click a red line to unfold example sentences.
 
 You can go on dictating meanwhile. ✕ or **Esc** brings the Statements back.
@@ -271,6 +272,17 @@ A field has a name and a type: text, whole number, decimal number, yes/no, date,
 - "Pizza Added carries the same fields as its Command" copies the fields. After that, each has its own: changing the one doesn't change the other. A field is never copied unless you ask for it.
 - "Place Order carries no data" says that nothing is missing. Otherwise the Blueprint marks the Command as a Gap, because nobody has described its fields. The same goes for Domain Events and Read Models, also for a point in time such as "End of Month Reached".
 - To see the fields with their types, click the Command, Domain Event or Read Model in the diagram. That opens [the field panel](#the-field-panel).
+
+### What the application knows about an Actor
+
+Say it if the application knows who uses it, e.g. because they are logged in:
+
+> The Customer is known by customer ID.
+
+- These are fields of the Actor, with types, groups and lists like all others. You add, change and remove them in the same way: "the Customer is also known by an email address", "the Customer is no longer known by the email address".
+- They can't be optional. Somebody who isn't logged in is an Actor of their own: "the Visitor looks at the menu".
+- You needn't say it. An Actor without fields is normal, and nothing is red. Only a field without a type is a Gap.
+- The sticky of the Actor counts the fields. Click it to see them. They are in the Blueprint too.
 
 ### What is inside a Component
 
@@ -475,7 +487,7 @@ Business Rules, Rejections, Finders and the like are optional, so nothing is red
 
 - **+ What can I say?** at the right end of the tabs is about the open diagram. In a View it shows how to add a Policy, a Read Model, a Component or a Hot Spot. Inside a Component it shows what concerns the whole Component, such as a Domain Service, a factory or "keeps no data". Inside a System it shows how to add a Command or a Domain Event. It is in the menu too.
 - **+** on a box inside a Component or Policy is about that box, e.g. a field, an Invariant and an operation for the aggregate, steps, a Business Rule and a Rejection for the service, or a Finder and "event-sourced" for the repository.
-- **You can also say…** in the field panel is about that Command, Domain Event or Read Model. There you also find how to refer to another Model.
+- **You can also say…** in the field panel is about that Command, Domain Event, Read Model or Actor. There you also find how to refer to another Model.
 
 You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
 
