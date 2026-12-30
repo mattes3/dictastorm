@@ -11,8 +11,9 @@ const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
 const OTHER_ROOM = "ZbCdEfGhIjKlMnOpQr-_09";
 const REF: ModelRef = { room: ROOM, model: 1 };
 
-/** Only this Model is ticked. */
+/** What is ticked when the dialog opens: the Bounded Context of this Model. */
 const ONLY = ({ model }: ModelRef): ExportChoice => ({
+    boundedContexts: [],
     models: [model],
     archetypes: ["web application"],
     strict: false,
@@ -88,18 +89,21 @@ describe("exporting a Model as a Blueprint", () => {
             ...state,
             model: applyChanges(state.model, [{ op: "rename_element", id: "c1", label: "Submit Order" }]),
         }));
-        const [model] = JSON.parse((await blueprints.exportModels(other, ONLY(other))).unwrap().text).models;
+        const [, model] = JSON.parse((await blueprints.exportModels(other, ONLY(other))).unwrap().text).models;
         expect(model.eventStorming.commands[0]).toMatchObject({ name: "Submit Order", refersTo: "m1/c1" });
     });
 
     test("is not made strictly while an original is private", async () => {
         const { db, blueprints } = await setUp();
         const other = { room: ROOM, model: 2 };
-        await roomService({
+        const rooms = roomService({
             transactions: db.transactions,
             newRoomId: () => ROOM,
             changeProposer: fakeChangeProposer([]).proposer,
-        }).newModel({ room: ROOM, wall: 1 });
+        });
+        await rooms.newModel({ room: ROOM, wall: 1 });
+        await rooms.addBoundedContext(ROOM, "Kitchen");
+        (await rooms.chooseBoundedContext(other, 2)).unwrap();
         const setPrivate = (isPrivate: boolean, more: Change[] = []) =>
             db.writeBehindTheBack(REF, (state) => ({
                 ...state,
@@ -145,7 +149,10 @@ describe("exporting a Model as a Blueprint", () => {
         expect(db.fired).toEqual([]);
     });
 
-    /** The Room with a second Model without anything in it, and another Room with a Model 3. */
+    /**
+     * The Room with a second Model without anything in it, in the Bounded Context 2, "Warehouse", and another Room with a
+     * Model 3 and a Bounded Context 3.
+     */
     async function withOthers() {
         const { db, blueprints } = await setUp();
         const inRoom = (room: string) =>
@@ -155,17 +162,20 @@ describe("exporting a Model as a Blueprint", () => {
                 changeProposer: fakeChangeProposer([]).proposer,
             });
         await inRoom(ROOM).newModel({ room: ROOM, wall: 1 });
+        await inRoom(ROOM).addBoundedContext(ROOM, "Warehouse");
+        (await inRoom(ROOM).chooseBoundedContext({ room: ROOM, model: 2 }, 2)).unwrap();
         await inRoom(OTHER_ROOM).create("Bakery");
+        for (const name of ["Baking", "Selling"]) await inRoom(OTHER_ROOM).addBoundedContext(OTHER_ROOM, name);
         for (let i = 0; i < 3; i++) await inRoom(OTHER_ROOM).newModel({ room: OTHER_ROOM, wall: 1 });
         return { db, blueprints, rooms: inRoom(ROOM) };
     }
     const choose = (
-        models: number[],
+        boundedContexts: number[],
         strict = false,
         archetypes: ExportChoice["archetypes"] = ["web application"],
-    ): ExportChoice => ({ models, archetypes, strict });
+    ): ExportChoice => ({ boundedContexts, models: [], archetypes, strict });
 
-    test("of several Models gives the same text in whatever order they were ticked, called after the open one", async () => {
+    test("of several Bounded Contexts gives the same text in whatever order they were ticked, called after the open one", async () => {
         const { blueprints } = await withOthers();
         const file = (await blueprints.exportModels(REF, choose([2, 1]))).unwrap();
         expect(file.name).toBe("order.blueprint.json");
@@ -173,20 +183,38 @@ describe("exporting a Model as a Blueprint", () => {
         expect((await blueprints.exportModels(REF, choose([1, 2]))).unwrap().text).toBe(file.text);
     });
 
-    test("never takes in a Model of another Room, one that is taken off, or none", async () => {
+    test("always has a whole Bounded Context, also if an old link names only one of its Models", async () => {
+        const { blueprints, rooms } = await withOthers();
+        await rooms.newModel({ room: ROOM, wall: 1 });
+        const modelsIn = async (choice: ExportChoice) => {
+            const { text } = (await blueprints.exportModels(REF, choice)).unwrap();
+            return JSON.parse(text).models.map((m: { id: string }) => m.id);
+        };
+        expect(await modelsIn(choose([1]))).toEqual(["m1", "m3"]);
+        expect(await modelsIn({ ...choose([]), models: [3] })).toEqual(["m1", "m3"]);
+        expect(await modelsIn({ ...choose([2]), models: [2] })).toEqual(["m2"]);
+        expect((await blueprints.exportModels(REF, { ...choose([1]), models: [9] })).unwrapErr()).toEqual({
+            kind: "notFound",
+        });
+        // Taken off, it is no longer in it.
+        await rooms.takeOff({ room: ROOM, model: 3 });
+        expect(await modelsIn(choose([1]))).toEqual(["m1"]);
+    });
+
+    test("never takes in a Bounded Context of another Room, one without a Model on a Wall, or none", async () => {
         const { blueprints, rooms } = await withOthers();
         const notFound = { kind: "notFound" as const };
-        for (const models of [[3], [1, 3], [1, 0], []]) {
-            expect((await blueprints.exportModels(REF, choose(models))).unwrapErr()).toEqual(notFound);
+        for (const contexts of [[3], [1, 3], [1, 0], []]) {
+            expect((await blueprints.exportModels(REF, choose(contexts))).unwrapErr()).toEqual(notFound);
         }
         const options = (await blueprints.options(REF, choose([1, 3]))).unwrap();
-        expect(options.models.map((m) => [m.number, m.ticked])).toEqual([
+        expect(options.boundedContexts.map((m) => [m.number, m.ticked])).toEqual([
             [1, true],
             [2, false],
         ]);
-        expect(options.takenOff).toEqual([]);
+        expect(options.withoutModels).toEqual([]);
         await rooms.takeOff({ room: ROOM, model: 2 });
-        expect((await blueprints.options(REF, choose([1, 2]))).unwrap().takenOff).toEqual(["Model 2"]);
+        expect((await blueprints.options(REF, choose([1, 2]))).unwrap().withoutModels).toEqual(["Warehouse"]);
         expect((await blueprints.exportModels(REF, choose([1, 2]))).unwrapErr()).toEqual(notFound);
         // Opened in it, it can still be exported.
         expect((await blueprints.exportModels({ room: ROOM, model: 2 }, choose([1, 2]))).isOk()).toBe(true);

@@ -362,6 +362,13 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
             { en: say`${en(its)} is state-based.`, de: say`${de(its)} ist state-based.` },
         ];
     },
+
+    "original not named": (_model, _gap, { thing }) => [
+        {
+            en: say`${en(thing)} is the one from the ${replace("Stocktaking")} Model.`,
+            de: say`${de(thing)} ist das aus dem Model ${replace("Inventur")}.`,
+        },
+    ],
 };
 
 /** For an Element that can't use its original. */

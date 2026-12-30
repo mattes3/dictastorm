@@ -293,6 +293,38 @@ export const GAP_EXAMPLES: GapExample[] = [
         ],
         { op: "remove_ddd_element", id: "pizza" },
     ),
+    {
+        about: "a Command sent to another Bounded Context",
+        reason: "original not named",
+        number: NUMBER,
+        models: [
+            {
+                number: NUMBER,
+                boundedContext: DEFAULT_CONTEXT,
+                model: applyChanges(emptyModel(), [
+                    ...ORDER,
+                    { op: "add_element", id: "always", kind: "policy", label: "Reserve for Every Order" },
+                    { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+                    { op: "add_element", id: "warehouse", kind: "system", label: "Warehouse" },
+                    { op: "add_link", from: "placed", to: "always" },
+                    { op: "add_link", from: "always", to: "reserve" },
+                    { op: "add_link", from: "reserve", to: "warehouse" },
+                    quantity("reserve"),
+                ]),
+            },
+            {
+                number: OTHER,
+                boundedContext: { number: 2, name: "Warehouse" },
+                model: applyChanges(emptyModel(), [
+                    { op: "set_title", title: "Stocktaking" },
+                    { op: "add_element", id: "stock", kind: "component", label: "Stock Item" },
+                    { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+                    { op: "add_link", from: "reserve", to: "stock" },
+                    quantity("reserve"),
+                ]),
+            },
+        ],
+    },
 ];
 
 /** The Model with its references resolved, as pages show it, and the Gap that the example is about. */

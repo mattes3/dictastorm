@@ -93,6 +93,7 @@ describe("the Blueprint of a Model", () => {
             {
                 id: "m7",
                 title: "Order",
+                boundedContext: "b1",
                 eventStorming: {
                     actors: [
                         {

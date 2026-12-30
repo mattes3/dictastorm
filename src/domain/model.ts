@@ -109,6 +109,7 @@ import {
     modelName,
     modelOf,
     modelsReferringTo,
+    type NamedContext,
     type Original,
     originalOf,
     REFERRING_KINDS,
@@ -147,6 +148,8 @@ export interface Element {
     private?: boolean;
     /** System only: marks the System under Design. */
     systemUnderDesign?: boolean;
+    /** System only. Never stored: `resolveReferences` sets it, if the System is a Bounded Context of the Room. */
+    boundedContext?: NamedContext;
     /** Hot Spot only: the question asking what the System under Design is called. */
     asksSystemUnderDesignName?: boolean;
     /**

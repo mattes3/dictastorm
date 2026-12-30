@@ -12,6 +12,7 @@ import {
     type WrongTitle,
 } from "../domain/erasing-models";
 import { type FailedOrStuck, failedAndStuck } from "../domain/failed-and-stuck";
+import { modelsShownDifferently } from "../domain/references";
 import {
     type ModelRepository,
     NOT_FOUND,
@@ -128,10 +129,14 @@ export function adminService({ transactions }: AdminServiceDeps) {
                         .map(() => rooms.takeTurn(room))
                         .map(() => models.hold({ room, model }))
                         .andThen(() => models.inRoom(room))
-                        .andThen((inRoom) => mayEraseModel(model, inRoom, typed))
-                        .map(async ({ referring }) => {
+                        .andThen((inRoom) => mayEraseModel(model, inRoom, typed).map(() => inRoom))
+                        .map(async (inRoom) => {
                             await models.erase({ room, model });
-                            for (const m of referring) await eventBus.fireOriginalChanged({ room, model: m.number });
+                            // Those that refer to it, and those with a System that is its Bounded Context.
+                            const left = inRoom.filter((m) => m.number !== model);
+                            for (const number of modelsShownDifferently(inRoom, left)) {
+                                await eventBus.fireOriginalChanged({ room, model: number });
+                            }
                         }),
                 ),
             );

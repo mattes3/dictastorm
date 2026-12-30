@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
+import { GAP_EXAMPLES, gapIn } from "../../domain/gap-examples";
 import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
 import { resolveReferences } from "../../domain/references";
 import { diagramAliases, type View } from "../../domain/views";
@@ -349,6 +350,15 @@ describe("a Gap in the field panel", () => {
         const html = panel(resolveReferences(kitchen, models, 3), "a");
         expect(html).toContain('Dictate it in <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
         expect(html.replace(/<details id="also-say">.*?<\/details>/, "")).not.toContain("data-sentence");
+    });
+});
+
+describe("a Command sent to another Bounded Context, in the field panel", () => {
+    test("is red also in a View, until a Modeler says which Command it is there", () => {
+        const { model, gap } = gapIn(GAP_EXAMPLES.find((e) => e.reason === "original not named")!);
+        const html = panelInView(model, gap.element);
+        expect(gaps(html)).toEqual(["Original not named"]);
+        expect(html).toContain("Reserve Stock is the one from the ");
     });
 });
 

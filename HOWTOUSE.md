@@ -7,7 +7,7 @@ If you are new, read the first four sections, up to [Working as a small group](#
 - **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call)
 - **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
 - **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
-- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-several-models)
+- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-a-blueprint)
 
 ## The mental model
 
@@ -43,7 +43,7 @@ A Model grows from rough to fine, and you can stop at any point:
 1. **Process level.** You tell what happens, and who or what makes it happen. You get Domain Events, Commands, Actors, Policies, Read Models, Systems and Hot Spots.
 2. **Design level.** You split the System under Design into Components that handle its Commands.
 3. **The inside.** You say which data there is, and what each Component consists of. Dictastorm computes the services, the aggregate and the repository, and you add only what it can't know.
-4. **The Blueprint.** You export one or more Models as one file, from which a coding agent builds the application.
+4. **The Blueprint.** You export one or more Bounded Contexts, with all their Models, as one file, from which a coding agent builds the application.
 
 ## Getting started
 
@@ -178,7 +178,7 @@ If a word such as "Order" means one thing in the warehouse and another in accoun
 - A new Model belongs to the oldest Bounded Context of the Room, until you choose another one.
 - You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
 
-The diagrams, the Gaps and the Blueprint don't depend on it.
+You export [whole Bounded Contexts](#exporting-a-blueprint). If another System in a Model has the name of another Bounded Context, it is that one, and a [Gap](#gaps-and-what-can-i-say) may ask which of its Commands you mean.
 
 ### If the Room is closed
 
@@ -419,8 +419,11 @@ These are all the Gaps, each with a sentence that closes it:
 | point in time not described  | nobody has said when it is                                        | "the last day of the month at midnight"                        |
 | in no Domain Event           | a field of an event-sourced Component would be lost               | "Order Baked also carries baked", or "sets baked to yes"       |
 | leads to no Domain Event     | a Command of an event-sourced Component stores nothing            | "Rename Agent results in Agent Renamed"                        |
+| original not named           | nobody has said which Command of another Bounded Context it is    | "Reserve Stock is the one from the Stocktaking Model"          |
 | no longer in the other Model | the Original was removed                                          | "Order Placed now belongs to this Model"                       |
 | private in the other Model   | the Original must not leave its Component                         | "Order Placed now belongs to this Model"                       |
+
+"Original not named" is only in a Model with Components: it sends a Command to another System that has the name of another Bounded Context of the Room. An overview without Components doesn't need it. Nor does a Bounded Context without any Model yet.
 
 You needn't know this by heart. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
 
@@ -429,7 +432,7 @@ You needn't know this by heart. Click the red text inside a Component, or the re
 - Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
 - Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
 - The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed or is private. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, a Command to another Bounded Context whose Original nobody has named, data or a type that nobody has described, and an Element whose Original was removed or is private. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
 Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:
@@ -440,7 +443,7 @@ Business Rules, Rejections, Finders and the like are optional, so nothing is red
 
 You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
 
-## Exporting several Models
+## Exporting a Blueprint
 
 A Blueprint is for a coding agent that builds the application. It says what happens, which objects inside the Components and Policies do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
@@ -448,13 +451,17 @@ To get one, press **Export…** in a Model, make your choice, then press **Downl
 
 The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/4.json).
 
-- The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
-- Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
-- What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
-- The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, which ones the Components publish because others need them, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't ticked counts as another System.
+- The dialog lists the **Bounded Contexts** of the Room, each with the Titles of its Models below. You tick a whole Bounded Context, never a single Model. The one of the open Model is ticked at first. If your Room has only one, that is the only line.
+- A Bounded Context is exported with its Models on all Walls. A Model that is taken off is left out, unless you open the dialog in it. A Bounded Context without a Model on a Wall isn't listed.
+- **To export only some Models,** give them a Bounded Context of their own. To leave one out, give that one another Bounded Context, or take it off its Wall.
+- Bounded Contexts that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
+- All ticked Bounded Contexts together are one application. A Policy in one of them can call a Component of another one directly. If you have not renamed the "Default context", the coding agent asks for a name when it needs one.
+- If another System in your Model has the name of a ticked Bounded Context, in whatever case, it is that Bounded Context and no other System. The Gap "original not named" then asks which of its Commands you mean.
+- What an exported Model refers to in a Model that isn't exported is in the Blueprint too: name, fields, the Title of its Model and the name of its Bounded Context, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
+- The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, which ones the Components publish because others need them, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't exported counts as another System.
 - Tick the **archetype**, the sort of application: web application, CLI or both. The web application is ticked when the dialog opens. At least one must be. A CLI reads Commands from stdin, and also what a Read Model is found by, and answers on stdout. A point in time, or a Domain Event from outside, is a call of its own there. With both, the same application can be called in both ways, and only this part is in the Blueprint twice.
-- Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't ticked refers to it. An Actor or a System with the same name in two ticked Models counts as one.
+- Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't exported refers to it. An Actor or a System with the same name in two exported Models counts as one.
 - Where a developer has to choose the technology, such as the database, the Blueprint says "mapping rule needed". This isn't a Gap and doesn't stop a strict Blueprint.
-- The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't ticked counts too.
+- The dialog counts and lists the Gaps and Hot Spots of the Models in the ticked Bounded Contexts. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't exported counts too.
 - Tick **Strict** if the coding agent should have nothing to ask. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
-- If somebody took a ticked Model off its Wall, or a new Gap appeared, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
+- If a ticked Bounded Context lost its last Model on a Wall, or a new Gap stops a strict Blueprint, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now. If only one of several Models was taken off or got another Bounded Context, you get the file without it.

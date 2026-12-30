@@ -68,6 +68,15 @@ describe("the example sentences of a Gap", () => {
         ]);
     });
 
+    test("say which Command of another Bounded Context is meant", () => {
+        expect(about("a Command sent to another Bounded Context")).toEqual([
+            "The command Reserve Stock is the one from the [Stocktaking] Model.",
+        ]);
+        expect(about("a Command sent to another Bounded Context", "de")).toEqual([
+            "Das Command Reserve Stock ist das aus dem Model [Inventur].",
+        ]);
+    });
+
     test("quote only the first words of a long Business Rule", () => {
         expect(about("an Invariant without a Rejection")[0]).toBe(
             "If the rule “An Order holds at most 20 pizzas in…” of the aggregate Order is broken, reject it with [Limit Reached].",

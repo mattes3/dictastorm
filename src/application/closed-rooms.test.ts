@@ -64,7 +64,7 @@ describe("closing a Room", () => {
         expect(db.apiKey(ref.room)).toBeUndefined();
         const before = [db.room(ref.room), db.model(ref)];
         const { room } = ref;
-        const choice = { models: [1], archetypes: ["cli" as never], strict: false };
+        const choice = { boundedContexts: [], models: [1], archetypes: ["cli" as never], strict: false };
         const refused = [
             rooms.read(room),
             rooms.wall(wall),
