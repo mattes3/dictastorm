@@ -120,6 +120,7 @@ describe("finding a Wall", () => {
                 nextWall: 2,
                 nextModel: 1,
                 nextBoundedContext: 2,
+                nextModule: 1,
                 apiKey: { hint: null, deletedAt: null, refused: false },
                 closedAt: null,
             },
@@ -508,6 +509,59 @@ describe("the Bounded Contexts of a Room", () => {
         expect((await rooms.renameBoundedContext(nowhere, "Warehouse")).unwrapErr()).toEqual(notFound);
         expect((await rooms.removeBoundedContext(nowhere)).unwrapErr()).toEqual(notFound);
         expect((await rooms.chooseBoundedContext({ room: ROOM_ID, model: 1 }, 1)).unwrapErr()).toEqual(notFound);
+    });
+
+    describe("divided into Modules", () => {
+        const modules = async (rooms: ReturnType<typeof setUp>["rooms"]) =>
+            (await listed(rooms)).map((b) => b.modules?.map((m) => [m.number, m.name]));
+
+        test("keep each under a number never used before in the Room", async () => {
+            const { rooms, warehouse } = await withWarehouse();
+            const storage = (await rooms.addModule(warehouse, " Storage ")).unwrap();
+            expect(storage).toEqual({ ...warehouse, module: 1 });
+            // The names are unique only within one Bounded Context.
+            await rooms.addModule({ room: ROOM_ID, boundedContext: 1 }, "Storage");
+            await rooms.addModule(warehouse, "Inbound");
+            expect(await modules(rooms)).toEqual([
+                [[2, "Storage"]],
+                [
+                    [1, "Storage"],
+                    [3, "Inbound"],
+                ],
+            ]);
+            (await rooms.removeModule({ ...warehouse, module: 3 })).unwrap();
+            (await rooms.addModule(warehouse, "Outbound")).unwrap();
+            (await rooms.renameModule(storage, "Shelves")).unwrap();
+            (await rooms.renameBoundedContext(warehouse, "Lager")).unwrap();
+            expect((await modules(rooms))[1]).toEqual([
+                [1, "Shelves"],
+                [4, "Outbound"],
+            ]);
+        });
+
+        test("keep their names when a new one is refused", async () => {
+            const { rooms, warehouse } = await withWarehouse();
+            const storage = (await rooms.addModule(warehouse, "Storage")).unwrap();
+            await rooms.addModule(warehouse, "Inbound");
+            const refused = (reason: string) => ({ kind: "invalidModuleName", reason }) as never;
+            expect((await rooms.addModule(warehouse, "STORAGE")).unwrapErr()).toEqual(refused("taken"));
+            expect((await rooms.addModule(warehouse, " ")).unwrapErr()).toEqual(refused("empty"));
+            expect((await rooms.renameModule(storage, "x".repeat(81))).unwrapErr()).toEqual(refused("tooLong"));
+            expect((await modules(rooms))[1]!.map(([, name]) => name)).toEqual(["Storage", "Inbound"]);
+        });
+
+        test("say if the Module or the Bounded Context is gone", async () => {
+            const { rooms, warehouse } = await withWarehouse();
+            const storage = (await rooms.addModule(warehouse, "Storage")).unwrap();
+            const elsewhere = { ...storage, boundedContext: 1 };
+            for (const gone of [{ ...storage, module: 9 }, elsewhere]) {
+                expect((await rooms.renameModule(gone, "Shelves")).unwrapErr()).toEqual({ kind: "noModule" });
+                expect((await rooms.removeModule(gone)).unwrapErr()).toEqual({ kind: "noModule" });
+            }
+            (await rooms.removeBoundedContext(warehouse)).unwrap();
+            expect((await rooms.addModule(warehouse, "Inbound")).unwrapErr()).toEqual({ kind: "noBoundedContext" });
+            expect((await rooms.removeModule(storage)).unwrapErr()).toEqual({ kind: "noBoundedContext" });
+        });
     });
 
     describe("chosen for a Model", () => {

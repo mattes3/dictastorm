@@ -13,6 +13,7 @@ import {
     type RoomModel,
     resolveReferences,
     withCurrentNames,
+    withModulesOf,
 } from "../domain/references";
 import {
     type Drawing,
@@ -181,9 +182,11 @@ export function modelService({
         statement: S.Statement,
         rejected?: { changes: Change[]; error: string },
     ): AsyncResult<Proposal, Failure> {
+        const { boundedContext } = models.find((m) => m.number === number)!;
         const input = {
-            model: withCurrentNames(model, models),
-            boundedContext: models.find((m) => m.number === number)!.boundedContext.name,
+            model: withModulesOf(boundedContext, withCurrentNames(model, models)),
+            boundedContext: boundedContext.name,
+            modules: boundedContext.modules ?? [],
             otherModels: otherModels(number, models),
             earlierStatements,
             statement: statement.text,

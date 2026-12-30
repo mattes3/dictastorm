@@ -28,6 +28,8 @@ Modelers see a Component as a state machine: it takes Commands, changes its stat
 
 A Module is only a name with Components and Policies in it. It has no rules about consistency, and there are none inside other Modules. Dictastorm never guesses one.
 
+The Room keeps the list, but what belongs to a Module is dictated, because it is part of the Model. The Element stores the number of the Module, which is never used again in the Room. So a Module can always be removed, and no Model changes by that: a number that isn't in the Bounded Context of the Model shows nothing. After an Undo, too, nothing shows a Module that is gone.
+
 ## Consequences
 
 - `schemaVersion` rises to 4, because `modules` in the DDD Layer becomes `components` and `policies` ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)). Bounded Contexts and Modules only add to version 4.

@@ -12,6 +12,7 @@ import m007 from "./migrations/007-statement-inside.sql" with { type: "text" };
 import m008 from "./migrations/008-admin-pages.sql" with { type: "text" };
 import m009 from "./migrations/009-closed-rooms.sql" with { type: "text" };
 import m010 from "./migrations/010-bounded-contexts.sql" with { type: "text" };
+import m011 from "./migrations/011-modules.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
@@ -25,6 +26,7 @@ const MIGRATIONS: [version: number, sql: string][] = [
     [8, m008],
     [9, m009],
     [10, m010],
+    [11, m011],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */

@@ -166,6 +166,10 @@ _Avoid_: Issue, problem, todo
 
 ### DDD Layer
 
+**Module**:
+A chapter of the story that a Bounded Context tells, e.g. Storage in the Warehouse. It is a name with the Components and Policies that belong together. Modelers choose it, and Dictastorm never guesses one.
+_Avoid_: Package, folder, layer, Component, Bounded Context
+
 **Application Service**:
 The DDD Element through which a Component or a Policy is called. Others reach the inside only through it. It has one operation per Command, or per Domain Event for a Policy. In a Component, it finds the aggregates, calls them, stores them and updates the Read Models of the Component. It publishes only the Domain Events that others need: a Read Model of another Component or of none, a Policy, or something outside the application. Each Component and each Policy has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
 _Avoid_: Controller, handler, use case

@@ -4,8 +4,10 @@
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
+import type { Module } from "../domain/modules";
 import {
     type ApiKeyRepository,
+    type BoundedContextRef,
     type Drawing,
     type DrawingRepository,
     type ModelRef,
@@ -86,6 +88,18 @@ const nameTaken = (d: Data, ref: WallRef, name: string) => {
 /** The Bounded Context that the Model belongs to. */
 const boundedContextOf = (d: Data, m: StoredModel): BoundedContext =>
     d.boundedContexts.get(`${m.room}/${m.boundedContext}`)!;
+
+function changeContext(d: Data, ref: BoundedContextRef, change: (b: BoundedContext) => BoundedContext): void {
+    const at = `${ref.room}/${ref.boundedContext}`;
+    d.boundedContexts.set(at, change(d.boundedContexts.get(at)!));
+}
+
+/** An empty list is left out, as in Postgres. */
+const changeModules = (d: Data, ref: BoundedContextRef, change: (modules: Module[]) => Module[]) =>
+    changeContext(d, ref, ({ modules: before = [], ...b }) => {
+        const modules = change(before);
+        return { ...b, ...(modules.length > 0 && { modules }) };
+    });
 
 /** What a lookup found, as a repository answers it. */
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
@@ -292,11 +306,24 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             d.boundedContexts.set(`${room}/${boundedContext.number}`, boundedContext);
         },
         async renameBoundedContext(ref, name) {
-            const number = ref.boundedContext;
-            d.boundedContexts.set(`${ref.room}/${number}`, { number, name });
+            changeContext(d, ref, (b) => ({ ...b, name }));
         },
         async removeBoundedContext(ref) {
             d.boundedContexts.delete(`${ref.room}/${ref.boundedContext}`);
+        },
+        async takeModuleNumber(id) {
+            const room = d.rooms.get(id)!;
+            d.rooms.set(id, { ...room, nextModule: room.nextModule + 1 });
+            return room.nextModule;
+        },
+        async createModule(ref, module) {
+            changeModules(d, ref, (modules) => [...modules, module]);
+        },
+        async renameModule(ref, name) {
+            changeModules(d, ref, (modules) => modules.map((m) => (m.number === ref.module ? { ...m, name } : m)));
+        },
+        async removeModule(ref) {
+            changeModules(d, ref, (modules) => modules.filter((m) => m.number !== ref.module));
         },
         // One transaction at a time runs here, so there is nothing to wait for.
         stateFileMovedTo: () => found(d.stateFileMovedTo ?? undefined),

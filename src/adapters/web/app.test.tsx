@@ -491,6 +491,37 @@ describe("the Bounded Contexts of a Room", () => {
         }
     });
 
+    test("have Modules that can be added, renamed and removed, and say why not", async () => {
+        const { app, post } = await withWarehouse();
+        const MODULES = `${URL}/2/modules`;
+        const added = await post(MODULES, { name: "Storage" });
+        expect(added.status).toBe(200);
+        expect(added.headers.get("HX-Trigger")).toBe(CHANGED);
+        await post(MODULES, { name: "Inbound" });
+        expect(await (await post(`${MODULES}/1/name`, { name: "Shelves" })).text()).toContain('value="Shelves"');
+        for (const [name, text] of [
+            ["", "Give the Module a name."],
+            ["x".repeat(81), "The name of a Module has at most 80 characters."],
+            ["INBOUND", "This Bounded Context has a Module of that name already."],
+        ] as const) {
+            for (const url of [MODULES, `${MODULES}/1/name`]) {
+                const res = await post(url, { name });
+                expect(res.status).toBe(400);
+                expect(await res.text()).toContain(text);
+            }
+        }
+        expect((await post(`${MODULES}/1/remove`)).status).toBe(200);
+        expect(await poll(app, `/app/rooms/${ROOM}/dialog`)).not.toContain("Shelves");
+        for (const url of [`${MODULES}/1/remove`, `${MODULES}/1/name`, `${MODULES}/x/remove`]) {
+            const res = await post(url, { name: "Stock" });
+            expect(res.status).toBe(400);
+            expect(await res.text()).toContain("Someone removed this Module at the same moment.");
+        }
+        expect(await (await post(`${URL}/7/modules`, { name: "Stock" })).text()).toContain(
+            "Someone removed this Bounded Context at the same moment.",
+        );
+    });
+
     test("are chosen for a Model on its page, and again", async () => {
         const { db, app, post } = await withWarehouse();
         const chosen = await post(`${MODEL_URL}/bounded-context`, { boundedContext: "2" });

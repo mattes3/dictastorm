@@ -1,5 +1,5 @@
-// The Room dialog (#32): the Room's name, its invite link, its API Key, its Walls and its Bounded Contexts, in one
-// dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
+// The Room dialog (#32): the Room's name, its invite link, its API Key, its Walls and its Bounded Contexts with
+// their Modules, in one dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
 // web adapter does the I/O. Its script, room.client.js, opens it and copies the invite link.
 
 import type { ProposeError } from "../../application/ports";
@@ -8,6 +8,7 @@ import {
     type BoundedContextInRoom,
     type BoundedContextNameError,
     mayRemove,
+    type NameProblem,
     type NotRemovable,
 } from "../../domain/bounded-contexts";
 import {
@@ -27,6 +28,9 @@ import {
     boundedContextNameUrl,
     boundedContextRemoveUrl,
     boundedContextsUrl,
+    moduleNameUrl,
+    moduleRemoveUrl,
+    modulesUrl,
     roomDialogUrl,
     roomNameUrl,
     roomUrl,
@@ -51,13 +55,23 @@ export const BOUNDED_CONTEXT_NAME_REFUSED: Record<BoundedContextNameError["reaso
     taken: "This Room has a Bounded Context of that name already.",
 };
 
-/** Why a Bounded Context was not removed, or, if it is gone, why it was not renamed or chosen either. */
-export type BoundedContextNotChanged = NotRemovable["reason"] | "gone";
+export const MODULE_NAME_REFUSED: Record<NameProblem, string> = {
+    empty: "Give the Module a name.",
+    tooLong: `The name of a Module has at most ${BOUNDED_CONTEXT_NAME_MAX} characters.`,
+    taken: "This Bounded Context has a Module of that name already.",
+};
+
+/**
+ * Why a Bounded Context was not removed, or, if it is gone, why it was not renamed, chosen or given a Module either;
+ * or that a Module of it is gone.
+ */
+export type BoundedContextNotChanged = NotRemovable["reason"] | "gone" | "moduleGone";
 
 export const BOUNDED_CONTEXT_NOT_CHANGED: Record<BoundedContextNotChanged, string> = {
     hasModels: "A Bounded Context with Models can't be removed.",
     last: "A Room has at least one Bounded Context, so the last one stays.",
     gone: "Someone removed this Bounded Context at the same moment.",
+    moduleGone: "Someone removed this Module at the same moment.",
 };
 
 /**
@@ -82,18 +96,20 @@ export type RefusedName =
     | { what: "wall"; wall: number; name: string; reason: WallNameError["reason"] }
     | { what: "newWall"; name: string; reason: WallNameError["reason"] }
     | { what: "boundedContext"; boundedContext: number; name: string; reason: BoundedContextNameError["reason"] }
-    | { what: "newBoundedContext"; name: string; reason: BoundedContextNameError["reason"] };
+    | { what: "newBoundedContext"; name: string; reason: BoundedContextNameError["reason"] }
+    | { what: "module"; module: number; name: string; reason: NameProblem }
+    | { what: "newModule"; boundedContext: number; name: string; reason: NameProblem };
 
 export interface RoomDialogProps {
     room: Room;
     /** The Room's Walls, in the order they stand. */
     walls: Wall[];
-    /** The Room's Bounded Contexts, ordered by number. */
+    /** The Room's Bounded Contexts, ordered by number, each with its Modules. */
     boundedContexts: BoundedContextInRoom[];
     refused?: RefusedName;
     /** Why a pasted API Key was not kept. The key is never shown again: it never goes back to a browser (ADR 0004). */
     notKept?: ApiKeyNotKept;
-    /** Why a Bounded Context was not removed or renamed. */
+    /** Why a Bounded Context or a Module was not removed or renamed. */
     notChanged?: BoundedContextNotChanged;
 }
 
@@ -240,7 +256,7 @@ export const RoomDialogBody = ({ room, walls, boundedContexts, refused, notKept,
 
 /**
  * The Room's Bounded Contexts, each with a form to rename it and a button to remove it. The button is disabled
- * for the last one, and while Models belong to it; then their number stands beside it.
+ * for the last one, and while Models belong to it; then their number stands beside it. Below come its Modules.
  */
 const BoundedContextsSection = ({
     room,
@@ -280,6 +296,7 @@ const BoundedContextsSection = ({
                                 <span class="count">{count}</span>
                             ))}
                         </form>
+                        <Modules room={room} boundedContext={b} refused={refused} />
                     </li>
                 );
             })}
@@ -300,6 +317,61 @@ const BoundedContextsSection = ({
         />
     </section>
 );
+
+/** The Modules of a Bounded Context, each with a form to rename it and a button to remove it, and a form to add one. */
+const Modules = ({
+    room,
+    boundedContext: { number, name, modules = [] },
+    refused,
+}: Pick<RoomDialogProps, "room" | "refused"> & { boundedContext: BoundedContextInRoom }) => {
+    const context = { room: room.id, boundedContext: number };
+    return (
+        <div class="modules">
+            {modules.length > 0 && (
+                <ul aria-label={`Modules of ${name}`}>
+                    {modules.map((m) => {
+                        const ref = { ...context, module: m.number };
+                        return (
+                            <li class="module">
+                                <NameForm
+                                    id={`room-dialog-module-${m.number}`}
+                                    url={moduleNameUrl(ref)}
+                                    label={`Name of Module ${m.name}`}
+                                    name={m.name}
+                                    maxlength={BOUNDED_CONTEXT_NAME_MAX}
+                                    button="Rename"
+                                    refused={
+                                        refused?.what === "module" && refused.module === m.number
+                                            ? { ...refused, text: MODULE_NAME_REFUSED[refused.reason] }
+                                            : null
+                                    }
+                                />
+                                <form hx-post={moduleRemoveUrl(ref)} {...SWAPS_BODY}>
+                                    <button type="submit" aria-label={`Remove Module ${m.name}`}>
+                                        Remove
+                                    </button>
+                                </form>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            <NameForm
+                id={`room-dialog-new-module-${number}`}
+                url={modulesUrl(context)}
+                label={`New Module's name in ${name}`}
+                name=""
+                maxlength={BOUNDED_CONTEXT_NAME_MAX}
+                button="Add Module"
+                refused={
+                    refused?.what === "newModule" && refused.boundedContext === number
+                        ? { ...refused, text: MODULE_NAME_REFUSED[refused.reason] }
+                        : null
+                }
+            />
+        </div>
+    );
+};
 
 /**
  * The Room's API Key: its hint or "No API Key", a field to paste a new one into, and Remove the API
@@ -396,9 +468,10 @@ export const ROOM_DIALOG_STYLE = `
 #room-dialog input { flex: 1; font: inherit; padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; }
 #room-dialog form:not(.close) button { font: inherit; font-size: .875rem; padding: 4px 10px; border: 1px solid #5B8DB8; border-radius: 4px; background: #fff; color: #5B8DB8; cursor: pointer; }
 #room-dialog form:not(.close) button:disabled { border-color: #ccc; color: #6b6b6b; cursor: default; }
-#room-dialog .bounded-context { display: flex; align-items: flex-start; gap: 8px; }
-#room-dialog .bounded-context form:first-child { flex: 1; }
+#room-dialog .bounded-context, #room-dialog .module { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+#room-dialog .bounded-context > form:first-child, #room-dialog .module > form:first-child { flex: 1; }
 #room-dialog .bounded-context form + form { min-height: 2rem; }
+#room-dialog .modules { flex-basis: 100%; padding-left: 24px; }
 #room-dialog .count { color: #6b6b6b; font-size: .875rem; }
 #room-dialog .error { flex-basis: 100%; color: #b00020; font-size: .875rem; }
 [data-copy-invite].copied { color: #222; }

@@ -49,7 +49,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(10);
+        expect(row.n).toBe(11);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -149,6 +149,7 @@ describe("the migration for Bounded Contexts", () => {
             ]);
             expect((await modelRepository(sql).find({ room: "r1", model: 1 })).unwrap().unwrap().version).toBe(5);
             expect(await rooms.takeBoundedContextNumber("r1")).toBe(2);
+            expect(await rooms.takeModuleNumber("r1")).toBe(1);
         } finally {
             await old.drop();
         }
@@ -180,6 +181,41 @@ describe("the Bounded Contexts of a Room", () => {
         ]);
         expect((await rooms.boundedContexts(other.room)).unwrap()).toEqual([{ ...DEFAULT_CONTEXT, modelCount: 1 }]);
         expect(await stored(ref)).toMatchObject({ boundedContext: 2, version: 1 });
+    });
+
+    test("are kept with their Modules, which a Model brings along", async () => {
+        const ref = await aRoom();
+        const rooms = service();
+        const first = { room: ref.room, boundedContext: 1 };
+        const names = ["Outbound", "Inbound", "Lager"];
+        for (const name of names) (await rooms.addModule(first, name)).unwrap();
+        (await rooms.removeModule({ ...first, module: 2 })).unwrap();
+        (await rooms.renameModule({ ...first, module: 3 }, "Storage")).unwrap();
+        const warehouse = (await rooms.addBoundedContext(ref.room, "Warehouse")).unwrap();
+        (await rooms.addModule(warehouse, "Storage")).unwrap();
+
+        const modules = [
+            { number: 1, name: "Outbound" },
+            { number: 3, name: "Storage" },
+        ];
+        expect((await rooms.boundedContexts(ref.room)).unwrap()).toEqual([
+            { ...DEFAULT_CONTEXT, modelCount: 1, modules },
+            { number: 2, name: "Warehouse", modelCount: 0, modules: [{ number: 4, name: "Storage" }] },
+        ]);
+        const inRoom = (await modelRepository(sql).inRoom(ref.room)).unwrap();
+        expect(inRoom[0]!.boundedContext).toEqual({ ...DEFAULT_CONTEXT, modules });
+
+        (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+        (await rooms.removeBoundedContext(first)).unwrap();
+        expect(await sql`SELECT number FROM modules WHERE room = ${ref.room}`).toHaveLength(1);
+        await roomRepository(sql).erase(ref.room);
+        expect(await sql`SELECT number FROM modules WHERE room = ${ref.room}`).toHaveLength(0);
+    });
+
+    test("with a Module of the same name added twice at the same moment have it once", async () => {
+        const ref = { room: (await aRoom()).room, boundedContext: 1 };
+        const added = await Promise.all([service().addModule(ref, "Storage"), service().addModule(ref, "STORAGE")]);
+        expect(added.filter((a) => a.isOk())).toHaveLength(1);
     });
 
     test("added, chosen and removed at the same moment take turns", async () => {
@@ -358,6 +394,7 @@ describe("a Room", () => {
                 nextWall: 2,
                 nextModel: 2,
                 nextBoundedContext: 2,
+                nextModule: 1,
                 apiKey: { hint: null, deletedAt: null, refused: false },
                 closedAt: null,
             }),

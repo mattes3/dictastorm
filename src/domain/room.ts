@@ -14,6 +14,8 @@ export interface Room {
     nextModel: number;
     /** The number the next new Bounded Context gets. */
     nextBoundedContext: number;
+    /** The number the next new Module gets, in whichever Bounded Context. */
+    nextModule: number;
     apiKey: RoomApiKey;
     /** Since when the Room is closed, or null while Modelers may enter it. */
     closedAt: Date | null;
@@ -93,6 +95,7 @@ export function newRoom(id: string, name: string): { room: Room; walls: [Wall]; 
             nextWall: FIRST_WALL + 1,
             nextModel: 1,
             nextBoundedContext: DEFAULT_CONTEXT.number + 1,
+            nextModule: 1,
             apiKey: NO_API_KEY,
             closedAt: null,
         },
