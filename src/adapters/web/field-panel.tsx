@@ -3,7 +3,7 @@
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
-import { type SuppliedField, suppliedByActors } from "../../domain/actors";
+import { type KnownElsewhere, knownFields, type SuppliedField, suppliedByActors } from "../../domain/actors";
 import { producerOf, shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
@@ -92,8 +92,11 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
                         {shown.private && <p>Private: it never leaves its Component</p>}
-                        {shown.kind === "actor" && <KnownBy of={shown} />}
-                        <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        {shown.kind === "actor" ? (
+                            <KnownBy {...where} of={shown} />
+                        ) : (
+                            <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        )}
                         <Supplied model={model} of={shown} />
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
@@ -248,9 +251,23 @@ const Handler = ({ of, ...where }: Where & { of: Element }) => {
     );
 };
 
-/** Above the fields of an Actor. Nobody has to describe them, so nothing is red without them. */
-const KnownBy = ({ of }: { of: Element }) =>
-    of.fields ? <p>Known by</p> : <p class="undescribed">Nobody has said what this Actor is known by</p>;
+/** The fields of an Actor, also those that other Models say. Nobody has to describe them, so nothing is red without them. */
+const KnownBy = ({ of, ...where }: Where & { of: Element }) => {
+    const known = knownFields(where.model, of);
+    if (known.length === 0) return <p class="undescribed">Nobody has said what this Actor is known by</p>;
+    const saidIn = new Map(known.flatMap((k) => (k.saidIn ? [[k.field.id, k.saidIn] as const] : [])));
+    return (
+        <>
+            <p>Known by</p>
+            <FieldList
+                {...where}
+                fields={known.map((k) => k.field)}
+                gaps={gapsShown(where.model, of).filter(where.isRed)}
+                saidIn={saidIn}
+            />
+        </>
+    );
+};
 
 const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefined; gaps: Gap[] }) => (
     <>
@@ -276,14 +293,15 @@ const Supplied = ({ model, of }: { model: Model; of: Element }) =>
             { what: "From the Actor", names: named("from_actor") },
             { what: "Entered", names: named("entered") },
             { what: "Left out", names: named("left_out") },
+            { what: "Origin unknown", names: named("unknown"), isRed: true },
         ];
         return (
             <>
                 <h3>When {actor.label} issues it</h3>
                 {lines
                     .filter(({ names }) => names.length > 0)
-                    .map(({ what, names }) => (
-                        <p>
+                    .map(({ what, names, isRed }) => (
+                        <p class={isRed ? "gap" : undefined}>
                             {what}: {names.join(", ")}
                         </p>
                     ))}
@@ -301,10 +319,17 @@ const Returned = ({ model, of }: { model: Model; of: Element }) => {
     return origins && origins.alsoReturns.length > 0 ? <p>Returns {enumerated(returnedNames(origins))}</p> : null;
 };
 
-const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: Gap[] }) => (
+/** `saidIn`: the other Models that say an outermost field of an Actor, by its ID. */
+const FieldList = ({
+    fields,
+    gaps,
+    saidIn,
+    ...where
+}: Where & { fields: Field[]; gaps: Gap[]; saidIn?: Map<string, KnownElsewhere> }) => (
     <ul class="fields">
         {fields.map((field) => {
             const gap = gaps.find((g) => g.field === field.id);
+            const other = saidIn?.get(field.id);
             const described = (
                 <>
                     <span>
@@ -324,6 +349,11 @@ const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: 
                         described
                     )}
                     {field.refersTo && <Referred {...where} to={field.refersTo} isRed={gap !== undefined} />}
+                    {other && (
+                        <span class="refers">
+                            ↗ <a href={otherModelUrl(where.base, other.model)}>{modelName(other.model, other.title)}</a>
+                        </span>
+                    )}
                     {field.fields && <FieldList {...where} fields={field.fields} gaps={gaps} />}
                 </li>
             );

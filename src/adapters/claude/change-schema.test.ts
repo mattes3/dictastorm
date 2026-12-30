@@ -463,6 +463,31 @@ describe("what a field holds or refers to", () => {
     });
 });
 
+test("the fields of the other Models' Actors are written as in a change", () => {
+    const other = { number: 4, title: "Order", boundedContext: "Default context", elements: [], identifiables: [] };
+    const fields: Field[] = [
+        { id: "m4/a", name: "address", type: null, fields: [{ id: "m4/s", name: "street", type: "text" }] },
+    ];
+    expect(otherModelsAsAnswered([{ ...other, actors: [{ name: "Customer", fields }] }])).toEqual([
+        {
+            ...other,
+            actors: [
+                {
+                    name: "Customer",
+                    fields: [
+                        {
+                            id: "m4/a",
+                            name: "address",
+                            type: null,
+                            fields: [{ id: "m4/s", name: "street", type: "text" }],
+                        },
+                    ],
+                },
+            ],
+        },
+    ]);
+});
+
 test("the fields of the other Models' Components are written as in a change", () => {
     const base = { number: 4, title: "Supplier", boundedContext: "Default context", elements: [], identifiables: [] };
     const fields: Field[] = [

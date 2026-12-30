@@ -450,6 +450,53 @@ describe("the field panel of an Actor", () => {
     });
 });
 
+describe("the field panel of an Actor whom other Models of the Room describe too", () => {
+    const customerId = { name: "customer ID", type: "id", identifies: "Customer" } as const;
+    const other = (number: number, title: string, more: Partial<Extract<Change, { op: "add_field" }>>) => ({
+        number,
+        boundedContext: { number, name: `Context ${number}` },
+        model: applyChanges(emptyModel(), [
+            { op: "set_title", title },
+            { op: "add_element", id: "c", kind: "actor", label: "customer" },
+            field("known", { of: "c", ...more }),
+        ]),
+    });
+    const inRoom = (others: ReturnType<typeof other>[], ...changes: Change[]) => {
+        const model = pizza([field("customer ID", customerId), ...changes]);
+        return resolveReferences(model, [{ number: 3, boundedContext: DEFAULT_CONTEXT, model }, ...others], 3);
+    };
+    const ORDER = other(1, "Order", customerId);
+    const CRM = other(2, "CRM", { name: "customer ID", type: "text" });
+
+    test("has their fields, each with a link to its Model, and says what comes from the Actor", () => {
+        const model = inRoom([ORDER], field("tier", { of: "customer", type: "text" }));
+        const html = panel(model, "customer");
+        expect(words(html)).toBe("Customer Actor ✕ Known by tier text customer ID ID of Customer ↗ Order");
+        expect(html).toContain('↗ <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/1">Order</a>');
+        expect(words(panel(model, "add"))).toContain("When Customer issues it From the Actor: customer ID");
+    });
+
+    test("shows two different types red, in a View too, and that the origin is unknown", () => {
+        const model = inRoom([CRM], field("own", { of: "customer", ...customerId }));
+        for (const html of [panel(model, "customer"), panelInView(model, "customer")]) {
+            expect(gaps(html)).toEqual(["ID of Customer, two different types"]);
+            expect(words(html)).toEndWith("customer ID text ↗ CRM");
+            expect(html).toContain(
+                "The field “customer ID” of the actor Customer has the same type as in the Model “CRM”.",
+            );
+        }
+        const command = panel(model, "add");
+        expect(gaps(command)).toContain("Origin unknown: customer ID");
+        expect(words(command)).not.toContain("Entered");
+    });
+
+    test("leads to one of the other Models if only they say the two types", () => {
+        const html = panel(inRoom([ORDER, CRM]), "customer");
+        expect(gaps(html)).toEqual(["ID of Customer, two different types"]);
+        expect(html).toMatch(/Dictate it in <a href="[^"]*models\/1">Order<\/a>, where it was said\./);
+    });
+});
+
 describe("what each Actor of a Command supplies, in the field panel", () => {
     const customerId = { type: "id", identifies: "Customer" } as const;
     const carried = [field("customer ID", customerId), field("size", { type: "text" })];

@@ -91,6 +91,18 @@ test("Claude is told when to say what an Actor supplies, and when to leave it to
     }
 });
 
+test("Claude is told that what another Model says about an Actor holds here, and is changed there", () => {
+    for (const rule of [
+        '"actors" has the Actors with the fields that hold here too',
+        "return change_field or remove_field with its ID exactly as",
+        "The backend then changes nothing",
+        'It may be one from "actors" of another Model',
+        "Add no Hot Spot for it",
+    ]) {
+        expect(INSTRUCTIONS).toContain(rule);
+    }
+});
+
 test("Claude is told to change nothing about Bounded Contexts, and to say where a Modeler does that", () => {
     const rule = INSTRUCTIONS.split("\n").find((l) => l.startsWith("- Bounded Contexts are not dictated"));
     for (const said of [
