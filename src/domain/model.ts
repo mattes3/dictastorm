@@ -2,7 +2,15 @@
 // Terms follow GLOSSARY.md.
 
 import type { Result } from "ts-results-es";
-import { actorFieldProblems } from "./actors";
+import {
+    type ActorOriginDescription,
+    actorFieldProblems,
+    type InvalidActorOrigin,
+    setActorOrigin,
+    settleActorOrigins,
+    withActorOriginsMoved,
+    withoutActorOriginsOf,
+} from "./actors";
 import {
     addRejection,
     addRule,
@@ -275,6 +283,8 @@ export type Change =
     | ({ op: "set_returns"; returns: boolean } & ReturnedValue)
     /** Where a Domain Event comes from that no Command produces; null: nobody knows it any more. */
     | ({ op: "set_event_origin" } & EventOriginDescription)
+    /** Where a field of a Command comes from when this Actor issues it; null: what is computed counts again. */
+    | ({ op: "set_actor_origin" } & ActorOriginDescription)
     /** What a field of the aggregate becomes when the Domain Event is replayed; without a text, that is taken back. */
     | ({ op: "set_implied_field" } & ImpliedField)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
@@ -504,11 +514,14 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
+    const actorOrigins = settleActorOrigins(model, m, (e) => fieldsAnywhere(m, e, applying));
+    m.ddd = actorOrigins.layer;
     m.ddd = withOwnIdsKept(model, m);
     tidyDddLayer(m);
     checkDddLayer(m, [
         ...origins.problems,
         ...eventOrigins.problems,
+        ...actorOrigins.problems,
         ...impliedFieldProblems(model, withComponents(m, applying)),
         ...settleIdReferences(model, m, applying),
         ...actorFieldProblems(m),
@@ -677,6 +690,7 @@ function statePartsIn(change: Change): string[] {
         case "remove_read":
         case "set_returns":
         case "set_event_origin":
+        case "set_actor_origin":
         case "set_implied_field":
         case "assign_command":
             return [];
@@ -914,6 +928,9 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_event_origin":
             m.ddd = checked(setEventOrigin(m, change));
+            return;
+        case "set_actor_origin":
+            m.ddd = checked(setActorOrigin(m, change, (e) => fieldsAnywhere(m, e, applying)));
             return;
         case "set_implied_field":
             m.ddd = checked(setImpliedField(withComponents(m, applying), change));
@@ -1156,12 +1173,13 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat(), ...implied];
     delete e.fields;
     const there = shownFields(original.model.model, original.element) ?? [];
-    const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, (id) => {
+    const sameField = (id: string) => {
         const name = shownBefore.find((f) => f.id === id)?.name.toLowerCase();
         // An outermost field first, as when an origin names a field.
         return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
-    });
-    m.ddd = followed.layer;
+    };
+    const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, sameField);
+    m.ddd = withActorOriginsMoved(followed.layer, e.id, sameField);
     lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;
@@ -1308,8 +1326,9 @@ function endReference(m: Model, id: string, applying: Applying): void {
     delete e.reference;
     e.label = label;
     const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
-    const followed = withOtherFields(m, id, (field) => copies?.get(field));
-    m.ddd = followed.layer;
+    const copyOf = (field: string) => copies?.get(field);
+    const followed = withOtherFields(m, id, copyOf);
+    m.ddd = withActorOriginsMoved(followed.layer, id, copyOf);
     tidyDddLayer(m);
     applying.lostOrigins.push(...followed.lost);
 }
@@ -1490,6 +1509,8 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
     // An Actor who no longer issues a Command decides nothing on it any more.
     if (from.kind === "actor" && to.kind === "command") {
         m.links = m.links.filter((l) => !(l.to === fromId && l.command === toId));
+        m.ddd = withoutActorOriginsOf(m.ddd ?? {}, fromId, toId);
+        tidyDddLayer(m);
     }
 }
 
@@ -1756,6 +1777,7 @@ function checked<T>(
         | InvalidRule
         | InvalidOrigin
         | InvalidEventOrigin
+        | InvalidActorOrigin
         | InvalidImpliedField
     >,
 ): T {

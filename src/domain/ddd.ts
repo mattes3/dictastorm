@@ -6,6 +6,7 @@
 // checked once, by `dddProblems`, after a whole change list: a Statement may move things one by one.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import type { ActorOriginList } from "./actors";
 import { type RuleLists, ruleProblems, withoutPlaces, withRulesMoved } from "./business-rules";
 import { DDD_KIND_NAMES, DDD_KINDS, type DddKind, holdsData, isService } from "./ddd-kinds";
 import type { EventOriginList } from "./event-origins";
@@ -105,7 +106,13 @@ export interface FieldDetails {
 }
 
 /** What a Model stores of the DDD Layer. Every list is left out while it is empty, so more can be added later. */
-export interface DddLayer extends RuleLists, OperationLists, OriginLists, EventOriginList, ImpliedFieldList {
+export interface DddLayer
+    extends RuleLists,
+        OperationLists,
+        OriginLists,
+        EventOriginList,
+        ActorOriginList,
+        ImpliedFieldList {
     elements?: DddElement[];
     aggregates?: AggregateDetails[];
     lookups?: Lookup[];
@@ -726,7 +733,7 @@ export function copyHeldFields(
 /** The layer without details of what is gone and without empty lists; undefined when nothing is left. */
 export function tidied(model: Model): DddLayer | undefined {
     const ids = new Set(fieldOwners(model).flatMap((o) => allFields(o.fields ?? []).map((f) => f.id)));
-    const { aggregates, lookups, fields, origins, returns, impliedFields } = model.ddd ?? {};
+    const { aggregates, lookups, fields, origins, returns, impliedFields, actorOrigins } = model.ddd ?? {};
     // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
     const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
     // The same goes for the aggregate of a Component with its original there. An Undo may bring a field back.
@@ -740,6 +747,10 @@ export function tidied(model: Model): DddLayer | undefined {
         origins: origins?.filter((o) => isThere(o.field) || isAtPolicy(o)),
         returns: returns?.filter((r) => isThere(r.field) && model.elements.some((e) => e.id === r.command)),
         impliedFields: impliedFields?.filter((i) => isThere(i.field)),
+        // The Command may get its reference only after this. `settleActorOrigins` looks at the fields.
+        actorOrigins: actorOrigins?.filter((o) =>
+            [o.actor, o.of].every((id) => model.elements.some((e) => e.id === id)),
+        ),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;

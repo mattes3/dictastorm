@@ -4,6 +4,7 @@
 // that there is nothing, and `fromAnswer` turns it into the `null` that `Change` expects (#69).
 // `change-schema.test.ts` guards the budget.
 
+import { ACTOR_ORIGINS } from "../../domain/actors";
 import { DDD_ELEMENT, FIELD_PARTS, STORAGE_STYLES, withHeld, withoutAggregate } from "../../domain/ddd";
 import { DDD_KINDS } from "../../domain/ddd-kinds";
 import { EVENT_ORIGINS } from "../../domain/event-origins";
@@ -22,7 +23,7 @@ const oneOf = (...values: string[]) => ({ type: "string", enum: values });
 const NO_ROLE = "none";
 const UNDECIDED = "undecided";
 const NO_TEXT = "";
-/** What Claude writes for a creation that nobody dictated. */
+/** What Claude writes for a creation, or an origin at an Actor, that nobody dictated. */
 const COMPUTED = "computed";
 
 const strings = { type: "array", items: str };
@@ -111,6 +112,14 @@ const CHANGE_VARIANTS = [
     variant("set_returns", { command: str, field: str, returns: bool }),
     // `when`: the sentence that says when a point in time is reached.
     variant("set_event_origin", { domainEvent: str, when: str, origin: oneOf(...EVENT_ORIGINS, UNDECIDED) }),
+    // Where a field of the Command `of` comes from when this Actor issues it. `field` and `fromField` as in set_field_origin.
+    variant("set_actor_origin", {
+        actor: str,
+        of: str,
+        field: str,
+        origin: oneOf(...ACTOR_ORIGINS, COMPUTED),
+        fromField: str,
+    }),
     // What a field of the aggregate becomes when the Domain Event is replayed; without a text, that is taken back.
     variant("set_implied_field", { domainEvent: str, text: str, field: str }),
     // `of` is a service, an Entity, a Value Object, or a Component, for its aggregate or its repository.
@@ -169,6 +178,7 @@ const NOTHING: Record<string, Record<string, string>> = {
     add_read: { on: NO_TEXT },
     remove_read: { on: NO_TEXT },
     set_event_origin: { when: NO_TEXT, origin: UNDECIDED },
+    set_actor_origin: { origin: COMPUTED, fromField: NO_TEXT },
     assign_command: { service: NO_TEXT },
     add_rule: { on: NO_TEXT, rejection: NO_TEXT },
     change_rule: { rejection: NO_TEXT },

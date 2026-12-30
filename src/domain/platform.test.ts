@@ -561,6 +561,99 @@ describe("an Element whose original is in another Model", () => {
     });
 });
 
+describe("the fields of a Command that an Actor supplies", () => {
+    const customerId = (id: string, of: string): Change => ({
+        op: "add_field",
+        id,
+        of,
+        name: "customer ID",
+        type: "id",
+        identifies: "Customer",
+    });
+    const said = (
+        actor: string,
+        of: string,
+        field: string,
+        origin: "entered" | "from_actor" | "left_out",
+        fromField?: string,
+    ): Change => ({ op: "set_actor_origin", actor, of, field, origin, fromField });
+    /** What the adapters for this Command say about each Actor, or about the Models outside, on both archetypes. */
+    const suppliers = (command: string, numbers: number[], room: RoomModel[]) => {
+        const [onWeb, onCli] = [web(numbers, room), cli(numbers, room)].map(({ adapters }) =>
+            adapters.flatMap((a) =>
+                "parses" in a && a.parses === command
+                    ? [
+                          {
+                              by: "actor" in a ? a.actor : a.comesFrom,
+                              ...("origins" in a && { origins: a.origins }),
+                              ...("leavesOut" in a && { leavesOut: a.leavesOut }),
+                          },
+                      ]
+                    : [],
+            ),
+        );
+        expect(onCli).toEqual(onWeb);
+        return onWeb;
+    };
+    const fromCustomer = { field: "customer ID", from: "m7/a1", fromField: "customer ID" };
+    const KNOWN = changed(ORDER, [
+        customerId("known", "a1"),
+        customerId("ordered-by", "c2"),
+        add("actor", "a2", "Support Agent"),
+        add("actor", "a3", "Visitor"),
+        link("a2", "c2"),
+        link("a3", "c2"),
+        said("a2", "c2", "ordered-by", "entered"),
+        said("a3", "c2", "ordered-by", "left_out"),
+    ]);
+
+    test("differ between the adapters of one Command, and a Policy outside supplies them all", () => {
+        expect(suppliers("m7/c2", [ORDER], KNOWN)).toEqual([
+            { by: "m7/a1", origins: [fromCustomer] },
+            { by: "m7/a2" },
+            { by: "m7/a3", leavesOut: ["customer ID"] },
+            { by: DELIVERY_OUTSIDE },
+        ]);
+    });
+
+    test("leave a Policy that issues the Command as it is", () => {
+        const policy = (room: RoomModel[]) =>
+            JSON.stringify(web([ORDER, DELIVERY], room).adapters.filter((a) => !("actor" in a)));
+        expect(policy(KNOWN)).toBe(policy(ROOM));
+    });
+
+    test("may have another name at the Actor, and then only that one comes from them", () => {
+        const room = changed(ORDER, [
+            customerId("known", "a1"),
+            add("command", "c5", "Transfer Points"),
+            link("a1", "c5"),
+            link("c5", "k2"),
+            { ...customerId("sender", "c5"), name: "sender ID" } as Change,
+            { ...customerId("recipient", "c5"), name: "recipient ID" } as Change,
+            said("a1", "c5", "sender", "from_actor", "customer ID"),
+            said("a1", "c5", "recipient", "entered"),
+        ]);
+        expect(suppliers("m7/c5", [ORDER], room)).toEqual([
+            { by: "m7/a1", origins: [{ ...fromCustomer, field: "sender ID" }] },
+        ]);
+    });
+
+    test("are those that the Actor supplies in any Model of the export, and what is dictated wins", () => {
+        const described = changed(ORDER, [customerId("ordered-by", "c2")]);
+        const elsewhere = (...changes: Change[]) =>
+            changed(
+                DELIVERY,
+                [add("actor", "a1", "Customer"), customerId("known", "a1"), link("a1", "c2"), ...changes],
+                described,
+            );
+        expect(suppliers("m7/c2", [ORDER, DELIVERY], elsewhere())).toEqual([
+            { by: "m7/a1", origins: [{ ...fromCustomer, from: "m9/a1" }] },
+        ]);
+        const entered = elsewhere(said("a1", "c2", "customer ID", "entered"));
+        expect(suppliers("m7/c2", [ORDER, DELIVERY], entered)).toEqual([{ by: "m7/a1" }]);
+    });
+});
+
 describe("what has no crossing", () => {
     test("is a Command that an Actor sends straight to another System", () => {
         const room = changed(ORDER, [

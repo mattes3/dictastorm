@@ -260,6 +260,7 @@ type TextProperty<T, Seen = never> = T extends readonly (infer Item)[]
 /** Whether the property holds the ID of something in the same Model. A new property that isn't listed here is a type error. */
 const HOLDS_ID: Record<TextProperty<Turned>, boolean> = {
     id: true,
+    actor: true,
     attachedTo: true,
     handledBy: true,
     resultsFrom: true,

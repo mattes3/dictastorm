@@ -6,6 +6,7 @@
 // Nothing is computed for what is undecided or whose original was removed or is private: that is a Gap, and it
 // stands at the Element.
 
+import { combined, suppliedBy } from "./actors";
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
@@ -21,7 +22,13 @@ import { isWithheld, modelName, type RoomModel, resolveReferences } from "./refe
  */
 export type Crossing =
     /** Once for each Actor. Actors with the same name in several Models are one. */
-    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string[]; answersWith: string[] }
+    | ({
+          crossing: "Actor issues Command";
+          actor: string;
+          parses: string;
+          calls: string[];
+          answersWith: string[];
+      } & Supplied)
     /** Policies in Models outside the export issue it. */
     | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string[] }
     | { crossing: "Actor sees Read Model"; actor: string; shows: string }
@@ -58,6 +65,14 @@ interface Reactions {
     calls: string[];
     /** The Projections it runs; left out while there are none. */
     runs?: string[];
+}
+
+/** Which fields the person who uses an adapter doesn't enter. */
+interface Supplied {
+    /** The fields that come from a field of the Actor; left out while there are none. */
+    origins?: { field: string; from: string; fromField?: string }[];
+    /** The names of the fields that this Actor doesn't give at all; left out while there are none. */
+    leavesOut?: string[];
 }
 
 /** The sorts of application, in the order in which the Blueprint and the Export dialog have them. */
@@ -358,6 +373,27 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             )
             .map(referrer);
 
+    /** What the Actor supplies when they issue the Command, taken together from every chosen Model where they do. */
+    const suppliedIn = (command: Shown, actor: Element): Supplied => {
+        const fields = combined(
+            command.places.flatMap((place) =>
+                linked(place, "actor", "from")
+                    .filter((a) => isSame(a.element, actor))
+                    .map((a) => ({
+                        actor: idOf(a),
+                        fields: suppliedBy(place.in.model, a.element, place.element),
+                    })),
+            ),
+        );
+        const origins = fields.flatMap(({ actor, field, origin, fromField }) =>
+            origin === "from_actor"
+                ? [{ field: field.name, from: actor, ...(fromField && { fromField: fromField.name }) }]
+                : [],
+        );
+        const leavesOut = fields.flatMap((f) => (f.origin === "left_out" ? [f.field.name] : []));
+        return { ...(origins.length > 0 && { origins }), ...(leavesOut.length > 0 && { leavesOut }) };
+    };
+
     const events = domainEvents.flatMap((event) => {
         const source = sourceOf(event);
         if (!source) return [];
@@ -398,6 +434,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     parses: c.id,
                     calls: [operationOf(c, handlerOf(c)!)],
                     answersWith: answersFor(c, actor.element),
+                    ...suppliedIn(c, actor.element),
                 }),
             ),
         ),

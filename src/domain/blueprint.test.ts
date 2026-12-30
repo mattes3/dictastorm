@@ -99,6 +99,15 @@ describe("the Blueprint of a Model", () => {
         );
     });
 
+    test("tells the coding agent never to take from the request what comes from the Actor", () => {
+        const { about } = alone(7, ORDERING);
+        expect(about).toContain("Never take such a value from the request");
+        expect(about).toContain("refuse the call if the Actor isn't logged in");
+        expect(about).toContain(
+            "How the application knows the Actor, e.g. from a session or a token, is up to the mapping rules",
+        );
+    });
+
     test("names every choice without a mark in one place, and says what to do without a mapping rule", () => {
         const left = alone(7, ORDERING)
             .about.split("\n")
@@ -542,6 +551,13 @@ describe("the Blueprint's schema", () => {
         expect(problems(alone(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
         const known: Change = { op: "add_field", id: "known", of: "a1", name: "customer ID", type: "text" };
         expect(problems(alone(7, applyChanges(ORDERING, [known])))).toEqual([]);
+        const supplied = applyChanges(ORDERING, [
+            known,
+            { op: "set_actor_origin", actor: "a1", of: "c1", field: "f1", origin: "from_actor", fromField: "known" },
+            { op: "set_actor_origin", actor: "a1", of: "c1", field: "f2", origin: "left_out" },
+        ]);
+        expect(JSON.stringify(alone(7, supplied).platforms)).toContain('"leavesOut":["size"]');
+        expect(problems(alone(7, supplied))).toEqual([]);
         expect(problems(referring(emptyModel()))).toEqual([]);
         const boundedContext = { ...DEFAULT_CONTEXT, modules: [{ number: 1, name: "Orders" }] };
         const inModule = (id: string): Change => ({ op: "set_module", id, module: 1 });

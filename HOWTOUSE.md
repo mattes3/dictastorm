@@ -132,6 +132,7 @@ Click a **Command, Domain Event, Read Model or Actor** in any diagram. Its field
 - where a Domain Event comes from that no Command produces, or that it is private
 - how a Read Model is found and updated
 - what the application knows about an Actor: "Known by customer ID"
+- for each Actor who issues a Command, [what comes from the Actor](#what-comes-from-the-actor), what they enter and what is left out
 - in red, what is undecided. Click a red line to unfold example sentences.
 
 You can go on dictating meanwhile. ✕ or **Esc** brings the Statements back.
@@ -283,6 +284,26 @@ Say it if the application knows who uses it, e.g. because they are logged in:
 - They can't be optional. Somebody who isn't logged in is an Actor of their own: "the Visitor looks at the menu".
 - You needn't say it. An Actor without fields is normal, and nothing is red. Only a field without a type is a Gap.
 - The sticky of the Actor counts the fields. Click it to see them. They are in the Blueprint too.
+
+### What comes from the Actor
+
+If an Actor issues a Command, a field of the Command that the Actor has too, with the same name and type, comes from the Actor. Nobody enters it, so no customer can order as another one. Everything else is entered. Dictastorm works this out. If it is otherwise, say so:
+
+> In Promote Employee, the Manager enters the employee ID.
+
+> The sender ID is the customer ID of the Customer.
+
+> The Visitor orders without a customer ID.
+
+- Each sentence is about one Actor, one Command and one field. The Support Agent may enter the customer ID in Place Order, although it comes from the Actor when the Customer orders.
+- If your sentence makes it clear, e.g. "a manager promotes another employee", the AI records it and says so in its summary.
+- Say something else to replace it, or take it back: "forget that the Manager enters the employee ID". Then what Dictastorm works out counts again. It also goes away when you remove the Actor, the Command, one of the two fields, or the Link between Actor and Command.
+- It is about whole fields. For a field in a group, say it about the group.
+- If the Command is the one from [another Model](#an-element-of-another-model), say it in the Model where the Actor issues it.
+- A Command gets no field by itself. "All Commands of the Customer carry the customer ID" adds it to each of them.
+- If a Policy issues the Command, no Actor is there. Its fields come from the Domain Event or a Read Model, as [described below](#what-an-operation-creates-and-where-its-data-comes-from).
+- Click the Command to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". The panel says nothing about it while no Actor of the Command has fields and you have said none of this.
+- The Blueprint says it at each place where an Actor calls the application, and tells the coding agent never to take such a field from the request.
 
 ### What is inside a Component
 
