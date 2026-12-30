@@ -608,6 +608,14 @@ describe("the fields of a Command that an Actor supplies", () => {
         link("a3", "c2"),
         said("a2", "c2", "ordered-by", "entered"),
         said("a3", "c2", "ordered-by", "left_out"),
+        {
+            op: "change_field",
+            id: "ordered-by",
+            name: "customer ID",
+            type: "id",
+            identifies: "Customer",
+            optional: true,
+        },
     ]);
 
     test("differ between the adapters of one Command, and a Policy outside supplies them all", () => {
@@ -639,6 +647,31 @@ describe("the fields of a Command that an Actor supplies", () => {
         expect(suppliers("m7/c5", [ORDER], room)).toEqual([
             { by: "m7/a1", origins: [{ ...fromCustomer, field: "sender ID" }] },
         ]);
+    });
+
+    test("are marked while Dictastorm asks about them, and so is a required one that the Actor leaves out", () => {
+        const marked = (reason: GapReason) => ({ field: "customer ID", marks: [{ mark: "gap" as const, reason }] });
+        const room = changed(ORDER, [
+            customerId("known", "a1"),
+            customerId("ordered-by", "c2"),
+            add("actor", "a2", "Support Agent"),
+            add("actor", "a3", "Visitor"),
+            link("a2", "c2"),
+            link("a3", "c2"),
+            said("a3", "c2", "ordered-by", "left_out"),
+        ]);
+        expect(suppliers("m7/c2", [ORDER], room)).toEqual([
+            { by: "m7/a1", origins: [fromCustomer] },
+            { by: "m7/a2", origins: [marked("origin unknown")] },
+            { by: "m7/a3", origins: [marked("required, but left out")], leavesOut: ["customer ID"] },
+            { by: DELIVERY_OUTSIDE },
+        ]);
+        const { chosen } = choose([ORDER], room);
+        const reasons = undecidedIn(chosen[0]!.model).gaps.map((g) => g.reason);
+        expect(reasons).toContain("origin unknown");
+        expect(reasons).toContain("required, but left out");
+        const validate = new Ajv2020({ allErrors: true }).compile(SCHEMA);
+        expect(validate(blueprintOf(choose([ORDER], room)))).toBe(true);
     });
 
     test("are those that the Actor supplies in any Model of the export, and what is dictated wins", () => {

@@ -72,7 +72,10 @@ type SuppliedOrigins = NonNullable<Supplied["origins"]>;
 
 /** Which fields the person who uses an adapter doesn't enter. */
 interface Supplied {
-    /** The fields that come from a field of the Actor, or, with a mark, of which nobody knows it; left out while there are none. */
+    /**
+     * The fields that come from a field of the Actor. Those with a mark don't: nobody knows it yet, or the Actor leaves
+     * out what the Command requires. Left out while there are none.
+     */
     origins?: { field: string; from?: string; fromField?: string; marks?: Mark[] }[];
     /** The names of the fields that this Actor doesn't give at all; left out while there are none. */
     leavesOut?: string[];
@@ -388,7 +391,12 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     })),
             ),
         );
-        const origins = fields.flatMap(({ actor, field: { name: field }, origin, fromField }): SuppliedOrigins => {
+        const origins = fields.flatMap((supplied): SuppliedOrigins => {
+            const { actor, origin, fromField, question } = supplied;
+            const field = supplied.field.name;
+            if (question?.why === "required") {
+                return [{ field, marks: [{ mark: "gap", reason: "required, but left out" }] }];
+            }
             if (origin === "unknown") return [{ field, marks: [{ mark: "gap", reason: "origin unknown" }] }];
             return origin === "from_actor"
                 ? [{ field, from: actor, ...(fromField && { fromField: fromField.name }) }]
