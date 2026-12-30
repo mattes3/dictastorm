@@ -5,12 +5,15 @@
 
 import { dictatedOn, eventsAt, type Step } from "./business-rules";
 import { componentShowing, shownFields } from "./ddd";
-import type { Field } from "./fields";
+import { type Field, idThere } from "./fields";
 import type { Element, Model } from "./model";
 import { dictatedOrigin, isCarried, isUndescribed, type KnownOrigin, originsOf, readsAt } from "./origins";
 
 export interface Projection {
-    /** Made from the IDs of the Read Model and the Domain Event, so it stays when they are renamed. */
+    /**
+     * Made from the IDs of the Read Model and the Domain Event, so it stays when they are renamed. In a whole Component,
+     * the number of their Model stands only in front.
+     */
     id: string;
     event: Element;
     /** The other Read Models it uses, in the order of the Model. */
@@ -32,7 +35,7 @@ export function projectionsOf(model: Model, readModel: Element): Projection[] {
             const origins = fields.flatMap((field) => dictatedOrigin(model, place, field) ?? []);
             const { steps } = dictatedOn(model, place);
             return {
-                id: `${readModel.id}/on-${event.id}`,
+                id: `${readModel.id}/on-${idThere(event.id)}`,
                 event,
                 reads: readsAt(model, place, origins),
                 origins,

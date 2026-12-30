@@ -30,6 +30,7 @@ import { allFields, type Field, type Identifiable, type IdReference, idFrom, idT
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { fieldsFromNowhere } from "./read-models";
+import { withWholeComponents } from "./whole-components";
 import { sameWord } from "./words";
 
 /** Where an original is: the number of its Model in the same Room, and its ID there. */
@@ -43,6 +44,8 @@ export interface RoomModel {
     number: number;
     boundedContext: BoundedContext;
     model: Model;
+    /** It hangs on no Wall. In an export, the Models that aren't in it count as taken off (`choose`). */
+    takenOff?: boolean;
 }
 
 /** What a resolved reference says about the original of an Element. */
@@ -195,7 +198,8 @@ export function idReferenceProblem(
 
 /**
  * The Model with the current name and fields of the original at each Element that refers to one, and with
- * what is known about that original in `original`; and with what each ID refers to in another Model. This is
+ * what is known about that original in `original`; with what each ID refers to in another Model; and with all of each
+ * Component that several Models describe, in `whole`. This is
  * what pages, diagrams, Gaps and the Blueprint are made from. It is never stored. `own` is the Model's number.
  */
 export function resolveReferences(model: Model, models: RoomModel[], own: number): Model {
@@ -214,10 +218,15 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         const unknown = fieldsFromNowhere(its, its.elements.find((x) => x.id === id)!);
         return unknown.length > 0 ? { ...e, original: { ...e.original, fromNowhere: unknown.map((f) => f.id) } } : e;
     });
-    return withDescribedTwice(
-        elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown,
+    return withWholeComponents(
+        withDescribedTwice(
+            elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown,
+            models,
+            own,
+        ),
         models,
         own,
+        (number) => withDescribedTwice(modelWith(number), models, number),
     );
 }
 

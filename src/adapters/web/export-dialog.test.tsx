@@ -13,6 +13,7 @@ const OPTIONS: ExportOptions = {
     archetypes: ["web application"],
     strict: false,
     withoutModels: [],
+    alsoContains: [],
     undecided: [
         {
             number: 7,
@@ -41,6 +42,18 @@ describe("the Export dialog", () => {
         expect(html).not.toContain('name="model"');
         // A change fetches the dialog's body for the new choice.
         expect(html).toContain(`hx-get="${BASE}/export" hx-trigger="change"`);
+    });
+
+    test("says which Models it also contains, because a Component is described there", () => {
+        const html = body({
+            alsoContains: [
+                { model: "Stock", components: ["Stock Item"] },
+                { model: "Shelves", components: ["Shelf", "Rack"] },
+            ],
+        });
+        expect(text(html)).toContain("also contains Stock (taken off), because Stock Item is described there");
+        expect(text(html)).toContain("because Shelf and Rack are described there");
+        expect(text(body())).not.toContain("also contains");
     });
 
     test("counts and lists the Gaps and Hot Spots", () => {

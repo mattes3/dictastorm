@@ -1,8 +1,17 @@
 // Which Models of a Room belong to an export (ADR 0016), and which Bounded Contexts a Modeler can choose, always as a
 // whole (ADR 0027). The choice is never stored.
 
+import { isFromOtherModel } from "./fields";
 import { type Element, isDesignLevel } from "./model";
-import { modelName, modelsReferringTo, type NamedContext, type RoomModel, resolveReferences } from "./references";
+import {
+    inSameContext,
+    modelName,
+    modelsReferringTo,
+    type NamedContext,
+    originalOf,
+    type RoomModel,
+    resolveReferences,
+} from "./references";
 import type { ModelInRoom } from "./repositories";
 
 /** The Room's Models, as an export sees them: those that belong to the application, and all others. */
@@ -20,11 +29,15 @@ const resolvedIn = ({ number, boundedContext, model }: RoomModel, room: RoomMode
     model: resolveReferences(model, room, number),
 });
 
-/** Splits the Room's Models. A number that no Model of this Room has is left out. */
+/**
+ * Splits the Room's Models. A number that no Model of this Room has is left out. A Component has the Commands of the
+ * chosen Models only, also of one that is taken off, so that everything in the export refers to something in it.
+ */
 export function choose(numbers: readonly number[], room: RoomModel[]): ChosenModels {
     const byNumber = room.toSorted((a, b) => a.number - b.number);
+    const asExported = room.map((m) => ({ ...m, takenOff: !numbers.includes(m.number) }));
     return {
-        chosen: byNumber.filter((m) => numbers.includes(m.number)).map((m) => resolvedIn(m, room)),
+        chosen: byNumber.filter((m) => numbers.includes(m.number)).map((m) => resolvedIn(m, asExported)),
         outside: byNumber.filter((m) => !numbers.includes(m.number)),
     };
 }
@@ -68,8 +81,8 @@ export function applicationOf({ chosen, outside }: ChosenModels): Application {
     };
 }
 
-/** An ID in the Blueprint: IDs are unique only within one Model. */
-export const idIn = (modelId: string) => (id: string) => `${modelId}/${id}`;
+/** An ID in the Blueprint: IDs are unique only within one Model. In a whole Component, one of another Model has its number already. */
+export const idIn = (modelId: string) => (id: string) => (isFromOtherModel(id) ? id : `${modelId}/${id}`);
 
 /** A Bounded Context as the Export dialog lists it. It is ticked only as a whole. */
 export interface Choice {
@@ -92,11 +105,55 @@ const exportable = (open: number, room: ModelInRoom[]): ModelInRoom[] =>
 export const canChoose = (contexts: readonly number[], open: number, room: ModelInRoom[]): boolean =>
     contexts.every((n) => exportable(open, room).some((m) => m.boundedContext.number === n));
 
-/** The numbers of the Models in an export of these Bounded Contexts, each as a whole. */
-export const modelsOf = (contexts: readonly number[], open: number, room: ModelInRoom[]): number[] =>
-    exportable(open, room)
-        .filter((m) => contexts.includes(m.boundedContext.number))
-        .map((m) => m.number);
+/**
+ * The numbers of the Models in an export of these Bounded Contexts, each as a whole. The Model of an original Component
+ * is among them also if it was taken off, because the state of the Component would be missing without it.
+ */
+export function modelsOf(contexts: readonly number[], open: number, room: ModelInRoom[]): number[] {
+    const listed = exportable(open, room).filter((m) => contexts.includes(m.boundedContext.number));
+    return [...listed, ...originalsTakenOff(listed, room)].map((m) => m.number).toSorted((a, b) => a - b);
+}
+
+/** A Model that an export has although it was taken off, because these Components are described there. */
+export interface AlsoExported {
+    model: string;
+    components: string[];
+}
+
+/** Those of an export of these Bounded Contexts, in the order of their numbers. */
+export const alsoExported = (contexts: readonly number[], open: number, room: ModelInRoom[]): AlsoExported[] => {
+    const listed = exportable(open, room).filter((m) => contexts.includes(m.boundedContext.number));
+    return originalsTakenOff(listed, room).map(({ number, model, components }) => ({
+        model: modelName(number, model.title),
+        components,
+    }));
+};
+
+/** The other Models with an original Component that one of the `listed` or of these refers to, and the names of these Components. */
+function originalsTakenOff(listed: ModelInRoom[], room: ModelInRoom[]): (ModelInRoom & { components: string[] })[] {
+    const found = new Map<number, Set<string>>();
+    const queue = [...listed];
+    for (const m of queue) {
+        for (const { kind, reference } of m.model.elements) {
+            const original = kind === "component" && reference && originalOf(reference, kind, room);
+            if (!original || !inSameContext(m.number, original.model.number, room)) continue;
+            const { number } = original.model;
+            if (listed.some((l) => l.number === number)) continue;
+            const names = found.get(number) ?? new Set();
+            found.set(number, names.add(original.element.label));
+            // It may refer to a Component of yet another one itself.
+            if (names.size === 1 && !queue.some((q) => q.number === number)) {
+                queue.push(room.find((r) => r.number === number)!);
+            }
+        }
+    }
+    return room
+        .flatMap((m) => {
+            const components = found.get(m.number);
+            return components ? [{ ...m, components: [...components] }] : [];
+        })
+        .toSorted((a, b) => a.number - b.number);
+}
 
 /** The number of the Bounded Context of a Model that an export from the Model `open` can have. */
 export const contextOf = (model: number, open: number, room: ModelInRoom[]): number | undefined =>

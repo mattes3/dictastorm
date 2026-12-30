@@ -96,19 +96,22 @@ export type RoomService = ReturnType<typeof roomService>;
 export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
-     * itself, its version and its drawings stay as they were. The Model is held, so that it is either
-     * moved before the Admin asks to erase it, or not found after (#116).
+     * itself, its version and its drawings stay as they were. But a Component that it shares with other Models has its
+     * Commands only while it hangs on a Wall, so those are drawn again. It takes the Room's turn, and then the Model is
+     * held, so that it is either moved before the Admin asks to erase it, or not found after (#116).
      */
     function moveOnOrOffWall(ref: ModelRef, move: (hanging: Hanging) => Hanging): AsyncResult<WallRef, NotOpen> {
-        return transactions.run(({ rooms, models }) =>
-            enter(rooms, ref.room)
-                .map(() => models.hold(ref))
-                .andThen(() => models.findHanging(ref))
+        return transactions.run((tx) =>
+            enterInTurn(tx.rooms, ref.room)
+                .map(() => tx.models.hold(ref))
+                .andThen(() => tx.models.findHanging(ref))
                 .andThen((found) => found.toResult(NOT_FOUND))
-                .map(async (hanging) => {
-                    await models.saveHanging(ref, move(hanging));
-                    return { room: ref.room, wall: hanging.wall };
-                }),
+                .andThen((hanging) =>
+                    drawnAgain(tx, ref.room, async () => {
+                        await tx.models.saveHanging(ref, move(hanging));
+                        return { room: ref.room, wall: hanging.wall };
+                    }),
+                ),
         );
     }
 
@@ -440,7 +443,7 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 }
 
 /**
- * Makes a change to the Bounded Contexts or the Models of the Room, which has the turn, and has every Model drawn again
+ * Makes a change to the Bounded Contexts or the Models of the Room, or to where they hang, while it has the Room's turn, and has every Model drawn again
  * that shows something else afterwards. Their versions stay, because the Models themselves are the same.
  */
 function drawnAgain<T>(

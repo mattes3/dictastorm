@@ -20,9 +20,10 @@ import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
-import { isWithheld, modelName, type Original, placeOf, whyWithheld } from "../../domain/references";
+import { isWithheld, modelName, type Original, placeOf, type Reference, whyWithheld } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
+import { idInWhole, otherPlace } from "../../domain/whole-components";
 import { capitalized, enumerated, kindName } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
@@ -188,8 +189,32 @@ const WhereDescribed = ({ of, ...where }: Where & { of: Element }) => {
 export const OriginalInside = ({ base, view, original }: { base: string; view: View; original: Original }) => (
     <a href={originalInsideUrl(base, view, original)}>{modelName(original.model, original.title)}</a>
 );
-const originalInsideUrl = (base: string, view: View, { model, element: id }: Original): string =>
+const originalInsideUrl = (base: string, view: View, { model, element: id }: Reference): string =>
     `${otherModelUrl(base, model)}?${openQuery(stepInside(view, { id, kind: "component" }))}`;
+
+/** Links for what the inside of the Component shows of other Models: each leads inside the same Component in that Model. */
+export const OpenersElsewhere = ({
+    base,
+    view,
+    inside: { whole },
+    aliases,
+}: {
+    base: string;
+    view: View;
+    inside: Element;
+    aliases: Record<string, string[]>;
+}) =>
+    whole?.places.map((place) => {
+        const its = Object.entries(aliases).filter(([id]) => otherPlace(whole, idInWhole(whole, id)) === place);
+        const of = its.flatMap(([, alias]) => alias);
+        return (
+            of.length > 0 && (
+                <a href={originalInsideUrl(base, view, place)} data-opened-by={of.join(" ")}>
+                    {modelName(place.model, place.title)}
+                </a>
+            )
+        );
+    });
 
 const Name = ({ of }: { of: Element }) => (
     <>

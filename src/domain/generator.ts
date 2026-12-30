@@ -9,6 +9,7 @@ import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
 import { modelName, placeOfOriginal, whyWithheld } from "./references";
 import { componentGroups } from "./responsibility";
+import { commandsElsewhere } from "./whole-components";
 import { sameWord } from "./words";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
@@ -406,8 +407,8 @@ function nodeLine(n: Node, model: Model): string {
 
 /**
  * The label wrapped to its sticky's width and centered in its fixed number of lines. That a Domain Event is private,
- * or where its original is, if that is in another Model, stands right below it. The count of the fields, if there are
- * any, takes the lowest of these lines.
+ * or where its original is, if that is in another Model, stands right below it. The count of the fields, or of the
+ * Commands that other Models add to a Component, if there are any, takes the lowest of these lines.
  */
 function shaped(e: Element, model: Model): string {
     const { width, lines } = SHAPE[e.kind];
@@ -415,7 +416,7 @@ function shaped(e: Element, model: Model): string {
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
     if (e.private) wrapped.push(small(wordsIn(model.fieldsLanguage).private));
     wrapped.push(...originLines(e, model.fieldsLanguage));
-    const count = fieldCount(e, model);
+    const count = [...fieldCount(e, model), ...commandCount(e, model)];
     const blank = Math.max(0, lines - count.length - wrapped.length);
     const above = Math.floor(blank / 2);
     return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill(""), ...count].join("\\n");
@@ -432,6 +433,8 @@ const WORDS = {
         privateIn: "private in",
         otherContext: "in another Bounded Context",
         describedTwice: "described twice",
+        commandElsewhere: "Command in another Model",
+        commandsElsewhere: "Commands in other Models",
     },
     de: {
         field: "Feld",
@@ -442,6 +445,8 @@ const WORDS = {
         privateIn: "privat in",
         otherContext: "in anderem Bounded Context",
         describedTwice: "doppelt beschrieben",
+        commandElsewhere: "Command in einem anderen Model",
+        commandsElsewhere: "Commands in anderen Models",
     },
 };
 const wordsIn = (language: string | undefined) => (language === "de" ? WORDS.de : WORDS.en);
@@ -452,17 +457,19 @@ export const RED = "#B00020";
 /** The font size of what a sticky says below its label. */
 const SMALL = 10;
 const small = (line: string) => `<size:${SMALL}>${line}</size>`;
+/** How many characters of that size fit into a line. */
+const perLineOf = (kind: ElementKind) => Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
 
 /**
  * "↗ Order", for an Element with its original in the Model "Order"; "↗ Purchasing: Order", if that Model has another
  * Bounded Context; "no longer in Order", in red, if it was removed there, or "private in Order" if it is private. A
- * Component also says in red that its original is in another Bounded Context, or that it is described twice. No line
- * for any other Element without a reference.
+ * Component also says in red that its original is in another Bounded Context, or that it is described twice, as a
+ * Command does. No line for any other Element without a reference.
  */
 function originLines({ kind, original, alsoDescribedIn }: Element, language: string | undefined): string[] {
     const words = wordsIn(language);
     const inRed = (text: string) => wrap(text, perLine).map((line) => small(`<color:${RED}>${line}</color>`));
-    const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
+    const perLine = perLineOf(kind);
     if (alsoDescribedIn) return inRed(words.describedTwice);
     if (!original) return [];
     const reason = whyWithheld(original);
@@ -480,6 +487,15 @@ function fieldCount(e: Element, model: Model): string[] {
     const fields = `${all} ${all === 1 ? words.field : words.fields}`;
     const lines = undecided === 0 ? [fields] : [`${fields},`, `${undecided} ${words.undecided}`];
     return lines.map(small);
+}
+
+/** "+3 Commands in other Models", for a Component whose inside shows more Commands than this Model; else no line. */
+function commandCount(e: Element, model: Model): string[] {
+    const count = commandsElsewhere(model, e);
+    if (count === 0) return [];
+    const words = wordsIn(model.fieldsLanguage);
+    const text = `+${count} ${count === 1 ? words.commandElsewhere : words.commandsElsewhere}`;
+    return wrap(text, perLineOf(e.kind)).map(small);
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */

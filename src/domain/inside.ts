@@ -6,10 +6,11 @@ import type { BusinessRule, Dictated } from "./business-rules";
 import { commandOperationId, isLinked, shownFields, shownLookup, withHeld } from "./ddd";
 import { eventOriginInWords } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
-import { allFields, type Field, type IdReference, ownPart, typeInWords } from "./fields";
+import { allFields, type Field, type IdReference, modelFrom, ownPart, typeInWords } from "./fields";
 import {
     type Gap,
     gapId,
+    gapsHere,
     gapsInFields,
     gapsInLookup,
     gapsInMissing,
@@ -34,7 +35,8 @@ import { type MissingInputs, missingInputs } from "./lookup-inputs";
 import type { Element, ElementKind, Model } from "./model";
 import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherReads, returnedNames } from "./origins";
 import { projectionsOf } from "./read-models";
-import { isWithheld, placeOf, placeOfOriginal, whyWithheld } from "./references";
+import { isWithheld, modelName, placeOf, placeOfOriginal, whyWithheld } from "./references";
+import { idInWhole, idWhereShown, otherPlace, type WholeComponent, wholeOf } from "./whole-components";
 import { enumerated, kindName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
@@ -100,8 +102,16 @@ function drawnOfSystem(model: Model, system: Element): Drawn {
 /** How many a field holds, beside the arrow to it. */
 const howMany = ({ list, optional }: Field) => (list ? "*" : optional ? "0..1" : "1");
 
-/** The Commands, Domain Events and Read Models that the inside of the Element shows. */
-export const insideElements = (model: Model, element: Element): Element[] => drawnOf(model, element).around;
+/**
+ * The Commands, Domain Events and Read Models that the inside of the Element shows. Those of another Model have the number
+ * of that Model in front of their ID.
+ */
+export function insideElements(model: Model, element: Element): Element[] {
+    const { model: its, component } = wholeOf(model, element);
+    return drawnOf(its, component).around.map((e) =>
+        element.whole ? { ...e, id: idWhereShown(element.whole, e.id) } : e,
+    );
+}
 
 /** The dictated DDD Elements that the inside of the Element shows. New sorts go to the end, so that the others keep their aliases. */
 const dictatedIn = (inside: Inside | undefined): { id: string; fields?: Field[] }[] =>
@@ -117,11 +127,17 @@ const dictatedIn = (inside: Inside | undefined): { id: string; fields?: Field[] 
         : [];
 
 /** The alias drawn inside the Element for the ID of each Element it shows, on both Layers: one each. */
-export const insidePumlAliases = (model: Model, element: Element): Record<string, string[]> =>
-    Object.fromEntries([
+export function insidePumlAliases(model: Model, element: Element): Record<string, string[]> {
+    const { whole } = element;
+    const { model: its, component } = wholeOf(model, element);
+    return Object.fromEntries([
         ...insideElements(model, element).map((e, i) => [e.id, [aliasAt(i)]]),
-        ...dictatedIn(insideOfElement(model, element)).map((d, i) => [d.id, [dictatedAliasAt(i)]]),
+        ...dictatedIn(insideOfElement(its, component)).map((d, i) => [
+            whole ? idWhereShown(whole, d.id) : d.id,
+            [dictatedAliasAt(i)],
+        ]),
     ]);
+}
 
 /** Counted in this diagram only, so that a change elsewhere in the Model leaves its `.puml` as it is. */
 const aliasAt = (index: number) => `e${index + 1}`;
@@ -137,18 +153,54 @@ export function generateInsidePuml(
     statements: string[],
     { gapsAsLinks = false } = {},
 ): string {
-    const puml = insidePuml(model, element, statements, gapsAsLinks ? [...STYLE, ...LINK_STYLE] : STYLE);
-    return gapsAsLinks ? puml : puml.replace(GAP_LINK, (_, text) => red(text));
+    const { whole } = element;
+    const { model: its, component } = wholeOf(model, element);
+    const puml = insidePuml(its, component, statements, gapsAsLinks ? [...STYLE, ...LINK_STYLE] : STYLE, whole);
+    if (!gapsAsLinks) return puml.replace(GAP_LINK, (_, _id, text) => red(text));
+    return whole ? puml.replace(GAP_LINK, gapsLinkedHere(model, whole)) : puml;
 }
 
-function insidePuml(model: Model, element: Element, statements: string[], style: string[]): string {
+/** Gives each link the ID that its Gap has in the Model shown. A Gap of another Model can't be closed here, so it is only red. */
+function gapsLinkedHere(model: Model, whole: WholeComponent): (link: string, id: string, text: string) => string {
+    const here = new Map(
+        gapsHere(model).map((gap) => {
+            const { element, field } = gap;
+            const there = {
+                ...gap,
+                element: idInWhole(whole, element),
+                ...(field !== undefined && { field: idInWhole(whole, field) }),
+            };
+            return [gapId(there), gapId(gap)];
+        }),
+    );
+    return (link, id, text) => {
+        const own = here.get(id);
+        return own === undefined ? red(text) : link.replace(id, () => own);
+    };
+}
+
+/** If several Models describe the Component, the `model` is the one put together in `whole`. */
+function insidePuml(
+    model: Model,
+    element: Element,
+    statements: string[],
+    style: string[],
+    whole?: WholeComponent,
+): string {
     const { around, inside, arrows } = drawnOf(model, element);
     const dictated = dictatedIn(inside);
     const isDrawn = (id: string) => dictated.some((d) => d.id === id);
     const dictatedAlias = (id: string) => dictatedAliasAt(dictated.findIndex((d) => d.id === id));
     const serviceAlias = ({ from, id }: ApplicationService) => (from ? "service" : dictatedAlias(id));
     /** What a field holds has a box of its own here, so it is only named, or it is written inside the field. */
-    const fieldsOf = (owner: Pick<Element, "fields" | "original">) => shownFields(model, owner, isDrawn);
+    const fieldsOf = (owner: Pick<Element, "fields" | "original">) => {
+        const fields = shownFields(model, owner, isDrawn);
+        return whole && fields ? withPlaces(fields, whole) : fields;
+    };
+    const placeLines = (id: string) => {
+        const place = whole && otherPlace(whole, id);
+        return place ? lines(`↗ ${modelName(place.model, place.title)}`).map(gray) : [];
+    };
     const alias = (e: Element | ApplicationService) => ("kind" in e ? aliasAt(around.indexOf(e)) : serviceAlias(e));
     return [
         "@startuml",
@@ -156,9 +208,18 @@ function insidePuml(model: Model, element: Element, statements: string[], style:
         ...style,
         "",
         ...around.flatMap((e) =>
-            stickyBox(e, alias(e), fieldsOf(e), gapsShown(model, e, fieldsOf(e)), detailLines(model, e)),
+            stickyBox(
+                e,
+                alias(e),
+                fieldsOf(e),
+                gapsShown(model, e, fieldsOf(e)),
+                detailLines(model, e, whole),
+                placeLines(e.id),
+            ),
         ),
-        ...(inside ? insideLines(inside, fieldsOf, dictatedAlias, gapsInReplay(model, element)) : []),
+        ...(inside
+            ? insideLines(inside, fieldsOf, dictatedAlias, gapsInReplay(model, element), placeLines(element.id))
+            : []),
         "",
         ...(inside?.domain.aggregate
             ? inside.application.services.map((service) => `${serviceAlias(service)} ..> aggregate`)
@@ -205,17 +266,30 @@ const REPOSITORY_COLOR = "#EEEEEE";
 const DICTATED_COLOR = "#FFFFFF";
 
 /**
- * A Command, Domain Event or Read Model: that it is private, or where its original is, if that is in another Model, then
+ * A Command, Domain Event or Read Model: its Model in `place`, if that is another one of the same Component, that it is
+ * private, or where its original is, if that is in another Model, then
  * its fields, then what is undecided about it as a whole, and then its details.
  */
-function stickyBox(e: Element, alias: string, data: Field[] | undefined, gaps: Gap[], details: string[][]): string[] {
+function stickyBox(
+    e: Element,
+    alias: string,
+    data: Field[] | undefined,
+    gaps: Gap[],
+    details: string[][],
+    place: string[],
+): string[] {
     const fields = data?.length === 0 ? [gray("carries no data")] : fieldLines(data ?? [], gaps);
     const own = gaps.filter((g) => g.field === undefined).map((g) => gapLink(g));
-    return box(alias, e.label, kindName(e.kind), KIND_COLORS[e.kind][1], [originLines(e), fields, own, ...details]);
+    return box(alias, e.label, kindName(e.kind), KIND_COLORS[e.kind][1], [
+        [...place, ...originLines(e)],
+        fields,
+        own,
+        ...details,
+    ]);
 }
 
 /** How a Read Model is found, and then each of its Projections; or where a Domain Event comes from. */
-function detailLines(model: Model, e: Element): string[][] {
+function detailLines(model: Model, e: Element, whole: WholeComponent | undefined): string[][] {
     if (e.kind === "domain_event") {
         const origin = eventOriginInWords(model, e.id);
         return origin ? [lines(origin).map(gray)] : [];
@@ -227,7 +301,12 @@ function detailLines(model: Model, e: Element): string[][] {
         [
             ...gaps.filter((g) => g.field === undefined).map((g) => gapLink(g)),
             ...(lookup?.onlyOne ? [gray("there is only one")] : []),
-            ...(lookup?.inputs ? [gray("found by"), ...fieldLines(lookup.inputs, gaps, INDENT)] : []),
+            ...(lookup?.inputs
+                ? [
+                      gray("found by"),
+                      ...fieldLines(whole ? withPlaces(lookup.inputs, whole) : lookup.inputs, gaps, INDENT),
+                  ]
+                : []),
         ],
         ...projectionsOf(model, e).map(({ event, reads, origins, steps }) => [
             ...nameLines(`On ${event.label}`),
@@ -255,8 +334,10 @@ const sourceLines = (origins: KnownOrigin[], reads: Element[], projected?: Eleme
  * here says that instead. A Component says in red that its original is in another Bounded Context, or that it is
  * described twice.
  */
-function originLines({ id, original, private: isPrivate, alsoDescribedIn }: Element): string[] {
-    if (alsoDescribedIn) return [gapLink({ element: id, reason: "Component described twice" })];
+function originLines({ id, kind, original, private: isPrivate, alsoDescribedIn }: Element): string[] {
+    if (kind === "component" && alsoDescribedIn) {
+        return [gapLink({ element: id, reason: "Component described twice" })];
+    }
     if (!original) return isPrivate ? [gray("private")] : [];
     const model = placeOfOriginal(original);
     const reason = whyWithheld(original);
@@ -270,20 +351,22 @@ function originLines({ id, original, private: isPrivate, alsoDescribedIn }: Elem
  * The application part and the domain part in one package. Its alias stays "module", so that every `.puml` stays as
  * it was (ADR 0027). What is computed has a dashed border, and what is dictated a solid one, also the
  * aggregate once Modelers described its fields, an Invariant or an operation, or said that it is event-sourced, and the
- * repository once it has a finder. `inReplay` has the Gaps of an event-sourced Component in the fields of its aggregate.
+ * repository once it has a finder. `inReplay` has the Gaps of an event-sourced Component in the fields of its aggregate,
+ * and `place` says where its original is, if that is in another Model.
  */
 function insideLines(
     { from, name, application, undecidedServices, domain }: Inside,
     fieldsOf: (owner: { fields?: Field[] }) => Field[] | undefined,
     aliasOf: (id: string) => string,
     inReplay: Gap[],
+    place: string[],
 ): string[] {
     const described = (owner: { id: string; fields?: Field[] }) => {
         const fields = fieldsOf(owner);
         return fields && fieldLines(fields, [...gapsInFields(owner.id, fields), ...inReplay]);
     };
     const { aggregate } = domain;
-    const origin = originLines(from);
+    const origin = [...place, ...originLines(from)];
     const isEventSourced = aggregate?.storageStyle === "event_sourced";
     const isDictated =
         aggregate?.fields ||
@@ -411,7 +494,7 @@ export interface InsideBox {
 /** Leaves out what no Statement in this Model changes: what an ID refers to in another Model as it is now. */
 const ownParts = (key: string, value: unknown) => (key === "refersTo" ? ownPart(value as IdReference) : value);
 
-/** The boxes that `insideLines` draws for the inside of the Element; a System has none. */
+/** The boxes that `insideLines` draws for the inside of the Element, with what this Model says in them; a System has none. */
 export function insideBoxes(model: Model, element: Element): InsideBox[] {
     const inside = insideOfElement(model, element);
     if (!inside) return [];
@@ -628,6 +711,18 @@ function fieldLines(fields: Field[], gaps: Gap[], indent = ""): string[] {
     });
 }
 
+/** The fields with the Model of what an ID refers to, if that is another one than the original's. */
+const withPlaces = (fields: Field[], whole: WholeComponent): Field[] =>
+    fields.map((f) => {
+        const model = f.refersTo && modelFrom(f.refersTo.element);
+        const title = whole.places.find((p) => p.model === model)?.title ?? null;
+        return {
+            ...f,
+            ...(model !== undefined && { refersTo: { ...f.refersTo!, model, title } }),
+            ...(f.fields && { fields: withPlaces(f.fields, whole) }),
+        };
+    });
+
 /** Where the aggregate or Entity is that an ID refers to, if it is in another Model, or that it is gone. */
 function whereReferred({ refersTo }: Field): string {
     if (!refersTo) return "";
@@ -637,7 +732,7 @@ function whereReferred({ refersTo }: Field): string {
 
 /** The red text of a Gap. `escaped` leaves no bracket in a text, so no dictated one looks like this or ends it. */
 const gapLink = (gap: Gap, text: string = gap.reason) => `[[#${gapId(gap)}{What can I say?} ${escaped(text)}]]`;
-const GAP_LINK = /\[\[#gap-[0-9a-f]+\{[^}]*\} (.*?)\]\]/g;
+const GAP_LINK = /\[\[#(gap-[0-9a-f]+)\{[^}]*\} (.*?)\]\]/g;
 const red = (text: string) => `<color:${RED}>${text}</color>`;
 const gray = (text: string) => `<color:#777777>${escaped(text)}</color>`;
 

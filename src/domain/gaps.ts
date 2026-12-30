@@ -28,6 +28,7 @@ import { originsOf } from "./origins";
 import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
 import { isWithheld, whyWithheld } from "./references";
+import { wholeOf } from "./whole-components";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -47,6 +48,7 @@ export const GAP_REASONS = [
     "original not named",
     "original in another Bounded Context",
     "Component described twice",
+    "Command described twice",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -160,7 +162,9 @@ function ownGaps(model: Model, e: Element): Gap[] {
         if (!origin) return [{ element, reason: "origin undecided" }];
         return origin === "point_in_time" && !when ? [{ element, reason: "point in time not described" }] : [];
     }
-    if (leadsToNoEvent(model, e)) return [{ element, reason: "leads to no Domain Event" }];
+    const twice: Gap[] = e.alsoDescribedIn ? [{ element, reason: "Command described twice" }] : [];
+    if (leadsToNoEvent(model, e)) return [...twice, { element, reason: "leads to no Domain Event" }];
+    if (twice.length > 0) return twice;
     if (sentToOtherContext(model, e)) return [{ element, reason: "original not named" }];
     const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
     return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
@@ -225,14 +229,16 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
 
 /**
  * The fields of an event-sourced Component that are lost, because they are in no Domain Event. Each is a Gap of what has
- * it: the aggregate, or an Entity or Value Object inside.
+ * it: the aggregate, or an Entity or Value Object inside. A Domain Event of any Model that describes the Component counts.
  */
-export const gapsInReplay = (model: Model, component: Element): Gap[] =>
-    fieldsInNoEvent(model, component).map(({ of: element, field }) => ({
+export function gapsInReplay(model: Model, component: Element): Gap[] {
+    const whole = wholeOf(model, component);
+    return fieldsInNoEvent(whole.model, whole.component).map(({ of: element, field }) => ({
         element,
         field,
         reason: "in no Domain Event",
     }));
+}
 
 /** What is undecided about the Invariants of an aggregate or an Entity. */
 export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>
@@ -281,12 +287,14 @@ export const gapsInPanel = (model: Model, e: Element): Gap[] => [
     ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),
 ];
 
-/** The Gap with this ID, as `gapsOf` lists it or as an Element shows it, or undefined once it is closed. */
-export const findGap = (model: Model, id: string): Gap | undefined =>
-    [
-        ...gapsOf(model),
-        ...model.elements.flatMap((e) => (carriesData(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
-    ].find((gap) => gapId(gap) === id);
+/** Every Gap that can be explained in this Model, as `gapsOf` lists it or as an Element shows it. */
+export const gapsHere = (model: Model): Gap[] => [
+    ...gapsOf(model),
+    ...model.elements.flatMap((e) => (carriesData(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
+];
+
+/** The Gap with this ID, or undefined once it is closed. */
+export const findGap = (model: Model, id: string): Gap | undefined => gapsHere(model).find((gap) => gapId(gap) === id);
 
 const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "not assigned to a Component",
@@ -297,6 +305,7 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "original not named",
     "original in another Bounded Context",
     "Component described twice",
+    "Command described twice",
 ];
 
 /**

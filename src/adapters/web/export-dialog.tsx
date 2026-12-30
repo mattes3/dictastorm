@@ -3,9 +3,10 @@
 // copies. htmx fetches its body when it opens and after each change, so the choice is only ever in the browser.
 
 import type { ExportOptions, UndecidedModel } from "../../application/blueprint-service";
-import type { Choice } from "../../domain/chosen-models";
+import type { AlsoExported, Choice } from "../../domain/chosen-models";
 import { ARCHETYPES } from "../../domain/platform";
 import type { UndecidedPlace } from "../../domain/undecided";
+import { enumerated } from "../../domain/words";
 import { Dialog } from "./dialog";
 
 /** The button that opens the Export dialog, with the Bounded Context of the open Model ticked. */
@@ -54,7 +55,7 @@ const blueprintQuery = ({ boundedContexts, archetypes, strict }: ExportOptions):
  * `chosen` tells the server that nothing is ticked on purpose.
  */
 export const ExportDialogBody = ({ base, options }: { base: string; options: ExportOptions }) => {
-    const { boundedContexts, archetypes, strict, withoutModels, undecided } = options;
+    const { boundedContexts, archetypes, strict, withoutModels, alsoContains, undecided } = options;
     const isEmpty = !boundedContexts.some((b) => b.ticked);
     const missing = [...(isEmpty ? ["Bounded Context"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
     const isStopped = strict && undecided.length > 0;
@@ -77,6 +78,9 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
                         <ContextToTick {...boundedContext} />
                     ))}
                 </ul>
+                {alsoContains.map((also) => (
+                    <p>{alsoContainsText(also)}</p>
+                ))}
             </fieldset>
             <fieldset>
                 <legend>Archetypes: how the application is called</legend>
@@ -135,6 +139,10 @@ const withoutModelsText = (names: string[]) => {
     const [have, so] = names.length === 1 ? ["has", "it is"] : ["have", "they are"];
     return `${names.map((name) => `“${name}”`).join(", ")} ${have} no Model on a Wall any more, so ${so} no longer ticked.`;
 };
+
+/** "also contains Stock (taken off), because Stock Item is described there" */
+const alsoContainsText = ({ model, components }: AlsoExported) =>
+    `also contains ${model} (taken off), because ${enumerated(components)} ${components.length === 1 ? "is" : "are"} described there`;
 
 /** One line with a checkbox, and the Models of the Bounded Context below, which can't be ticked on their own. */
 const ContextToTick = ({ number, name, ticked, models, refersTo, referredToBy }: Choice) => {

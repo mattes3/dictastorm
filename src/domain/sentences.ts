@@ -389,6 +389,21 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
         ];
     },
 
+    "Command described twice": (model, gap, { thing }) => {
+        const [other] = elementWith(model, gap.element)!.alsoDescribedIn!;
+        const there = oneLine(modelName(other!.model, other!.title));
+        return [
+            {
+                en: say`${en(thing)} is the one from the Model “${there}”.`,
+                de: say`${de(thing)} ist das aus dem Model „${there}“.`,
+            },
+            {
+                en: say`rename ${en(thing)} to ${replace(`Other ${thing.name}`)}.`,
+                de: say`benenne ${de(thing)} in ${replace(`${thing.name} 2`)} um.`,
+            },
+        ];
+    },
+
     "original not named": (_model, _gap, { thing }) => [
         {
             en: say`${en(thing)} is the one from the ${replace("Stocktaking")} Model.`,

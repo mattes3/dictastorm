@@ -8,7 +8,7 @@ import { type Application, applicationOf, type ChosenModels, idIn, type Referrer
 import { aggregateDetails, aggregateId, isLinked, lookupId, type StorageStyle, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
-import { type Field, type IdReference, isFromOtherModel, modelFrom, TYPE_NAMES } from "./fields";
+import { type Field, type IdReference, modelFrom, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import type { GapReason } from "./gaps";
 import {
@@ -17,6 +17,7 @@ import {
     dictatedElementsOf,
     type Factory,
     type Inside,
+    insideOfElement,
     insidesOf,
     type OwnAggregateOperation,
     type OwnOperation,
@@ -29,6 +30,7 @@ import { ARCHETYPES, type Archetype, crossingsOf, type Platform, platformOf, pub
 import { projectionsOf, readModelsOfNoComponent } from "./read-models";
 import { isWithheld, modelName, type Original, type RoomModel } from "./references";
 import { undecidedIn } from "./undecided";
+import { wholeOf } from "./whole-components";
 
 /**
  * Version 4 is stable, as the versions before it were: a name that is in it never changes. The version rises only when existing readers
@@ -49,6 +51,7 @@ const ABOUT = [
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. The code goes on there and is marked.",
     "An empty list means 'deliberately nothing'. A list that is missing without a mark means that nobody has said anything about it. That is no gap: add nothing.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
+    "A Component may take part in several processes, so several Models of one Bounded Context may show it. It is one Component. One of them has its original, and in the others it has 'refersTo' and stands only in 'eventStorming'. So 'components' of 'ddd' has it once, in the Model of its original, with its data and with the operations for the Commands of all these Models. The ID of each operation names the Model of its Command. The gap 'Command described twice' means that two of these Models have a Command of the same name for it, and nobody has said whether they are the same: ask.",
     "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, 'boundedContextName' names its Bounded Context, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
     "'role' says where the process starts ('trigger') and where it ends ('outcome').",
@@ -365,7 +368,7 @@ interface BlueprintComponent extends Omit<BlueprintInside, "application" | "doma
 }
 
 export interface DddSection {
-    /** One per Component, in the order of the Model. */
+    /** One per Component that has its original here, in the order of the Model, with the operations of all Models. */
     components: BlueprintComponent[];
     /** One per Policy, in the order of the Model. */
     policies: BlueprintInside[];
@@ -638,6 +641,35 @@ function eventStorming(roomModel: RoomModel, application: Application): EventSto
 
 /** `published`: the IDs of the Domain Events that Components publish. */
 function ddd(roomModel: RoomModel, application: Application, published: ReadonlySet<string>): DddSection {
+    const { model } = roomModel;
+    const written = insidesIn(roomModel, application, published);
+    const insides = insidesOf(model, application.designLevel);
+    return {
+        components: insides
+            .filter((i) => i.from.kind === "component")
+            // All of a Component stands at its original.
+            .filter(({ from: { original } }) => !original || isWithheld(original) || !application.has(original.model))
+            .map((inside) => {
+                const whole = wholeOf(model, inside.from);
+                if (inside.from.original || whole.model === model) return written.component(inside);
+                const its = insidesIn({ ...roomModel, model: whole.model }, application, published);
+                return its.component(insideOfElement(whole.model, whole.component)!);
+            }),
+        policies: insides.filter((i) => i.from.kind === "policy").map(written.policy),
+        valueObjects: model.elements
+            .filter((e) => e.kind === "read_model")
+            .flatMap((e) =>
+                dictatedElementsOf(model, e.id).map((d) => ({
+                    ...written.dictated(d),
+                    belongsTo: idIn(`m${roomModel.number}`)(e.id),
+                })),
+            ),
+        readModels: readModelsOfNoComponent(model).map(written.readModel),
+    };
+}
+
+/** How the inside of a Component or a Policy of this Model is written. */
+function insidesIn(roomModel: RoomModel, application: Application, published: ReadonlySet<string>) {
     const { number, model } = roomModel;
     const idOf = idIn(`m${number}`);
     const { data, called, fieldIn, lookup } = dataIn(roomModel, application);
@@ -806,7 +838,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
     const implied = ({ event, field, of, groups, text }: KnownImpliedField): BlueprintImpliedField => ({
         domainEvent: idOf(event.id),
         field: field.name,
-        of: isFromOtherModel(of) ? of : idOf(of),
+        of: idOf(of),
         ...(groups.length > 0 && { inGroups: groups }),
         becomes: text,
     });
@@ -867,13 +899,5 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
         };
     };
 
-    const insides = insidesOf(model, application.designLevel);
-    return {
-        components: insides.filter((i) => i.from.kind === "component").map(insideOfComponent),
-        policies: insides.filter((i) => i.from.kind === "policy").map(sharedInside),
-        valueObjects: model.elements
-            .filter((e) => e.kind === "read_model")
-            .flatMap((e) => dictatedElementsOf(model, e.id).map((d) => ({ ...dictated(d), belongsTo: idOf(e.id) }))),
-        readModels: readModelsOfNoComponent(model).map(readModel),
-    };
+    return { component: insideOfComponent, policy: sharedInside, dictated, readModel };
 }

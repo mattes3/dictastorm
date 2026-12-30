@@ -40,7 +40,7 @@ import {
 import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
 import { DIALOG_STYLE } from "./dialog";
 import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
-import { FIELD_PANEL_STYLE, FieldPanel, Openers, OriginalInside } from "./field-panel";
+import { FIELD_PANEL_STYLE, FieldPanel, Openers, OpenersElsewhere, OriginalInside } from "./field-panel";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
@@ -398,7 +398,8 @@ export const Fragment = ({
  * What a click in the diagram's drawing opens, if it was drawn from the Model as it is now. An older
  * drawing keeps what the page knows about it, because its aliases may have moved on. In a View, a
  * Component, Policy or System has a link that steps inside, which names all its aliases; the page
- * script clicks it. Inside a Component or Policy, a box about which something can be said gets a "+".
+ * script clicks it. So has whatever the inside of a Component shows of another Model, which leads there. Inside a
+ * Component or Policy, a box about which something can be said gets a "+".
  */
 const DiagramOpeners = ({
     base,
@@ -423,6 +424,7 @@ const DiagramOpeners = ({
                         data-opened-by={(aliases[element.id] ?? []).join(" ")}
                     />
                 ))}
+            {inside && <OpenersElsewhere base={base} view={open.view} inside={inside} aliases={aliases} />}
         </Openers>
     );
 };
