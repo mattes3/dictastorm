@@ -3,6 +3,7 @@
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
+import { type SuppliedField, suppliedByActors } from "../../domain/actors";
 import { producerOf, shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
@@ -24,7 +25,7 @@ import { isWithheld, modelName, type Original, placeOfId, type Reference, whyWit
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { idInWhole, otherPlace } from "../../domain/whole-components";
-import { capitalized, enumerated, kindName } from "../../domain/words";
+import { capitalized, enumerated, kindName, sameWord } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
 import { otherModelUrl } from "./urls";
@@ -93,6 +94,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         {shown.private && <p>Private: it never leaves its Component</p>}
                         {shown.kind === "actor" && <KnownBy of={shown} />}
                         <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        <Supplied model={model} of={shown} />
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
@@ -263,6 +265,35 @@ const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefine
         {fields && fields.length > 0 && <FieldList {...where} fields={fields} gaps={gaps.filter(where.isRed)} />}
     </>
 );
+
+/** For each Actor who issues the Command, which fields come from the Actor, which are entered and which are left out. */
+const Supplied = ({ model, of }: { model: Model; of: Element }) =>
+    of.kind === "command" &&
+    suppliedByActors(model, of).map(({ actor, fields }) => {
+        const named = (origin: SuppliedField["origin"]) =>
+            fields.filter((f) => f.origin === origin).map(suppliedInWords);
+        const lines = [
+            { what: "From the Actor", names: named("from_actor") },
+            { what: "Entered", names: named("entered") },
+            { what: "Left out", names: named("left_out") },
+        ];
+        return (
+            <>
+                <h3>When {actor.label} issues it</h3>
+                {lines
+                    .filter(({ names }) => names.length > 0)
+                    .map(({ what, names }) => (
+                        <p>
+                            {what}: {names.join(", ")}
+                        </p>
+                    ))}
+            </>
+        );
+    });
+
+/** "sender ID (their customer ID)", or only its name if the field of the Actor has the same one. */
+const suppliedInWords = ({ field, fromField }: SuppliedField): string =>
+    fromField && !sameWord(fromField.name, field.name) ? `${field.name} (their ${fromField.name})` : field.name;
 
 /** What a Command returns, once a Modeler said that it returns more than the ID. */
 const Returned = ({ model, of }: { model: Model; of: Element }) => {

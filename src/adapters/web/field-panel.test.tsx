@@ -450,6 +450,48 @@ describe("the field panel of an Actor", () => {
     });
 });
 
+describe("what each Actor of a Command supplies, in the field panel", () => {
+    const customerId = { type: "id", identifies: "Customer" } as const;
+    const carried = [field("customer ID", customerId), field("size", { type: "text" })];
+    const visitor: Change[] = [
+        { op: "add_element", id: "visitor", kind: "actor", label: "Visitor" },
+        { op: "add_link", from: "visitor", to: "add" },
+    ];
+    const known = field("known", { ...customerId, of: "customer", name: "customer ID" });
+    const leftOut: Change = {
+        op: "set_actor_origin",
+        actor: "visitor",
+        of: "add",
+        field: "customer ID",
+        origin: "left_out",
+    };
+
+    test("stands below the fields, for each Actor on their own, in a View too", () => {
+        const model = pizza([...carried, ...visitor, known, leftOut]);
+        for (const html of [panel(model, "add"), panelInView(model, "add")]) {
+            expect(words(html)).toContain(
+                "customer ID ID of Customer size text " +
+                    "When Customer issues it From the Actor: customer ID Entered: size " +
+                    "When Visitor issues it Entered: size Left out: customer ID",
+            );
+        }
+    });
+
+    test("names the field of the Actor if it has another name", () => {
+        const from: Change = { ...leftOut, actor: "customer", field: "size", origin: "from_actor", fromField: "tier" };
+        const model = pizza([...carried, field("tier", { of: "customer", type: "text" }), from]);
+        expect(words(panel(model, "add"))).toContain(
+            "When Customer issues it From the Actor: size (their tier) Entered: customer ID",
+        );
+    });
+
+    test("is left out while no Actor of the Command has fields and nothing is dictated", () => {
+        expect(words(panel(pizza([...carried, ...visitor]), "add"))).not.toContain("issues it");
+        expect(words(panel(pizza([...visitor, known]), "add"))).not.toContain("issues it");
+        expect(words(panel(pizza([...carried, ...visitor, leftOut]), "add"))).toContain("When Visitor issues it");
+    });
+});
+
 describe("what opens the field panel", () => {
     const booked = pizza([
         { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
