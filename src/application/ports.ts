@@ -3,6 +3,7 @@
 import type { AsyncResult } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import type { Change, Model } from "../domain/model";
+import type { Module } from "../domain/modules";
 import type { OtherModel } from "../domain/references";
 import type {
     ApiKeyRepository,
@@ -63,6 +64,8 @@ export interface ProposeInput {
     model: Model;
     /** The name of the Bounded Context that the Model belongs to. */
     boundedContext: string;
+    /** The Modules of that Bounded Context: the only ones a Component or a Policy can be put into. */
+    modules: Module[];
     /** The Room's other Models, with what this one can refer to there. */
     otherModels: OtherModel[];
     earlierStatements: string[];

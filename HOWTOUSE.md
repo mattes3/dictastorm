@@ -122,7 +122,7 @@ Click a **Component, Policy or System** in either View to step inside it. You se
 - Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
 - Inside a System are only its Commands and Domain Events.
 
-The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
+The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back. If the Component or Policy belongs to a [Module](#modules), the bar says so beside its name: "Module: Storage".
 
 ### The field panel
 
@@ -179,6 +179,18 @@ If a word such as "Order" means one thing in the warehouse and another in accoun
 - You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
 
 You export [whole Bounded Contexts](#exporting-a-blueprint). If another System in a Model has the name of another Bounded Context, it is that one, and a [Gap](#gaps-and-what-can-i-say) may ask which of its Commands you mean.
+
+### Modules
+
+A Bounded Context can have Modules, the chapters of its story. The Warehouse has Inbound, Storage and Outbound. A Module groups the Components and Policies that belong together. It has no rules of its own, and no Module is inside another one. You needn't use any.
+
+- **Add, rename or remove one** in the Room dialog, below the name of its Bounded Context. Each needs a name of its own there. You can always remove a Module. What belonged to it then belongs to none.
+- **Say what belongs to it:** "Stock Item belongs to the module Storage". That works for Components and Policies, and each belongs to at most one Module. A later Statement replaces an earlier one, and "Stock Item belongs to no module" takes it back.
+- "Stock Item belongs to Storage" is enough, unless a Component is called Storage too. Then a Hot Spot asks which one you mean.
+- If you name a Module that isn't there, a Hot Spot asks you to add it in the Room dialog. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
+- For a [Component of another Model](#a-component-of-another-model), say it in the Model with the Original. All Models then show it.
+- If you give a Model another Bounded Context, its Components and Policies belong to no Module there. The Model remembers the old ones: they show again if you give it the old Bounded Context back.
+- The two Views don't show Modules. You see one when you [step inside](#step-inside) a Component or a Policy.
 
 ### If the Room is closed
 
@@ -410,7 +422,7 @@ A Component can take part in several processes: a Stock Item gets new stock when
 
 - If another Model of the same Bounded Context has a Component of that name and this one doesn't, the AI adds it here and refers to that one by itself. The summary says so. This happens only for Components.
 - The box shows where the Original is: "↗ Supplier delivers goods". The inside and the field panel have a link that leads there.
-- **What the Component is, you dictate at the Original:** its name, fields, Entities, Value Objects, Invariants, services, factories, Finders and own operations, "keeps no data", "there is only one" and "event-sourced". If you dictate it elsewhere, nothing changes, and the summary says where to go.
+- **What the Component is, you dictate at the Original:** its name, fields, Entities, Value Objects, Invariants, services, factories, Finders and own operations, "keeps no data", "there is only one" and "event-sourced", and also its [Module](#modules). If you dictate it elsewhere, nothing changes, and the summary says where to go.
 - **What happens with it, you dictate in the Model of the process:** the Commands, their Domain Events, steps, Business Rules and Rejections, what a Command creates and returns, and where its data comes from. All of this can use the fields of the Original.
 - "Stock Item is the one from the Supplier Model" connects a Component that you already have here. It keeps its Commands. What you dictated about its state here goes away. The summary names it, and Undo brings it back.
 - "Stock Item now belongs to this Model" ends the reference. The Component keeps its name and its Commands, but has no data or rules here until you dictate them.
@@ -477,6 +489,7 @@ The Blueprint has each Model as it is after the last finished Statement. It cont
 - **To export only some Models,** give them a Bounded Context of their own. To leave one out, give that one another Bounded Context, or take it off its Wall.
 - Bounded Contexts that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
 - All ticked Bounded Contexts together are one application. A Policy in one of them can call a Component of another one directly. If you have not renamed the "Default context", the coding agent asks for a name when it needs one.
+- The Blueprint lists the [Modules](#modules) of each ticked Bounded Context, and says which Component and which Policy belongs to which. A developer's rule may turn each Module into a folder.
 - If another System in your Model has the name of a ticked Bounded Context, in whatever case, it is that Bounded Context and no other System. The Gap "original not named" then asks which of its Commands you mean.
 - What an exported Model refers to in a Model that isn't exported is in the Blueprint too: name, fields, the Title of its Model and the name of its Bounded Context, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
 - The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, which ones the Components publish because others need them, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't exported counts as another System.

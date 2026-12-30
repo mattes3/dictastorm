@@ -6,6 +6,7 @@ import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-r
 import type { BoundedContext, BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
 import type { Model } from "../../domain/model";
+import type { Module } from "../../domain/modules";
 import {
     type ApiKeyRepository,
     type Drawing,
@@ -66,9 +67,15 @@ function first<Row, T>(rows: Promise<Row[]>, toValue: (row: Row) => T | Promise<
     return new AsyncResult(rows.then(async ([row]) => Ok(row === undefined ? None : Some(await toValue(row)))));
 }
 
+/** The Modules of the Bounded Context `b`, ordered by number; null if there are none. */
+const modulesOf = (sql: SQL) => sql`
+    (SELECT json_agg(json_build_object('number', x.number, 'name', x.name) ORDER BY x.number)
+     FROM modules x WHERE x.room = b.room AND x.bounded_context = b.number)`;
+
 export function modelRepository(sql: SQL): ModelRepository {
-    /** The Bounded Context `b` of a Model, as one value. */
-    const boundedContextOf = sql`json_build_object('number', b.number, 'name', b.name)`;
+    /** The Bounded Context `b` of a Model, as one value. Without any Module, it has no `modules`. */
+    const boundedContextOf = sql`
+        json_strip_nulls(json_build_object('number', b.number, 'name', b.name, 'modules', ${modulesOf(sql)}))`;
 
     async function load(row: ModelRow): Promise<StoredModel> {
         const statements: StatementRow[] = await sql`
@@ -280,7 +287,7 @@ export function roomRepository(sql: SQL): RoomRepository {
         // The API Key's hint, never the key: that is in `api_keys`, which only ApiKeyRepository reads.
         const rows: Promise<RoomRow[]> = sql`
             SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
-                   next_bounded_context AS "nextBoundedContext",
+                   next_bounded_context AS "nextBoundedContext", next_module AS "nextModule",
                    api_key_hint AS "hint", api_key_deleted_at AS "deletedAt",
                    api_key_refused AS "refused", closed_at AS "closedAt"
             FROM rooms WHERE id = ${id} ${lock}`;
@@ -367,19 +374,22 @@ export function roomRepository(sql: SQL): RoomRepository {
 
         boundedContexts(room) {
             // Every Model counts, also one that is taken off: it still belongs to its Bounded Context.
-            const rows: Promise<BoundedContextInRoom[]> = sql`
-                SELECT b.number, b.name,
+            const rows: Promise<(BoundedContextInRoom & { modules: Module[] | null })[]> = sql`
+                SELECT b.number, b.name, ${modulesOf(sql)} AS modules,
                        (SELECT count(*)::int FROM models m
                         WHERE m.room = b.room AND m.bounded_context = b.number) AS "modelCount"
                 FROM bounded_contexts b WHERE b.room = ${room}
                 ORDER BY b.number`;
-            return new AsyncResult(rows.then((found) => Ok([...found])));
+            return new AsyncResult(
+                rows.then((found) => Ok(found.map(({ modules, ...b }) => ({ ...b, ...(modules && { modules }) })))),
+            );
         },
 
         async create(room: Room, walls: Wall[], boundedContexts: BoundedContext[]) {
             await sql`
-                INSERT INTO rooms (id, name, next_wall, next_model, next_bounded_context)
-                VALUES (${room.id}, ${room.name}, ${room.nextWall}, ${room.nextModel}, ${room.nextBoundedContext})`;
+                INSERT INTO rooms (id, name, next_wall, next_model, next_bounded_context, next_module)
+                VALUES (${room.id}, ${room.name}, ${room.nextWall}, ${room.nextModel}, ${room.nextBoundedContext},
+                        ${room.nextModule})`;
             for (const boundedContext of boundedContexts) await createBoundedContext(room.id, boundedContext);
             // A new Room's Walls have names of their own, so none is taken.
             for (const { number, ...wall } of walls) (await createWall({ room: room.id, wall: number }, wall)).unwrap();
@@ -409,6 +419,28 @@ export function roomRepository(sql: SQL): RoomRepository {
                 RETURNING next_bounded_context - 1 AS number`;
             if (!row) throw new Error("The Room vanished while handing out the number of a Bounded Context");
             return row.number;
+        },
+
+        async takeModuleNumber(room) {
+            const [row]: { number: number }[] = await sql`
+                UPDATE rooms SET next_module = next_module + 1 WHERE id = ${room}
+                RETURNING next_module - 1 AS number`;
+            if (!row) throw new Error("The Room vanished while handing out the number of a Module");
+            return row.number;
+        },
+
+        async createModule(ref, { number, name }) {
+            await sql`
+                INSERT INTO modules (room, number, bounded_context, name)
+                VALUES (${ref.room}, ${number}, ${ref.boundedContext}, ${name})`;
+        },
+
+        async renameModule(ref, name) {
+            await sql`UPDATE modules SET name = ${name} WHERE room = ${ref.room} AND number = ${ref.module}`;
+        },
+
+        async removeModule(ref) {
+            await sql`DELETE FROM modules WHERE room = ${ref.room} AND number = ${ref.module}`;
         },
 
         /**

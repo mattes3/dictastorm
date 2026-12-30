@@ -42,6 +42,7 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
             case "droppedForReference":
                 return `“${note.element}” is now described in “${note.model}”, so here it lost ${[
                     ...(note.fields.length > 0 ? [`its fields ${quoted(note.fields)}`] : []),
+                    ...(note.module ? [`its Module ${quoted([note.module])}`] : []),
                     ...(note.settings ? [note.settings.map((s) => SETTINGS.en[s]).join(", ")] : []),
                     ...(note.inside ? [`what was inside it: ${quoted(note.inside)}`] : []),
                     ...(note.valueObjects ? [`its Value Objects ${quoted(note.valueObjects)}`] : []),
@@ -84,6 +85,7 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                     ...note.fields.map((name) => `Feld ${germanQuoted(name)}`),
                     ...(note.valueObjects ?? []).map((name) => `Value Object ${germanQuoted(name)}`),
                     ...(note.sentences ?? []).map(germanQuoted),
+                    ...(note.module ? [`Module ${germanQuoted(note.module)}`] : []),
                     ...(note.settings ?? []).map((s) => SETTINGS.de[s]),
                     ...(note.inside ?? []).map(germanQuoted),
                     ...note.links.map((name) => `Link zu ${germanQuoted(name)}`),

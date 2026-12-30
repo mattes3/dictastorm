@@ -182,8 +182,8 @@ describe("the Bounded Contexts of a Blueprint", () => {
     test("are listed with their Models, and each Model says which one it belongs to", () => {
         const both = exported([DELIVERY, MENU, ORDER], divided());
         expect(both.boundedContexts).toEqual([
-            { id: "b1", name: "Default context", models: ["m4", "m7"] },
-            { id: "b2", name: "Delivery Service", models: ["m9"] },
+            { id: "b1", name: "Default context", modules: [], models: ["m4", "m7"] },
+            { id: "b2", name: "Delivery Service", modules: [], models: ["m9"] },
         ]);
         expect(both.models.map((m) => m.boundedContext)).toEqual(["b1", "b1", "b2"]);
         // In the order of their numbers, not of their Models.

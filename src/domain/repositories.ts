@@ -4,6 +4,7 @@
 import type { AsyncResult, Option } from "ts-results-es";
 import type { BoundedContext, BoundedContextInRoom } from "./bounded-contexts";
 import type { UnfinishedStatement } from "./failed-and-stuck";
+import type { Module } from "./modules";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { ModelOverview, RoomOverview } from "./room-overview";
@@ -31,6 +32,11 @@ export interface WallRef {
 export interface BoundedContextRef {
     room: string;
     boundedContext: number;
+}
+
+/** Where a Module is: its Bounded Context and its number in the Room. */
+export interface ModuleRef extends BoundedContextRef {
+    module: number;
 }
 
 /** Where a new Model goes in its Room: the numbers of its Wall and of its Bounded Context. */
@@ -121,7 +127,7 @@ export interface RoomRepository {
     findWall(ref: WallRef): AsyncResult<Option<Wall>, never>;
     /** The Room's Walls, in the order they stand. */
     walls(room: string): AsyncResult<WallInRoom[], never>;
-    /** The Room's Bounded Contexts, ordered by number. */
+    /** The Room's Bounded Contexts, ordered by number, each with its Modules. */
     boundedContexts(room: string): AsyncResult<BoundedContextInRoom[], never>;
     create(room: Room, walls: Wall[], boundedContexts: BoundedContext[]): Promise<void>;
     rename(room: string, name: string): Promise<void>;
@@ -171,7 +177,14 @@ export interface RoomRepository {
      */
     createBoundedContext(room: string, boundedContext: BoundedContext): Promise<void>;
     renameBoundedContext(ref: BoundedContextRef, name: string): Promise<void>;
+    /** Its Modules go with it. */
     removeBoundedContext(ref: BoundedContextRef): Promise<void>;
+    /** Hands out the Room's next number for a Module. */
+    takeModuleNumber(room: string): Promise<number>;
+    /** Adds, renames or removes a Module. Each needs a turn in the Room, as for a Bounded Context. */
+    createModule(ref: BoundedContextRef, module: Module): Promise<void>;
+    renameModule(ref: ModuleRef, name: string): Promise<void>;
+    removeModule(ref: ModuleRef): Promise<void>;
     /**
      * Whether `state.json` was moved, and into which Room: null once that Room is erased. Until its
      * transaction ends, another transaction that asks waits, so that only one moves it.

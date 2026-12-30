@@ -80,6 +80,8 @@ const CHANGE_VARIANTS = [
     // Whether a Domain Event never leaves the Component that produces it.
     variant("set_private", { id: str, private: bool }),
     variant("set_title", { title: str }),
+    // The number of a Module of the Model's Bounded Context; 0 for none.
+    variant("set_module", { id: str, module: { type: "integer" } }),
     variant("add_field", { id: str, of: str, part: oneOf(...FIELD_PARTS), parent: str, ...field }),
     variant("change_field", { id: str, ...field }),
     variant("remove_field", { id: str }),

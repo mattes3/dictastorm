@@ -65,6 +65,18 @@ test("Claude is told that equal names are connected only for Components of the s
     }
 });
 
+test("Claude is told when to put something into a Module, and never to guess one", () => {
+    for (const rule of [
+        '"Stock Item belongs to the module Storage" is set_module',
+        "Never infer a Module",
+        "that says to add the Module in the Room dialog",
+        "asks whether the Module or the Component is meant",
+        "set_module {id, module}",
+    ]) {
+        expect(INSTRUCTIONS).toContain(rule);
+    }
+});
+
 test("Claude is told to change nothing about Bounded Contexts, and to say where a Modeler does that", () => {
     const rule = INSTRUCTIONS.split("\n").find((l) => l.startsWith("- Bounded Contexts are not dictated"));
     for (const said of [
@@ -108,6 +120,7 @@ describe("checking an API Key", () => {
 const INPUT: ProposeInput = {
     model: emptyModel(),
     boundedContext: "Default context",
+    modules: [],
     otherModels: [],
     earlierStatements: [],
     statement: "uhm",
@@ -415,6 +428,14 @@ describe("proposing changes", () => {
         expect(withOthers).toContain("The Room's other Models:");
         expect(withOthers).toContain("Order Placed");
         expect(await said(INPUT)).not.toContain("other Models");
+    });
+
+    test("tells Claude the Modules of this Model's Bounded Context, also if there are none", async () => {
+        const modules = [{ number: 3, name: "Storage" }];
+        expect(await said({ ...INPUT, boundedContext: "Warehouse", modules })).toContain(
+            'The Modules of the Bounded Context "Warehouse":\n[{"number":3,"name":"Storage"}]',
+        );
+        expect(await said(INPUT)).toContain('The Modules of the Bounded Context "Default context":\n[]');
     });
 
     test("tells Claude the Bounded Context of this Model and of each other one", async () => {

@@ -43,6 +43,7 @@ const ROOM: Room = {
     closedAt: null,
     nextModel: 3,
     nextBoundedContext: 3,
+    nextModule: 1,
     apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };

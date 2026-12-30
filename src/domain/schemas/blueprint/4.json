@@ -25,7 +25,7 @@
             "items": {
                 "type": "object",
                 "description": "A Bounded Context: a part of the application in which each word has one meaning. In two of them, the same word may mean different things. All of them share one event bus, and there is no network between them.",
-                "required": ["id", "name", "models"],
+                "required": ["id", "name", "modules", "models"],
                 "properties": {
                     "id": {
                         "$ref": "#/$defs/contextId",
@@ -34,6 +34,25 @@
                     "name": {
                         "type": "string",
                         "description": "The name of the Bounded Context. 'Default context': nobody has named it yet, so ask if you need a name."
+                    },
+                    "modules": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "description": "A Module: a chapter of the story that the Bounded Context tells. It groups what belongs together in the domain and has no rules of its own. A mapping rule may make it a folder.",
+                            "required": ["id", "name"],
+                            "properties": {
+                                "id": {
+                                    "$ref": "#/$defs/moduleId",
+                                    "description": "The ID of the Module: that of its Bounded Context, a slash, 'mod' and its number in its Room."
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "The name of the Module."
+                                }
+                            }
+                        },
+                        "description": "The Modules of the Bounded Context, in the order of their numbers. Empty if it isn't divided, and that is no gap. The Components and Policies in 'ddd' say to which one they belong."
                     },
                     "models": {
                         "type": "array",
@@ -197,6 +216,11 @@
             "type": "string",
             "pattern": "^b[1-9][0-9]*$",
             "description": "The ID of a Bounded Context in this Blueprint."
+        },
+        "moduleId": {
+            "type": "string",
+            "pattern": "^b[1-9][0-9]*/mod[1-9][0-9]*$",
+            "description": "The ID of a Module in this Blueprint."
         },
         "mark": {
             "type": "object",
@@ -825,6 +849,10 @@
                     "type": "string",
                     "description": "The name of the Component."
                 },
+                "module": {
+                    "$ref": "#/$defs/moduleId",
+                    "description": "The Module that the Component belongs to. Left out if it belongs to none, and that is no gap."
+                },
                 "application": {
                     "type": "object",
                     "description": "The application part: how the Component is called, and what it shows.",
@@ -911,6 +939,10 @@
                 "name": {
                     "type": "string",
                     "description": "The name of the Policy."
+                },
+                "module": {
+                    "$ref": "#/$defs/moduleId",
+                    "description": "The Module that the Policy belongs to. Left out if it belongs to none, and that is no gap."
                 },
                 "application": {
                     "type": "object",

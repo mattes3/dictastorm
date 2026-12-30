@@ -82,7 +82,8 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("it runs in the same transaction that stores the aggregate.");
         expect(blueprint.about).toContain("A Component changes only its own data.");
         // ADR 0027: "module" is no word for the inside of a Component or a Policy.
-        expect(blueprint.about).not.toMatch(/module/i);
+        const [aboutModules] = blueprint.about.match(/A Bounded Context may have 'modules'.*make it a folder\./)!;
+        expect(blueprint.about.replace(aboutModules, "")).not.toMatch(/module/i);
         expect(blueprint.about).toContain("Keep each Component and each Policy apart.");
         expect(blueprint.about).toContain("a published Domain Event must not be lost");
         expect(blueprint.about).toContain("a Projection must apply it only once");
@@ -492,6 +493,14 @@ describe("the Blueprint's schema", () => {
         };
         expect(problems(alone(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
         expect(problems(referring(emptyModel()))).toEqual([]);
+        const boundedContext = { ...DEFAULT_CONTEXT, modules: [{ number: 1, name: "Orders" }] };
+        const inModule = (id: string): Change => ({ op: "set_module", id, module: 1 });
+        const divided = applyChanges(ORDERING, [inModule("k1"), inModule("p1")], {
+            room: { number: 7, models: [{ number: 7, boundedContext, model: ORDERING }] },
+        });
+        const withModule = blueprintOf(choose([7], [{ number: 7, boundedContext, model: divided }]));
+        expect(JSON.stringify(withModule).split('"module":')).toHaveLength(3);
+        expect(problems(withModule)).toEqual([]);
     });
 
     test("refuses a Command without its handler, and a reason it doesn't list", () => {

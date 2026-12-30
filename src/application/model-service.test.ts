@@ -851,6 +851,40 @@ describe("a Model that refers to another one of its Room", () => {
         expect(db.model(ORDER)!.state.statements.at(-1)!.summary).toContain("Still referring to “Menu”: “Model 2”.");
     });
 
+    test("keeps the Module that a Component is put into, until Undo or until the Module is removed", async () => {
+        const storage = { room: ROOM, boundedContext: 1, module: 1 };
+        const { proposer, calls } = fakeChangeProposer([
+            proposal("Added Menu", { op: "add_element", id: "menu", kind: "component", label: "Menu" }),
+            proposal("Put Menu into Storage", { op: "set_module", id: "menu", module: 1 }),
+            proposal("Put Menu into Inbound", { op: "set_module", id: "menu", module: 2 }),
+            proposal("Changed nothing here"),
+        ]);
+        const { rooms, models, say } = await withTwoModels(proposer);
+        const module = async () => {
+            const { elements } = (await models.read(ORDER)).unwrap().state.model;
+            return elements.find((e) => e.id === "menu")?.moduleName;
+        };
+        for (const name of ["Storage", "Inbound"]) (await rooms.addModule(storage, name)).unwrap();
+        await say(ORDER, "a component Menu");
+        await say(ORDER, "the Menu belongs to the module Storage");
+        expect(calls[1]!.input.modules).toEqual([
+            { number: 1, name: "Storage" },
+            { number: 2, name: "Inbound" },
+        ]);
+        expect(await module()).toBe("Storage");
+        await say(ORDER, "no, to Inbound");
+        expect(await module()).toBe("Inbound");
+        await models.undo(ORDER);
+        expect(await module()).toBe("Storage");
+
+        (await rooms.removeModule(storage)).unwrap();
+        expect(await module()).toBeUndefined();
+        await say(ORDER, "uhm");
+        const { input } = calls.at(-1)!;
+        expect(input.modules).toEqual([{ number: 2, name: "Inbound" }]);
+        expect(JSON.stringify(input.model)).not.toContain('"module"');
+    });
+
     test("gives Claude the Room's other Models, and shows a change to the original without being written to", async () => {
         const { proposer, calls } = fakeChangeProposer([
             proposal("The kitchen starts with Order Placed", ...refer),

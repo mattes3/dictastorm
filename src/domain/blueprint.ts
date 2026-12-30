@@ -43,6 +43,7 @@ const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VER
 const ABOUT = [
     "This Blueprint describes one application. 'eventStorming' says what happens in it: who issues which Command, what handles it, and which Domain Events result. 'ddd' says which objects inside each Component and each Policy do it. 'platforms' says how calls enter and leave the Components and Policies.",
     "'boundedContexts' is the top level of the application. A Bounded Context is a part of it in which each word has one meaning. It has one or more Models, and each Model says in 'boundedContext' where it belongs. In two Bounded Contexts, the same word may mean different things, so things with the same name there are not the same. All of them are parts of this one application with its one event bus, so there is no network between them. A Command that a Policy sends to a Component of another Bounded Context is still a direct call of that Component's Application Service. Only Commands, Domain Events, Read Models and IDs cross over from one to another, never an aggregate, an Entity or a Value Object. Left to the mapping rules: whether each Bounded Context becomes a package, and how these packages avoid importing each other in a circle. 'Default context' means that nobody has named that one yet: if you need a name for it, ask.",
+    "A Bounded Context may have 'modules'. A Module is a chapter of the story that the Bounded Context tells, and groups what belongs together in the domain. A Component or a Policy in 'ddd' says in 'module' to which one it belongs. Without it, it belongs to none, and that is no gap. A Module has no rules of its own: what must hold at every moment stands in the Components. A mapping rule may make it a folder.",
     "Each fact stands in one place. Other places refer to it by ID. 'from' names what something was computed from. Names and sentences are in the language of the people who made the Model.",
     "A Link is written at both ends, for example 'issuedBy' and 'issues'. Both always say the same.",
     "Marks say what is unknown. 'gap': the structure is undecided. Ask, don't invent. A call that reaches a gap fails with an error. 'steps not described': the structure is there, the logic isn't. Write the signature and a marked placeholder. 'mapping rule needed': the technology that 'topic' names is open on purpose. Follow the developer's mapping rules.",
@@ -297,6 +298,8 @@ interface BlueprintReadModel {
 
 /** What is inside a Component and a Policy alike; a Policy has nothing else. It has no ID, because nothing refers to it. */
 interface BlueprintInside extends Omit<Computed, "id"> {
+    /** The ID of the Module it belongs to; left out if there is none. */
+    module?: string;
     application: {
         /** A dictated one has no `from`. */
         applicationServices: (Omit<Computed, "from"> & {
@@ -379,8 +382,8 @@ export interface Blueprint {
     $schema: string;
     schemaVersion: number;
     about: string;
-    /** In the order of their numbers, each with the IDs of its Models. */
-    boundedContexts: { id: string; name: string; models: string[] }[];
+    /** In the order of their numbers, each with its Modules and the IDs of its Models. */
+    boundedContexts: { id: string; name: string; modules: { id: string; name: string }[]; models: string[] }[];
     models: {
         id: string;
         title: string | null;
@@ -417,6 +420,7 @@ export function blueprintOf(models: ChosenModels, archetypes: Archetype[] = ["we
 }
 
 const contextId = ({ number }: { number: number }): string => `b${number}`;
+const moduleId = (context: { number: number }, module: number): string => `${contextId(context)}/mod${module}`;
 
 /** The Bounded Contexts of these Models, which are in the order of their numbers. */
 function boundedContextsOf(models: RoomModel[]): Blueprint["boundedContexts"] {
@@ -426,6 +430,7 @@ function boundedContextsOf(models: RoomModel[]): Blueprint["boundedContexts"] {
         .map((b) => ({
             id: contextId(b),
             name: b.name,
+            modules: (b.modules ?? []).map((m) => ({ id: moduleId(b, m.number), name: m.name })),
             models: models.filter((m) => m.boundedContext.number === b.number).map((m) => `m${m.number}`),
         }));
 }
@@ -814,6 +819,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
     const sharedInside = ({ from, name, application, undecidedServices, domain }: Inside): BlueprintInside => ({
         from: idOf(from.id),
         name,
+        ...(from.module !== undefined && { module: moduleId(roomModel.boundedContext, from.module) }),
         application: {
             applicationServices: application.services.map(({ id, from, name, operations, ownOperations }) => ({
                 id: idOf(id),

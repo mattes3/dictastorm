@@ -10,6 +10,7 @@ const ROOM: Room = {
     closedAt: null,
     nextModel: 3,
     nextBoundedContext: 3,
+    nextModule: 1,
     apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALLS: Wall[] = [
@@ -137,6 +138,43 @@ describe("the Room dialog's Bounded Contexts", () => {
         ["gone", "Someone removed this Bounded Context at the same moment."],
     ] as const)("say why a change was not made (%s)", (reason, text) => {
         expect(body({ notChanged: reason })).toContain(text);
+    });
+});
+
+describe("the Room dialog's Modules", () => {
+    const URL = `/app/rooms/${ROOM.id}/bounded-contexts/2/modules`;
+    const modules = [
+        { number: 1, name: "Storage" },
+        { number: 4, name: "In & out" },
+    ];
+    const boundedContexts = [CONTEXTS[0]!, { ...CONTEXTS[1]!, modules }];
+
+    test("come below the name of their Bounded Context, each with forms to rename and remove it, and one to add another", () => {
+        const html = body({ boundedContexts });
+        expect(formFor(html, `${URL}/1/name`)).toMatch(/value="Storage"[^>]*maxlength="80"/);
+        expect(formFor(html, `${URL}/4/name`)).toContain('value="In &amp; out"');
+        expect(formFor(html, `${URL}/4/remove`)).toContain('aria-label="Remove Module In &amp; out"');
+        expect(formFor(html, URL)).toContain(">Add Module</button>");
+        const [first, storage] = ["bounded-contexts/1/modules", `${URL}/1/name`].map((url) => html.indexOf(url));
+        expect(first).toBeLessThan(html.indexOf("bounded-contexts/2/name"));
+        expect(storage).toBeGreaterThan(html.indexOf("bounded-contexts/2/name"));
+    });
+
+    test.each([
+        ["empty", "Give the Module a name."],
+        ["tooLong", "The name of a Module has at most 80 characters."],
+        ["taken", "This Bounded Context has a Module of that name already."],
+    ] as const)("say why a name was refused (%s), beside it, and keep what was typed", (reason, text) => {
+        const renamed = body({ boundedContexts, refused: { what: "module", module: 4, name: "Typed", reason } });
+        expect(formFor(renamed, `${URL}/4/name`)).toContain(text);
+        expect(formFor(renamed, `${URL}/4/name`)).toContain('value="Typed"');
+        expect(formFor(renamed, `${URL}/1/name`)).not.toContain("error");
+        const added = body({
+            boundedContexts,
+            refused: { what: "newModule", boundedContext: 2, name: "Typed", reason },
+        });
+        expect(formFor(added, URL)).toContain(text);
+        expect(formFor(added, URL.replace("/2/", "/1/"))).not.toContain("error");
     });
 });
 
