@@ -90,6 +90,11 @@ test("Claude is told when to say what an Actor supplies, and when to leave it to
         '"An agent orders for a customer on the phone"',
         "Never guess the answer, and add no Hot Spot for it",
         "is one add_field for each Command",
+        "If an Actor sees a Read Model, the inputs of its lookup follow the same rules",
+        '"In the Employee File, the manager enters the employee ID"',
+        '"Each customer sees their own orders"',
+        '"A manager looks up the file of any employee"',
+        "or the ID of a Read Model that this Actor sees",
         "set_actor_origin {actor, of, field, origin, fromField}",
     ]) {
         expect(INSTRUCTIONS).toContain(rule);
