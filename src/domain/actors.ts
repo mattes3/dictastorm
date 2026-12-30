@@ -170,7 +170,8 @@ export function suppliedBy(model: Model, actor: Element, of: Element): SuppliedF
 const isUsedBy = (model: Model, actor: string, { id, kind }: Element): boolean =>
     kind === "read_model" ? isLinked(model, id, actor) : isLinked(model, actor, id);
 
-const actorsAt = (model: Model, of: Element): Element[] =>
+/** The Actors who issue this Command, or see this Read Model. */
+export const actorsAt = (model: Model, of: Element): Element[] =>
     model.elements.filter((e) => e.kind === "actor" && isUsedBy(model, e.id, of));
 
 /** `isSettled`: that it is entered is dictated or follows from another field, so no other Actor changes it. */

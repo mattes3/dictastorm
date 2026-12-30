@@ -1165,6 +1165,17 @@ function sentencesInState(m: Model, component: string): string[] {
     return [...owners, ...operations.map((o) => o.id)].flatMap((of) => sentencesOf(m, of));
 }
 
+/** Gives, for the ID of a field in `before`, the ID of the first one in `there` with the same name. */
+const withSameName =
+    (before: Field[], there: Field[]) =>
+    (id: string): string | undefined => {
+        const name = before.find((f) => f.id === id)?.name;
+        return name === undefined ? undefined : there.find((f) => sameWord(f.name, name))?.id;
+    };
+
+/** The fields at any depth, but an outermost one first, as when an origin names a field. */
+const outermostFirst = (fields: Field[]): Field[] => [...fields, ...allFields(fields)];
+
 /**
  * The Component keeps its Commands, and only its state is that of the original from now on. What is dictated at them about
  * its fields, and what an ID refers to, follows by name. Returns the sentences that are lost.
@@ -1177,11 +1188,7 @@ function giveStateOfOriginal(
 ) {
     const { aggregate } = withComponents(m, applying).elements.find((x) => x.id === e.id)!.original!;
     const there = aggregate?.fields ?? [];
-    const sameField = (id: string) => {
-        const name = allFields(before.fields).find((f) => f.id === id)?.name;
-        // An outermost field first, as when an origin names a field.
-        return name === undefined ? undefined : [...there, ...allFields(there)].find((f) => sameWord(f.name, name))?.id;
-    };
+    const sameField = withSameName(allFields(before.fields), outermostFirst(there));
     const { layer, lost, lostSentences } = withOtherAggregate(m, e.id, before.fields, sameField);
     applying.lostOrigins.push(...lost);
     const sameEntity = (id: string) => {
@@ -1260,18 +1267,10 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat(), ...implied];
     delete e.fields;
     const there = shownFields(original.model.model, original.element) ?? [];
-    const sameField = (id: string) => {
-        const name = shownBefore.find((f) => f.id === id)?.name.toLowerCase();
-        // An outermost field first, as when an origin names a field.
-        return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
-    };
+    const sameField = withSameName(shownBefore, outermostFirst(there));
     const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, sameField);
     const neededThere = neededFrom(original.model.model, original.element) ?? [];
-    const sameNeeded = (id: string) => {
-        const name = neededBefore.find((f) => f.id === id)?.name.toLowerCase();
-        return neededThere.find((f) => f.name.toLowerCase() === name)?.id;
-    };
-    m.ddd = withActorOriginsMoved(followed.layer, e.id, sameNeeded);
+    m.ddd = withActorOriginsMoved(followed.layer, e.id, withSameName(neededBefore, neededThere));
     lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;

@@ -56,6 +56,9 @@ export const GAP_REASONS = [
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
+/** What the Blueprint says is open at a place. The third mark, "mapping rule needed", stands only on the Platform Layer. */
+export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not described" };
+
 export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
@@ -95,7 +98,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
             .flatMap((e) => [
                 ...ownGaps(model, e),
                 ...(e.reference ? [] : inFields(e.id, fieldsToCheck(e, e.fields))),
-                ...(e.kind === "actor" ? gapsInTypes(e.id, knownFields(model, e)).filter(isOfThisModel(e)) : []),
+                ...ownGapsInTypes(model, e),
                 ...gapsInOrigins(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
@@ -213,21 +216,29 @@ export function gapsInFields(element: string, fields: Field[] | undefined): Gap[
         .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
 }
 
-/** The fields of an Actor for which the Room's Models say two different types, each once: where this Model says it, if it does. */
-const gapsInTypes = (element: string, known: KnownField[]): Gap[] =>
-    known
-        .filter((k, i) => k.disputed && known.findIndex((other) => sameWord(other.field.name, k.field.name)) === i)
-        .map(({ field }) => ({ element, field: field.id, reason: "two different types" }));
+/** Every field of an Actor for which the Room's Models say two different types, once for each type. */
+export const gapsInEachType = (model: Model, actor: Element): Gap[] => inEachType(actor, knownFields(model, actor));
 
-const isOfThisModel =
-    ({ fields = [] }: Element) =>
-    (gap: Gap): boolean =>
-        fields.some((f) => f.id === gap.field);
+const inEachType = ({ id: element }: Element, known: KnownField[]): Gap[] =>
+    known.filter((k) => k.disputed).map(({ field }) => ({ element, field: field.id, reason: "two different types" }));
+
+/** The same, but each field once: where this Model says it, if it does. */
+const gapsInTypes = (actor: Element, known: KnownField[]): Gap[] =>
+    inEachType(
+        actor,
+        known.filter((k, i) => known.findIndex((other) => sameWord(other.field.name, k.field.name)) === i),
+    );
+
+/** Those of them that this Model says; none for any other Element than an Actor. */
+const ownGapsInTypes = (model: Model, e: Element): Gap[] =>
+    e.kind === "actor"
+        ? gapsInTypes(e, knownFields(model, e)).filter((gap) => e.fields?.some((f) => f.id === gap.field))
+        : [];
 
 /** What is undecided about the fields that other Models say about the Actor, for each of these Models. */
 export function gapsOfActorElsewhere(model: Model, actor: Element): { saidIn: number; gaps: Gap[] }[] {
     const known = knownFields(model, actor);
-    const inTypes = gapsInTypes(actor.id, known);
+    const inTypes = gapsInTypes(actor, known);
     return known.flatMap(({ field, saidIn }) =>
         saidIn
             ? [
@@ -305,12 +316,8 @@ export function gapsShown(model: Model, e: Element, fields = shownFields(model, 
     return [
         ...(e.reference ? [] : ownGaps(model, e)),
         ...gapsInFields(e.id, fieldsToCheck(e, fields)),
-        ...(e.kind === "actor"
-            ? [
-                  ...gapsInTypes(e.id, knownFields(model, e)).filter(isOfThisModel(e)),
-                  ...gapsOfActorElsewhere(model, e).flatMap(({ gaps }) => gaps),
-              ]
-            : []),
+        ...ownGapsInTypes(model, e),
+        ...(e.kind === "actor" ? gapsOfActorElsewhere(model, e).flatMap(({ gaps }) => gaps) : []),
         ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
         ...(e.original?.fromNowhere ?? []).map((field) => ({
             element: e.id,

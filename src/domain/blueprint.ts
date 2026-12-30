@@ -11,7 +11,7 @@ import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
 import { type Field, type IdReference, modelFrom, modelId, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
-import { type Gap, type GapReason, gapId, gapsOfActorElsewhere } from "./gaps";
+import { gapId, gapsInEachType, gapsOfActorElsewhere, type Mark } from "./gaps";
 import {
     type AggregateOperation,
     type DictatedElement,
@@ -87,9 +87,6 @@ const ABOUT = [
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
     "The fields of an aggregate or Entity say what it contains. Entities and aggregates never leave their Component. Others know only their ID.",
 ].join("\n");
-
-/** The third mark, "mapping rule needed", stands only on the Platform Layer. */
-export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not described" };
 
 interface Named {
     id: string;
@@ -457,12 +454,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
     // What another Model of the Blueprint says about an Actor counts there, but it is marked here too.
     const shownToo = model.elements
         .filter((e) => e.kind === "actor")
-        .flatMap((e) => [
-            ...gapsOfActorElsewhere(model, e).flatMap((its) => its.gaps),
-            ...knownFields(model, e)
-                .filter((k) => k.disputed)
-                .map(({ field }): Gap => ({ element: e.id, field: field.id, reason: "two different types" })),
-        ]);
+        .flatMap((e) => [...gapsOfActorElsewhere(model, e).flatMap((its) => its.gaps), ...gapsInEachType(model, e)]);
     const toMark = [...new Map([...gaps, ...shownToo].map((gap) => [gapId(gap), gap])).values()];
 
     /** The marks of an owner, or of one of its fields or rules. */

@@ -6,12 +6,11 @@
 // Nothing is computed for what is undecided or whose original was removed or is private: that is a Gap, and it
 // stands at the Element.
 
-import { suppliedBy, suppliedInExport } from "./actors";
-import type { Mark } from "./blueprint";
+import { actorsAt, suppliedBy, suppliedInExport } from "./actors";
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
-import { reasonsInSupply } from "./gaps";
+import { type Mark, reasonsInSupply } from "./gaps";
 import { insidesOf } from "./insides";
 import type { Element, ElementKind } from "./model";
 import { projectionsOf } from "./read-models";
@@ -384,11 +383,11 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const suppliedIn = (of: Shown, actor: Element): Supplied => {
         const fields = suppliedInExport(
             of.places.flatMap((place) =>
-                linked(place, "actor", place.element.kind === "read_model" ? "to" : "from")
-                    .filter((a) => isSame(a.element, actor))
+                actorsAt(place.in.model, place.element)
+                    .filter((a) => isSame(a, actor))
                     .map((a) => ({
-                        actor: idOf(a),
-                        fields: suppliedBy(place.in.model, a.element, place.element),
+                        actor: idOf({ in: place.in, element: a }),
+                        fields: suppliedBy(place.in.model, a, place.element),
                     })),
             ),
         );
