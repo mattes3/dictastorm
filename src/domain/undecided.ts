@@ -1,8 +1,9 @@
 // What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
 // `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
 
-import { askedSupplyWith, knownFields } from "./actors";
+import { contradict, knownFields, suppliesOf, supplyWith } from "./actors";
 import { dictatedOn } from "./business-rules";
+import { applicationOf, type ChosenModels, idIn } from "./chosen-models";
 import {
     aggregateDetails,
     aggregateId,
@@ -19,8 +20,8 @@ import { missingInputsWith } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { reactionWith } from "./policies";
-import { isWithheld, modelName } from "./references";
-import { kindName } from "./words";
+import { isWithheld, modelName, type RoomModel } from "./references";
+import { kindName, sameWord } from "./words";
 
 export interface Undecided {
     gaps: Gap[];
@@ -52,6 +53,41 @@ export function undecidedIn(
         ],
         hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
     };
+}
+
+/** The same for each Model of an export. */
+export function undecidedInExport(models: ChosenModels): (RoomModel & { undecided: Undecided })[] {
+    const { has, designLevel } = applicationOf(models);
+    const between = designLevel ? contradictionsIn(models.chosen) : [];
+    return models.chosen.map((m) => {
+        const { gaps, hotSpots } = undecidedIn(m.model, has, designLevel);
+        const its = between.filter(({ model }) => model === m.number).map(({ gap }) => gap);
+        return { ...m, undecided: { gaps: [...gaps, ...its], hotSpots } };
+    });
+}
+
+/**
+ * Where Modelers dictated in two Models of an export that the same Actor supplies the same field in different ways. No
+ * Model has this Gap on its own, so it is only in the export, once in each of the Models that say it.
+ */
+function contradictionsIn(chosen: RoomModel[]): { model: number; gap: Gap }[] {
+    const dictated = chosen.flatMap(({ number, model }) =>
+        model.elements
+            .filter((e) => !isWithheld(e.original))
+            .flatMap((e) => suppliesOf(model, e))
+            .filter(({ supplied }) => supplied.dictated)
+            .map(({ id, actor, of: { id: own, original }, supplied }) => ({
+                model: number,
+                of: original ? idIn(original.model)(original.element) : idIn(number)(own),
+                actor: actor.label,
+                supplied,
+                gap: { element: id, field: supplied.field.id, reason: "origin unknown" as const },
+            })),
+    );
+    type Dictated = (typeof dictated)[number];
+    const isSame = (a: Dictated, b: Dictated) =>
+        a.of === b.of && sameWord(a.actor, b.actor) && sameWord(a.supplied.field.name, b.supplied.field.name);
+    return dictated.filter((d) => contradict(dictated.filter((o) => isSame(o, d)).map((o) => o.supplied)));
 }
 
 /** One Gap or Hot Spot, in words. */
@@ -113,9 +149,9 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
             return { name: `Operation of ${inWords(e)}`, fields };
         }
     }
-    const asked = askedSupplyWith(model, id, field);
-    if (asked) {
-        const { actor, of, supplied } = asked;
+    const supply = supplyWith(model, id, field);
+    if (supply) {
+        const { actor, of, supplied } = supply;
         const used = of.kind === "read_model" ? `Lookup of ${named(of)} seen by` : `${named(of)} issued by`;
         return { name: `${used} ${inWords(actor)}`, fields: [supplied.field] };
     }

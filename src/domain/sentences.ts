@@ -448,6 +448,7 @@ function questionAbout({ actor, of, supplied: { field, question } }: AskedSupply
         theirs && !sameWord(theirs.name, field.name) ? `the ${oneLine(theirs.name)} of ${by}` : `that of ${by}`;
     const asked = {
         own_id: `is ${name} ${isTheirs}, or does ${by} enter it?`,
+        other_id: `is ${name} ${isTheirs}, or does ${by} enter it?`,
         other_name: `is ${name} ${isTheirs}, or does ${by} enter it?`,
         not_known: `does ${by} enter ${name}, or leave it out?`,
         said_nowhere: `${name} comes from ${by}, but no Model on a Wall says any more that ${by} is known by it. Does ${by} enter it, or leave it out?`,

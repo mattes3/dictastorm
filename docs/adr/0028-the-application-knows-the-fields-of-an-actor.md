@@ -11,6 +11,7 @@ A value wrongly taken from the Actor is a visible fault. One wrongly taken from 
 - The field is the ID of what the Command works on. "Change Address" by a Customer and "Promote Employee" by a Manager look the same, but only the first means the person who is logged in. The same holds for a Read Model that is found by the ID of the aggregate it shows.
 - Another Actor of the same Command or Read Model doesn't have the field.
 - The names differ, but the IDs refer to the same thing, e.g. a sender ID and a recipient ID.
+- The names are the same, but the IDs refer to different things or identify different ones in words, e.g. a customer ID of a User and one of a Customer. Two Modelers may have used two words for one thing, so taking it from the input without a word could be the security hole.
 
 While such a Gap is open, the origin is unknown, and nothing says that the field is entered. These rules follow from that:
 
@@ -37,7 +38,12 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 ## Consequences
 
 - A Command gets no field by itself. It shows the field where the domain needs it, because a Policy that issues the same Command has to supply it too. For a Policy, nobody is logged in, and its Commands are computed as before.
-- One application has one adapter for each Actor and Command, and for each Actor and Read Model. If the Actor uses it in several exported Models, what is dictated in one of them wins over what is computed in another. If they still differ, the field comes from the Actor, because that mistake is visible.
+- One application has one adapter for each Actor and Command, and for each Actor and Read Model. If the Actor uses it in several exported Models, the first of these rules decides for each field, in whatever order the Models are:
+    1. The origin is unknown if it is unknown in one of the Models, also if another one says that the field is entered. Otherwise the adapter would say so while the Gap is open.
+    2. The origin is unknown if Modelers dictated two different ones. No Model has that Gap on its own, so it appears only in the export: the adapter has the mark, and a strict Blueprint stops and names each Model that says it.
+    3. What is dictated wins over what is computed.
+    4. The field comes from the Actor if one of the Models says so, because that mistake is visible.
+- If an Actor leaves out a required field in one of these Models, the adapter always has that mark, whatever the others say.
 - The answer to a Command may contain Read Models. The adapter with which the same Actor sees such a Read Model says where its inputs come from, and that holds for the answer too. So the adapter of the Command doesn't repeat it, and `about` says where to look.
 - Who may do what stays a Business Rule: "Only the customer who placed the order may cancel it."
 - How the application knows the Actor, e.g. from a session or a token, stays with the mapping rules.
@@ -50,4 +56,4 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 - **Always take a match from the Actor, without asking.** Rejected: one question less for Change Address, but in Promote Employee the Managers would promote themselves.
 - **Share the fields of an Actor only within a Bounded Context.** Rejected: it is stricter, but the sentence has to be repeated in each one, and forgetting it is a security hole.
 - **An Origin for each field of a Command:** "the customer ID comes from the login". Rejected: it is precise, but repeated for every Command, and wrong once a second Actor or a Policy issues it.
-- **A context around every Command that the Model doesn't show.** Rejected: it hides data that the domain uses, and a Command issued by a Policy has no such user.
+- **A context around every Command that the Model doesn't show.** Rejected: it hides data that the domain uses, and a Command issued by a Policy has no such Actor.
