@@ -430,6 +430,8 @@ const WORDS = {
         noLongerIn: "no longer in",
         private: "private",
         privateIn: "private in",
+        otherContext: "in another Bounded Context",
+        describedTwice: "described twice",
     },
     de: {
         field: "Feld",
@@ -438,6 +440,8 @@ const WORDS = {
         noLongerIn: "nicht mehr in",
         private: "privat",
         privateIn: "privat in",
+        otherContext: "in anderem Bounded Context",
+        describedTwice: "doppelt beschrieben",
     },
 };
 const wordsIn = (language: string | undefined) => (language === "de" ? WORDS.de : WORDS.en);
@@ -450,19 +454,22 @@ const SMALL = 10;
 const small = (line: string) => `<size:${SMALL}>${line}</size>`;
 
 /**
- * "↗ Order", for an Element with its original in the Model "Order"; "↗ Purchasing: Order", if that Model has another Bounded Context; "no longer in Order", in red, if it was
- * removed there, or "private in Order" if it is private. No line for an Element without a reference.
+ * "↗ Order", for an Element with its original in the Model "Order"; "↗ Purchasing: Order", if that Model has another
+ * Bounded Context; "no longer in Order", in red, if it was removed there, or "private in Order" if it is private. A
+ * Component also says in red that its original is in another Bounded Context, or that it is described twice. No line
+ * for any other Element without a reference.
  */
-function originLines({ kind, original }: Element, language: string | undefined): string[] {
-    if (!original) return [];
+function originLines({ kind, original, alsoDescribedIn }: Element, language: string | undefined): string[] {
+    const words = wordsIn(language);
+    const inRed = (text: string) => wrap(text, perLine).map((line) => small(`<color:${RED}>${line}</color>`));
     const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
+    if (alsoDescribedIn) return inRed(words.describedTwice);
+    if (!original) return [];
     const reason = whyWithheld(original);
     if (!reason) return wrap(`↗ ${label(placeOfOriginal(original))}`, perLine).map(small);
-    const { noLongerIn, privateIn } = wordsIn(language);
+    if (reason === "original in another Bounded Context") return inRed(words.otherContext);
     const model = label(modelName(original.model, original.title));
-    return wrap(`${reason === "original removed" ? noLongerIn : privateIn} ${model}`, perLine).map((line) =>
-        small(`<color:${RED}>${line}</color>`),
-    );
+    return inRed(`${reason === "original removed" ? words.noLongerIn : words.privateIn} ${model}`);
 }
 
 /** "5 fields, 2 undecided", with both Layers taken together, in lines short enough for a sticky; no line for an Element without fields. */

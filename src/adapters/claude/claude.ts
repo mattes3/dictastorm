@@ -8,7 +8,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
+import {
+    ANSWER_SCHEMA,
+    asAnswered,
+    errorAsAnswered,
+    fromAnswer,
+    modelAsAnswered,
+    otherModelsAsAnswered,
+} from "./change-schema";
 
 /** The change schema for all Layers needs a 5.6 model or a later one (ADR 0018). */
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-6";
@@ -213,7 +220,7 @@ A Command, a Domain Event and a Read Model can carry data, described by fields. 
 # Elements of other Models
 
 A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, the name of its Bounded Context in "boundedContext", the Elements that can be referred to there, and in "identifiables" the Aggregates and Entities that an id can refer to (see Fields). An Aggregate has the ID of its Component.
-- Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it.
+- Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it. The only exception is a Component of the same Bounded Context (see below).
 - Add the Element with the original's name, if this Model doesn't have it yet, then use set_reference. For an Element that is already here, use set_reference alone. Everything else the Statement says about it stays as usual: a role, and its Links to a Policy, an Actor or a Read Model.
 - From outside, another Bounded Context is a System. If the original of an Element is in a Model of another Bounded Context than this Model's, the backend draws that System next to the Element by itself. Never add a System for the Bounded Context of an Element that is referred to, and no Link to one. The current Model doesn't show it either. When a Statement says that this Bounded Context handles the Command or produces the Domain Event, set_reference is all it needs.
 - An Element with its original in another Bounded Context may have the same name as another Element of its kind here: "Order Placed" from Purchasing can stand beside this Model's own "Order Placed". If this Model has such an Element of its own, give that one the reference only if the Statement says that they are the same. Otherwise add another one, with an ID of its own and the same name, and use set_reference for it in the same change list. Within one Bounded Context, a name is still unique. In the list of the other Models, "boundedContext" at an Element says that it is from another Bounded Context than its Model.
@@ -224,6 +231,16 @@ A Room has several Models, and a Command, Domain Event or Read Model can matter 
 - set_reference takes away the Element's own fields, the Links that say how it is produced or handled, and what is dictated about it on the DDD Layer. The backend names them in the summary.
 - "Order Placed now belongs to this Model" is end_reference. The Element keeps the name and gets copies of the fields. To change the name or the fields after that, dictate it as for any other Element.
 - remove_element removes only the Element here. The original stays.
+
+A Component can have its original in another Model too, but only in one of the same Bounded Context. There, a word has one meaning, so equal names mean the same Component. The list has these Components in "components", with their fields. A Model without "components" has none that can be referred to.
+- If a Statement names a Component that this Model doesn't have, and exactly one Component in all "components" of the list has that name, ignoring case, add the Component here and use set_reference for it in the same change list. Do it without being asked, and say in the summary that it is the one from that Model. If several have the name and the Statement doesn't say which one, add it without a reference, and a Hot Spot attached to it that asks. This is only for Components.
+- If this Model already has a Component of that name without a reference, leave it as it is, until a Statement says that both are the same: "Stock Item is the one from the Supplier Model" is set_reference for the Component that is already here. The Component keeps its Commands and their Domain Events. The backend takes away what was dictated on its state here and names it in the summary.
+- The state of a Component is dictated only in the original's Model: its name, its fields, Entities, Value Objects, Invariants, services, factories, Finders, the operations that the modeler named, that it keeps no data or that there is only one, and its Storage Style. When a Statement changes one of these here, return the changes as usual, with the ID of the Component here. The backend then changes nothing and adds to the summary where to dictate it, so don't explain it yourself.
+- What happens with a Component is dictated in the Model of the process. So Links from a Command to a Component with a reference and from there to its Domain Events are as usual, unlike for all other Elements with a reference. So are the steps, Business Rules and Rejections of these Commands, set_creation, set_field_origin, set_returns, add_read and set_implied_field.
+- These can use the fields of the original's Aggregate. Use their IDs exactly as "components" has them, e.g. "m4/quantity". They have the number of the Model in front.
+- A Command here can't use an operation of the Aggregate, or an Application Service, that the modeler named in the original's Model. It always has the computed ones. If a Statement asks for that, use steps instead, or say in the summary that the Command has to be dictated in the original's Model.
+- "Stock Item now belongs to this Model" is end_reference. The Component keeps its name and its Commands, but gets no fields and nothing else of its state. The backend says so in the summary.
+- An id that refers to a Component with a reference refers to its original. Use the ID of the Component here and 0 in refersToModel, or the ones in "identifiables".
 
 # Triggers and Outcomes
 
@@ -439,7 +456,10 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
         });
     }
     if (input.otherModels.length > 0) {
-        content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
+        content.push({
+            type: "text",
+            text: `The Room's other Models:\n${JSON.stringify(otherModelsAsAnswered(input.otherModels), null, 2)}`,
+        });
     }
     const context = JSON.stringify(input.boundedContext);
     const model = JSON.stringify(modelAsAnswered(input.model), null, 2);

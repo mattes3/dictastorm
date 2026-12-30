@@ -8,6 +8,7 @@ import { applyWithNotes, type Change, type Model, ValidationError } from "../dom
 import {
     dependsOnRoom,
     modelsReferringTo,
+    modelsShownDifferently,
     otherModels,
     type RoomModel,
     resolveReferences,
@@ -116,11 +117,15 @@ export function modelService({
             );
     }
 
-    /** Fires modelChanged for the Model, and originalChanged for each Model that refers to it as it is now. */
+    /** Fires modelChanged for the Model, and originalChanged for each other one that shows something of it. */
     async function fireChanged(ref: ModelRef, bus: EventBus, next: S.State, models: RoomModel[]): Promise<void> {
         await bus.fireModelChanged(ref);
         const now = models.map((m) => (m.number === ref.model ? { ...m, model: next.model } : m));
-        for (const model of modelsReferringTo({ model: ref.model }, now)) {
+        const others = new Set([
+            ...modelsReferringTo({ model: ref.model }, now),
+            ...modelsShownDifferently(models, now).filter((number) => number !== ref.model),
+        ]);
+        for (const model of others) {
             await bus.fireOriginalChanged({ room: ref.room, model });
         }
     }

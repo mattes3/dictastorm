@@ -50,6 +50,21 @@ test("Claude is told the rules of the Storage Style, and to leave what was said 
     }
 });
 
+test("Claude is told that equal names are connected only for Components of the same Bounded Context", () => {
+    const rules = INSTRUCTIONS.slice(INSTRUCTIONS.indexOf("# Elements of other Models"));
+    for (const said of [
+        "The only exception is a Component of the same Bounded Context",
+        "exactly one Component",
+        "ignoring case",
+        "This is only for Components",
+        "Stock Item is the one from the Supplier Model",
+        "Stock Item now belongs to this Model",
+        "can't use an operation of the Aggregate",
+    ]) {
+        expect(rules).toContain(said);
+    }
+});
+
 test("Claude is told to change nothing about Bounded Contexts, and to say where a Modeler does that", () => {
     const rule = INSTRUCTIONS.split("\n").find((l) => l.startsWith("- Bounded Contexts are not dictated"));
     for (const said of [

@@ -76,11 +76,11 @@ describe("the open diagram", () => {
 
 describe("the Model page inside an Element", () => {
     const QUERY = "view=responsibility&amp;inside=k%20%C3%BC&amp;kind=component";
-    const main = (inside: string | null, drawing: Option<Drawing> = Some(DRAWN)) =>
+    const main = (inside: string | null, drawing: Option<Drawing> = Some(DRAWN), state = pizza) =>
         String(
             <Main
                 {...AT}
-                state={pizza}
+                state={state}
                 version={7}
                 open={{ view: "responsibility", inside, kind: inside === null ? undefined : "component" }}
                 drawing={drawing}
@@ -106,6 +106,20 @@ describe("the Model page inside an Element", () => {
             ["Say Thanks", `${BASE}?view=responsibility&amp;inside=thanks&amp;kind=policy`],
         ]);
         expect(html.match(/aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Cart");
+    });
+
+    test("leads inside the original of a Component that has it in another Model, unless it can't be used", () => {
+        const original = { model: 12, element: "stock", title: "Supplier" };
+        const barWith = (more: object) => {
+            const elements = pizza.model.elements.map((e) =>
+                e.id === CART ? { ...e, original: { ...original, ...more } } : e,
+            );
+            return bar(main(CART, undefined, { ...pizza, model: { ...pizza.model, elements } }));
+        };
+        expect(barWith({})).toMatch(
+            /↗ <a href="[^"]*\/models\/12\?view=responsibility&amp;inside=stock&amp;kind=component">Supplier</,
+        );
+        expect(barWith({ otherBoundedContext: true })).not.toContain("Supplier");
     });
 
     test("“+ What can I say?” ends the tab line in every diagram, for the one that is open", () => {

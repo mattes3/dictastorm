@@ -20,7 +20,7 @@ import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
-import { modelName, type Original, placeOf, whyWithheld } from "../../domain/references";
+import { isWithheld, modelName, type Original, placeOf, whyWithheld } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { capitalized, enumerated, kindName } from "../../domain/words";
@@ -158,14 +158,38 @@ const OriginalLine = ({ of, original, ...where }: Where & { of: Element; origina
             </p>
         );
     }
+    const before = {
+        "original removed": "No longer in",
+        "original is private": "Private in",
+        "original in another Bounded Context": "In another Bounded Context:",
+    }[reason];
     return (
         <Unfolds {...where} gap={{ element: of.id, reason }}>
             <span class="gap">
-                {reason === "original removed" ? "No longer in" : "Private in"} {link}
+                {before} {link}
             </span>
         </Unfolds>
     );
 };
+
+/** For a Component whose original is in another Model: where that is. The link leads inside the original. */
+const WhereDescribed = ({ of, ...where }: Where & { of: Element }) => {
+    const { original } = of;
+    if (of.kind !== "component" || !original) return null;
+    if (isWithheld(original)) return <OriginalLine {...where} of={of} original={original} />;
+    return (
+        <p>
+            ↗ <OriginalInside base={where.base} view={where.view} original={original} />
+        </p>
+    );
+};
+
+/** A link inside the original of a Component, in its own Model. */
+export const OriginalInside = ({ base, view, original }: { base: string; view: View; original: Original }) => (
+    <a href={originalInsideUrl(base, view, original)}>{modelName(original.model, original.title)}</a>
+);
+const originalInsideUrl = (base: string, view: View, { model, element: id }: Original): string =>
+    `${otherModelUrl(base, model)}?${openQuery(stepInside(view, { id, kind: "component" }))}`;
 
 const Name = ({ of }: { of: Element }) => (
     <>
@@ -177,18 +201,22 @@ const Name = ({ of }: { of: Element }) => (
  * The Component or System that handles the Command or produces the Domain Event, as a link inside it. For a Domain
  * Event that none produces, where it comes from.
  */
-const Handler = ({ base, model, view, of }: Where & { of: Element }) => {
+const Handler = ({ of, ...where }: Where & { of: Element }) => {
+    const { base, model, view } = where;
     const said = eventOriginInWords(model, of.id);
     if (said) return <p>{capitalized(said)}</p>;
     const handler = of.kind === "command" ? model.elements.find((e) => e.id === of.handledBy) : producerOf(model, of);
     if (!handler) return null;
     return (
-        <p>
-            {of.kind === "command" ? "Handled by " : "Produced by "}
-            <DiagramLink base={base} open={stepInside(view, handler)} id="step-inside-handler">
-                {handler.label}
-            </DiagramLink>
-        </p>
+        <>
+            <p>
+                {of.kind === "command" ? "Handled by " : "Produced by "}
+                <DiagramLink base={base} open={stepInside(view, handler)} id="step-inside-handler">
+                    {handler.label}
+                </DiagramLink>
+            </p>
+            <WhereDescribed {...where} of={handler} />
+        </>
     );
 };
 

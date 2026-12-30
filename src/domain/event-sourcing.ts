@@ -105,7 +105,8 @@ export interface LostField {
  * with them. The ID of the aggregate is known, because its Domain Events are stored under it.
  */
 export function fieldsInNoEvent(model: Model, component: Element): LostField[] {
-    if (!isEventSourced(model, component.id)) return [];
+    // The Gap stands at the original.
+    if (component.reference || !isEventSourced(model, component.id)) return [];
     const events = eventsOf(model, component.id).map((e) => shownFields(model, e));
     if (events.some((fields) => fields === undefined)) return [];
     const implied = new Set(impliedFieldsOf(model, component.id).map((i) => i.field.id));

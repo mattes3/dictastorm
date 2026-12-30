@@ -123,7 +123,7 @@ One piece of data that a Command, Domain Event or Read Model carries, such as "q
 _Avoid_: Attribute, property, parameter, column
 
 **Original**:
-The one place where a Command, Domain Event or Read Model is described: in the Model where it is produced or handled. Other Models of the same Room refer to it and show its name and fields, e.g. the kitchen Model starts with "Order Placed" from the order Model.
+The one place where a Command, Domain Event, Read Model or Component is described. A Command, Domain Event or Read Model has it in the Model where it is produced or handled. Other Models of the same Room refer to it and show its name and fields, e.g. the kitchen Model starts with "Order Placed" from the order Model. A Component has it in the Model where its data and rules are dictated, and only Models of the same Bounded Context refer to it.
 _Avoid_: Source, master, copy, import, shared Element
 
 #### Element kinds
@@ -157,7 +157,7 @@ The one System the Model is about; every Command whose System is not named goes 
 _Avoid_: Our system, main system, the app
 
 **Component**:
-A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. Inside, on the DDD Layer, it has an Application Service and usually an Aggregate.
+A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. Inside, on the DDD Layer, it has an Application Service and usually an Aggregate. Several Models of one Bounded Context may show the same Component. Its state, i.e. its name, data and rules, is dictated at its Original. Its Commands are dictated in the Model of the process in which they happen.
 _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:

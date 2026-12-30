@@ -897,6 +897,32 @@ describe("a Model that refers to another one of its Room", () => {
         expect(db.model(KITCHEN)!.state.model.elements[0]).toEqual(before.state.model.elements[0]!);
     });
 
+    test("is drawn again when its Component is described in another Model too, and when Undo ends that (#133)", async () => {
+        const stockItem = (id: string): Change => ({ op: "add_element", id, kind: "component", label: "Stock Item" });
+        const { proposer } = fakeChangeProposer([
+            proposal("Added Stock Item", stockItem("item")),
+            proposal("Added Stock Item", stockItem("stock")),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        const isTwice = async () =>
+            (await models.read(KITCHEN)).unwrap().state.model.elements.some((e) => e.alsoDescribedIn !== undefined);
+        await say(KITCHEN, "the stock item handles it");
+        expect(await isTwice()).toBe(false);
+        for (const [step, twice] of [
+            [() => say(ORDER, "the stock item handles it"), true],
+            [async () => (await models.undo(ORDER)).unwrap(), false],
+        ] as const) {
+            db.fired.length = 0;
+            await step();
+            expect(changed(db)).toEqual([
+                ["fireModelChanged", 1],
+                ["fireOriginalChanged", 2],
+            ]);
+            expect(await isTwice()).toBe(twice);
+        }
+        expect(JSON.stringify(db.model(KITCHEN))).not.toContain("alsoDescribedIn");
+    });
+
     test("has the inside of its Policy drawn again when the original changes", async () => {
         const { proposer } = fakeChangeProposer([
             proposal(

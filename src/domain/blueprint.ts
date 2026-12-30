@@ -8,7 +8,7 @@ import { type Application, applicationOf, type ChosenModels, idIn, type Referrer
 import { aggregateDetails, aggregateId, isLinked, lookupId, type StorageStyle, shownLookup, withHeld } from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
-import { type Field, type IdReference, TYPE_NAMES } from "./fields";
+import { type Field, type IdReference, isFromOtherModel, modelFrom, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
 import type { GapReason } from "./gaps";
 import {
@@ -124,6 +124,8 @@ export interface BlueprintField {
 interface Handler extends Named {
     handles: string[];
     produces: string[];
+    /** Component only: that it can't use its original, or is described twice. */
+    marks?: Mark[];
 }
 
 export interface EventStormingSection {
@@ -459,6 +461,14 @@ function dataIn({ number, model }: RoomModel, application: Application) {
         }),
     });
 
+    /** What the field holds, if that is in the Blueprint; a Command may return a field of a Component in another Model. */
+    const holdsOf = ({ original }: Owner, { held }: Field): string | undefined => {
+        if (!held || original) return undefined;
+        const from = modelFrom(held.id);
+        if (from === undefined) return idIn(modelId)(held.id);
+        return application.has(from) ? held.id : undefined;
+    };
+
     /** A field, with the fields inside it if it is a group. What an original's field holds is in no Component here, so it is written as a group. */
     const fieldIn =
         (owner: Owner) =>
@@ -468,7 +478,7 @@ function dataIn({ number, model }: RoomModel, application: Application) {
             ...(f.allowedValues && { values: f.allowedValues }),
             ...(f.identifies && { identifies: f.identifies }),
             ...(f.refersTo && identified(f.refersTo)),
-            ...(f.held && !owner.original && { holds: idIn(modelId)(f.held.id) }),
+            ...(holdsOf(owner, f) && { holds: holdsOf(owner, f) }),
             ...(f.list && { list: true as const }),
             ...(f.optional && { optional: true as const }),
             ...(f.fields && { fields: f.fields.map(fieldIn(owner)) }),
@@ -610,7 +620,7 @@ function eventStorming(roomModel: RoomModel, application: Application): EventSto
             ...(e.original && !e.original.removed && !application.has(e.original.model) && { lookup: lookup(e) }),
             ...data(e),
         })),
-        components: ofKind("component").map((e) => ({ ...named(e), ...handled(e) })),
+        components: ofKind("component").map((e) => ({ ...named(e), ...handled(e), ...data({ id: e.id }) })),
         systems: ofKind("system").map((e) => ({
             ...named(e),
             ...(e.systemUnderDesign && { systemUnderDesign: true as const }),
@@ -796,7 +806,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
     const implied = ({ event, field, of, groups, text }: KnownImpliedField): BlueprintImpliedField => ({
         domainEvent: idOf(event.id),
         field: field.name,
-        of: idOf(of),
+        of: isFromOtherModel(of) ? of : idOf(of),
         ...(groups.length > 0 && { inGroups: groups }),
         becomes: text,
     });
@@ -837,7 +847,7 @@ function ddd(roomModel: RoomModel, application: Application, published: Readonly
                         ...(aggregate.impliedFields.length > 0 && {
                             impliedFields: aggregate.impliedFields.map(implied),
                         }),
-                        ...data(aggregate),
+                        ...data({ ...aggregate, original: inside.from.original }),
                         operations: [
                             ...aggregate.operations.map(aggregateOperation),
                             ...aggregate.ownOperations.map(ownAggregateOperation),

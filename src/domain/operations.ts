@@ -322,6 +322,14 @@ function nameProblem(model: Model, o: DictatedOperation, index: number): string 
 
 function assignmentProblem(model: Model, { command, service }: CommandAssignment): string | undefined {
     const its = dddElement(model, service);
+    const handler = elementIn(model, handlerOf(model, command));
+    if (!its && handler?.reference) {
+        return (
+            `the Command "${command}" can't belong to "${service}": "${handler.id}" has its original in Model ` +
+            `${handler.reference.model}, and a Command of another Model always has the computed Application Service. Leave ` +
+            "the assignment out and say so in the summary"
+        );
+    }
     if (its?.kind !== "application_service") {
         const what = its ? `the ${DDD_KIND_NAMES[its.kind]} "${its.name}"` : `"${service}"`;
         const instead =

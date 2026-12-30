@@ -174,7 +174,7 @@ Dictastorm never shows the API Key again, only its beginning and its end. An API
 If a word such as "Order" means one thing in the warehouse and another in accounting, give each part of the application its own Bounded Context.
 
 - **Add, rename or remove one** in the Room dialog, under "Bounded Contexts". Each needs a name of its own. You can remove one only when no Model belongs to it. Models that are taken off count too. The last one always stays.
-- **Choose the one of a Model** at the top of the Model page, in the list "Bounded Context". It appears as soon as the Room has more than one. The choice is saved at once, for everyone in the Room, and you can change it at any time. The diagrams of the Models that refer to this one are drawn again, because they show [another Bounded Context as a System](#an-element-of-another-model).
+- **Choose the one of a Model** at the top of the Model page, in the list "Bounded Context". It appears as soon as the Room has more than one. The choice is saved at once, for everyone in the Room, and you can change it at any time. The diagrams of the Models that refer to this one are drawn again, because they show [another Bounded Context as a System](#an-element-of-another-model). A [Component of another Model](#a-component-of-another-model) can only be used within one Bounded Context, so the choice can also open or close a Gap.
 - A new Model belongs to the oldest Bounded Context of the Room, until you choose another one.
 - You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
 
@@ -391,7 +391,7 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 
 > The process starts with Order Placed from the order Model.
 
-- Name the other Model by its Title. It must be in the same Room, on any Wall, and may also be taken off. Equal names are never connected by themselves. If the AI can't tell which Model or Element you mean, a Hot Spot asks.
+- Name the other Model by its Title. It must be in the same Room, on any Wall, and may also be taken off. Equal names are never connected by themselves, except those of [Components](#a-component-of-another-model). If the AI can't tell which Model or Element you mean, a Hot Spot asks.
 - This works for Commands, Domain Events and Read Models. The Element shows the name and the number of fields of its Original, and below them where that is: "↗ Order". Click it to see the fields, with a link to the other Model.
 - Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
 - If the other Model belongs to another [Bounded Context](#bounded-contexts), the line names both: "↗ Warehouse: Supplier delivers goods". The Time-based View then shows that Bounded Context as a System: after a Command, and before a Domain Event. If the Command that the Domain Event results from is shown too, one System stands between them. A Read Model gets none. You needn't dictate this System, and you can't step inside it. If you dictated a System of the same name, that one is used. Within one Bounded Context, no System appears.
@@ -401,6 +401,23 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 - If the Original becomes private, your Element keeps its name and says in red "private in Order", but shows none of the fields. The summary in the other Model names the Models that still refer to it. This goes away once the Original is no longer private. A new reference to a private Domain Event isn't possible; a Hot Spot then asks whether it should stay private.
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
+
+### A Component of another Model
+
+A Component can take part in several processes: a Stock Item gets new stock when a supplier delivers, and it is reserved when a customer orders. Within one [Bounded Context](#bounded-contexts), it is one Component, with one Original.
+
+> The Stock Item handles Reserve Stock.
+
+- If another Model of the same Bounded Context has a Component of that name and this one doesn't, the AI adds it here and refers to that one by itself. The summary says so. This happens only for Components.
+- The box shows where the Original is: "↗ Supplier delivers goods". The inside and the field panel have a link that leads there.
+- **What the Component is, you dictate at the Original:** its name, fields, Entities, Value Objects, Invariants, services, factories, Finders and own operations, "keeps no data", "there is only one" and "event-sourced". If you dictate it elsewhere, nothing changes, and the summary says where to go.
+- **What happens with it, you dictate in the Model of the process:** the Commands, their Domain Events, steps, Business Rules and Rejections, what a Command creates and returns, and where its data comes from. All of this can use the fields of the Original.
+- "Stock Item is the one from the Supplier Model" connects a Component that you already have here. It keeps its Commands. What you dictated about its state here goes away. The summary names it, and Undo brings it back.
+- "Stock Item now belongs to this Model" ends the reference. The Component keeps its name and its Commands, but has no data or rules here until you dictate them.
+- If you remove the Component here, the Original stays. If the Original is removed, your Component stays and says so in red.
+- You can't refer to a Component of another Bounded Context. If one of the two Models gets another Bounded Context later, the Component shows only its name and, in red, "in another Bounded Context".
+- If two Models of one Bounded Context both describe a Component of the same name, both say in red "described twice". Connect them, rename one, or give one of the Models another Bounded Context. A Component that is still called just "Component" doesn't count.
+- A Command here can't use an operation or an Application Service that you dictated at the Original. Dictate steps instead, or move the Command to the Model of the Original.
 
 ## Gaps, and what can I say?
 
@@ -422,6 +439,8 @@ These are all the Gaps, each with a sentence that closes it:
 | in no Domain Event           | a field of an event-sourced Component would be lost               | "Order Baked also carries baked", or "sets baked to yes"       |
 | leads to no Domain Event     | a Command of an event-sourced Component stores nothing            | "Rename Agent results in Agent Renamed"                        |
 | original not named           | nobody has said which Command of another Bounded Context it is    | "Reserve Stock is the one from the Stocktaking Model"          |
+| in another Bounded Context   | the Original of a Component can't be used any more                | "Stock Item now belongs to this Model"                         |
+| described twice              | two Models describe a Component of the same name                  | "Stock Item is the one from the Supplier Model"                |
 | no longer in the other Model | the Original was removed                                          | "Order Placed now belongs to this Model"                       |
 | private in the other Model   | the Original must not leave its Component                         | "Order Placed now belongs to this Model"                       |
 
@@ -434,7 +453,7 @@ You needn't know this by heart. Click the red text inside a Component, or the re
 - Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
 - Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
 - The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, a Command to another Bounded Context whose Original nobody has named, data or a type that nobody has described, and an Element whose Original was removed or is private. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, a Command to another Bounded Context whose Original nobody has named, data or a type that nobody has described, an Element whose Original was removed or is private, and a Component that is described twice or has its Original in another Bounded Context. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
 Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:

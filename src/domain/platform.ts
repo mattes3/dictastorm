@@ -470,8 +470,9 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             },
         ),
         ...insides.flatMap(({ number, insides }) =>
-            insides.flatMap(({ domain: { repository } }): Crossing[] =>
-                repository
+            insides.flatMap(({ from: { original }, domain: { repository } }): Crossing[] =>
+                // An original in this export has the repository.
+                repository && !(original && has(original.model))
                     ? [
                           {
                               crossing: "aggregate is stored",

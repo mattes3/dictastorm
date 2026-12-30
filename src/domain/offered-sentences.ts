@@ -140,6 +140,8 @@ const whenever = (happens: Words, part: (text: string) => Sentence[number]): Off
 function inComponent(model: Model, component: Element): Offer[] {
     const { id, label } = component;
     const its = thingOf(component);
+    // Everything about its state is dictated at the original.
+    if (component.reference) return belongsHere(component);
     const keepsData = !aggregateDetails(model, id)?.keepsNoData;
     const unassigned = model.elements.find(
         (e) => e.kind === "command" && e.handledBy === id && serviceWith(model, e.id) === undefined,
@@ -267,7 +269,14 @@ function boxesOf(model: Model, { application, undecidedServices, domain, from }:
                 ...aboutOperations(owned(model, service.ownOperations)),
             ]),
         ),
-        ...(aggregate ? [{ ...box(from.id, aboutAggregate(model, from, aggregate)), id: aggregate.id }] : []),
+        ...(aggregate
+            ? [
+                  {
+                      ...box(from.id, from.reference ? [] : aboutAggregate(model, from, aggregate)),
+                      id: aggregate.id,
+                  },
+              ]
+            : []),
         ...[...domain.entities, ...domain.valueObjects].map((d) =>
             box(d.id, [
                 ...another(d.fields, findThing(model, d.id), HAS),
@@ -321,7 +330,7 @@ function aboutRepository(model: Model, component: Element, finders: OwnOperation
     const its = thingOf(component);
     const [finder] = finders;
     // A Read Model takes the place of a Finder there.
-    if (isEventSourced(model, component.id)) return [];
+    if (component.reference || isEventSourced(model, component.id)) return [];
     return [
         offer("Finder", {
             en: say`the repository of ${en(its)} can find ${replace("all that are older than a day")}.`,
@@ -499,7 +508,8 @@ function aboutCommand(model: Model, command: Element): Offer[] {
 /** Only the aggregate can generate something, so there has to be one. */
 function alsoReturns(model: Model, command: Element): Offer[] {
     const { keepsNoData, fields } = aggregateDetails(model, command.handledBy!) ?? {};
-    if (keepsNoData) return [];
+    // The field would have to be added at the original.
+    if (keepsNoData || elementWith(model, command.handledBy)?.reference) return [];
     const code = unused(
         "confirmation code",
         "Bestätigungscode",
