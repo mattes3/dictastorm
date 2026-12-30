@@ -7,15 +7,16 @@ If you are new, read the first four sections, up to [Working as a small group](#
 - **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call)
 - **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
 - **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
-- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-several-models)
+- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-a-blueprint)
 
 ## The mental model
 
 Think of a building with exhibition rooms.
 
 - A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
-- A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day or per subdomain.
+- A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day.
 - A **Model** is one event storming model of one process. It hangs on exactly one Wall.
+- A **Bounded Context** is a part of the application in which each word has one meaning, e.g. Warehouse. Each Model belongs to exactly one, and several Models can share one. A Room starts with one, the "Default context". It has nothing to do with the Walls: Models of one Bounded Context may hang on different Walls.
 - A **Statement** is what you dictate into a Model at one time, such as "the customer books a ticket". The AI turns it into changes to the Model, and Dictastorm draws the new diagram. Corrections are Statements too: "rename Seat Reserved to Seat Held".
 
 ```
@@ -42,7 +43,7 @@ A Model grows from rough to fine, and you can stop at any point:
 1. **Process level.** You tell what happens, and who or what makes it happen. You get Domain Events, Commands, Actors, Policies, Read Models, Systems and Hot Spots.
 2. **Design level.** You split the System under Design into Components that handle its Commands.
 3. **The inside.** You say which data there is, and what each Component consists of. Dictastorm computes the services, the aggregate and the repository, and you add only what it can't know.
-4. **The Blueprint.** You export one or more Models as one file, from which a coding agent builds the application.
+4. **The Blueprint.** You export one or more Bounded Contexts, with all their Models, as one file, from which a coding agent builds the application.
 
 ## Getting started
 
@@ -121,7 +122,7 @@ Click a **Component, Policy or System** in either View to step inside it. You se
 - Inside a Policy is its service, between the Domain Events it reacts to and the Commands it issues.
 - Inside a System are only its Commands and Domain Events.
 
-The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back.
+The bar above the diagram leads back to the View and to the other Components, Policies and Systems. **Esc** goes back too. You can go on dictating meanwhile, and you can bookmark the page or send its link. If someone removes the Component you are in, the page says so and you stay there; Undo brings its diagram back. If the Component or Policy belongs to a [Module](#modules), the bar says so beside its name: "Module: Storage".
 
 ### The field panel
 
@@ -158,13 +159,38 @@ On a Mac, press ⌘ for Ctrl and ⌥ for Alt.
 
 On the **Wall** you see each Model's Title, how many Statements it has, and both Views in small. A line such as "5 Components · 3 Gaps · 1 Hot Spot" says how far it has come and what is still undecided; what it has none of is left out. Click the Title or one of the Views to work on the Model.
 
+As soon as the Room has more than one Bounded Context, each Model also shows the name of its own below its Title.
+
 - **+** next to the Walls adds a Wall.
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
-- **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
+- **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. A [Component that it shares with other Models](#a-component-of-another-model) then lacks the Commands of this one there, until it hangs again. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
 The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, and save or remove the API Key. Anyone in the Room can do all of this.
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
+
+### Bounded Contexts
+
+If a word such as "Order" means one thing in the warehouse and another in accounting, give each part of the application its own Bounded Context.
+
+- **Add, rename or remove one** in the Room dialog, under "Bounded Contexts". Each needs a name of its own. You can remove one only when no Model belongs to it. Models that are taken off count too. The last one always stays.
+- **Choose the one of a Model** at the top of the Model page, in the list "Bounded Context". It appears as soon as the Room has more than one. The choice is saved at once, for everyone in the Room, and you can change it at any time. The diagrams of the Models that refer to this one are drawn again, because they show [another Bounded Context as a System](#an-element-of-another-model). A [Component of another Model](#a-component-of-another-model) can only be used within one Bounded Context, so the choice can also open or close a Gap.
+- A new Model belongs to the oldest Bounded Context of the Room, until you choose another one.
+- You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
+
+You export [whole Bounded Contexts](#exporting-a-blueprint). If another System in a Model has the name of another Bounded Context, it is that one, and a [Gap](#gaps-and-what-can-i-say) may ask which of its Commands you mean.
+
+### Modules
+
+A Bounded Context can have Modules, the chapters of its story. The Warehouse has Inbound, Storage and Outbound. A Module groups the Components and Policies that belong together. It has no rules of its own, and no Module is inside another one. You needn't use any.
+
+- **Add, rename or remove one** in the Room dialog, below the name of its Bounded Context. Each needs a name of its own there. You can always remove a Module. What belonged to it then belongs to none.
+- **Say what belongs to it:** "Stock Item belongs to the module Storage". That works for Components and Policies, and each belongs to at most one Module. A later Statement replaces an earlier one, and "Stock Item belongs to no module" takes it back.
+- "Stock Item belongs to Storage" is enough, unless a Component is called Storage too. Then a Hot Spot asks which one you mean.
+- If you name a Module that isn't there, a Hot Spot asks you to add it in the Room dialog. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
+- For a [Component of another Model](#a-component-of-another-model), say it in the Model with the Original. All Models then show it.
+- If you give a Model another Bounded Context, its Components and Policies belong to no Module there. The Model remembers the old ones: they show again if you give it the old Bounded Context back.
+- The two Views don't show Modules. You see one when you [step inside](#step-inside) a Component or a Policy.
 
 ### If the Room is closed
 
@@ -361,7 +387,7 @@ A Component is **state-based**: it stores the current state of its aggregate. If
 - It then stores only its Domain Events, and replays them to build the aggregate again. This is called its **Storage Style**. Say it for each Component that needs it. The AI never decides it by itself.
 - A later Statement changes it: "the Agent is state-based". If you say nothing, a Component is state-based, and nothing is missing.
 - Step inside the Component: its aggregate says "event-sourced". A state-based one says nothing.
-- Each field of the aggregate must be in one of the Component's Domain Events, with the same name and type. Otherwise it would be lost, and it says "in no Domain Event" in red. This holds for optional fields too, and for those inside Entities, Value Objects and groups. The ID of the aggregate needs no Domain Event, also after its event-sourced Component got another name. Private Domain Events count.
+- Each field of the aggregate must be in one of the Component's Domain Events, with the same name and type. Otherwise it would be lost, and it says "in no Domain Event" in red. This holds for optional fields too, and for those inside Entities, Value Objects and groups. The ID of the aggregate needs no Domain Event, also after its event-sourced Component got another name. Private Domain Events count, and so do the Component's Domain Events in [other Models](#a-component-of-another-model). The red text stands only where the Original is.
 - Say "Order Placed also carries the delivery address" to close it. Or the field follows from a Domain Event that doesn't carry it. That is an **Implied Field**:
 
 > Order Baked sets baked to yes.
@@ -377,14 +403,36 @@ What happens in one Model often matters to the next one: "Order Placed" ends the
 
 > The process starts with Order Placed from the order Model.
 
-- Name the other Model by its Title. It must be in the same Room, on any Wall, and may also be taken off. Equal names are never connected by themselves. If the AI can't tell which Model or Element you mean, a Hot Spot asks.
+- Name the other Model by its Title. It must be in the same Room, on any Wall, and may also be taken off. Equal names are never connected by themselves, except those of [Components](#a-component-of-another-model). If the AI can't tell which Model or Element you mean, a Hot Spot asks.
 - This works for Commands, Domain Events and Read Models. The Element shows the name and the number of fields of its Original, and below them where that is: "↗ Order". Click it to see the fields, with a link to the other Model.
 - Change its name and its fields in the other Model, and say there how it is produced or handled. The change shows here by itself. If you dictate it here, nothing changes, and the summary says where to go.
+- If the other Model belongs to another [Bounded Context](#bounded-contexts), the line names both: "↗ Warehouse: Supplier delivers goods". The Time-based View then shows that Bounded Context as a System: after a Command, and before a Domain Event. If the Command that the Domain Event results from is shown too, one System stands between them. A Read Model gets none. You needn't dictate this System, and you can't step inside it. If you dictated another System of the same name, that one is used. Within one Bounded Context, no System appears.
+- An Element from another Bounded Context may have the same name as one of yours: "Order Placed" from Purchasing can stand beside your own "Order Placed". Within one Bounded Context, no two Elements of a kind have the same name.
 - If your Element already had fields or Links to what produces or handles it, they go away once it refers to another Model. The summary names them, and Undo brings them back.
 - If the Original is removed, your Element stays and says in red "no longer in Order". Undo in the other Model repairs that. The same happens if the Admin erases the other Model, but nothing brings that one back. The red text then gives its number, because its Title is gone too.
 - If the Original becomes private, your Element keeps its name and says in red "private in Order", but shows none of the fields. The summary in the other Model names the Models that still refer to it. This goes away once the Original is no longer private. A new reference to a private Domain Event isn't possible; a Hot Spot then asks whether it should stay private.
 - An ID can also say whose ID it is: "the pizza ID identifies the Entity Pizza from the menu Model". It may be an Entity or the aggregate of a Component, in this Model or in another one. Only the ID crosses over. The field panel shows what it refers to, with a link to its Component. You needn't say it: an ID without a reference isn't a Gap. If the Entity or aggregate is removed, the ID stays and turns red.
 - "Order Placed now belongs to this Model" ends the reference. The Element keeps the name and the fields, and from then on they are its own.
+
+### A Component of another Model
+
+A Component can take part in several processes: a Stock Item gets new stock when a supplier delivers, and it is reserved when a customer orders. Within one [Bounded Context](#bounded-contexts), it is one Component, with one Original.
+
+> The Stock Item handles Reserve Stock.
+
+- If another Model of the same Bounded Context has a Component of that name and this one doesn't, the AI adds it here and refers to that one by itself. The summary says so. This happens only for Components.
+- The box shows where the Original is: "↗ Supplier delivers goods". The inside and the field panel have a link that leads there.
+- **What the Component is, you dictate at the Original:** its name, fields, Entities, Value Objects, Invariants, services, factories, Finders and own operations, "keeps no data", "there is only one" and "event-sourced", and also its [Module](#modules). If you dictate it elsewhere, nothing changes, and the summary says where to go.
+- **What happens with it, you dictate in the Model of the process:** the Commands, their Domain Events, steps, Business Rules and Rejections, what a Command creates and returns, and where its data comes from. All of this can use the fields of the Original.
+- **The inside is the same in every Model that shows the Component.** It has the Commands of all of them, with their Domain Events and Read Models: first those of the Original's Model, then the others. What comes from another Model says so: "↗ Customer order is fulfilled". Click it to get inside the Component in that Model. You dictate for the open Model only. A Model counts as long as it hangs on a Wall and belongs to the same Bounded Context. The Original's Model and the open one always count.
+- **A View shows only the Commands of the open Model.** The last line in the box of the Component says how many there are besides: "+3 Commands in other Models".
+- If two of these Models have a Command of the same name for the Component, both say in red "described twice". If it is the same Command, let one refer to the other: "Reserve Stock is the one from the Customer order Model". If not, rename one. Until then, the Component has both.
+- "Stock Item is the one from the Supplier Model" connects a Component that you already have here. It keeps its Commands. What you dictated about its state here goes away. The summary names it, and Undo brings it back.
+- "Stock Item now belongs to this Model" ends the reference. The Component keeps its name and its Commands, but has no data or rules here until you dictate them.
+- If you remove the Component here, the Original stays. If the Original is removed, your Component stays and says so in red.
+- You can't refer to a Component of another Bounded Context. If one of the two Models gets another Bounded Context later, the Component shows only its name and, in red, "in another Bounded Context".
+- If two Models of one Bounded Context both describe a Component of the same name, both say in red "described twice". Connect them, rename one, or give one of the Models another Bounded Context. A Component that is still called just "Component" doesn't count. A Model that is taken off does, but [in an export](#exporting-a-blueprint) only the exported Models count.
+- A Command here can't use an operation or an Application Service that you dictated at the Original. Dictate steps instead, or move the Command to the Model of the Original.
 
 ## Gaps, and what can I say?
 
@@ -392,21 +440,26 @@ A **Gap** is a place where the structure is still undecided. Dictastorm finds th
 
 These are all the Gaps, each with a sentence that closes it:
 
-| It says                      | What is missing                                                   | For example, say                                               |
-| ---------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------- |
-| not assigned to a Component  | a Command still goes to the System under Design                   | "the Order component handles Place Order"                      |
-| no fields described          | nobody has said which data there is                               | "Place Order carries a delivery address", or "carries no data" |
-| undecided                    | a field has no type                                               | "the size is a choice of small, medium and large"              |
-| rejection not named          | an Invariant doesn't say with what it is rejected                 | "otherwise it is rejected with Cart Full"                      |
-| sort of service undecided    | nobody has said which sort of service it is                       | "Pricing is a Domain Service"                                  |
-| origin unknown               | a field comes from nowhere                                        | "Place Order takes the lines from the Shopping Cart"           |
-| lookup undecided             | nobody has said how a Read Model is found                         | "the Order Status is found by the order ID"                    |
-| origin undecided             | nobody has said where a Domain Event without a Command comes from | "it comes from outside"                                        |
-| point in time not described  | nobody has said when it is                                        | "the last day of the month at midnight"                        |
-| in no Domain Event           | a field of an event-sourced Component would be lost               | "Order Baked also carries baked", or "sets baked to yes"       |
-| leads to no Domain Event     | a Command of an event-sourced Component stores nothing            | "Rename Agent results in Agent Renamed"                        |
-| no longer in the other Model | the Original was removed                                          | "Order Placed now belongs to this Model"                       |
-| private in the other Model   | the Original must not leave its Component                         | "Order Placed now belongs to this Model"                       |
+| It says                      | What is missing                                                                                   | For example, say                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| not assigned to a Component  | a Command still goes to the System under Design                                                   | "the Order component handles Place Order"                      |
+| no fields described          | nobody has said which data there is                                                               | "Place Order carries a delivery address", or "carries no data" |
+| undecided                    | a field has no type                                                                               | "the size is a choice of small, medium and large"              |
+| rejection not named          | an Invariant doesn't say with what it is rejected                                                 | "otherwise it is rejected with Cart Full"                      |
+| sort of service undecided    | nobody has said which sort of service it is                                                       | "Pricing is a Domain Service"                                  |
+| origin unknown               | a field comes from nowhere                                                                        | "Place Order takes the lines from the Shopping Cart"           |
+| lookup undecided             | nobody has said how a Read Model is found                                                         | "the Order Status is found by the order ID"                    |
+| origin undecided             | nobody has said where a Domain Event without a Command comes from                                 | "it comes from outside"                                        |
+| point in time not described  | nobody has said when it is                                                                        | "the last day of the month at midnight"                        |
+| in no Domain Event           | a field of an event-sourced Component would be lost                                               | "Order Baked also carries baked", or "sets baked to yes"       |
+| leads to no Domain Event     | a Command of an event-sourced Component stores nothing                                            | "Rename Agent results in Agent Renamed"                        |
+| original not named           | nobody has said which Command of another Bounded Context it is                                    | "Reserve Stock is the one from the Stocktaking Model"          |
+| in another Bounded Context   | the Original of a Component can't be used any more                                                | "Stock Item now belongs to this Model"                         |
+| described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component | "Stock Item is the one from the Supplier Model"                |
+| no longer in the other Model | the Original was removed                                                                          | "Order Placed now belongs to this Model"                       |
+| private in the other Model   | the Original must not leave its Component                                                         | "Order Placed now belongs to this Model"                       |
+
+"Original not named" is only in a Model with Components: it sends a Command to another System that has the name of another Bounded Context of the Room. An overview without Components doesn't need it. Nor does a Bounded Context without any Model yet.
 
 You needn't know this by heart. Click the red text inside a Component, or the red line in the field panel. You get one or two example sentences with the names from your Model:
 
@@ -415,7 +468,7 @@ You needn't know this by heart. Click the red text inside a Component, or the re
 - Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
 - Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
 - The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, data or a type that nobody has described, and an Element whose Original was removed or is private. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, a Command to another Bounded Context whose Original nobody has named, data or a type that nobody has described, an Element whose Original was removed or is private, and a Component that is described twice or has its Original in another Bounded Context, and a Command that is described twice. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
 Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:
@@ -426,7 +479,7 @@ Business Rules, Rejections, Finders and the like are optional, so nothing is red
 
 You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
 
-## Exporting several Models
+## Exporting a Blueprint
 
 A Blueprint is for a coding agent that builds the application. It says what happens, which objects inside the Components and Policies do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
@@ -434,13 +487,18 @@ To get one, press **Export…** in a Model, make your choice, then press **Downl
 
 The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/4.json).
 
-- The dialog lists the Models on all Walls of the Room, with the open one ticked. A Model that is taken off is listed only if you open the dialog in it.
-- Models that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
-- What a ticked Model refers to in a Model that isn't ticked is in the Blueprint too: name, fields and the Title of its Model, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
-- The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, which ones the Components publish because others need them, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't ticked counts as another System.
+- The dialog lists the **Bounded Contexts** of the Room, each with the Titles of its Models below. You tick a whole Bounded Context, never a single Model. The one of the open Model is ticked at first. If your Room has only one, that is the only line.
+- A Bounded Context is exported with its Models on all Walls. A Model that is taken off is left out, unless you open the dialog in it, or it has the Original of a Component that an exported Model shows. The dialog then says so: "also contains Stock (taken off), because Stock Item is described there". A Bounded Context without a Model on a Wall isn't listed.
+- **To export only some Models,** give them a Bounded Context of their own. To leave one out, give that one another Bounded Context, or take it off its Wall.
+- Bounded Contexts that refer to a ticked one, or that a ticked one refers to, come first and say so. Dictastorm ticks none of them for you, because only you know what belongs to the application. It doesn't remember your choice.
+- All ticked Bounded Contexts together are one application. A Policy in one of them can call a Component of another one directly. If you have not renamed the "Default context", the coding agent asks for a name when it needs one.
+- The Blueprint lists the [Modules](#modules) of each ticked Bounded Context, and says which Component and which Policy belongs to which. A developer's rule may turn each Module into a folder.
+- If another System in your Model has the name of a ticked Bounded Context, in whatever case, it is that Bounded Context and no other System. The Gap "original not named" then asks which of its Commands you mean.
+- What an exported Model refers to in a Model that isn't exported is in the Blueprint too: name, fields, the Title of its Model and the name of its Bounded Context, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
+- The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, which ones the Components publish because others need them, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't exported counts as another System.
 - Tick the **archetype**, the sort of application: web application, CLI or both. The web application is ticked when the dialog opens. At least one must be. A CLI reads Commands from stdin, and also what a Read Model is found by, and answers on stdout. A point in time, or a Domain Event from outside, is a call of its own there. With both, the same application can be called in both ways, and only this part is in the Blueprint twice.
-- Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't ticked refers to it. An Actor or a System with the same name in two ticked Models counts as one.
+- Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't exported refers to it. An Actor or a System with the same name in two exported Models counts as one.
 - Where a developer has to choose the technology, such as the database, the Blueprint says "mapping rule needed". This isn't a Gap and doesn't stop a strict Blueprint.
-- The dialog counts and lists the Gaps and Hot Spots of the ticked Models. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't ticked counts too.
+- The dialog counts and lists the Gaps and Hot Spots of the Models in the ticked Bounded Contexts. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't exported counts too.
 - Tick **Strict** if the coding agent should have nothing to ask. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
-- If somebody took a ticked Model off its Wall, or a new Gap appeared, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
+- If a ticked Bounded Context lost its last Model on a Wall, or a new Gap stops a strict Blueprint, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now. If only one of several Models was taken off or got another Bounded Context, you get the file without it.

@@ -81,7 +81,7 @@ const differences = (before: Record<string, string>, now: Record<string, string>
 
 /**
  * The Model from before the last processed Statement. An Element that already referred to the same original
- * has the original's name of now, because no Statement in this Model changes that name.
+ * has the original's name of now, and a Component its state of now, because no Statement in this Model changes them.
  */
 function namedAsNow(before: Model, model: Model): Model {
     return {
@@ -92,7 +92,9 @@ function namedAsNow(before: Model, model: Model): Model {
                 old.reference &&
                 old.reference.model === now?.reference?.model &&
                 old.reference.element === now.reference.element;
-            return sameOriginal ? { ...old, label: now.label } : old;
+            if (!sameOriginal) return old;
+            const { label, original } = now;
+            return { ...old, label, ...(old.kind === "component" && original && { original }) };
         }),
     };
 }

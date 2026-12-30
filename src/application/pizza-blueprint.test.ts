@@ -5,8 +5,9 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import type { Blueprint } from "../domain/blueprint";
+import { DEFAULT_CONTEXT } from "../domain/bounded-contexts";
 import type { Change } from "../domain/model";
-import { MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
+import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
 import type { Archetype } from "../domain/platform";
 import SCHEMA from "../domain/schemas/blueprint/4.json";
 import { blueprintService } from "./blueprint-service";
@@ -15,7 +16,7 @@ import { roomService } from "./room-service";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
 
-/** Exports "Menu" and "Order a Pizza" together. "Delivery" hangs on the Wall too, but isn't ticked. */
+/** Exports the Bounded Context of "Menu" and "Order a Pizza". "Delivery" hangs on the Wall too, but belongs to another. */
 async function exportPizza(choice: { archetypes: Archetype[]; strict?: boolean }, order: Change[] = []) {
     const db = fakeDatabase();
     const rooms = roomService({
@@ -24,14 +25,21 @@ async function exportPizza(choice: { archetypes: Archetype[]; strict?: boolean }
         changeProposer: fakeChangeProposer([]).proposer,
     });
     await rooms.create("Pizza Shop");
+    const delivery = (await rooms.addBoundedContext(ROOM, "Delivery")).unwrap();
     const models = pizzaRoomWithDelivery({ order });
     for (let i = 0; i < Math.max(...models.map((m) => m.number)); i++) await rooms.newModel({ room: ROOM, wall: 1 });
     for (const { number, model } of models) {
         db.writeBehindTheBack({ room: ROOM, model: number }, (state) => ({ ...state, model }));
     }
-    return blueprintService({ transactions: db.transactions }).exportModels(
+    // The Models without a number in the example are only there because a Room counts from 1.
+    for (let number = 1; number <= DELIVERY; number++) {
+        if (number === MENU || number === ORDER) continue;
+        const ref = { room: ROOM, model: number };
+        (await rooms.chooseBoundedContext(ref, delivery.boundedContext)).unwrap();
+    }
+    return blueprintService({ transactions: db.transactions }).exportBoundedContexts(
         { room: ROOM, model: ORDER },
-        { models: [MENU, ORDER], strict: false, ...choice },
+        { boundedContexts: [DEFAULT_CONTEXT.number], models: [], strict: false, ...choice },
     );
 }
 

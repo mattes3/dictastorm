@@ -37,13 +37,20 @@ const ROOM: Room = {
     nextWall: 3,
     closedAt: null,
     nextModel: 4,
+    nextBoundedContext: 3,
+    nextModule: 1,
     apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
 const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
     { number: 2, name: "Ideas", position: 2, order: "alphabetic" },
 ];
-const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, room: ROOM };
+/** The Room's only Bounded Context, which the Model belongs to. */
+const IN_CONTEXT = {
+    boundedContext: 1,
+    boundedContexts: [{ number: 1, name: "Default context", modelCount: 2 }],
+};
+const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, room: ROOM, ...IN_CONTEXT };
 
 let statementIds = 0;
 /** Dictates a Statement, as Modeler Ann unless another is named. */
@@ -324,10 +331,12 @@ describe("a response to the page", () => {
         expect(tagWithId(html, "toolbar")).toContain('hx-swap-oob="outerMorph"');
     });
 
-    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements; the Room dialog answers itself", () => {
+    test("is what the field, Undo, Retry and Remove ask for, in place of the Statements; the Room dialog and the Bounded Context answer themselves", () => {
         const queued = submit(oneEvent, "this fails");
         const failed = fail(queued, nextToProcess(queued)!.id, { kind: "statement", reason: "Claude refused" });
-        const html = pageHtml(failed, "time", SVG).replace(/<dialog id="room-dialog"[\s\S]*?<\/dialog>/, "");
+        const html = pageHtml(failed, "time", SVG)
+            .replace(/<dialog id="room-dialog"[\s\S]*?<\/dialog>/, "")
+            .replace(/<form id="bounded-context"[\s\S]*?<\/form>/, "");
         const requests = [...html.matchAll(/<(?:form|button)[^>]*hx-post="[^"]*"[^>]*>/g)].map((m) => m[0]);
         // Retry and Remove are offered twice: in the status line and in the side panel.
         expect(requests.length).toBe(6);
@@ -1166,5 +1175,58 @@ describe("the .puml file", () => {
         const file = pumlFile(withComponent, "time", true);
         expect(file.text).toBe(diagramPuml(withComponent, "time"));
         expect(file.headers["Content-Disposition"]).toBe("inline");
+    });
+});
+
+describe("the Bounded Context of the Model", () => {
+    const two = {
+        ...AT,
+        boundedContext: 2,
+        boundedContexts: [...IN_CONTEXT.boundedContexts, { number: 2, name: "Ware <house>", modelCount: 0 }],
+    };
+    const page = (at: typeof AT) =>
+        String(
+            <Page
+                {...at}
+                walls={WALLS}
+                state={emptyState()}
+                version={VERSION}
+                open={{ view: "time" }}
+                drawing={None}
+                modeler={None}
+            />,
+        );
+
+    test("is chosen in the header, among all names of the Room, and saved at once", () => {
+        const html = page(two);
+        const form = html.match(/<form id="bounded-context"[\s\S]*?<\/form>/)?.[0] ?? "";
+        expect(html.indexOf(form)).toBeLessThan(html.indexOf("</header>"));
+        expect(form).toContain(`hx-post="${BASE}/bounded-context"`);
+        expect(form).toContain('hx-trigger="change"');
+        expect(form).toMatch(/<label for="([^"]+)">Bounded Context<\/label><select id="\1" name="boundedContext"/);
+        expect(form).toContain('<option value="1">Default context</option>');
+        expect(form).toMatch(/<option value="2" selected[^>]*>Ware &lt;house&gt;<\/option>/);
+    });
+
+    test("can't be chosen while the Room has only one", () => {
+        expect(page(AT)).toMatch(/<form id="bounded-context"[^>]*><\/form>/);
+    });
+
+    test("comes with polling, as a new select once another Modeler chose another one", () => {
+        const select = (at: typeof AT) =>
+            String(
+                <Fragment
+                    {...at}
+                    state={emptyState()}
+                    version={VERSION}
+                    open={{ view: "time" }}
+                    sentKey={null}
+                    drawing={None}
+                    answers="polling"
+                />,
+            ).match(/<form id="bounded-context"[^>]*hx-swap-oob="outerMorph"[^>]*>.*?<select id="([^"]+)"/)?.[1];
+        expect(select(two)).toBeDefined();
+        // htmx morphs a select with the same ID, and then the browser keeps showing what was chosen in it.
+        expect(select({ ...two, boundedContext: 1 })).not.toBe(select(two));
     });
 });

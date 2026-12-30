@@ -6,12 +6,14 @@ import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
 import { applyWithNotes, type Change, type Model, ValidationError } from "../domain/model";
 import {
-    hasReferences,
+    dependsOnRoom,
     modelsReferringTo,
+    modelsShownDifferently,
     otherModels,
     type RoomModel,
     resolveReferences,
     withCurrentNames,
+    withModulesOf,
 } from "../domain/references";
 import {
     type Drawing,
@@ -116,11 +118,15 @@ export function modelService({
             );
     }
 
-    /** Fires modelChanged for the Model, and originalChanged for each Model that refers to it as it is now. */
+    /** Fires modelChanged for the Model, and originalChanged for each other one that shows something of it. */
     async function fireChanged(ref: ModelRef, bus: EventBus, next: S.State, models: RoomModel[]): Promise<void> {
         await bus.fireModelChanged(ref);
         const now = models.map((m) => (m.number === ref.model ? { ...m, model: next.model } : m));
-        for (const model of modelsReferringTo({ model: ref.model }, now)) {
+        const others = new Set([
+            ...modelsReferringTo({ model: ref.model }, now),
+            ...modelsShownDifferently(models, now).filter((number) => number !== ref.model),
+        ]);
+        for (const model of others) {
             await bus.fireOriginalChanged({ room: ref.room, model });
         }
     }
@@ -128,7 +134,7 @@ export function modelService({
     /** The Model with its references resolved, as everybody but `change` gets it: it is for showing, not for saving. */
     function shown(stored: StoredModel): AsyncResult<StoredModel, never> {
         const { model } = stored.state;
-        if (!hasReferences(model)) return Ok(stored).toAsyncResult();
+        if (!dependsOnRoom(model)) return Ok(stored).toAsyncResult();
         return transactions
             .read(({ models }) => models.inRoom(stored.room))
             .map((models) => ({
@@ -176,8 +182,11 @@ export function modelService({
         statement: S.Statement,
         rejected?: { changes: Change[]; error: string },
     ): AsyncResult<Proposal, Failure> {
+        const { boundedContext } = models.find((m) => m.number === number)!;
         const input = {
-            model: withCurrentNames(model, models),
+            model: withModulesOf(boundedContext, withCurrentNames(model, models)),
+            boundedContext: boundedContext.name,
+            modules: boundedContext.modules ?? [],
             otherModels: otherModels(number, models),
             earlierStatements,
             statement: statement.text,
@@ -446,7 +455,9 @@ export function modelService({
 /** The changes, applied to the Model as it is stored; the summary also says what only the backend knows. */
 function apply(model: Model, proposal: Proposal, room: InRoom): Result<Applied, InvalidChanges> {
     if (proposal.changes.length === 0) {
-        return Ok({ model: { ...model, dictationLanguage: proposal.language }, summary: "no change" });
+        // Claude may say why nothing changes, e.g. that Modelers choose the Bounded Context on the page (#130).
+        const summary = summaryProblem(proposal.summary) ? "no change" : proposal.summary.trim();
+        return Ok({ model: { ...model, dictationLanguage: proposal.language }, summary });
     }
     const problem = summaryProblem(proposal.summary);
     if (problem) return Err({ kind: "invalidChanges", reason: problem });

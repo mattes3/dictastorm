@@ -1,7 +1,7 @@
 // The URLs of Rooms, Walls and Models, built in one place for the pages and the routes. Names are
 // never part of a URL, so renaming a Room or a Wall leaves every link working.
 
-import type { ModelRef, WallRef } from "../../domain/repositories";
+import type { BoundedContextRef, ModelRef, ModuleRef, WallRef } from "../../domain/repositories";
 import type { ActivityOrder } from "../../domain/room-overview";
 
 /**
@@ -54,6 +54,26 @@ export const modelsOnWallUrl = (ref: WallRef) => `${wallUrl(ref)}/models`;
 
 /** A Wall's order: the order select posts here. */
 export const wallOrderUrl = (ref: WallRef) => `${wallUrl(ref)}/order`;
+
+/** A Room's Bounded Contexts: adding one posts here. */
+export const boundedContextsUrl = (room: string) => `${roomUrl(room)}/bounded-contexts`;
+
+/** Renames a Bounded Context. */
+export const boundedContextNameUrl = (ref: BoundedContextRef) =>
+    `${boundedContextsUrl(ref.room)}/${ref.boundedContext}/name`;
+
+/** Removes a Bounded Context. */
+export const boundedContextRemoveUrl = (ref: BoundedContextRef) =>
+    `${boundedContextsUrl(ref.room)}/${ref.boundedContext}/remove`;
+
+/** The Modules of a Bounded Context: adding one posts here. */
+export const modulesUrl = (ref: BoundedContextRef) => `${boundedContextsUrl(ref.room)}/${ref.boundedContext}/modules`;
+
+/** Renames a Module. */
+export const moduleNameUrl = (ref: ModuleRef) => `${modulesUrl(ref)}/${ref.module}/name`;
+
+/** Removes a Module. */
+export const moduleRemoveUrl = (ref: ModuleRef) => `${modulesUrl(ref)}/${ref.module}/remove`;
 
 /** A Model's page; its requests, Views and Download hang below it. */
 export const modelUrl = (ref: ModelRef) => `${roomUrl(ref.room)}/models/${ref.model}`;

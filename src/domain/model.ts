@@ -28,8 +28,10 @@ import {
     checkSameLayer,
     copyHeldFields,
     type DddDescription,
+    type DddElement,
     type DddLayer,
     dddElements,
+    dddElementsOf,
     dddFieldOwners,
     dddProblems,
     type FieldDetails,
@@ -74,11 +76,13 @@ import {
     setImpliedField,
     withOwnIdsKept,
 } from "./event-sourcing";
-import { addField, allFields, changeField, type Field, type InvalidField, removeField } from "./fields";
+import { addField, allFields, changeField, type Field, type InvalidField, idThere, removeField } from "./fields";
+import type { Module } from "./modules";
 import {
     addOperation,
     assignCommand,
     changeOperation,
+    dictatedOperations,
     type InvalidOperation,
     type OperationDescription,
     tiesLost,
@@ -100,23 +104,31 @@ import {
     setFieldOrigin,
     setReturns,
     settleOrigins,
+    withOtherAggregate,
     withOtherFields,
 } from "./origins";
 import { newlyPrivate, privateProblems } from "./private-events";
 import {
+    contextNumberOf,
     fieldsOfOriginal,
+    idAtOriginal,
     idReferenceProblem,
+    inSameContext,
+    isOfOriginal,
     modelName,
     modelOf,
     modelsReferringTo,
+    type NamedContext,
     type Original,
     originalOf,
     REFERRING_KINDS,
     type Reference,
     type RoomModel,
     seenFrom,
+    withOriginalComponents,
 } from "./references";
-import { capitalized, kindName } from "./words";
+import type { WholeComponent } from "./whole-components";
+import { capitalized, kindName, sameWord } from "./words";
 
 export const ELEMENT_KINDS = [
     "domain_event",
@@ -147,6 +159,12 @@ export interface Element {
     private?: boolean;
     /** System only: marks the System under Design. */
     systemUnderDesign?: boolean;
+    /** System only. Never stored: `resolveReferences` sets it, if the System is a Bounded Context of the Room. */
+    boundedContext?: NamedContext;
+    /** Component and Policy only: the number of the Module it belongs to, which may be gone by now (`withModulesOf`). */
+    module?: number;
+    /** Never stored: `resolveReferences` sets it, together with the Module of a Component's original. */
+    moduleName?: string;
     /** Hot Spot only: the question asking what the System under Design is called. */
     asksSystemUnderDesignName?: boolean;
     /**
@@ -155,12 +173,19 @@ export interface Element {
      */
     fields?: Field[];
     /**
-     * Command, Domain Event and Read Model only: its original in another Model of the Room (ADR 0015). Then
-     * the label is the name the original had when the reference was made, and there are no fields here.
+     * Command, Domain Event, Read Model and Component only: its original in another Model of the Room (ADR 0015).
+     * Then the label is the name the original had when the reference was made, and there are no fields here.
      */
     reference?: Reference;
     /** Never stored: `resolveReferences` sets it, together with the original's name and fields. */
     original?: Original;
+    /**
+     * Never stored. Component: the other Models of its Bounded Context that have an original of the same name. Command:
+     * those that have one of the same name for the same Component.
+     */
+    alsoDescribedIn?: { model: number; title: string | null }[];
+    /** Component only, never stored: all of it, if other Models of its Bounded Context describe a part of it. */
+    whole?: WholeComponent;
 }
 
 /**
@@ -210,6 +235,8 @@ export type Change =
     /** Whether the Domain Event never leaves the Component that produces it. */
     | { op: "set_private"; id: string; private: boolean }
     | { op: "set_title"; title: string | null }
+    /** `module`: the number of a Module of this Model's Bounded Context, or 0 for none. */
+    | { op: "set_module"; id: string; module: number }
     /**
      * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
      * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
@@ -268,10 +295,11 @@ export type Change =
 /** What the summary of a Statement has to say beyond Claude's words, because only the backend knows it for sure. */
 export type Note =
     /** A change to the name or the fields of an Element did nothing, because its original is in another Model. */
-    | { kind: "changedAtOriginal"; element: string; model: string }
+    | { kind: "changedAtOriginal"; element: string; model: string; component?: true }
     /**
      * What an Element lost here when it was given a reference: its own fields and Value Objects, Links to these
-     * Elements, and the Business Rules, steps and Rejections dictated on it.
+     * Elements, and the Business Rules, steps and Rejections dictated on it. A Component also lost everything else
+     * that was dictated on its state: `inside` has the names of its DDD Elements and operations.
      */
     | {
           kind: "droppedForReference";
@@ -281,7 +309,13 @@ export type Note =
           links: string[];
           valueObjects?: string[];
           sentences?: string[];
+          inside?: string[];
+          settings?: StateSetting[];
+          /** The name of the Module that the Component belonged to here. */
+          module?: string;
       }
+    /** A Component is no longer one of another Model, and has no state now. */
+    | { kind: "endedWithoutState"; element: string; model: string }
     /** An Element, aggregate or Entity was removed that these IDs in this Model, or these other Models, refer to. */
     | { kind: "stillReferredTo"; element: string; fields?: FieldPlace[]; models: string[] }
     /** A Value Object or Entity was removed, so the fields that held it are undecided again. */
@@ -298,6 +332,9 @@ export type Note =
     | { kind: "noLongerOutcome"; element: string }
     /** A Domain Event was made private that these other Models refer to. */
     | { kind: "privateButReferredTo"; element: string; models: string[] };
+
+/** What Modelers said about the state of a Component as a whole. */
+export type StateSetting = "keepsNoData" | "onlyOne" | StorageStyle;
 
 const FIELD_CHANGES: ReadonlyArray<Change["op"]> = [
     "add_field",
@@ -374,17 +411,21 @@ interface Applying {
     number: number | null;
     /** The Room's other Models. */
     others: RoomModel[];
+    /** All Models of the Room, this one as it was before the changes. */
+    models: RoomModel[];
     notes: Note[];
     /** The changes that did nothing, because they belong to an original in another Model. */
     skipped: Set<Change>;
-    /** The IDs of the fields that would have been added to such an Element, by the Element they were for. */
-    skippedFields: Map<string, Element>;
+    /** The IDs of what would have been added to such an Element, by the Element it was for. */
+    skippedIds: Map<string, Element>;
     /** The IDs of the fields that a change described: what they refer to is checked after all changes. */
     described: Set<string>;
     /** What was dictated about where fields come from, and leads nowhere since a reference was given or ended. */
     lostOrigins: FieldOrigin[];
     /** The places and fields whose origin the Statement says. */
     saidOrigins: Pick<FieldOrigin, "of" | "on" | "field">[];
+    /** The Elements that got a name, each with the last change that gave it: whether it is taken is checked after all changes. */
+    named: Map<string, Change>;
 }
 
 /** `applyWithNotes` for a caller that needs only the new Model. */
@@ -406,23 +447,32 @@ export function applyWithNotes(
     const applying: Applying = {
         number: room?.number ?? null,
         others: room?.models.filter((other) => other.number !== room.number) ?? [],
+        models: room?.models ?? [],
         notes: [],
         skipped: new Set(),
-        skippedFields: new Map(),
+        skippedIds: new Map(),
         described: new Set(),
         lostOrigins: [],
         saidOrigins: [],
+        named: new Map(),
     };
-    changes.forEach((change, i) => {
+    const during = (change: Change, step: () => void) => {
         try {
-            applyChange(m, change, applying);
+            step();
         } catch (e) {
             if (e instanceof ValidationError) {
-                throw new ValidationError(`change ${i + 1} (${JSON.stringify(change)}): ${e.message}`);
+                throw new ValidationError(
+                    `change ${changes.indexOf(change) + 1} (${JSON.stringify(change)}): ${e.message}`,
+                );
             }
             throw e;
         }
-    });
+    };
+    for (const change of changes) during(change, () => applyChange(m, change, applying));
+    // The last one first, so that the error names the change that took a name, and not the one that had it before.
+    for (const [id, change] of [...applying.named].reverse()) {
+        during(change, () => checkUniqueLabel(m, id, applying, room?.models ?? []));
+    }
     checkRoles(m);
     checkReadModelCommands(m);
     ensureSystemUnderDesign(m, language ?? "en");
@@ -441,7 +491,7 @@ export function applyWithNotes(
     for (const { command } of noLongerEnds) m.ddd = checked(setCreation(m, { command: command.id, creation: null }));
     const origins = settleOrigins(
         model,
-        m,
+        withComponents(m, applying),
         (e) => fieldsAnywhere(m, e, applying),
         (o) => applying.saidOrigins.some((said) => said.field === o.field && samePlace(said, o)),
     );
@@ -453,7 +503,7 @@ export function applyWithNotes(
     checkDddLayer(m, [
         ...origins.problems,
         ...eventOrigins.problems,
-        ...impliedFieldProblems(model, m),
+        ...impliedFieldProblems(model, withComponents(m, applying)),
         ...settleIdReferences(model, m, applying),
     ]);
     checkPrivateDomainEvents(m);
@@ -474,7 +524,7 @@ export function applyWithNotes(
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
             ...privateButReferredTo(model, m, room),
-            ...createEachTimeNow(model, m).map(
+            ...createEachTimeNow(withComponents(model, applying), withComponents(m, applying)).map(
                 ({ command, component }): Note => ({
                     kind: "createsEachTime",
                     command: command.label,
@@ -486,17 +536,23 @@ export function applyWithNotes(
     };
 }
 
+/** The Model as `ddd.ts`, `origins.ts` and `event-sourcing.ts` need it: with the state of original Components. */
+const withComponents = (m: Model, { number, models }: Applying): Model => withOriginalComponents(m, models, number);
+
 /**
  * Settles what the described fields and new copies refer to, now that all changes are made: a Statement may add the
  * Entity after the field. An aggregate, which a change names by its Component, gets its own ID. Returns what is wrong.
  * A reference that is only repeated isn't refused because its aggregate or Entity was removed before.
  */
-function settleIdReferences(before: Model, m: Model, { described, others }: Applying): string[] {
+function settleIdReferences(before: Model, m: Model, { described, others, models, number }: Applying): string[] {
     const details = m.ddd?.fields;
     if (!details) return [];
     const problems: string[] = [];
     const names = new Map(fieldOwners(m).flatMap((o) => allFields(o.fields!).map((f) => [f.id, f.name])));
-    const settled = details.map((d) => {
+    const now = models.map((other) => (other.number === number ? { ...other, model: m } : other));
+    const settled = details.map((stored) => {
+        // An ID refers to the original of a Component, also if the Component got its reference only now.
+        const d = stored.refersTo ? { ...stored, refersTo: idAtOriginal(stored.refersTo, number, now) } : stored;
         const old = before.ddd?.fields?.find((f) => f.field === d.field)?.refersTo;
         if (!d.refersTo || (old && !described.has(d.field))) return d;
         const { model, element } = d.refersTo;
@@ -534,7 +590,12 @@ function stillReferredTo(before: Model, after: Model, room: ApplyOptions["room"]
         .filter((e) => !kept.has(`${e.kind} ${e.id}`))
         .flatMap((e): Note[] => {
             const fields = referringIds(e.id);
-            const referring = room ? modelsReferringTo({ model: room.number, element: e.id }, room.models) : [];
+            const referringTo = (element: string) =>
+                room ? modelsReferringTo({ model: room.number, element }, room.models) : [];
+            // Whoever refers to a Component shows the IDs of its aggregate too, and is named once.
+            const component = withoutAggregate(e.id);
+            const named = e.id !== component && !kept.has(`component ${component}`) ? referringTo(component) : [];
+            const referring = referringTo(e.id).filter((n) => !named.includes(n));
             if (fields.length + referring.length === 0) return [];
             return [
                 {
@@ -559,11 +620,96 @@ const privateButReferredTo = (before: Model, after: Model, room: ApplyOptions["r
 const nameOf = (number: number, models: RoomModel[]): string =>
     modelName(number, modelOf(number, models)?.title ?? null);
 
+/** The IDs of what the change adds something to, or changes, if a Component could have it as a part of its state. */
+function statePartsIn(change: Change): string[] {
+    switch (change.op) {
+        case "rename_element":
+        case "set_only_one":
+        case "set_keeps_data":
+        case "set_storage_style":
+        case "change_field":
+        case "remove_field":
+        case "change_ddd_element":
+        case "remove_ddd_element":
+        case "change_operation":
+        case "remove_operation":
+        case "change_rule":
+        case "remove_rule":
+        case "change_step":
+        case "move_step":
+        case "remove_step":
+            return [change.id];
+        case "move_ddd_element":
+            return [change.id, change.belongsTo];
+        case "add_ddd_element":
+            return [change.belongsTo];
+        case "add_field":
+        case "add_operation":
+        case "add_rule":
+        case "add_step":
+        case "add_rejection":
+        case "remove_rejection":
+            return [change.of];
+        case "copy_fields":
+            return [change.to];
+        // Every other change is listed, so that nobody forgets a new one that belongs above.
+        case "add_element":
+        case "remove_element":
+        case "add_link":
+        case "remove_link":
+        case "set_role":
+        case "set_private":
+        case "set_title":
+        case "set_module":
+        case "set_carries_no_data":
+        case "set_reference":
+        case "end_reference":
+        case "set_creation":
+        case "set_field_origin":
+        case "add_read":
+        case "remove_read":
+        case "set_returns":
+        case "set_event_origin":
+        case "set_implied_field":
+        case "assign_command":
+            return [];
+    }
+}
+
+/** Whether this Model itself has something with this ID, on any Layer. */
+const isHere = (m: Model, id: string): boolean =>
+    m.elements.some((e) => e.id === id) ||
+    isDictated(m, id) ||
+    fieldOwner(m, id) !== undefined ||
+    [...(m.ddd?.rules ?? []), ...(m.ddd?.steps ?? [])].some((x) => x.id === id);
+
+/** The Component whose state the change is about, if that is dictated at its original in another Model (ADR 0027). */
+function stateChangedAtOriginal(m: Model, change: Change, { others, skippedIds }: Applying): Element | undefined {
+    const components = m.elements.filter((e) => e.kind === "component" && e.reference);
+    if (components.length === 0) return undefined;
+    for (const id of statePartsIn(change)) {
+        const found =
+            components.find((c) => c.id === id) ??
+            components.find((c) => c === skippedIds.get(id)) ??
+            (isHere(m, id)
+                ? undefined
+                : components.find((c) => {
+                      const original = originalOf(c.reference!, c.kind, others);
+                      return original && isOfOriginal(id, original);
+                  }));
+        if (found) return found;
+    }
+    return undefined;
+}
+
 /**
- * The Element whose name or fields the change is about, if they are those of an original in another Model. Such
- * a change does nothing here (ADR 0015).
+ * The Element whose name or fields, or the Component whose state, the change is about, if they are those of an original
+ * in another Model. Such a change does nothing here (ADR 0015).
  */
-function changedAtOriginal(m: Model, change: Change, { others, skippedFields }: Applying): Element | undefined {
+function changedAtOriginal(m: Model, change: Change, applying: Applying): Element | undefined {
+    const { others, skippedIds } = applying;
+    const component = stateChangedAtOriginal(m, change, applying);
+    if (component) return component;
     const referring = (id: string) => m.elements.find((e) => e.id === id && e.reference);
     switch (change.op) {
         case "rename_element":
@@ -578,7 +724,7 @@ function changedAtOriginal(m: Model, change: Change, { others, skippedFields }: 
         case "remove_field":
             if (fieldOwner(m, change.id)) return undefined;
             return (
-                skippedFields.get(change.id) ??
+                skippedIds.get(change.id) ??
                 m.elements.find(
                     (e) => e.reference && allFields(originalFields(e, others) ?? []).some((f) => f.id === change.id),
                 )
@@ -602,7 +748,12 @@ const fieldsAnywhere = (m: Model, e: Element, { others }: Applying): Field[] | u
  * The fields that the Element shows of its original, as this Model can have them for its own. What a field holds
  * there isn't here, and an ID refers to the same thing as before.
  */
-function fieldsForOwn(e: Element, { number, others }: Applying): Field[] | undefined {
+function fieldsForOwn(m: Model, e: Element, applying: Applying): Field[] | undefined {
+    const { number, others } = applying;
+    if (e.kind === "component") {
+        const { fields } = aggregateDetails(withComponents(m, applying), e.id) ?? {};
+        return fields && withoutHeld(fields);
+    }
     const original = originalOf(e.reference!, e.kind, others);
     const fields = originalFields(e, others);
     return original && fields ? seenFrom(withoutHeld(fields), original.model.number, number) : undefined;
@@ -617,23 +768,28 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
     const elsewhere = changedAtOriginal(m, change, applying);
     if (elsewhere) {
         applying.skipped.add(change);
-        if (change.op === "add_field") applying.skippedFields.set(change.id, elsewhere);
+        if ("id" in change && change.op.startsWith("add_")) applying.skippedIds.set(change.id, elsewhere);
         const element = labelOf(elsewhere, others);
         if (!applying.notes.some((n) => n.kind === "changedAtOriginal" && n.element === element)) {
             const original = originalOf(elsewhere.reference!, elsewhere.kind, others);
             const model = nameOf(original?.model.number ?? elsewhere.reference!.model, others);
-            applying.notes.push({ kind: "changedAtOriginal", element, model });
+            applying.notes.push({
+                kind: "changedAtOriginal",
+                element,
+                model,
+                ...(elsewhere.kind === "component" && { component: true as const }),
+            });
         }
         return;
     }
     switch (change.op) {
         case "add_element":
-            return addElement(m, change, others);
+            applying.named.set(change.id, change);
+            return addElement(m, change);
         case "rename_element": {
             const e = find(m, change.id);
-            const label = requireLabel(change.label);
-            checkUniqueLabel(m, e.kind, label, e.id, others);
-            e.label = label;
+            e.label = requireLabel(change.label);
+            applying.named.set(e.id, change);
             return;
         }
         case "remove_element":
@@ -650,6 +806,8 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
         }
         case "set_private":
             return setPrivate(m, change, applying);
+        case "set_module":
+            return setModule(m, change, applying);
         case "set_title": {
             const title = change.title?.trim();
             m.title = title ? title : null;
@@ -688,7 +846,7 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             const to = findFieldOwnerByItsId(m, change.to);
             const referring = m.elements.find((e) => e.id === from.id && e.reference);
             // What a field of another Model holds isn't here.
-            const fields = referring ? (fieldsForOwn(referring, applying) ?? []) : withHeld(m, from.fields ?? []);
+            const fields = referring ? (fieldsForOwn(m, referring, applying) ?? []) : withHeld(m, from.fields ?? []);
             if (fields.length === 0) throw new ValidationError(`"${from.id}" has no fields to copy`);
             copyInto(m, to, fields);
             return;
@@ -734,7 +892,7 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(setCreation(m, change));
             return;
         case "set_field_origin":
-            m.ddd = checked(setFieldOrigin(m, change, (e) => fieldsAnywhere(m, e, applying)));
+            m.ddd = checked(setFieldOrigin(withComponents(m, applying), change, (e) => fieldsAnywhere(m, e, applying)));
             // The new one is the last.
             if (change.from) applying.saidOrigins.push(...(m.ddd.origins ?? []).slice(-1));
             return;
@@ -745,13 +903,13 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(removeRead(m, change));
             return;
         case "set_returns":
-            m.ddd = checked(setReturns(m, change));
+            m.ddd = checked(setReturns(withComponents(m, applying), change));
             return;
         case "set_event_origin":
             m.ddd = checked(setEventOrigin(m, change));
             return;
         case "set_implied_field":
-            m.ddd = checked(setImpliedField(m, change));
+            m.ddd = checked(setImpliedField(withComponents(m, applying), change));
             tidyDddLayer(m);
             return;
         case "add_operation":
@@ -796,8 +954,10 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             m.ddd = checked(removeRejection(m, change));
             return;
         case "set_reference":
+            applying.named.set(change.id, change);
             return setReference(m, change, applying);
         case "end_reference":
+            applying.named.set(change.id, change);
             return endReference(m, change.id, applying);
         default:
             throw new ValidationError(`unknown operation ${JSON.stringify((change as { op: unknown }).op)}`);
@@ -821,7 +981,7 @@ function copyInto(m: Model, to: FieldOwner, from: Field[]): ReadonlyMap<string, 
     const copies = new Map<string, string>();
     const taken = new Set(fieldOwners(m).flatMap((owner) => allFields(owner.fields ?? []).map((f) => f.id)));
     const { fields, details } = copyHeldFields(from, to.fields ?? [], (id) => {
-        const copy = firstFree(`${to.id}.${id}`, (free) => taken.has(free));
+        const copy = firstFree(`${to.id}.${idThere(id)}`, (free) => taken.has(free));
         taken.add(copy);
         // What two fields hold is copied twice, and either copy will do.
         if (!copies.has(id)) copies.set(id, copy);
@@ -873,16 +1033,68 @@ function checkParentHoldsNothing(m: Model, owner: FieldOwner, parent: string | n
 }
 const withHeldInside = (m: Model, owner: FieldOwner) => allFields(withHeld(m, owner.fields ?? []));
 
+/** What a Component loses besides its fields and Business Rules when its original describes its state from now on. */
+function stateBesidesFields(m: Model, component: string): { inside: string[]; settings: StateSetting[] } {
+    const parts = dddElementsOf(m, component);
+    const owners = [component, ...parts.map((d) => d.id)];
+    const { keepsNoData, onlyOne, storageStyle } = aggregateDetails(m, component) ?? {};
+    return {
+        inside: [...parts, ...dictatedOperations(m).filter((o) => owners.includes(o.of))].map((x) => x.name),
+        settings: [
+            ...(keepsNoData ? ["keepsNoData" as const] : []),
+            ...(onlyOne ? ["onlyOne" as const] : []),
+            ...(storageStyle ? [storageStyle] : []),
+        ],
+    };
+}
+
+/** The sentences dictated on the state of a Component: its Invariants, and what is dictated on what is inside it. */
+function sentencesInState(m: Model, component: string): string[] {
+    const owners = [component, ...dddElementsOf(m, component).map((d) => d.id)];
+    const operations = dictatedOperations(m).filter((o) => owners.includes(o.of));
+    return [...owners, ...operations.map((o) => o.id)].flatMap((of) => sentencesOf(m, of));
+}
+
+/**
+ * The Component keeps its Commands, and only its state is that of the original from now on. What is dictated at them about
+ * its fields, and what an ID refers to, follows by name. Returns the sentences that are lost.
+ */
+function giveStateOfOriginal(
+    m: Model,
+    e: Element,
+    before: { fields: Field[]; entities: DddElement[] },
+    applying: Applying,
+) {
+    const { aggregate } = withComponents(m, applying).elements.find((x) => x.id === e.id)!.original!;
+    const there = aggregate?.fields ?? [];
+    const sameField = (id: string) => {
+        const name = allFields(before.fields).find((f) => f.id === id)?.name;
+        // An outermost field first, as when an origin names a field.
+        return name === undefined ? undefined : [...there, ...allFields(there)].find((f) => sameWord(f.name, name))?.id;
+    };
+    const { layer, lost, lostSentences } = withOtherAggregate(m, e.id, before.fields, sameField);
+    applying.lostOrigins.push(...lost);
+    const sameEntity = (id: string) => {
+        const name = before.entities.find((d) => d.id === id)?.name;
+        return name === undefined ? undefined : aggregate?.entities.find((d) => sameWord(d.name, name))?.id;
+    };
+    m.ddd = {
+        ...layer,
+        fields: layer.fields?.map((f) => {
+            const element = f.refersTo && f.refersTo.model === undefined && sameEntity(f.refersTo.element);
+            return element ? { ...f, refersTo: { model: e.reference!.model, element } } : f;
+        }),
+    };
+    return lostSentences;
+}
+
 /**
  * Makes the Element refer to its original in another Model of the Room. The reference is kept to the original
  * itself, also if the Element named there only refers to it. From then on the original describes the fields and how
- * the Element is produced or handled, so both go away here.
+ * the Element is produced or handled, so both go away here. A Component keeps its Commands and loses only its state.
  */
-function setReference(
-    m: Model,
-    c: Extract<Change, { op: "set_reference" }>,
-    { number, others, notes, lostOrigins }: Applying,
-): void {
+function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, applying: Applying): void {
+    const { number, others, models, notes, lostOrigins } = applying;
     const e = find(m, c.id);
     const insteadAsk = "leave the reference out and add a Hot Spot that asks";
     if (!REFERRING_KINDS.includes(e.kind)) {
@@ -914,12 +1126,20 @@ function setReference(
                 `refer to it; add no Domain Event "${e.label}" here, and a Hot Spot that asks whether it should stay private`,
         );
     }
+    if (e.kind === "component" && !inSameContext(number, original.model.number, models)) {
+        throw new ValidationError(
+            `the Component "${original.element.id}" is in the Bounded Context "${original.model.boundedContext.name}", and this ` +
+                "Model is in another one: a Component can only be referred to within its Bounded Context. Leave the " +
+                "reference out and say so in the summary",
+        );
+    }
     const reference = { model: original.model.number, element: original.element.id };
     const same = m.elements.find(
         (x) => x.id !== e.id && x.reference?.model === reference.model && x.reference.element === reference.element,
     );
     if (same) throw new ValidationError(`"${same.id}" already refers to that original; reuse that Element`);
-    checkUniqueLabel(m, e.kind, original.element.label, e.id, others);
+
+    if (e.kind === "component") return setReferenceOfComponent(m, e, reference, original, applying);
 
     const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
@@ -951,6 +1171,76 @@ function setReference(
             ...(sentences.length > 0 && { sentences }),
         });
     }
+}
+
+/** The part of `setReference` that differs for a Component, once the reference is known to be allowed. */
+function setReferenceOfComponent(
+    m: Model,
+    e: Element,
+    reference: Reference,
+    original: { model: RoomModel; element: Element },
+    applying: Applying,
+): void {
+    const owned = aggregateDetails(m, e.id)?.fields;
+    const shown = withComponents(m, applying);
+    const fields = shownFields(shown, { fields: aggregateDetails(shown, e.id)?.fields }) ?? [];
+    const entities = dddElementsOf(m, e.id).filter((d) => d.kind === "entity");
+    const { inside, settings } = stateBesidesFields(m, e.id);
+    const sentences = sentencesInState(m, e.id);
+    const module = modulesOf(applying).find((x) => x.number === e.module)?.name;
+    delete e.module;
+    m.ddd = removeDddElementsOf(m, e.id);
+    e.reference = reference;
+    e.label = original.element.label;
+    sentences.push(...giveStateOfOriginal(m, e, { fields, entities }, applying));
+    tidyDddLayer(m);
+    const lost = (owned ?? []).map((f) => f.name);
+    if (!module && [lost, inside, settings, sentences].every((list) => list.length === 0)) return;
+    applying.notes.push({
+        kind: "droppedForReference",
+        element: e.label,
+        model: modelName(reference.model, original.model.model.title),
+        fields: lost,
+        links: [],
+        ...(sentences.length > 0 && { sentences }),
+        ...(inside.length > 0 && { inside }),
+        ...(settings.length > 0 && { settings }),
+        ...(module && { module }),
+    });
+}
+
+/** The Bounded Context that the Model belongs to; undefined outside a Room. */
+const ownContext = ({ number, models }: Applying) => models.find((other) => other.number === number)?.boundedContext;
+const modulesOf = (applying: Applying): Module[] => ownContext(applying)?.modules ?? [];
+
+/** Puts a Component or a Policy into a Module of the Model's Bounded Context, or takes it out of its Module. */
+function setModule(m: Model, c: Extract<Change, { op: "set_module" }>, applying: Applying): void {
+    const e = find(m, c.id);
+    const leaveOut = "leave this change out";
+    if (e.kind !== "component" && e.kind !== "policy") {
+        throw new ValidationError(
+            `only a Component or a Policy can belong to a Module, and "${e.id}" is a ${kindName(e.kind)}; ${leaveOut} ` +
+                "and say so in the summary",
+        );
+    }
+    if (e.reference) {
+        throw new ValidationError(
+            `"${e.id}" has its original in Model ${e.reference.model}, and only there it is dictated to which Module it ` +
+                `belongs, if any; ${leaveOut} and say so in the summary`,
+        );
+    }
+    if (c.module === 0) {
+        delete e.module;
+        return;
+    }
+    if (!modulesOf(applying).some((x) => x.number === c.module)) {
+        const context = ownContext(applying);
+        throw new ValidationError(
+            `there is no Module ${c.module} in the Bounded Context${context ? ` "${context.name}"` : ""} of this Model; ` +
+                `${leaveOut} and add a Hot Spot that says to add the Module in the Room dialog`,
+        );
+    }
+    e.module = c.module;
 }
 
 /** Marks a Domain Event as private or takes that back. Whether it can be private is checked after all changes. */
@@ -1006,8 +1296,8 @@ function endReference(m: Model, id: string, applying: Applying): void {
     if (!e.reference) throw new ValidationError(`"${id}" refers to no other Model`);
     const { others } = applying;
     const label = labelOf(e, others);
-    const fields = fieldsForOwn(e, applying);
-    checkUniqueLabel(m, e.kind, label, e.id, others);
+    if (e.kind === "component") return endReferenceOfComponent(m, e, label, applying);
+    const fields = fieldsForOwn(m, e, applying);
     delete e.reference;
     e.label = label;
     const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
@@ -1015,6 +1305,20 @@ function endReference(m: Model, id: string, applying: Applying): void {
     m.ddd = followed.layer;
     tidyDddLayer(m);
     applying.lostOrigins.push(...followed.lost);
+}
+
+/** The Component keeps its name and its Commands here, but its state stays at the original. */
+function endReferenceOfComponent(m: Model, e: Element, label: string, applying: Applying): void {
+    const { others } = applying;
+    const fields = aggregateDetails(withComponents(m, applying), e.id)?.fields ?? [];
+    const model = originalOf(e.reference!, e.kind, others)?.model.number ?? e.reference!.model;
+    const { layer, lost } = withOtherAggregate(m, e.id, fields, () => undefined);
+    m.ddd = layer;
+    delete e.reference;
+    e.label = label;
+    tidyDddLayer(m);
+    applying.lostOrigins.push(...lost);
+    applying.notes.push({ kind: "endedWithoutState", element: label, model: nameOf(model, others) });
 }
 
 /** Refuses a Link that says how an Element is produced or handled which has its original in another Model. */
@@ -1026,7 +1330,7 @@ function checkOriginalIsHere(e: Element, how: "handled" | "produced"): void {
     );
 }
 
-function addElement(m: Model, c: Extract<Change, { op: "add_element" }>, others: RoomModel[]): void {
+function addElement(m: Model, c: Extract<Change, { op: "add_element" }>): void {
     if (typeof c.id !== "string" || c.id.trim() === "") throw new ValidationError("an Element needs an ID");
     if (m.elements.some((e) => e.id === c.id) || isDictated(m, c.id))
         throw new ValidationError(`an Element with ID "${c.id}" already exists`);
@@ -1036,7 +1340,6 @@ function addElement(m: Model, c: Extract<Change, { op: "add_element" }>, others:
     const role = c.role ?? null;
     checkRoleKind(c.kind, role);
     const element: Element = { id: c.id, kind: c.kind, label: requireLabel(c.label), role };
-    checkUniqueLabel(m, c.kind, element.label, null, others);
 
     if (c.attachedTo != null) {
         if (c.kind !== "hot_spot") throw new ValidationError("only a Hot Spot can be attached to an Element");
@@ -1339,24 +1642,28 @@ function firstFree(base: string, isTaken: (id: string) => boolean): string {
 
 /**
  * Every thing appears once in the Model: no two Elements of a kind share a label (Hot Spots excepted). An Element
- * with an original in another Model counts with the name it shows.
+ * with an original in another Model counts with the name it shows. The Bounded Context counts as part of the name,
+ * because each word has one meaning only within it (ADR 0027).
  */
-function checkUniqueLabel(
-    m: Model,
-    kind: ElementKind,
-    label: string,
-    exceptId: string | null,
-    others: RoomModel[],
-): void {
-    if (kind === "hot_spot") return;
-    const key = label.toLowerCase();
+function checkUniqueLabel(m: Model, id: string, { number, others }: Applying, models: RoomModel[]): void {
+    const named = m.elements.find((e) => e.id === id);
+    if (!named || named.kind === "hot_spot") return;
+    /** The number of the Bounded Context that the Element is from, also if its original is gone from there. */
+    const contextItIsFrom = ({ reference, kind }: Element) => {
+        const from = reference && (originalOf(reference, kind, others)?.model.number ?? reference.model);
+        return contextNumberOf(from, models) ?? contextNumberOf(number, models);
+    };
     const same = m.elements.find(
-        (e) => e.kind === kind && e.id !== exceptId && labelOf(e, others).toLowerCase() === key,
+        (e) =>
+            e.kind === named.kind &&
+            e.id !== id &&
+            sameWord(labelOf(e, others), labelOf(named, others)) &&
+            contextItIsFrom(e) === contextItIsFrom(named),
     );
     if (same) {
         throw new ValidationError(
-            `there already is a ${kindName(kind)} "${labelOf(same, others)}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
-                (kind === "actor" ? "The diagram draws an Actor once per Command they issue by itself." : ""),
+            `there already is a ${kindName(same.kind)} "${labelOf(same, others)}" (ID "${same.id}"); reuse that Element instead of adding another. ` +
+                (same.kind === "actor" ? "The diagram draws an Actor once per Command they issue by itself." : ""),
         );
     }
 }

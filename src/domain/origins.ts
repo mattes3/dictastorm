@@ -11,19 +11,20 @@ import { Err, Ok, type Result } from "ts-results-es";
 import { eventsAt, type Place, type PlaceDescription, placeIn, samePlace } from "./business-rules";
 import {
     aggregateDetails,
-    aggregateId,
+    aggregateIdentity,
     componentShowing,
     type DddLayer,
-    dddElements,
-    dddElementsOf,
+    entitiesOf,
+    entityHeld,
     type FieldOwner,
     type FieldPlace,
     fieldOwners,
+    type Identity,
     isLinked,
     shownFields,
     shownLookup,
 } from "./ddd";
-import { allFields, type Field, lacksFields } from "./fields";
+import { allFields, type Field, isFromOtherModel, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
 import { isWithheld } from "./references";
 import { kindName, sameWord } from "./words";
@@ -140,7 +141,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     if (command.kind !== "command" || component?.kind !== "component") return undefined;
 
     const { fields, keepsNoData, onlyOne } = aggregateDetails(model, component.id) ?? {};
-    const own = { id: aggregateId(component.id), name: component.label };
+    const own = aggregateIdentity(component);
     const aggregate = shownFields(model, { fields }) ?? [];
     const carried = shownFields(model, command);
     const events = model.elements
@@ -165,7 +166,9 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     const reads = readsAt(model, { of: command.id }, dictated);
 
     // While nobody has described the Command's fields, that is the Gap, and nothing can be compared with them.
-    const isOpen = (f: Field) => carried !== undefined && !isUndescribed(f) && !isDictated(f);
+    // The same goes for an aggregate that this Model can't see, because its original is gone or elsewhere.
+    const isOpen = (f: Field) =>
+        carried !== undefined && !isWithheld(component.original) && !isUndescribed(f) && !isDictated(f);
     const isNew = creation === "creates" || creation === "creates_if_missing";
     const alsoReturns = (fields ?? []).filter((f) =>
         model.ddd?.returns?.some((r) => isSameReturn(r, { command: command.id, field: f.id })),
@@ -190,7 +193,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
     };
 
     function computedCreation(): Creation | undefined {
-        if (!carried) return undefined;
+        if (!carried || isWithheld(component!.original)) return undefined;
         if (onlyOne) return "creates_if_missing";
         if (ownIds.length === 0) return "creates";
         // Without an ID that may be missing, it makes a new one.
@@ -219,7 +222,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
      */
     function isIdOfEntityInside(f: Field): boolean {
         if (f.list) return false;
-        const entity = dddElementsOf(model, component!.id).find((d) => d.kind === "entity" && isIdOf(f, d));
+        const entity = entitiesOf(model, component!).find((e) => isIdOf(f, e));
         return !!entity && idsIn(carried ?? [], (x) => isIdOf(x, entity)).length === 0;
     }
 
@@ -271,7 +274,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
             if (lookup) return !!lookup.inputs?.some((input) => isSameId(input, f) || !!matching(input, [f]));
             // Nobody has said yet how it is found. The ID of the aggregate it is about is likely.
             const shownBy = componentShowing(model, r);
-            return shownBy && isIdOf(f, { id: aggregateId(shownBy.id), name: shownBy.label });
+            return shownBy && isIdOf(f, aggregateIdentity(shownBy));
         });
         return isForRead && ![aggregate, ...events.map((e) => e.fields)].some((its) => matching(f, its));
     }
@@ -321,7 +324,7 @@ export function originInWords({ field, from, fromField }: KnownOrigin, projected
 export function isCarried(model: Model, field: Field, carried: Field[]): boolean {
     if (matching(field, carried)) return true;
     const required = (field.fields ?? []).filter((f) => !f.optional);
-    const entity = dddElements(model).find((d) => d.id === field.held?.id && d.kind === "entity");
+    const entity = entityHeld(model, field);
     const isNewId = (f: Field) => !!entity && isIdOf(f, entity);
     return required.length > 0 && required.every((f) => isNewId(f) || isCarried(model, f, carried));
 }
@@ -358,10 +361,10 @@ const isSameReferent = (a: Field, b: Field): boolean =>
 
 const isSameId = (a: Field, b: Field): boolean => a.type === "id" && b.type === "id" && isSameReferent(a, b);
 
-/** Whether the field is the ID of this aggregate or Entity of the same Model: by its reference, or else by name. */
-export const isIdOf = (f: Field, { id, name }: { id: string; name: string }): boolean =>
+/** Whether the field is the ID of this aggregate or Entity: by its reference, or else by name. */
+export const isIdOf = (f: Field, { id, name, model }: Identity): boolean =>
     f.type === "id" &&
-    (f.refersTo ? f.refersTo.model === undefined && f.refersTo.element === id : sameWord(f.identifies ?? "", name));
+    (f.refersTo ? f.refersTo.model === model && f.refersTo.element === id : sameWord(f.identifies ?? "", name));
 
 /** The IDs of one sort, at any depth, each with whether there may be several or none of it. */
 const idsIn = (
@@ -540,6 +543,55 @@ export function withOtherFields(
     return { layer: { ...layer, ...(origins && { origins }) }, lost };
 }
 
+/**
+ * The Model's layer after the aggregate of the Component became another one, because the Component was given a reference
+ * or lost it. What is dictated at its Commands and Domain Events about a field names the field that `there(id)` gives
+ * instead. What it gives none for goes: the origins and the sentences of the implied fields are returned.
+ */
+export function withOtherAggregate(
+    model: Model,
+    component: string,
+    fields: Field[],
+    there: (field: string) => string | undefined,
+): { layer: DddLayer; lost: FieldOrigin[]; lostSentences: string[] } {
+    const { layer, lost } = withOtherFields(model, component, there);
+    const own = new Set(allFields(fields).map((f) => f.id));
+    const handles = (command: string | null | undefined) =>
+        model.elements.some((e) => e.id === command && e.handledBy === component);
+    const produces = (event: string) => handles(model.elements.find((e) => e.id === event)?.resultsFrom);
+    const lostSentences: string[] = [];
+    const follow = <T extends { field: string }>(
+        list: T[] | undefined,
+        isIts: (x: T) => boolean,
+        lose: (x: T) => void,
+    ) =>
+        list?.flatMap((x): T[] => {
+            if (!isIts(x) || !own.has(x.field)) return [x];
+            const field = there(x.field);
+            if (field !== undefined) return [{ ...x, field }];
+            lose(x);
+            return [];
+        });
+    const lists = {
+        origins: follow(
+            layer.origins,
+            (o) => handles(o.of),
+            () => {},
+        ),
+        returns: follow(
+            layer.returns,
+            (r) => handles(r.command),
+            () => {},
+        ),
+        impliedFields: follow(
+            layer.impliedFields,
+            (i) => produces(i.domainEvent),
+            (i) => lostSentences.push(i.text),
+        ),
+    };
+    return { layer: { ...layer, ...lists }, lost, lostSentences };
+}
+
 /** Of these lost origins, the fields that are still there and whose origin nobody has said anew. */
 export const fieldsWithoutOrigin = (model: Model, lost: FieldOrigin[]): FieldPlace[] =>
     lost.flatMap((o) => {
@@ -596,10 +648,14 @@ export function settleOrigins(
         }
         const isOld = before.ddd?.returns?.some((b) => isSameReturn(b, r));
         if (!isOld) problems.push(found.error.reason);
-        return false;
+        return !!isOld && isAtOriginal(r.field, handlerOf(model, r.command));
     });
     return { layer: { ...layer, returns }, problems };
 }
+
+/** Whether it is a field of an original in another Model, where an Undo may bring it back. */
+const isAtOriginal = (field: string, handler: Element | undefined): boolean =>
+    !!handler?.reference && isFromOtherModel(field);
 
 /** What a returned field stands for, or why there is no such thing. */
 function resolvedReturn(
@@ -631,7 +687,7 @@ function returnProblem(
 ): string | undefined {
     const why = `the Command "${command.id}" can't return "${field.name}"`;
     const instead = `Leave set_returns out, or, if it was said before, take it back with set_returns and returns: false`;
-    if (!field.list && isIdOf(field, { id: aggregateId(component.id), name: component.label })) {
+    if (!field.list && isIdOf(field, aggregateIdentity(component))) {
         return `${why}, the ID of the aggregate: a new one is returned by itself, and any other one is known. ${instead}`;
     }
     if (holdsEntity(model, field)) {
@@ -649,7 +705,7 @@ function returnProblem(
 }
 
 const holdsEntity = (model: Model, field: Field): boolean =>
-    allFields([field]).some((f) => dddElements(model).find((d) => d.id === f.held?.id)?.kind === "entity");
+    allFields([field]).some((f) => entityHeld(model, f) !== undefined);
 
 /** The Component that handles the Command, or the System under Design in its place. */
 function handlerOf(model: Model, id: string): Element | undefined {
@@ -713,6 +769,7 @@ function settledOrigin(
     }
     const owner = fieldOwners(model).find((o) => allFields(o.fields!).some((f) => f.id === field));
     const target = owner?.fields?.find((f) => f.id === field);
+    if (!owner && isOld && isAtOriginal(field, handler)) return Ok(origin);
     if (!owner || !isTarget(model, owner, command, handler)) {
         return invalid(
             `the field "${field}" can't have an origin for "${command}": only a field of the Aggregate of its Component, ` +

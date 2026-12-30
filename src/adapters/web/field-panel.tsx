@@ -20,9 +20,10 @@ import { carriesData, type Element, type Model } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
-import { modelName, type Original, placeOf, whyWithheld } from "../../domain/references";
+import { isWithheld, modelName, type Original, placeOfId, type Reference, whyWithheld } from "../../domain/references";
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
+import { idInWhole, otherPlace } from "../../domain/whole-components";
 import { capitalized, enumerated, kindName } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
@@ -145,20 +146,75 @@ const Unfolds = ({ base, model, gap, children }: Where & { gap: Gap; children: C
     </details>
 );
 
-/** Where the original of the Element is, with a link to its Model. */
+/** Where the original of the Element is, with a link to its Model, behind its Bounded Context if that is another one. */
 const OriginalLine = ({ of, original, ...where }: Where & { of: Element; original: Original }) => {
     const { base } = where;
     const link = <a href={otherModelUrl(base, original.model)}>{modelName(original.model, original.title)}</a>;
     const reason = whyWithheld(original);
-    if (!reason) return <p>↗ {link}</p>;
+    if (!reason) {
+        return (
+            <p>
+                ↗ {original.boundedContext && `${original.boundedContext.name}: `}
+                {link}
+            </p>
+        );
+    }
+    const before = {
+        "original removed": "No longer in",
+        "original is private": "Private in",
+        "original in another Bounded Context": "In another Bounded Context:",
+    }[reason];
     return (
         <Unfolds {...where} gap={{ element: of.id, reason }}>
             <span class="gap">
-                {reason === "original removed" ? "No longer in" : "Private in"} {link}
+                {before} {link}
             </span>
         </Unfolds>
     );
 };
+
+/** For a Component whose original is in another Model: where that is. The link leads inside the original. */
+const WhereDescribed = ({ of, ...where }: Where & { of: Element }) => {
+    const { original } = of;
+    if (of.kind !== "component" || !original) return null;
+    if (isWithheld(original)) return <OriginalLine {...where} of={of} original={original} />;
+    return (
+        <p>
+            ↗ <OriginalInside base={where.base} view={where.view} original={original} />
+        </p>
+    );
+};
+
+/** A link inside the original of a Component, in its own Model. */
+export const OriginalInside = ({ base, view, original }: { base: string; view: View; original: Original }) => (
+    <a href={originalInsideUrl(base, view, original)}>{modelName(original.model, original.title)}</a>
+);
+const originalInsideUrl = (base: string, view: View, { model, element: id }: Reference): string =>
+    `${otherModelUrl(base, model)}?${openQuery(stepInside(view, { id, kind: "component" }))}`;
+
+/** Links for what the inside of the Component shows of other Models: each leads inside the same Component in that Model. */
+export const OpenersElsewhere = ({
+    base,
+    view,
+    inside: { whole },
+    aliases,
+}: {
+    base: string;
+    view: View;
+    inside: Element;
+    aliases: Record<string, string[]>;
+}) =>
+    whole?.places.map((place) => {
+        const its = Object.entries(aliases).filter(([id]) => otherPlace(whole, idInWhole(whole, id)) === place);
+        const of = its.flatMap(([, alias]) => alias);
+        return (
+            of.length > 0 && (
+                <a href={originalInsideUrl(base, view, place)} data-opened-by={of.join(" ")}>
+                    {modelName(place.model, place.title)}
+                </a>
+            )
+        );
+    });
 
 const Name = ({ of }: { of: Element }) => (
     <>
@@ -170,18 +226,22 @@ const Name = ({ of }: { of: Element }) => (
  * The Component or System that handles the Command or produces the Domain Event, as a link inside it. For a Domain
  * Event that none produces, where it comes from.
  */
-const Handler = ({ base, model, view, of }: Where & { of: Element }) => {
+const Handler = ({ of, ...where }: Where & { of: Element }) => {
+    const { base, model, view } = where;
     const said = eventOriginInWords(model, of.id);
     if (said) return <p>{capitalized(said)}</p>;
     const handler = of.kind === "command" ? model.elements.find((e) => e.id === of.handledBy) : producerOf(model, of);
     if (!handler) return null;
     return (
-        <p>
-            {of.kind === "command" ? "Handled by " : "Produced by "}
-            <DiagramLink base={base} open={stepInside(view, handler)} id="step-inside-handler">
-                {handler.label}
-            </DiagramLink>
-        </p>
+        <>
+            <p>
+                {of.kind === "command" ? "Handled by " : "Produced by "}
+                <DiagramLink base={base} open={stepInside(view, handler)} id="step-inside-handler">
+                    {handler.label}
+                </DiagramLink>
+            </p>
+            <WhereDescribed {...where} of={handler} />
+        </>
     );
 };
 
@@ -239,7 +299,7 @@ const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: 
 const Referred = ({ base, view, to, isRed }: Pick<Where, "base" | "view"> & { to: IdReference; isRed: boolean }) => {
     const { model, target } = to;
     if (!target) {
-        const place = model === undefined ? placeOf(to) : <a href={otherModelUrl(base, model)}>{placeOf(to)}</a>;
+        const place = model === undefined ? placeOfId(to) : <a href={otherModelUrl(base, model)}>{placeOfId(to)}</a>;
         return <span class={isRed ? "refers gap" : "refers"}>No longer in {place}</span>;
     }
     const { id, name } = target.component;
@@ -253,7 +313,7 @@ const Referred = ({ base, view, to, isRed }: Pick<Where, "base" | "view"> & { to
                 </DiagramLink>
             ) : (
                 <>
-                    <a href={`${otherModelUrl(base, model)}?${openQuery(open)}`}>{name}</a>, from “{placeOf(to)}”
+                    <a href={`${otherModelUrl(base, model)}?${openQuery(open)}`}>{name}</a>, from “{placeOfId(to)}”
                 </>
             )}
         </span>

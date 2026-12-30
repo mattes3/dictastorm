@@ -1,9 +1,22 @@
 // Words that several modules need in the same way: when two names are the same, and what the kinds of Elements are called.
 
+import type { Result } from "ts-results-es";
 import type { ElementKind } from "./model";
 
 /** Names are the same whatever their case. */
 export const sameWord = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The rules for a new name, given those for the name of something new in a list. Only the names of the others are taken,
+ * so something may keep its name, or change only its case.
+ */
+export const renaming =
+    <T extends { number: number }, E>(nameOf: (raw: string, others: T[]) => Result<string, E>) =>
+    ({ number }: T, raw: string, all: readonly T[]): Result<string, E> =>
+        nameOf(
+            raw,
+            all.filter((x) => x.number !== number),
+        );
 
 /**
  * Whether the Admin typed this name to confirm that something may be erased. Case and extra spaces don't

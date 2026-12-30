@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { gapsOf } from "./gaps";
 
@@ -110,8 +111,8 @@ describe("a field of a Command that a Policy issues", () => {
         const processLevel = applyChanges(emptyModel(), [...SEARCH.filter((c) => !isAboutDesk(c)), DEPOT]);
         expect(gaps(processLevel).filter((g) => g.startsWith("always"))).toEqual([]);
         const room = [
-            { number: 1, model: model() },
-            { number: 2, model: processLevel },
+            { number: 1, boundedContext: DEFAULT_CONTEXT, model: model() },
+            { number: 2, boundedContext: DEFAULT_CONTEXT, model: processLevel },
         ];
         const file = blueprintOf(choose([1, 2], room));
         expect(JSON.stringify(file.models[1]!.ddd)).toContain("origin unknown");
@@ -156,7 +157,7 @@ describe("the origin of a field of a Command that a Policy issues", () => {
             { op: "set_keeps_data", id: "k", keepsData: false },
             field("s", "depot"),
         ]);
-        const others: RoomModel[] = [{ number: 1, model: desk }];
+        const others: RoomModel[] = [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: desk }];
         const room = { number: 2, models: others };
         const lost = applyChanges(
             emptyModel(),
@@ -173,7 +174,7 @@ describe("the origin of a field of a Command that a Policy issues", () => {
             { room },
         );
         const undecided = (model: Model) => {
-            const both = choose([1, 2], [...others, { number: 2, model }]);
+            const both = choose([1, 2], [...others, { number: 2, boundedContext: DEFAULT_CONTEXT, model }]);
             return undecidedPlaces(
                 both.chosen[1]!.model,
                 undecidedIn(both.chosen[1]!.model, () => true, true),
@@ -208,7 +209,7 @@ describe("inside the Policy", () => {
 describe("the Policy's operation in the Blueprint", () => {
     const validate = new Ajv2020().compile(SCHEMA);
     const operation = (m: Model) => {
-        const file = blueprintOf(choose([1], [{ number: 1, model: m }]));
+        const file = blueprintOf(choose([1], [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: m }]));
         expect(validate(file) || validate.errors).toBe(true);
         const policy = file.models[0]!.ddd.policies.find((x) => x.from === "m1/always")!;
         return policy.application.applicationServices[0]!.operations[0] as { origins?: unknown; reads?: unknown };

@@ -2,9 +2,12 @@
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
+import type { Module } from "../domain/modules";
 import {
     type ApiKeyRepository,
+    type BoundedContextRef,
     type Drawing,
     type DrawingRepository,
     type ModelRef,
@@ -35,6 +38,7 @@ interface Data {
     /** What only the Admin sees of a Room: its number and when it was created. */
     created: Map<string, Pick<RoomOverview, "number" | "createdAt">>;
     walls: Map<string, Wall>;
+    boundedContexts: Map<string, BoundedContext>;
     models: Map<string, StoredModel & Hanging>;
     drawings: Map<string, Drawing>;
     /** Each Room's API Key, kept apart from the Room, as in Postgres. */
@@ -59,6 +63,7 @@ const copy = (data: Data): Data => ({
     rooms: new Map(data.rooms),
     created: new Map(data.created),
     walls: new Map(data.walls),
+    boundedContexts: new Map(data.boundedContexts),
     models: new Map(data.models),
     drawings: new Map(data.drawings),
     apiKeys: new Map(data.apiKeys),
@@ -80,6 +85,22 @@ const nameTaken = (d: Data, ref: WallRef, name: string) => {
     );
 };
 
+/** The Bounded Context that the Model belongs to. */
+const boundedContextOf = (d: Data, m: StoredModel): BoundedContext =>
+    d.boundedContexts.get(`${m.room}/${m.boundedContext}`)!;
+
+function changeContext(d: Data, ref: BoundedContextRef, change: (b: BoundedContext) => BoundedContext): void {
+    const at = `${ref.room}/${ref.boundedContext}`;
+    d.boundedContexts.set(at, change(d.boundedContexts.get(at)!));
+}
+
+/** An empty list is left out, as in Postgres. */
+const changeModules = (d: Data, ref: BoundedContextRef, change: (modules: Module[]) => Module[]) =>
+    changeContext(d, ref, ({ modules: before = [], ...b }) => {
+        const modules = change(before);
+        return { ...b, ...(modules.length > 0 && { modules }) };
+    });
+
 /** What a lookup found, as a repository answers it. */
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
@@ -90,6 +111,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         rooms: new Map(),
         created: new Map(),
         walls: new Map(),
+        boundedContexts: new Map(),
         models: new Map(),
         drawings: new Map(),
         apiKeys: new Map(),
@@ -119,6 +141,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             Ok(
                 hangingOn(d, ref).map((m) => ({
                     number: m.model,
+                    boundedContext: boundedContextOf(d, m),
                     version: m.version,
                     model: m.state.model,
                     statementCount: m.state.statements.filter((s) => s.status !== "failed").length,
@@ -148,7 +171,12 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 [...d.models.values()]
                     .filter((m) => m.room === room)
                     .sort((a, b) => a.model - b.model)
-                    .map((m) => ({ number: m.model, model: m.state.model, takenOff: m.takenOffAt !== null })),
+                    .map((m) => ({
+                        number: m.model,
+                        boundedContext: boundedContextOf(d, m),
+                        model: m.state.model,
+                        takenOff: m.takenOffAt !== null,
+                    })),
             ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));
@@ -158,9 +186,13 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             const m = d.models.get(key(ref))!;
             d.models.set(key(ref), { ...m, ...hanging });
         },
-        async create(ref, wall, state) {
-            const position = [...d.models.values()].filter((m) => m.room === ref.room && m.wall === wall).length + 1;
-            const stored = { ...ref, wall, state, version: 1, position, takenOffAt: null };
+        async setBoundedContext(ref, boundedContext) {
+            d.models.set(key(ref), { ...d.models.get(key(ref))!, boundedContext });
+        },
+        async create(ref, place, state) {
+            const onWall = [...d.models.values()].filter((m) => m.room === ref.room && m.wall === place.wall);
+            const position = onWall.length + 1;
+            const stored = { ...ref, ...place, state, version: 1, position, takenOffAt: null };
             d.models.set(key(ref), stored);
             return stored;
         },
@@ -195,10 +227,23 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                     .map(([, w]) => ({ ...w, modelCount: hangingOn(d, { room, wall: w.number }).length }))
                     .sort((a, b) => a.position - b.position),
             ).toAsyncResult(),
-        async create(room, walls) {
+        boundedContexts: (room) =>
+            Ok(
+                [...d.boundedContexts.entries()]
+                    .filter(([k]) => k.startsWith(`${room}/`))
+                    .map(([, b]) => {
+                        const its = [...d.models.values()].filter(
+                            (m) => m.room === room && m.boundedContext === b.number,
+                        );
+                        return { ...b, modelCount: its.length };
+                    })
+                    .sort((a, b) => a.number - b.number),
+            ).toAsyncResult(),
+        async create(room, walls, boundedContexts) {
             d.rooms.set(room.id, room);
             d.created.set(room.id, { number: d.nextRoomNumber++, createdAt: now() });
             for (const w of walls) d.walls.set(`${room.id}/${w.number}`, w);
+            for (const b of boundedContexts) d.boundedContexts.set(`${room.id}/${b.number}`, b);
         },
         // One transaction at a time runs here, so there is nothing to wait for.
         async takeTurn() {},
@@ -218,7 +263,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             d.rooms.delete(id);
             d.created.delete(id);
             d.apiKeys.delete(id);
-            for (const kept of [d.walls, d.models, d.drawings] as Map<string, unknown>[]) {
+            for (const kept of [d.walls, d.boundedContexts, d.models, d.drawings] as Map<string, unknown>[]) {
                 for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
             }
             if (d.stateFileMovedTo?.room === id) d.stateFileMovedTo = { room: null };
@@ -251,6 +296,34 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         async setWallOrder(ref, order) {
             const wall = d.walls.get(`${ref.room}/${ref.wall}`)!;
             d.walls.set(`${ref.room}/${ref.wall}`, { ...wall, order });
+        },
+        async takeBoundedContextNumber(id) {
+            const room = d.rooms.get(id)!;
+            d.rooms.set(id, { ...room, nextBoundedContext: room.nextBoundedContext + 1 });
+            return room.nextBoundedContext;
+        },
+        async createBoundedContext(room, boundedContext) {
+            d.boundedContexts.set(`${room}/${boundedContext.number}`, boundedContext);
+        },
+        async renameBoundedContext(ref, name) {
+            changeContext(d, ref, (b) => ({ ...b, name }));
+        },
+        async removeBoundedContext(ref) {
+            d.boundedContexts.delete(`${ref.room}/${ref.boundedContext}`);
+        },
+        async takeModuleNumber(id) {
+            const room = d.rooms.get(id)!;
+            d.rooms.set(id, { ...room, nextModule: room.nextModule + 1 });
+            return room.nextModule;
+        },
+        async createModule(ref, module) {
+            changeModules(d, ref, (modules) => [...modules, module]);
+        },
+        async renameModule(ref, name) {
+            changeModules(d, ref, (modules) => modules.map((m) => (m.number === ref.module ? { ...m, name } : m)));
+        },
+        async removeModule(ref) {
+            changeModules(d, ref, (modules) => modules.filter((m) => m.number !== ref.module));
         },
         // One transaction at a time runs here, so there is nothing to wait for.
         stateFileMovedTo: () => found(d.stateFileMovedTo ?? undefined),

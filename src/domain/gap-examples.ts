@@ -1,9 +1,10 @@
 // A small Model for each sort of place where a Gap can be, so that every example sentence is said at least once. Only
 // tests use them, and the trial that dictates each sentence to Claude.
 
+import { type BoundedContext, DEFAULT_CONTEXT } from "./bounded-contexts";
 import { type Gap, type GapReason, gapsOf } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
-import { type RoomModel, resolveReferences } from "./references";
+import { type Reference, type RoomModel, resolveReferences } from "./references";
 
 export interface GapExample {
     /** Where the Gap is, in words. */
@@ -61,7 +62,7 @@ const example = (about: string, reason: GapReason, ...changes: Change[]): GapExa
     about,
     reason,
     number: NUMBER,
-    models: [{ number: NUMBER, model: applyChanges(emptyModel(), changes) }],
+    models: [{ number: NUMBER, boundedContext: DEFAULT_CONTEXT, model: applyChanges(emptyModel(), changes) }],
 });
 
 /** A Model that refers to another one, in which something was removed or made private afterwards. */
@@ -74,14 +75,14 @@ function afterChange(about: string, reason: GapReason, changes: Change[], later:
         { op: "add_link", from: "menu", to: "changed", command: "change" },
         { op: "add_ddd_element", id: "pizza", kind: "entity", name: "Pizza", belongsTo: "menu" },
     ]);
-    const room = { number: NUMBER, models: [{ number: OTHER, model: other }] };
+    const room = { number: NUMBER, models: [{ number: OTHER, boundedContext: DEFAULT_CONTEXT, model: other }] };
     return {
         about,
         reason,
         number: NUMBER,
         models: [
-            { number: NUMBER, model: applyChanges(emptyModel(), changes, { room }) },
-            { number: OTHER, model: applyChanges(other, [later]) },
+            { number: NUMBER, boundedContext: DEFAULT_CONTEXT, model: applyChanges(emptyModel(), changes, { room }) },
+            { number: OTHER, boundedContext: DEFAULT_CONTEXT, model: applyChanges(other, [later]) },
         ],
     };
 }
@@ -292,7 +293,86 @@ export const GAP_EXAMPLES: GapExample[] = [
         ],
         { op: "remove_ddd_element", id: "pizza" },
     ),
+    {
+        about: "a Command sent to another Bounded Context",
+        reason: "original not named",
+        number: NUMBER,
+        models: [
+            {
+                number: NUMBER,
+                boundedContext: DEFAULT_CONTEXT,
+                model: applyChanges(emptyModel(), [
+                    ...ORDER,
+                    { op: "add_element", id: "always", kind: "policy", label: "Reserve for Every Order" },
+                    { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+                    { op: "add_element", id: "warehouse", kind: "system", label: "Warehouse" },
+                    { op: "add_link", from: "placed", to: "always" },
+                    { op: "add_link", from: "always", to: "reserve" },
+                    { op: "add_link", from: "reserve", to: "warehouse" },
+                    quantity("reserve"),
+                ]),
+            },
+            {
+                number: OTHER,
+                boundedContext: { number: 2, name: "Warehouse" },
+                model: applyChanges(emptyModel(), [
+                    { op: "set_title", title: "Stocktaking" },
+                    { op: "add_element", id: "stock", kind: "component", label: "Stock Item" },
+                    { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+                    { op: "add_link", from: "reserve", to: "stock" },
+                    quantity("reserve"),
+                ]),
+            },
+        ],
+    },
+    {
+        about: "a Component whose original is in another Bounded Context",
+        reason: "original in another Bounded Context",
+        number: NUMBER,
+        models: stockItems({ number: 2, name: "Warehouse" }, { model: OTHER, element: "stock" }),
+    },
+    {
+        about: "a Component that another Model describes too",
+        reason: "Component described twice",
+        number: NUMBER,
+        models: stockItems(DEFAULT_CONTEXT),
+    },
+    {
+        about: "a Command that another Model has for the same Component too",
+        reason: "Command described twice",
+        number: NUMBER,
+        models: stockItems(DEFAULT_CONTEXT, { model: OTHER, element: "stock" }).map((m) => ({
+            ...m,
+            model: applyChanges(m.model, [
+                { op: "add_element", id: "pick", kind: "command", label: "Pick Item" },
+                { op: "add_link", from: "pick", to: m.number === OTHER ? "stock" : "item" },
+                quantity("pick"),
+            ]),
+        })),
+    },
 ];
+
+/** Two Models with a Component "Stock Item": the other one is in this Bounded Context, and the first may refer to it. */
+function stockItems(boundedContext: BoundedContext, reference?: Reference): RoomModel[] {
+    const other = applyChanges(emptyModel(), [
+        { op: "set_title", title: "Supplier delivers goods" },
+        { op: "add_element", id: "stock", kind: "component", label: "Stock Item" },
+        quantity("stock"),
+    ]);
+    const item: Change = { op: "add_element", id: "item", kind: "component", label: "Stock Item" };
+    const own = applyChanges(emptyModel(), reference ? [item] : [item, quantity("item")]);
+    return [
+        {
+            number: NUMBER,
+            boundedContext: DEFAULT_CONTEXT,
+            model: {
+                ...own,
+                elements: own.elements.map((e) => (e.id === "item" && reference ? { ...e, reference } : e)),
+            },
+        },
+        { number: OTHER, boundedContext, model: other },
+    ];
+}
 
 /** The Model with its references resolved, as pages show it, and the Gap that the example is about. */
 export function gapIn({ models, number, reason }: GapExample): { model: Model; gap: Gap } {

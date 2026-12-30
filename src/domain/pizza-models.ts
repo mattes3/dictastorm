@@ -6,6 +6,7 @@
 // it refers to the second one, in ways that the first two don't have. It has no Component, and nothing in it is
 // undecided.
 
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type RoomModel, resolveReferences } from "./references";
 
@@ -258,10 +259,14 @@ export const DELIVERY_CHANGES: Change[] = [
 
 /** The Room with the first two Models as they are stored. `menu` and `order` are the changes of a later Statement in each. */
 export function pizzaRoom({ menu = [], order = [] }: { menu?: Change[]; order?: Change[] } = {}): RoomModel[] {
-    const menuModel = { number: MENU, model: applyChanges(applyChanges(emptyModel(), MENU_CHANGES), menu) };
+    const menuModel = {
+        number: MENU,
+        boundedContext: DEFAULT_CONTEXT,
+        model: applyChanges(applyChanges(emptyModel(), MENU_CHANGES), menu),
+    };
     const room = { number: ORDER, models: [menuModel] };
     const ordering = applyChanges(applyChanges(emptyModel(), ORDER_CHANGES, { room }), order, { room });
-    return [menuModel, { number: ORDER, model: ordering }];
+    return [menuModel, { number: ORDER, boundedContext: DEFAULT_CONTEXT, model: ordering }];
 }
 
 /** The Room with all three Models. `delivery` are the changes of a later Statement there. */
@@ -272,7 +277,7 @@ export function pizzaRoomWithDelivery({
     const models = pizzaRoom(others);
     const room = { number: DELIVERY, models };
     const model = applyChanges(applyChanges(emptyModel(), DELIVERY_CHANGES, { room }), delivery, { room });
-    return [...models, { number: DELIVERY, model }];
+    return [...models, { number: DELIVERY, boundedContext: DEFAULT_CONTEXT, model }];
 }
 
 /** The Model of the Room with this number, with its references resolved. */

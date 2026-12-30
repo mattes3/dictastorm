@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -9,7 +10,8 @@ import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/4.json";
 
 /** The Blueprint of one Model that knows no other. */
-const alone = (number: number, model: Model) => blueprintOf({ chosen: [{ number, model }], outside: [] });
+const alone = (number: number, model: Model) =>
+    blueprintOf({ chosen: [{ number, boundedContext: DEFAULT_CONTEXT, model }], outside: [] });
 const build = (...changes: Change[]): Model => applyChanges(emptyModel(), changes);
 
 /** Every kind of Element and of Link, with a Trigger, Outcomes, a Hot Spot on a Command and one on its own. */
@@ -80,8 +82,10 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("it runs in the same transaction that stores the aggregate.");
         expect(blueprint.about).toContain("A Component changes only its own data.");
         // ADR 0027: "module" is no word for the inside of a Component or a Policy.
-        expect(blueprint.about).not.toMatch(/module/i);
+        const [aboutModules] = blueprint.about.match(/A Bounded Context may have 'modules'.*make it a folder\./)!;
+        expect(blueprint.about.replace(aboutModules, "")).not.toMatch(/module/i);
         expect(blueprint.about).toContain("Keep each Component and each Policy apart.");
+        expect(blueprint.about).toContain("the System is the Bounded Context of its own Model");
         expect(blueprint.about).toContain("a published Domain Event must not be lost");
         expect(blueprint.about).toContain("a Projection must apply it only once");
     });
@@ -91,6 +95,7 @@ describe("the Blueprint of a Model", () => {
             {
                 id: "m7",
                 title: "Order",
+                boundedContext: "b1",
                 eventStorming: {
                     actors: [
                         {
@@ -354,14 +359,14 @@ describe("the fields in a Blueprint", () => {
 
 /** A Model whose Domain Event, Command and Read Model have their originals in Model 7. */
 function referring(originals: Model) {
-    const models = [{ number: 7, model: ORDERING }];
+    const models = [{ number: 7, boundedContext: DEFAULT_CONTEXT, model: ORDERING }];
     const add = (id: string, kind: "command" | "domain_event" | "read_model", original: string): Change[] => [
         { op: "add_element", id, kind, label: id },
         { op: "set_reference", id, model: 7, original },
     ];
     const changes = [...add("c", "command", "c1"), ...add("e", "domain_event", "e2"), ...add("r", "read_model", "r1")];
     const model = applyChanges(emptyModel(), changes, { room: { number: 8, models } });
-    return alone(8, resolveReferences(model, [{ number: 7, model: originals }], 8));
+    return alone(8, resolveReferences(model, [{ number: 7, boundedContext: DEFAULT_CONTEXT, model: originals }], 8));
 }
 
 describe("an Element with its original in another Model, in a Blueprint", () => {
@@ -489,6 +494,14 @@ describe("the Blueprint's schema", () => {
         };
         expect(problems(alone(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
         expect(problems(referring(emptyModel()))).toEqual([]);
+        const boundedContext = { ...DEFAULT_CONTEXT, modules: [{ number: 1, name: "Orders" }] };
+        const inModule = (id: string): Change => ({ op: "set_module", id, module: 1 });
+        const divided = applyChanges(ORDERING, [inModule("k1"), inModule("p1")], {
+            room: { number: 7, models: [{ number: 7, boundedContext, model: ORDERING }] },
+        });
+        const withModule = blueprintOf(choose([7], [{ number: 7, boundedContext, model: divided }]));
+        expect(JSON.stringify(withModule).split('"module":')).toHaveLength(3);
+        expect(problems(withModule)).toEqual([]);
     });
 
     test("refuses a Command without its handler, and a reason it doesn't list", () => {

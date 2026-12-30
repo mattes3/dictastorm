@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { GAP_EXAMPLES, gapIn } from "./gap-examples";
 import { GAP_REASONS, type GapReason, gapsInPanel } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
@@ -53,6 +54,20 @@ describe("the example sentences of a Gap", () => {
         );
     });
 
+    test("say that two Components are the same, or give one another name", () => {
+        expect(about("a Component that another Model describes too")).toEqual([
+            "The component Stock Item is the one from the Model “Supplier delivers goods”.",
+            "Rename the component Stock Item to [Other Stock Item].",
+        ]);
+        expect(about("a Component that another Model describes too", "de")).toEqual([
+            "Die Komponente Stock Item ist die aus dem Model „Supplier delivers goods“.",
+            "Benenne die Komponente Stock Item in [Andere Stock Item] um.",
+        ]);
+        expect(about("a Component whose original is in another Bounded Context")).toContain(
+            "The component Stock Item now belongs to this Model.",
+        );
+    });
+
     test("say what the Domain Events of an event-sourced Component lack", () => {
         expect(about("a field of an event-sourced aggregate")).toEqual([
             "[The domain event Order Placed] also carries the field “placed” of the aggregate Order.",
@@ -64,6 +79,15 @@ describe("the example sentences of a Gap", () => {
         expect(about("a Command of an event-sourced Component")).toEqual([
             "The command Place Order results in the domain event [Order Changed].",
             "The component Order is state-based.",
+        ]);
+    });
+
+    test("say which Command of another Bounded Context is meant", () => {
+        expect(about("a Command sent to another Bounded Context")).toEqual([
+            "The command Reserve Stock is the one from the [Stocktaking] Model.",
+        ]);
+        expect(about("a Command sent to another Bounded Context", "de")).toEqual([
+            "Das Command Reserve Stock ist das aus dem Model [Inventur].",
         ]);
     });
 
@@ -158,7 +182,7 @@ describe("the example sentences of a Gap", () => {
             { op: "set_title", title: "Menu Care" },
             { op: "add_element", id: "r", kind: "read_model", label: "Menu" },
         ]);
-        const models = [{ number: 2, model: menu }];
+        const models = [{ number: 2, boundedContext: DEFAULT_CONTEXT, model: menu }];
         const order = applyChanges(
             emptyModel(),
             [

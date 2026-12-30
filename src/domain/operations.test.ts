@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { insidesOf } from "./insides";
@@ -126,9 +127,10 @@ const refusal = (model: Model, ...changes: Change[]) => {
     throw new Error("the changes were not refused");
 };
 const blueprintComponent = (model: Model, from: string) =>
-    blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd.components.find(
-        (m) => m.from === `m7/${from}`,
-    )!;
+    blueprintOf({
+        chosen: [{ number: 7, boundedContext: DEFAULT_CONTEXT, model }],
+        outside: [],
+    }).models[0]!.ddd.components.find((m) => m.from === `m7/${from}`)!;
 
 describe("the operations of an aggregate", () => {
     test("take the place of the computed one only for the Commands that use them", () => {
@@ -680,7 +682,13 @@ describe("the Blueprint", () => {
             node?.type === "object" ? { ...node, additionalProperties: false } : node,
         );
         const validate = new Ajv2020({ allErrors: true }).compile(schema);
-        validate(JSON.parse(JSON.stringify(blueprintOf({ chosen: [{ number: 7, model: FULL }], outside: [] }))));
+        validate(
+            JSON.parse(
+                JSON.stringify(
+                    blueprintOf({ chosen: [{ number: 7, boundedContext: DEFAULT_CONTEXT, model: FULL }], outside: [] }),
+                ),
+            ),
+        );
         expect(validate.errors).toBeNull();
     });
 });

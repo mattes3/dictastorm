@@ -3,6 +3,7 @@
 import type { AsyncResult } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import type { Change, Model } from "../domain/model";
+import type { Module } from "../domain/modules";
 import type { OtherModel } from "../domain/references";
 import type {
     ApiKeyRepository,
@@ -25,7 +26,7 @@ export interface InTransaction {
 /** Repositories for reading only, with no transaction. */
 export interface ForReading {
     models: Pick<ModelRepository, "find" | "onWall" | "takenOff" | "inRoom">;
-    rooms: Pick<RoomRepository, "find" | "findWall" | "walls" | "idOf">;
+    rooms: Pick<RoomRepository, "find" | "findWall" | "walls" | "boundedContexts" | "idOf">;
     drawings: Pick<DrawingRepository, "find" | "onWall">;
     overviews: RoomOverviewRepository;
 }
@@ -61,6 +62,10 @@ export interface Proposal {
 
 export interface ProposeInput {
     model: Model;
+    /** The name of the Bounded Context that the Model belongs to. */
+    boundedContext: string;
+    /** The Modules of that Bounded Context: the only ones a Component or a Policy can be put into. */
+    modules: Module[];
     /** The Room's other Models, with what this one can refer to there. */
     otherModels: OtherModel[];
     earlierStatements: string[];

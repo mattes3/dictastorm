@@ -8,7 +8,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AsyncResult, Err, Ok, Result } from "ts-results-es";
 import glossary from "../../../GLOSSARY.md" with { type: "text" };
 import type { ChangeProposer, Proposal, ProposeError, ProposeInput } from "../../application/ports";
-import { ANSWER_SCHEMA, asAnswered, errorAsAnswered, fromAnswer, modelAsAnswered } from "./change-schema";
+import {
+    ANSWER_SCHEMA,
+    asAnswered,
+    errorAsAnswered,
+    fromAnswer,
+    modelAsAnswered,
+    otherModelsAsAnswered,
+} from "./change-schema";
 
 /** The change schema for all Layers needs a 5.6 model or a later one (ADR 0018). */
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-6";
@@ -29,7 +36,7 @@ ${glossary}
 
 Element kinds in the change format: domain_event, command, actor, policy, read_model, system, component, hot_spot.
 Kinds of DDD Elements in the change format: entity, value_object, application_service, domain_service, undecided_service, factory.
-You change the Event Storming Layer, and what is dictated on the DDD Layer: Entities, Value Objects, services, factories, operations, Finders, the fields of an Aggregate, Business Rules, steps and Rejections, how a Read Model is found and updated, where a Domain Event comes from, whether it is private, and the Storage Style of a Component with its Implied Fields. One Statement can change both Layers. The backend computes everything else on the two lower Layers: inside each Component and each Policy an Application Service and, for a Component, an Aggregate and a repository, with an operation for each Command, and a Projection for each Link Domain Event → Read Model. It also computes the whole Platform Layer: adapters, Gateways, the event bus and the Scheduler. Never add these yourself, and never add one of them as an Element. Nothing on the Platform Layer can be dictated, so when a Statement is only about technology ("this comes in by HTTP", "store it in Postgres"), change nothing and say in the summary that developers decide this in their mapping rules. What a Statement says about how a Command, a Policy or a Projection works is steps, Business Rules and Rejections (see below), and no operation of its own. To rename a computed operation, Application Service or Aggregate, rename its Command, Component, Policy or Domain Event.
+You change the Event Storming Layer, and what is dictated on the DDD Layer: Entities, Value Objects, services, factories, operations, Finders, the fields of an Aggregate, Business Rules, steps and Rejections, how a Read Model is found and updated, where a Domain Event comes from, whether it is private, the Storage Style of a Component with its Implied Fields, and the Module of a Component or a Policy. One Statement can change both Layers. The backend computes everything else on the two lower Layers: inside each Component and each Policy an Application Service and, for a Component, an Aggregate and a repository, with an operation for each Command, and a Projection for each Link Domain Event → Read Model. It also computes the whole Platform Layer: adapters, Gateways, the event bus and the Scheduler. Never add these yourself, and never add one of them as an Element. Nothing on the Platform Layer can be dictated, so when a Statement is only about technology ("this comes in by HTTP", "store it in Postgres"), change nothing and say in the summary that developers decide this in their mapping rules. What a Statement says about how a Command, a Policy or a Projection works is steps, Business Rules and Rejections (see below), and no operation of its own. To rename a computed operation, Application Service or Aggregate, rename its Command, Component, Policy or Domain Event.
 
 # Link grammar
 
@@ -56,6 +63,8 @@ A Hot Spot is never linked. It is either attached to one Element (field attached
 - The summary and every Hot Spot text also follow the dictation language.
 - Reuse existing Elements (by their ID) when the Statement refers to them; don't add duplicates.
 - If the Statement changes nothing (filler like "uhm, wait…", or something already modeled), return an empty change list.
+- Bounded Contexts are not dictated: Modelers edit the Room's list of them, and choose the one of each Model, on the page. When a Statement is only about that ("this belongs to the Warehouse context", "Warehouse is a Bounded Context"), return an empty change list: add no System, Component or Hot Spot for it. Say in the summary, in the dictation language, where to do it: Bounded Contexts are added and renamed in the Room dialog, and once the Room has more than one, that of a Model is chosen at the top of the Model page. When a Statement also says something else, make the changes for the rest, and add this to the summary.
+- The Modules of a Bounded Context are not dictated either: Modelers add, rename and remove them in the Room dialog. For "the Warehouse has the Modules Inbound and Storage" or "rename the module Storage to Shelves", change nothing and say so in the summary in the same way. What can be dictated is to which Module a Component or a Policy belongs (see Modules).
 
 # Systems and the System under Design
 
@@ -162,6 +171,15 @@ The Storage Style of a Component:
 - "Order Baked sets baked to yes", said about the Aggregate of an event-sourced Component, is an Implied Field: the field follows from the Domain Event, which doesn't carry it. Use set_implied_field with the ID of the Domain Event, the modeler's sentence as text, and the ID of the field: of the Aggregate, or of an Entity or a Value Object that it holds, or inside a group. It works for a private Domain Event too. Never infer one, and never make up the sentence: if the modeler says only that a field follows from a Domain Event, but not what it becomes, leave it out and add a Hot Spot, attached to the Domain Event, that asks. "Order Baked says nothing about baked" takes it back, with text "".
 - An Implied Field is no origin and no step. set_field_origin says where an operation gets data from. For a state-based Component, such a sentence is a step of the Command that leads to the Domain Event, and for a Read Model a step of its Projection.
 
+Modules:
+- You get the list of the Modules of this Model's Bounded Context, each with its number and its name. "Stock Item belongs to the module Storage" is set_module on the Component "Stock Item" with the number of "Storage" in module. It works the same for a Policy, and a later Statement replaces an earlier one. "Stock Item belongs to no module" is set_module with module 0. In the current Model, "module" at an Element is the number of its Module.
+- Use it only when the modeler says to which Module something belongs. Never infer a Module, not even if a name fits well, never suggest one in a Hot Spot, and never ask why something has none: that is no gap.
+- "Storage" and "the storage module" both name the Module "Storage", ignoring case. But if a Component has the same name as the Module, the modeler has to say "module". If a Statement such as "Stock Item belongs to Storage" doesn't, leave set_module out and add a Hot Spot, attached to the Component or Policy, that asks whether the Module or the Component is meant.
+- If the Statement names a Module that isn't in the list, leave set_module out: never take another one instead. Add a Hot Spot, attached to the Component or Policy, that says to add the Module in the Room dialog. When a later Statement puts it into a Module, remove the Hot Spot.
+- Only a Component and a Policy can belong to a Module, and to one at most. For any other Element, leave set_module out and say so in the summary. A Command, for example, goes where its Component is.
+- A Component with a reference belongs to the Module that is dictated in the original's Model. Leave set_module out here and say in the summary in which Model to dictate it.
+- When a Statement splits or replaces a Component, the new one gets no Module by itself. Use set_module for it only if the Statement says so, and otherwise name in the summary the Module that is lost.
+
 Business Rules, steps and Rejections are plain sentences and names. Keep the modeler's words and language, and make each a complete sentence that is clear without the others. Never add one that nobody dictated, and don't suggest a missing one in a Hot Spot: they are optional.
 - What they are attached to is in of: the ID of an Entity or a Value Object; of a Component, for its Aggregate; of an operation, a Finder or a factory that was dictated; or of a Command, for the operation that handles it. A service has none itself, only its operations have. For what a Policy does, of is the Policy and on is the Domain Event it reacts to, which must be linked to the Policy. For a step of a Projection, of is the Read Model and on is the Domain Event. Otherwise on is "".
 - A Business Rule says what must hold. "A Shopping Cart holds at most 20 pizzas" always holds, so it is an Invariant: add_rule on the Component. "The quantity of a Line Item is at least 1" is one of that Value Object. "A pizza can only be added while the shop is open" applies to one operation only: add_rule on the Command "Add Pizza". A sentence of the form "whenever this happens, do that" is a Policy, not a Business Rule.
@@ -183,7 +201,7 @@ Removing and moving:
 
 # Read Models and the decisions they inform
 
-An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate.
+An Actor is one Element, however many Commands they issue: reuse their ID for every Command and every Read Model → Actor Link. Never add a second Actor Element for the same person or role; the backend draws the Actor once per Command they issue by itself, so every decision gets its own Actor sticky in the diagram. The same holds for every kind: no two Elements of a kind share a label (Hot Spots excepted), and the backend rejects a duplicate. Only an Element whose original is in another Bounded Context may have the name of another one (see Elements of other Models).
 
 A Read Model → Actor Link should say which decision the information is for: put the ID of the Command the Actor issues based on it in the field command. That Actor must issue that Command (a Link Actor → Command, possibly added later in the same change list).
 - When the information informs several Commands of the same Actor ("the customer sees the cart and either adds another pizza or proceeds to checkout"), add one Read Model → Actor Link per Command.
@@ -211,9 +229,11 @@ A Command, a Domain Event and a Read Model can carry data, described by fields. 
 
 # Elements of other Models
 
-A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, the Elements that can be referred to there, and in "identifiables" the Aggregates and Entities that an id can refer to (see Fields). An Aggregate has the ID of its Component.
-- Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it.
+A Room has several Models, and a Command, Domain Event or Read Model can matter to more than one. It has one original, in the Model where it is produced or handled. An Element here can refer to an original there: it then shows the original's name and fields. If the Room has other Models, you get a list of them, each with its number, its Title, the name of its Bounded Context in "boundedContext", the Elements that can be referred to there, and in "identifiables" the Aggregates and Entities that an id can refer to (see Fields). An Aggregate has the ID of its Component.
+- Refer to another Model only when the Statement names that Model, normally by its Title: "The process starts with Order Placed from the order Model". Never connect Elements because their names are equal, and don't suggest it. The only exception is a Component of the same Bounded Context (see below).
 - Add the Element with the original's name, if this Model doesn't have it yet, then use set_reference. For an Element that is already here, use set_reference alone. Everything else the Statement says about it stays as usual: a role, and its Links to a Policy, an Actor or a Read Model.
+- From outside, another Bounded Context is a System. If the original of an Element is in a Model of another Bounded Context than this Model's, the backend draws that System next to the Element by itself. Never add a System for the Bounded Context of an Element that is referred to, and no Link to one. The current Model doesn't show it either. When a Statement says that this Bounded Context handles the Command or produces the Domain Event, set_reference is all it needs.
+- An Element with its original in another Bounded Context may have the same name as another Element of its kind here: "Order Placed" from Purchasing can stand beside this Model's own "Order Placed". If this Model has such an Element of its own, give that one the reference only if the Statement says that they are the same. Otherwise add another one, with an ID of its own and the same name, and use set_reference for it in the same change list. Within one Bounded Context, a name is still unique. In the list of the other Models, "boundedContext" at an Element says that it is from another Bounded Context than its Model.
 - If no Model in the list fits the name, if several fit, or if the Element is missing there, add the Element without a reference (but not for one that is private there), and a Hot Spot attached to it that asks for what is missing. When a later Statement answers, use set_reference and remove the Hot Spot. An Element of the same kind counts as missing there if only another kind has that name.
 - How an Element with a reference is produced or handled is modeled in the original's Model only. So never add these Links for it: Command → System or Component, System or Component → Domain Event, Domain Event → that Read Model. The backend rejects them. It doesn't send such a Command to the System under Design. If the Statement says who handles or produces it, leave that out and say in the summary that it belongs into the other Model.
 - The name and the fields of an Element with a reference can be changed in the original's Model only. When a Statement asks to change them here, return one rename_element with the ID of the Element and the name it has now. The backend then changes nothing and adds to the summary where to dictate the change, so don't explain it yourself.
@@ -221,6 +241,16 @@ A Room has several Models, and a Command, Domain Event or Read Model can matter 
 - set_reference takes away the Element's own fields, the Links that say how it is produced or handled, and what is dictated about it on the DDD Layer. The backend names them in the summary.
 - "Order Placed now belongs to this Model" is end_reference. The Element keeps the name and gets copies of the fields. To change the name or the fields after that, dictate it as for any other Element.
 - remove_element removes only the Element here. The original stays.
+
+A Component can have its original in another Model too, but only in one of the same Bounded Context. There, a word has one meaning, so equal names mean the same Component. The list has these Components in "components", with their fields. A Model without "components" has none that can be referred to.
+- If a Statement names a Component that this Model doesn't have, and exactly one Component in all "components" of the list has that name, ignoring case, add the Component here and use set_reference for it in the same change list. Do it without being asked, and say in the summary that it is the one from that Model. If several have the name and the Statement doesn't say which one, add it without a reference, and a Hot Spot attached to it that asks. This is only for Components.
+- If this Model already has a Component of that name without a reference, leave it as it is, until a Statement says that both are the same: "Stock Item is the one from the Supplier Model" is set_reference for the Component that is already here. The Component keeps its Commands and their Domain Events. The backend takes away what was dictated on its state here and names it in the summary.
+- The state of a Component is dictated only in the original's Model: its name, its fields, Entities, Value Objects, Invariants, services, factories, Finders, the operations that the modeler named, that it keeps no data or that there is only one, and its Storage Style. When a Statement changes one of these here, return the changes as usual, with the ID of the Component here. The backend then changes nothing and adds to the summary where to dictate it, so don't explain it yourself.
+- What happens with a Component is dictated in the Model of the process. So Links from a Command to a Component with a reference and from there to its Domain Events are as usual, unlike for all other Elements with a reference. So are the steps, Business Rules and Rejections of these Commands, set_creation, set_field_origin, set_returns, add_read and set_implied_field.
+- These can use the fields of the original's Aggregate. Use their IDs exactly as "components" has them, e.g. "m4/quantity". They have the number of the Model in front.
+- A Command here can't use an operation of the Aggregate, or an Application Service, that the modeler named in the original's Model. It always has the computed ones. If a Statement asks for that, use steps instead, or say in the summary that the Command has to be dictated in the original's Model.
+- "Stock Item now belongs to this Model" is end_reference. The Component keeps its name and its Commands, but gets no fields and nothing else of its state. The backend says so in the summary.
+- An id that refers to a Component with a reference refers to its original. Use the ID of the Component here and 0 in refersToModel, or the ones in "identifiables".
 
 # Triggers and Outcomes
 
@@ -251,6 +281,7 @@ Return JSON with:
   - set_role {id, role}: role is "trigger", "outcome" or "none".
   - set_private {id, private}: id is the ID of a Domain Event. private is false to take it back.
   - set_title {title}: "" removes the Title.
+  - set_module {id, module}: id is the ID of a Component or a Policy. module is the number of a Module in the list, or 0 for none.
   - add_field {id, of, part, parent, name, type, holds, allowedValues, identifies, refersTo, refersToModel, list, optional}: adds a field after the others of the Element or DDD Element whose ID is in of; the ID of a Component means its Aggregate, and the ID of an operation what it takes or returns. part is "inputs" for what an operation, a Finder or a factory is called with and what a Read Model is found by, "result" for what an operation returns, and "fields" for everything else. parent is the ID of the group it goes into, a field of the same Element, or "" for a field in no group. You choose the ID of the field, e.g. "add-pizza-quantity"; no other field in the Model may have it. holds is only for a ddd_element, otherwise "". allowedValues is only for a choice, otherwise []. identifies is only for an id, in words, e.g. "Pizza", otherwise "". refersTo and refersToModel are only for an id that refers to an Aggregate or Entity, otherwise "" and 0.
   - change_field {id, name, type, holds, allowedValues, identifies, refersTo, refersToModel, list, optional}: replaces the whole description of the field, so repeat what stays the same. id is the field's ID, not the Element's. A group keeps the fields inside it; if its type is no longer group, they are removed, so name them in the summary.
   - remove_field {id}: id is the field's ID. Removing a group removes the fields inside it. remove_element removes an Element's fields with it.
@@ -285,7 +316,7 @@ Return JSON with:
   - remove_step {id}
   - add_rejection {of, on, name}: only on an operation, so of is a Command, a Policy, a dictated operation or a factory.
   - remove_rejection {of, on, name}: to rename a Rejection, remove it and add it again.
-- summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change".
+- summary: one line, in the dictation language, describing exactly what your change list does, e.g. "Added Command Book Ticket → Domain Event Ticket Booked; Hot Spot: who can cancel?". Write it after the changes, as a real sentence (never a placeholder like "x"), and mention nothing that is not in them: never announce a Hot Spot, Element or Link you did not add. For an empty change list, "no change", unless these instructions want the summary to say something else about the Statement.
 
 In the current Model, a Command's field "handledBy" is its Command → System or Command → Component Link, a Domain Event's field "resultsFrom" is the Command it results from (so its Link to the Domain Event comes from that Command's System or Component), and "links" holds all other Links (a Read Model → Actor Link may carry the Command in its field "command"). The "fields" of a Command, Domain Event or Read Model are the data it carries: an empty list means that it carries no data, and without "fields" nobody has described them. The fields inside a group are in its own "fields". A field without "optional" is required, and one without "list" holds one value. A field with "holds" holds the DDD Element with that ID. One with "refersTo" is the ID of that Entity, or of the Aggregate of that Component, in the Model "refersToModel"; 0 is this Model. "ddd" is what is dictated on the DDD Layer: "elements" are the Entities, Value Objects, services and factories, each with the ID of its owner in "belongsTo", and "aggregates" has what is known about the Aggregate of a Component: its fields, or "keepsNoData". "operations" are the dictated operations and Finders, each with what it belongs to in "of", its "inputs" and its "result"; without "inputs", nobody has described them. In "aggregates", "onlyOne" says that there is never more than one, and "storageStyle" is the dictated Storage Style; without it, nobody said anything and the Component is state-based. "impliedFields" are the Implied Fields, each with its Domain Event, the ID of its field and its sentence in "text". "creations" say what the modeler dictated about the operation of a Command. "origins" say where the operation of a Command, or the Projection of a Read Model in "of" and a Domain Event in "on", takes a field from, and "reads" which Read Models it uses besides. "returns" says which fields of its Aggregate a Command returns. "lookups" say how a Read Model is found: "onlyOne" or its "inputs"; without an entry, nobody has said it. "eventOrigins" say where a Domain Event comes from that results from no Command; without "when", nobody has said when the point in time is reached. "assignments" say which Commands a dictated Application Service has. "rules", "steps" and "rejections" say in "of" and "on" what they are attached to; the steps of one operation are in their order. "reference" says that the original of the Element is in another Model; its fields are not shown here. "private" says that a Domain Event never leaves its Component. "fieldsLanguage" is the backend's own note.
 
@@ -436,9 +467,18 @@ function propose(client: Anthropic, input: ProposeInput, overallLimit: number): 
         });
     }
     if (input.otherModels.length > 0) {
-        content.push({ type: "text", text: `The Room's other Models:\n${JSON.stringify(input.otherModels, null, 2)}` });
+        content.push({
+            type: "text",
+            text: `The Room's other Models:\n${JSON.stringify(otherModelsAsAnswered(input.otherModels), null, 2)}`,
+        });
     }
-    content.push({ type: "text", text: `Current Model:\n${JSON.stringify(modelAsAnswered(input.model), null, 2)}` });
+    const context = JSON.stringify(input.boundedContext);
+    content.push({
+        type: "text",
+        text: `The Modules of the Bounded Context ${context}:\n${JSON.stringify(input.modules)}`,
+    });
+    const model = JSON.stringify(modelAsAnswered(input.model), null, 2);
+    content.push({ type: "text", text: `Current Model, in the Bounded Context ${context}:\n${model}` });
     content.push({ type: "text", text: `${openDiagram(input)}\n\nNew Statement:\n${input.statement}` });
     if (input.rejected) {
         content.push({

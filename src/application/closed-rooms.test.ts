@@ -64,7 +64,7 @@ describe("closing a Room", () => {
         expect(db.apiKey(ref.room)).toBeUndefined();
         const before = [db.room(ref.room), db.model(ref)];
         const { room } = ref;
-        const choice = { models: [1], archetypes: ["cli" as never], strict: false };
+        const choice = { boundedContexts: [], models: [1], archetypes: ["cli" as never], strict: false };
         const refused = [
             rooms.read(room),
             rooms.wall(wall),
@@ -79,7 +79,7 @@ describe("closing a Room", () => {
             rooms.newModel(wall),
             models.read(ref),
             blueprintService(db).options(ref, choice),
-            blueprintService(db).exportModels(ref, choice),
+            blueprintService(db).exportBoundedContexts(ref, choice),
             models.dictate(ref, "a pizza gets baked", "Ann"),
             models.retry(ref, "s2"),
             models.remove(ref, "s2"),

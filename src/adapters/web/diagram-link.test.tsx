@@ -7,8 +7,10 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
+import { resolveReferences } from "../../domain/references";
 import type { Drawing } from "../../domain/repositories";
 import { complete, emptyState, type State, startProcessing, submit } from "../../domain/state";
+import { AUDIT, ORDERS, SUPPLY, threeModels } from "../../domain/stock-item-models";
 import { type Diagram, drawingSource, insideDiagram } from "../../domain/views";
 import { webApp } from "./app";
 import { openOf, openQuery } from "./diagram-link";
@@ -27,8 +29,12 @@ const AT = {
         nextWall: 2,
         closedAt: null,
         nextModel: 2,
+        nextBoundedContext: 3,
+        nextModule: 1,
         apiKey: { hint: null, deletedAt: null, refused: false },
     },
+    boundedContext: 1,
+    boundedContexts: [{ number: 1, name: "Default context", modelCount: 1 }],
 };
 
 /** An ID with a space and an umlaut, because Claude may choose any. */
@@ -73,11 +79,11 @@ describe("the open diagram", () => {
 
 describe("the Model page inside an Element", () => {
     const QUERY = "view=responsibility&amp;inside=k%20%C3%BC&amp;kind=component";
-    const main = (inside: string | null, drawing: Option<Drawing> = Some(DRAWN)) =>
+    const main = (inside: string | null, drawing: Option<Drawing> = Some(DRAWN), state = pizza) =>
         String(
             <Main
                 {...AT}
-                state={pizza}
+                state={state}
                 version={7}
                 open={{ view: "responsibility", inside, kind: inside === null ? undefined : "component" }}
                 drawing={drawing}
@@ -103,6 +109,61 @@ describe("the Model page inside an Element", () => {
             ["Say Thanks", `${BASE}?view=responsibility&amp;inside=thanks&amp;kind=policy`],
         ]);
         expect(html.match(/aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Cart");
+    });
+
+    test("says to which Module the open Component or Policy belongs, beside its name", () => {
+        const elements = pizza.model.elements.map((e) =>
+            e.id === CART
+                ? { ...e, module: 1, moduleName: "Buying" }
+                : e.id === "thanks"
+                  ? { ...e, module: 2, moduleName: "Afterwards" }
+                  : e,
+        );
+        const barIn = (inside: string) =>
+            bar(main(inside, undefined, { ...pizza, model: { ...pizza.model, elements } }));
+        expect(barIn(CART)).toMatch(/>Cart<\/a><span>Module: Buying<\/span>/);
+        expect(barIn(CART)).not.toContain("Afterwards");
+        expect(barIn("thanks")).toMatch(/>Say Thanks<\/a><span>Module: Afterwards<\/span>/);
+        expect(bar(main(CART))).not.toContain("Module");
+    });
+
+    test("leads inside the original of a Component that has it in another Model, unless it can't be used", () => {
+        const original = { model: 12, element: "stock", title: "Supplier" };
+        const barWith = (more: object) => {
+            const elements = pizza.model.elements.map((e) =>
+                e.id === CART ? { ...e, original: { ...original, ...more } } : e,
+            );
+            return bar(main(CART, undefined, { ...pizza, model: { ...pizza.model, elements } }));
+        };
+        expect(barWith({})).toMatch(
+            /↗ <a href="[^"]*\/models\/12\?view=responsibility&amp;inside=stock&amp;kind=component">Supplier</,
+        );
+        expect(barWith({ otherBoundedContext: true })).not.toContain("Supplier");
+    });
+
+    test("leads inside the same Component of another Model from whatever is of that one", () => {
+        const room = threeModels();
+        const model = resolveReferences(room.find((m) => m.number === ORDERS)!.model, room, ORDERS);
+        const { hash } = drawingSource(model, insideDiagram("item"));
+        const html = String(
+            <Main
+                {...AT}
+                state={{ ...emptyState(), model }}
+                version={1}
+                open={{ view: "time", inside: "item" }}
+                drawing={Some({ ...DRAWN, hash })}
+            />,
+        );
+        const links = [...html.matchAll(/<a href="([^"]*)" data-opened-by="([^"]*)">([^<]*)</g)].map((m) => m.slice(1));
+        const inside = (number: number, id: string) =>
+            `/app/rooms/${ROOM}/models/${number}?view=time&amp;inside=${id}&amp;kind=component`;
+        expect(links).toEqual([
+            // The Entity "Batch" too.
+            [inside(SUPPLY, "stock"), "e1 e5 d1", "Supplier delivers goods"],
+            [inside(AUDIT, "it"), "e3 e4 e7 e8", "Stock is taken"],
+        ]);
+        // Only this Model's own Elements open the field panel.
+        expect(html).toContain('data-elements="{&quot;e2&quot;:&quot;c&quot;,&quot;e6&quot;:&quot;c-e&quot;,');
     });
 
     test("“+ What can I say?” ends the tab line in every diagram, for the one that is open", () => {

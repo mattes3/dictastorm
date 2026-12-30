@@ -50,6 +50,47 @@ test("Claude is told the rules of the Storage Style, and to leave what was said 
     }
 });
 
+test("Claude is told that equal names are connected only for Components of the same Bounded Context", () => {
+    const rules = INSTRUCTIONS.slice(INSTRUCTIONS.indexOf("# Elements of other Models"));
+    for (const said of [
+        "The only exception is a Component of the same Bounded Context",
+        "exactly one Component",
+        "ignoring case",
+        "This is only for Components",
+        "Stock Item is the one from the Supplier Model",
+        "Stock Item now belongs to this Model",
+        "can't use an operation of the Aggregate",
+    ]) {
+        expect(rules).toContain(said);
+    }
+});
+
+test("Claude is told when to put something into a Module, and never to guess one", () => {
+    for (const rule of [
+        '"Stock Item belongs to the module Storage" is set_module',
+        "Never infer a Module",
+        "that says to add the Module in the Room dialog",
+        "asks whether the Module or the Component is meant",
+        "set_module {id, module}",
+    ]) {
+        expect(INSTRUCTIONS).toContain(rule);
+    }
+});
+
+test("Claude is told to change nothing about Bounded Contexts, and to say where a Modeler does that", () => {
+    const rule = INSTRUCTIONS.split("\n").find((l) => l.startsWith("- Bounded Contexts are not dictated"));
+    for (const said of [
+        "this belongs to the Warehouse context",
+        "Warehouse is a Bounded Context",
+        "return an empty change list",
+        "Room dialog",
+        "top of the Model page",
+    ]) {
+        expect(rule).toContain(said);
+    }
+    expect(INSTRUCTIONS).toContain('For an empty change list, "no change", unless');
+});
+
 describe("checking an API Key", () => {
     test("counts tokens with the Room's key, never the host's, and takes a key Claude takes", async () => {
         process.env.ANTHROPIC_API_KEY = "sk-ant-api03-the-host-s-own-key";
@@ -78,6 +119,8 @@ describe("checking an API Key", () => {
 /** A Statement to propose changes for; what it says does not matter to a failed call. */
 const INPUT: ProposeInput = {
     model: emptyModel(),
+    boundedContext: "Default context",
+    modules: [],
     otherModels: [],
     earlierStatements: [],
     statement: "uhm",
@@ -378,11 +421,28 @@ describe("proposing changes", () => {
         const elements = [{ id: "placed", kind: "domain_event" as const, name: "Order Placed" }];
         const withOthers = await said({
             ...INPUT,
-            otherModels: [{ number: 4, title: "Order", elements, identifiables: [] }],
+            otherModels: [
+                { number: 4, title: "Order", boundedContext: "Default context", elements, identifiables: [] },
+            ],
         });
         expect(withOthers).toContain("The Room's other Models:");
         expect(withOthers).toContain("Order Placed");
         expect(await said(INPUT)).not.toContain("other Models");
+    });
+
+    test("tells Claude the Modules of this Model's Bounded Context, also if there are none", async () => {
+        const modules = [{ number: 3, name: "Storage" }];
+        expect(await said({ ...INPUT, boundedContext: "Warehouse", modules })).toContain(
+            'The Modules of the Bounded Context "Warehouse":\n[{"number":3,"name":"Storage"}]',
+        );
+        expect(await said(INPUT)).toContain('The Modules of the Bounded Context "Default context":\n[]');
+    });
+
+    test("tells Claude the Bounded Context of this Model and of each other one", async () => {
+        const others = [{ number: 4, title: "Order", boundedContext: "Ordering", elements: [], identifiables: [] }];
+        const text = await said({ ...INPUT, boundedContext: "Warehouse", otherModels: others });
+        expect(text).toContain('Current Model, in the Bounded Context "Warehouse":');
+        expect(text).toContain('"boundedContext": "Ordering"');
     });
 
     test("keeps every other value, an empty label included", async () => {

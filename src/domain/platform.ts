@@ -223,10 +223,10 @@ type Source = { from: "inside"; component?: string } | { from: "outside"; sentBy
  */
 export function crossingsOf(models: ChosenModels): Crossing[] {
     const { chosen, outside } = models;
-    const { has, designLevel, referrersOf } = applicationOf(models);
+    const { has, hasContext, designLevel, referrersOf } = applicationOf(models);
     if (!designLevel) return [];
 
-    const idOf = ({ in: { number }, element }: Place) => idIn(`m${number}`)(element.id);
+    const idOf = ({ in: { number }, element }: Place) => idIn(number)(element.id);
     const allOf = (kind: ElementKind): Place[] =>
         chosen.flatMap((m) => m.model.elements.filter((e) => e.kind === kind).map((element) => ({ in: m, element })));
 
@@ -239,7 +239,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         for (const place of allOf(kind)) {
             const { original } = place.element;
             if (isWithheld(original)) continue;
-            const key = original ? idIn(`m${original.model}`)(original.element) : idOf(place);
+            const key = original ? idIn(original.model)(original.element) : idOf(place);
             const known = byOriginal.get(key);
             if (known) {
                 known.places.push(place);
@@ -260,11 +260,17 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const domainEvents = shown("domain_event");
     const readModels = shown("read_model");
 
+    /** The ID of a Component: that of its original, because the Models that refer to it describe the same one. */
+    const componentId = ({ in: m, element }: Place): string => {
+        const { original } = element;
+        return original && !isWithheld(original) ? idIn(original.model)(original.element) : idOf({ in: m, element });
+    };
+
     /** What is linked to the Element in any Model that shows it. */
     const linkedFrom = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "from"));
     const linkedTo = ({ places }: Shown, kind: ElementKind) => places.flatMap((p) => linked(p, kind, "to"));
 
-    /** The Component or System that handles the Command. */
+    /** The Component or System that handles the Command. A System may be another Bounded Context of the export. */
     const handlerOf = ({ in: m, element }: Place): Element | undefined =>
         m.model.elements.find((e) => e.id === element.handledBy);
     const isHandledHere = (c: Shown) => !c.outside && handlerOf(c)?.kind === "component";
@@ -276,9 +282,10 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         if (command) {
             const handler = handlerOf({ in: m, element: command });
             if (!handler) return undefined;
-            if (handler.kind === "component") return { from: "inside", component: idOf({ in: m, element: handler }) };
+            if (handler.kind === "component")
+                return { from: "inside", component: componentId({ in: m, element: handler }) };
             // One of our Components will produce it, but nobody has said yet which one.
-            if (handler.systemUnderDesign) return { from: "inside" };
+            if (handler.systemUnderDesign || hasContext(handler.boundedContext)) return { from: "inside" };
             return { from: "outside", sentBy: idOf({ in: m, element: handler }) };
         }
         const said = eventOriginOf(m.model, element.id);
@@ -290,7 +297,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     const operationOf = ({ in: { number }, element: input }: Place, of: Element): string => {
         const its = insides.find((m) => m.number === number)!.insides.find((i) => i.from.id === of.id)!;
         const operations = its.application.services.flatMap((s) => s.operations);
-        return idIn(`m${number}`)(operations.find((o) => o.input.id === input.id)!.id);
+        return idIn(number)(operations.find((o) => o.input.id === input.id)!.id);
     };
 
     /** The Policies' operations that the Domain Event calls. */
@@ -299,11 +306,11 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     /** The ID of the Component that the Read Model belongs to. */
     const ownerOf = ({ in: m, element }: Place): string | undefined => {
         const component = componentShowing(m.model, element);
-        return component && idOf({ in: m, element: component });
+        return component && componentId({ in: m, element: component });
     };
     const projections = allOf("read_model").flatMap((place) =>
         projectionsOf(place.in.model, place.element).map(({ id, event }) => ({
-            id: idIn(`m${place.in.number}`)(id),
+            id: idIn(place.in.number)(id),
             event: idOf({ in: place.in, element: event }),
             owner: ownerOf(place),
         })),
@@ -324,7 +331,9 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         const built = results.flatMap((e) => linkedTo(e, "read_model").map(idOf));
         return readModels
             .filter(
-                (r) => built.includes(r.id) && ownerOf(r) === idOf({ in: command.in, element: handlerOf(command)! }),
+                (r) =>
+                    built.includes(r.id) &&
+                    ownerOf(r) === componentId({ in: command.in, element: handlerOf(command)! }),
             )
             .filter((r) => linkedTo(r, "actor").some((a) => isSame(a.element, actor)))
             .map((r) => r.id);
@@ -332,7 +341,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
 
     // What is outside refers to our Commands from there, so its references are resolved here.
     const outsideResolved = outside.map((m) => ({
-        number: m.number,
+        ...m,
         model: resolveReferences(m.model, [...chosen, ...outside], m.number),
     }));
     /** The Models outside with a Policy that issues this Command. */
@@ -463,18 +472,20 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             commands.filter((c) => linkedFrom(c, "policy").length > 0),
             (c) => {
                 const system = handlerOf(c);
-                return system?.kind === "system" && !system.systemUnderDesign
+                // A Bounded Context in the export is a part of the application.
+                return system?.kind === "system" && !system.systemUnderDesign && !hasContext(system.boundedContext)
                     ? { id: idOf({ in: c.in, element: system }), name: system.label }
                     : undefined;
             },
         ),
         ...insides.flatMap(({ number, insides }) =>
-            insides.flatMap(({ domain: { repository } }): Crossing[] =>
-                repository
+            insides.flatMap(({ from: { original }, domain: { repository } }): Crossing[] =>
+                // An original in this export has the repository.
+                repository && !(original && has(original.model))
                     ? [
                           {
                               crossing: "aggregate is stored",
-                              implements: idIn(`m${number}`)(repository.id),
+                              implements: idIn(number)(repository.id),
                               topic: "database",
                           },
                       ]

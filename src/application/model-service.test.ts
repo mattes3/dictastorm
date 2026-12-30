@@ -249,6 +249,17 @@ describe("processing a Model", () => {
         expect(db.fired).toEqual([]);
     });
 
+    test("says what Claude says about a Statement that changes nothing, or else “no change”", async () => {
+        const advice = "Choose the Bounded Context of this Model at the top of its page";
+        const { proposer } = fakeChangeProposer([proposal(advice), proposal("")]);
+        const { db, models } = await setUp({ proposer });
+        await models.dictate(REF, "this belongs to the Warehouse context", "Ann");
+        await models.dictate(REF, "hm", "Ann");
+        await models.processModel(REF);
+        expect(state(db).statements.map((s) => s.summary)).toEqual([advice, "no change"]);
+        expect(state(db).model).toEqual({ ...emptyModel(), dictationLanguage: "en" });
+    });
+
     test("fails a Statement Claude could not handle, and stops there", async () => {
         const { proposer } = fakeChangeProposer([Err({ kind: "claudeBusy" })]);
         const { db, models } = await setUp({ proposer });
@@ -840,6 +851,40 @@ describe("a Model that refers to another one of its Room", () => {
         expect(db.model(ORDER)!.state.statements.at(-1)!.summary).toContain("Still referring to “Menu”: “Model 2”.");
     });
 
+    test("keeps the Module that a Component is put into, until Undo or until the Module is removed", async () => {
+        const storage = { room: ROOM, boundedContext: 1, module: 1 };
+        const { proposer, calls } = fakeChangeProposer([
+            proposal("Added Menu", { op: "add_element", id: "menu", kind: "component", label: "Menu" }),
+            proposal("Put Menu into Storage", { op: "set_module", id: "menu", module: 1 }),
+            proposal("Put Menu into Inbound", { op: "set_module", id: "menu", module: 2 }),
+            proposal("Changed nothing here"),
+        ]);
+        const { rooms, models, say } = await withTwoModels(proposer);
+        const module = async () => {
+            const { elements } = (await models.read(ORDER)).unwrap().state.model;
+            return elements.find((e) => e.id === "menu")?.moduleName;
+        };
+        for (const name of ["Storage", "Inbound"]) (await rooms.addModule(storage, name)).unwrap();
+        await say(ORDER, "a component Menu");
+        await say(ORDER, "the Menu belongs to the module Storage");
+        expect(calls[1]!.input.modules).toEqual([
+            { number: 1, name: "Storage" },
+            { number: 2, name: "Inbound" },
+        ]);
+        expect(await module()).toBe("Storage");
+        await say(ORDER, "no, to Inbound");
+        expect(await module()).toBe("Inbound");
+        await models.undo(ORDER);
+        expect(await module()).toBe("Storage");
+
+        (await rooms.removeModule(storage)).unwrap();
+        expect(await module()).toBeUndefined();
+        await say(ORDER, "uhm");
+        const { input } = calls.at(-1)!;
+        expect(input.modules).toEqual([{ number: 2, name: "Inbound" }]);
+        expect(JSON.stringify(input.model)).not.toContain('"module"');
+    });
+
     test("gives Claude the Room's other Models, and shows a change to the original without being written to", async () => {
         const { proposer, calls } = fakeChangeProposer([
             proposal("The kitchen starts with Order Placed", ...refer),
@@ -852,6 +897,7 @@ describe("a Model that refers to another one of its Room", () => {
             {
                 number: 1,
                 title: "Order",
+                boundedContext: "Default context",
                 elements: [{ id: "placed", kind: "domain_event", name: "Order Placed" }],
                 identifiables: [],
             },
@@ -883,6 +929,32 @@ describe("a Model that refers to another one of its Room", () => {
             label: "Order Submitted",
         });
         expect(db.model(KITCHEN)!.state.model.elements[0]).toEqual(before.state.model.elements[0]!);
+    });
+
+    test("is drawn again when its Component is described in another Model too, and when Undo ends that (#133)", async () => {
+        const stockItem = (id: string): Change => ({ op: "add_element", id, kind: "component", label: "Stock Item" });
+        const { proposer } = fakeChangeProposer([
+            proposal("Added Stock Item", stockItem("item")),
+            proposal("Added Stock Item", stockItem("stock")),
+        ]);
+        const { db, models, say } = await withTwoModels(proposer);
+        const isTwice = async () =>
+            (await models.read(KITCHEN)).unwrap().state.model.elements.some((e) => e.alsoDescribedIn !== undefined);
+        await say(KITCHEN, "the stock item handles it");
+        expect(await isTwice()).toBe(false);
+        for (const [step, twice] of [
+            [() => say(ORDER, "the stock item handles it"), true],
+            [async () => (await models.undo(ORDER)).unwrap(), false],
+        ] as const) {
+            db.fired.length = 0;
+            await step();
+            expect(changed(db)).toEqual([
+                ["fireModelChanged", 1],
+                ["fireOriginalChanged", 2],
+            ]);
+            expect(await isTwice()).toBe(twice);
+        }
+        expect(JSON.stringify(db.model(KITCHEN))).not.toContain("alsoDescribedIn");
     });
 
     test("has the inside of its Policy drawn again when the original changes", async () => {

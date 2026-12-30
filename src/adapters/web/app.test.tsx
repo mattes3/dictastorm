@@ -5,6 +5,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
+import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
 import { gapId } from "../../domain/gaps";
 import { applyChanges, type Change } from "../../domain/model";
 import { fail, type State, startProcessing, submit } from "../../domain/state";
@@ -233,7 +234,12 @@ describe("a Wall", () => {
                 setup.db.writeBehindTheBack({ room: ROOM, model }, (s) => ({
                     ...s,
                     model: applyChanges(s.model, changes, {
-                        room: { number: model, models: [{ number: 1, model: setup.db.model(REF)!.state.model }] },
+                        room: {
+                            number: model,
+                            models: [
+                                { number: 1, boundedContext: DEFAULT_CONTEXT, model: setup.db.model(REF)!.state.model },
+                            ],
+                        },
                     }),
                 }));
             change(1, command, { op: "add_field", id: "f", of: "c", name: "size" });
@@ -409,6 +415,136 @@ describe("the Room dialog", () => {
         const html = await res.text();
         expect(html).toStartWith('<div id="room-dialog-body"');
         expect(html).toContain("This Room has a Wall of that name already.");
+    });
+});
+
+describe("the Bounded Contexts of a Room", () => {
+    const URL = `/app/rooms/${ROOM}/bounded-contexts`;
+    const CHANGED = '{"roomChanged":{"target":"body"}}';
+    /** A Room with a second Bounded Context, "Warehouse", under number 2. */
+    async function withWarehouse() {
+        const setup = await withRoom();
+        const added = await setup.post(URL, { name: " Warehouse " });
+        return { ...setup, added };
+    }
+    const poll = async (app: ReturnType<typeof setUp>["app"], url: string) =>
+        (await app.request(url, { headers: HTMX })).text();
+
+    test("are added in the Room dialog, which stays open", async () => {
+        const { added } = await withWarehouse();
+        expect(added.status).toBe(200);
+        expect(added.headers.get("HX-Trigger")).toBe(CHANGED);
+        const html = await added.text();
+        expect(html).toStartWith('<div id="room-dialog-body"');
+        expect(html).toContain('value="Default context"');
+        expect(html).toContain('value="Warehouse"');
+    });
+
+    test("show a new name on the Wall and on the Model page with the next poll", async () => {
+        const { app, post } = await withWarehouse();
+        const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
+        const renamed = await post(`${URL}/1/name`, { name: "Ordering" });
+        expect(renamed.status).toBe(200);
+        expect(renamed.headers.get("HX-Trigger")).toBe(CHANGED);
+        expect(await poll(app, `${WALL_URL}/models?fingerprint=${fingerprint}`)).toContain(
+            '<p class="bounded-context">Ordering</p>',
+        );
+        expect(await poll(app, `${MODEL_URL}/statements`)).toMatch(/<option value="1" selected[^>]*>Ordering</);
+    });
+
+    test("say why a name was refused", async () => {
+        const { post } = await withWarehouse();
+        for (const [name, text] of [
+            ["", "Give the Bounded Context a name."],
+            ["x".repeat(81), "The name of a Bounded Context has at most 80 characters."],
+            ["DEFAULT CONTEXT", "This Room has a Bounded Context of that name already."],
+        ] as const) {
+            for (const url of [URL, `${URL}/2/name`]) {
+                const res = await post(url, { name });
+                expect(res.status).toBe(400);
+                expect(await res.text()).toContain(text);
+            }
+        }
+    });
+
+    test("can't be removed with a Model, or as the last one, also not by a request made by hand", async () => {
+        const { app, post } = await withWarehouse();
+        const used = await post(`${URL}/1/remove`);
+        expect(used.status).toBe(400);
+        expect(await used.text()).toContain("A Bounded Context with Models can&#39;t be removed.");
+        expect((await post(`${URL}/2/remove`)).status).toBe(200);
+        const last = await post(`${URL}/1/remove`);
+        expect(last.status).toBe(400);
+        expect(await last.text()).toContain("the last one stays");
+        expect(await poll(app, `/app/rooms/${ROOM}/dialog`)).toContain('value="Default context"');
+    });
+
+    test("removed meanwhile, answer with the dialog as it is now", async () => {
+        const { post } = await withWarehouse();
+        await post(`${URL}/2/remove`);
+        for (const url of [`${URL}/2/remove`, `${URL}/2/name`, `${URL}/0/remove`]) {
+            const res = await post(url, { name: "Stock" });
+            expect(res.status).toBe(400);
+            const html = await res.text();
+            expect(html).toStartWith('<div id="room-dialog-body"');
+            expect(html).toContain("Someone removed this Bounded Context at the same moment.");
+        }
+    });
+
+    test("have Modules that can be added, renamed and removed, and say why not", async () => {
+        const { app, post } = await withWarehouse();
+        const MODULES = `${URL}/2/modules`;
+        const added = await post(MODULES, { name: "Storage" });
+        expect(added.status).toBe(200);
+        expect(added.headers.get("HX-Trigger")).toBe(CHANGED);
+        await post(MODULES, { name: "Inbound" });
+        expect(await (await post(`${MODULES}/1/name`, { name: "Shelves" })).text()).toContain('value="Shelves"');
+        for (const [name, text] of [
+            ["", "Give the Module a name."],
+            ["x".repeat(81), "The name of a Module has at most 80 characters."],
+            ["INBOUND", "This Bounded Context has a Module of that name already."],
+        ] as const) {
+            for (const url of [MODULES, `${MODULES}/1/name`]) {
+                const res = await post(url, { name });
+                expect(res.status).toBe(400);
+                expect(await res.text()).toContain(text);
+            }
+        }
+        expect((await post(`${MODULES}/1/remove`)).status).toBe(200);
+        expect(await poll(app, `/app/rooms/${ROOM}/dialog`)).not.toContain("Shelves");
+        for (const url of [`${MODULES}/1/remove`, `${MODULES}/1/name`, `${MODULES}/x/remove`]) {
+            const res = await post(url, { name: "Stock" });
+            expect(res.status).toBe(400);
+            expect(await res.text()).toContain("Someone removed this Module at the same moment.");
+        }
+        expect(await (await post(`${URL}/7/modules`, { name: "Stock" })).text()).toContain(
+            "Someone removed this Bounded Context at the same moment.",
+        );
+    });
+
+    test("are chosen for a Model on its page, and again", async () => {
+        const { db, app, post } = await withWarehouse();
+        const chosen = await post(`${MODEL_URL}/bounded-context`, { boundedContext: "2" });
+        expect(chosen.status).toBe(200);
+        const html = await chosen.text();
+        expect(html).toStartWith('<form id="bounded-context"');
+        expect(html).toMatch(/<option value="2" selected[^>]*>Warehouse</);
+        expect(db.model(REF)?.boundedContext).toBe(2);
+        expect(await (await app.request(WALL_URL)).text()).toContain('<p class="bounded-context">Warehouse</p>');
+        await post(`${MODEL_URL}/bounded-context`, { boundedContext: "1" });
+        expect(db.model(REF)?.boundedContext).toBe(1);
+    });
+
+    test("that the Room doesn't have can't be chosen: the select shows the one that stays, and says why", async () => {
+        const { db, post } = await withWarehouse();
+        for (const boundedContext of ["7", "x", ""]) {
+            const res = await post(`${MODEL_URL}/bounded-context`, { boundedContext });
+            expect(res.status).toBe(400);
+            const html = await res.text();
+            expect(html).toMatch(/<option value="1" selected/);
+            expect(html).toContain("Someone removed this Bounded Context at the same moment.");
+        }
+        expect(db.model(REF)?.boundedContext).toBe(1);
     });
 });
 
@@ -967,13 +1103,30 @@ describe("exporting a Model as a Blueprint", () => {
         expect((await app.request(`/app/rooms/${ROOM}/models/9/blueprint`)).status).toBe(404);
     });
 
-    test("of several Models is one file, whatever the order in the query, and only of this Room", async () => {
-        const { app, post } = await withRoom();
-        await post(`${WALL_URL}/models`, {}, {});
+    /** The Room with its Models 1 and 3 in the "Default context", and Model 2 in the Bounded Context 2. */
+    async function withTwoContexts() {
+        const set = await withRoom();
+        for (let i = 0; i < 2; i++) await set.post(`${WALL_URL}/models`, {}, {});
+        await set.post(`/app/rooms/${ROOM}/bounded-contexts`, { name: "Warehouse" });
+        await set.post(`/app/rooms/${ROOM}/models/2/bounded-context`, { boundedContext: "2" });
+        expect(set.db.model({ room: ROOM, model: 2 })!.boundedContext).toBe(2);
+        return set;
+    }
+
+    test("of several Bounded Contexts is one file, whatever the order in the query, and only of this Room", async () => {
+        const { app } = await withTwoContexts();
         const text = async (query: string) => (await app.request(`${MODEL_URL}/blueprint?${query}`)).text();
-        expect(JSON.parse(await text("model=2&model=1")).models.map((m: { id: string }) => m.id)).toEqual(["m1", "m2"]);
-        expect(await text("model=2&model=1")).toBe(await text("model=1&model=2"));
+        const models = async (query: string) => JSON.parse(await text(query)).models.map((m: { id: string }) => m.id);
+        expect(await models("context=2&context=1")).toEqual(["m1", "m2", "m3"]);
+        expect(await text("context=2&context=1")).toBe(await text("context=1&context=2"));
+        expect(await models("context=2")).toEqual(["m2"]);
+        // An old link names Models. Each stands for its whole Bounded Context.
+        expect(await text("model=3")).toBe(await text("context=1"));
+        expect(await text("model=2&model=1")).toBe(await text("context=1&context=2"));
+        expect(await text("")).toBe(await text("context=1"));
         for (const other of ["3", "x", "-1", "", "ZbCdEfGhIjKlMnOpQr-_09%2F1", "..%2F1"]) {
+            expect((await app.request(`${MODEL_URL}/blueprint?context=1&context=${other}`)).status).toBe(404);
+            if (other === "3") continue;
             expect((await app.request(`${MODEL_URL}/blueprint?model=1&model=${other}`)).status).toBe(404);
         }
     });
@@ -1002,20 +1155,19 @@ describe("exporting a Model as a Blueprint", () => {
         expect(await res.text()).toContain("Model 1: Domain Event “Pizza Ordered”: origin undecided");
     });
 
-    test("starts in the dialog with the open Model ticked and strict off, and shows what is ticked then", async () => {
-        const { app, post } = await withRoom();
-        await post(`${WALL_URL}/models`, {}, {});
+    test("starts in the dialog with the Bounded Context of the open Model ticked and strict off, and shows what is ticked then", async () => {
+        const { app } = await withTwoContexts();
         const dialog = async (query = "") => (await app.request(`${MODEL_URL}/export${query}`)).text();
         const opened = await dialog();
-        expect(opened).toMatch(/name="model" value="1" checked/);
-        expect(opened).not.toMatch(/name="model" value="2" checked/);
+        expect(opened).toMatch(/name="context" value="1" checked/);
+        expect(opened).not.toMatch(/name="context" value="2" checked/);
         expect(opened).not.toMatch(/name="strict" checked/);
-        expect(opened).toContain(`href="${MODEL_URL}/blueprint?model=1&amp;archetype=web%20application"`);
-        expect(await dialog("?chosen=yes&model=2&model=1&archetype=CLI&strict=on")).toContain(
-            `href="${MODEL_URL}/blueprint?model=1&amp;model=2&amp;archetype=CLI&amp;strict=on"`,
+        expect(opened).toContain(`href="${MODEL_URL}/blueprint?context=1&amp;archetype=web%20application"`);
+        expect(await dialog("?chosen=yes&context=2&context=1&archetype=CLI&strict=on")).toContain(
+            `href="${MODEL_URL}/blueprint?context=1&amp;context=2&amp;archetype=CLI&amp;strict=on"`,
         );
         const nothing = await dialog("?chosen=yes");
-        expect(nothing).toContain("Tick at least one Model.");
+        expect(nothing).toContain("Tick at least one Bounded Context.");
         expect(nothing).toContain("Tick at least one archetype.");
         expect((await app.request(`/app/rooms/${ROOM}/models/9/export`)).status).toBe(404);
     });

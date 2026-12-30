@@ -17,7 +17,9 @@ import {
     type FieldDescription,
     type Identifiable,
     type IdReference,
+    idFrom,
     isEmptyGroup,
+    isFromOtherModel,
 } from "./fields";
 import type { Element, ElementKind, Model } from "./model";
 import {
@@ -64,6 +66,15 @@ export interface AggregateDetails {
     onlyOne?: true;
     /** How its repository keeps it; left out while nobody has said it, which means state-based (ADR 0026). */
     storageStyle?: StorageStyle;
+}
+
+/**
+ * What this Model knows of the aggregate of a Component whose original is in another Model. Its fields are as they are
+ * shown, and their IDs, and those of what they hold, have the number of that Model in front (`idFrom`).
+ */
+export interface OriginalAggregate extends Omit<AggregateDetails, "component"> {
+    /** The Entities of the Component, with their IDs there. */
+    entities: { id: string; name: string }[];
 }
 
 export const STORAGE_STYLES = ["state_based", "event_sourced"] as const;
@@ -113,8 +124,46 @@ export const dddElements = (model: Model): DddElement[] => model.ddd?.elements ?
 export const dddElementsOf = (model: Model, owner: string): DddElement[] =>
     dddElements(model).filter((d) => d.belongsTo === owner);
 
-export const aggregateDetails = (model: Model, component: string): AggregateDetails | undefined =>
-    model.ddd?.aggregates?.find((a) => a.component === component);
+/** What is said about the aggregate of the Component: that of its original, if that is in another Model. */
+export function aggregateDetails(model: Model, component: string): AggregateDetails | undefined {
+    const original = model.elements.find((e) => e.id === component)?.original;
+    if (original) return original.aggregate && { component, ...original.aggregate };
+    return model.ddd?.aggregates?.find((a) => a.component === component);
+}
+
+/** By what an ID is recognised as that of an aggregate or Entity. `model` is left out for one of this Model. */
+export interface Identity {
+    id: string;
+    name: string;
+    model?: number;
+}
+
+/** The aggregate of the Component, or that of its original, because an ID always refers to the original. */
+export function aggregateIdentity({ id, label: name, reference, original }: Element): Identity {
+    const there = original ?? reference;
+    return there ? { id: aggregateId(there.element), name, model: there.model } : { id: aggregateId(id), name };
+}
+
+/** The Entities of the Component, or those of its original. `heldAs` is the ID that a field names which holds one. */
+export const entitiesOf = (model: Model, { id: component, original }: Element): (Identity & { heldAs: string })[] =>
+    original
+        ? (original.aggregate?.entities ?? []).map(({ id, name }) => ({
+              id,
+              name,
+              model: original.model,
+              heldAs: idFrom(original.model, id),
+          }))
+        : dddElementsOf(model, component)
+              .filter((d) => d.kind === "entity")
+              .map(({ id, name }) => ({ id, name, heldAs: id }));
+
+/** The Entity that the field holds, also one of an original in another Model. */
+export const entityHeld = (model: Model, { held }: Field): Identity | undefined =>
+    held &&
+    model.elements
+        .filter((e) => e.kind === "component")
+        .flatMap((e) => entitiesOf(model, e))
+        .find((entity) => entity.heldAs === held.id);
 
 /** Whether the repository of the Component stores Domain Events instead of the state of its aggregate. */
 export const isEventSourced = (model: Model, component: string): boolean =>
@@ -239,6 +288,12 @@ export const fieldOwners = (model: Model): FieldOwner[] =>
                 is: "aggregate",
                 part: "fields",
             }),
+        ),
+        // Those of an original come with the Component.
+        ...model.elements.flatMap(({ id, label: name, original }): FieldOwner[] =>
+            original?.aggregate
+                ? [{ id, name, fields: original.aggregate.fields, is: "aggregate", part: "fields" }]
+                : [],
         ),
         ...(model.ddd?.lookups ?? []).map(({ readModel }) => lookupFieldOwner(model, readModel)),
         ...[...dddElements(model), ...dictatedOperations(model)].flatMap(({ id }) => dddFieldOwners(model, id)),
@@ -674,14 +729,17 @@ export function tidied(model: Model): DddLayer | undefined {
     const { aggregates, lookups, fields, origins, returns, impliedFields } = model.ddd ?? {};
     // A Policy may issue a Command with its original in another Model, which has the field. `settleOrigins` drops the rest.
     const isAtPolicy = (o: { of: string }) => model.elements.some((e) => e.id === o.of && e.kind === "policy");
+    // The same goes for the aggregate of a Component with its original there. An Undo may bring a field back.
+    const refersToComponent = model.elements.some((e) => e.kind === "component" && e.reference);
+    const isThere = (field: string) => ids.has(field) || (refersToComponent && isFromOtherModel(field));
     const left: DddLayer = {
         ...model.ddd,
         aggregates: aggregates?.filter((a) => a.fields || a.keepsNoData || a.onlyOne || a.storageStyle),
         lookups: lookups?.filter((l) => l.onlyOne || l.inputs),
         fields: fields?.filter((f) => ids.has(f.field)),
-        origins: origins?.filter((o) => ids.has(o.field) || isAtPolicy(o)),
-        returns: returns?.filter((r) => ids.has(r.field) && model.elements.some((e) => e.id === r.command)),
-        impliedFields: impliedFields?.filter((i) => ids.has(i.field)),
+        origins: origins?.filter((o) => isThere(o.field) || isAtPolicy(o)),
+        returns: returns?.filter((r) => isThere(r.field) && model.elements.some((e) => e.id === r.command)),
+        impliedFields: impliedFields?.filter((i) => isThere(i.field)),
     };
     const lists = Object.entries(left).filter(([, list]) => list?.length > 0);
     return lists.length > 0 ? Object.fromEntries(lists) : undefined;

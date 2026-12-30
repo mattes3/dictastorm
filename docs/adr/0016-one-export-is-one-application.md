@@ -6,10 +6,13 @@ _The sentences about updating Read Models are superseded by [ADR 0022](0022-a-mo
 
 _"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
 
+_Since #132, Modelers choose whole Bounded Contexts for an export, and no longer single Models ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md)). All of them together are still one application with one event bus._
+
 ## Consequences
 
 - The archetype (web application, CLI or both) is chosen per export. The Model doesn't store it.
 - A Domain Event from a Model in the same export arrives through the event bus. From a Model outside the export it arrives through an Inbound Event Adapter, as from any other System.
+- A Command that a Policy sends to a Component of another Bounded Context in the same export is a direct call, without a Gateway. So is one to a dictated System with the name of such a Bounded Context. A Domain Event that results from that Command doesn't come from outside either (added in #132).
 - An Outcome that another System produces gets no Outbound Event Adapter. It is already outside, and handing it out again would announce it twice.
 - To get two applications, a Modeler makes two exports.
 - The answer to a Command can carry the updated Read Models. If a Projection fails, the Command fails too. _Superseded for Read Models outside the module by [ADR 0022](0022-a-module-changes-only-its-own-data.md)._

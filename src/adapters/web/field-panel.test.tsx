@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
+import { GAP_EXAMPLES, gapIn } from "../../domain/gap-examples";
 import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
 import { resolveReferences } from "../../domain/references";
 import { diagramAliases, type View } from "../../domain/views";
@@ -179,15 +181,48 @@ describe("the field panel of an Element with its original in another Model", () 
             { op: "add_element", id: "a", kind: "command", label: "Add Pizza" },
             { op: "set_reference", id: "a", model: 12, original: "add" },
         ],
-        { room: { number: 3, models: [{ number: 12, model: order }] } },
+        { room: { number: 3, models: [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: order }] } },
     );
-    const shown = (original: Model) => panel(resolveReferences(kitchen, [{ number: 12, model: original }], 3), "a");
+    const shown = (original: Model) =>
+        panel(resolveReferences(kitchen, [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: original }], 3), "a");
 
     test("shows the original's fields, undecided ones red, and links to its Model", () => {
         const html = shown(order);
         expect(html).toContain('↗ <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12">Order</a>');
         expect(words(html)).toEndWith("↗ Order size undecided quantity whole number");
         expect(gaps(html)).toEqual(["undecided"]);
+    });
+
+    test("says for a Command where its Component is described, and leads inside it there (#133)", () => {
+        const stock: Change = { op: "add_element", id: "cart", kind: "component", label: "Shopping Cart" };
+        const room = (boundedContext = DEFAULT_CONTEXT) => [
+            { number: 12, boundedContext, model: order },
+            { number: 3, boundedContext: DEFAULT_CONTEXT, model: emptyModel() },
+        ];
+        const own = applyChanges(
+            emptyModel(),
+            [
+                stock,
+                { op: "set_reference", id: "cart", model: 12, original: "cart" },
+                { op: "add_element", id: "a", kind: "command", label: "Empty Cart" },
+                { op: "add_link", from: "a", to: "cart" },
+            ],
+            { room: { number: 3, models: room() } },
+        );
+        const html = panel(resolveReferences(own, room(), 3), "a");
+        expect(html).toContain(
+            '↗ <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/12?view=time&amp;inside=cart&amp;kind=component">Order</a>',
+        );
+        const apart = panel(resolveReferences(own, room({ number: 2, name: "Purchasing" }), 3), "a");
+        expect(words(apart)).toContain("In another Bounded Context: Order");
+    });
+
+    test("names its Bounded Context, if that is another one", () => {
+        const models = [
+            { number: 12, boundedContext: { number: 2, name: "Purchasing" }, model: order },
+            { number: 3, boundedContext: DEFAULT_CONTEXT, model: kitchen },
+        ];
+        expect(words(panel(resolveReferences(kitchen, models, 3), "a"))).toContain("↗ Purchasing: Order size");
     });
 
     test("says red that the original was removed", () => {
@@ -271,9 +306,13 @@ describe("a Read Model or Domain Event in the field panel", () => {
                 { op: "add_element", id: "start", kind: "domain_event", label: "Pizza Added" },
                 { op: "set_reference", id: "start", model: 1, original: "added" },
             ],
-            { room: { number: 2, models: [{ number: 1, model }] } },
+            { room: { number: 2, models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model }] } },
         );
-        const shown = resolveReferences(referring, [{ number: 1, model: withPrivate }], 2);
+        const shown = resolveReferences(
+            referring,
+            [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: withPrivate }],
+            2,
+        );
         const inView = panelInView(shown, "start");
         expect(words(inView)).toContain("Private in Model 1");
         expect(inView).toContain("The domain event Pizza Added now belongs to this Model.</button>");
@@ -331,7 +370,7 @@ describe("a Gap in the field panel", () => {
 
     test("leads to the Model of the original, if it can be closed only there", () => {
         const order = applyChanges(pizza(), [{ op: "set_title", title: "Order" }]);
-        const models = [{ number: 12, model: order }];
+        const models = [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: order }];
         const kitchen = applyChanges(
             emptyModel(),
             [
@@ -346,6 +385,15 @@ describe("a Gap in the field panel", () => {
     });
 });
 
+describe("a Command sent to another Bounded Context, in the field panel", () => {
+    test("is red also in a View, until a Modeler says which Command it is there", () => {
+        const { model, gap } = gapIn(GAP_EXAMPLES.find((e) => e.reason === "original not named")!);
+        const html = panelInView(model, gap.element);
+        expect(gaps(html)).toEqual(["Original not named"]);
+        expect(html).toContain("Reserve Stock is the one from the ");
+    });
+});
+
 describe("an ID in the field panel", () => {
     const MODELS = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models";
     const menu = applyChanges(emptyModel(), [
@@ -355,9 +403,10 @@ describe("an ID in the field panel", () => {
     ]);
     const reference = { type: "id", identifies: "Pizza", refersTo: "p", refersToModel: 12 } as const;
     const order = applyChanges(pizza(), [field("pizza ID", reference)], {
-        room: { number: 3, models: [{ number: 12, model: menu }] },
+        room: { number: 3, models: [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: menu }] },
     });
-    const shown = (now: Model) => panel(resolveReferences(order, [{ number: 12, model: now }], 3), "add");
+    const shown = (now: Model) =>
+        panel(resolveReferences(order, [{ number: 12, boundedContext: DEFAULT_CONTEXT, model: now }], 3), "add");
 
     test("shows the Entity of another Model, with a link inside its Component there", () => {
         const html = shown(menu);

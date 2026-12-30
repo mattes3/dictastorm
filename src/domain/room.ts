@@ -1,7 +1,8 @@
 // Rooms and their Walls (#18). All functions here are pure: the Room ID comes in as an argument.
 
 import { Err, Ok, type Result } from "ts-results-es";
-import { isTyped } from "./words";
+import { type BoundedContext, DEFAULT_CONTEXT } from "./bounded-contexts";
+import { isTyped, renaming } from "./words";
 
 export interface Room {
     /** 22 base64url characters, from 128 random bits: whoever has the link may enter. */
@@ -11,6 +12,10 @@ export interface Room {
     nextWall: number;
     /** The number the next new Model gets. */
     nextModel: number;
+    /** The number the next new Bounded Context gets. */
+    nextBoundedContext: number;
+    /** The number the next new Module gets, in whichever Bounded Context. */
+    nextModule: number;
     apiKey: RoomApiKey;
     /** Since when the Room is closed, or null while Modelers may enter it. */
     closedAt: Date | null;
@@ -78,18 +83,24 @@ export const FIRST_WALL = 1;
 /** The name of the Room that `state.json`, kept from before Rooms, is moved into. */
 export const FIRST_ROOM_EVER = "First Room Ever";
 
-/** A new Room, without an API Key: its first Wall, named "default", empty. New hangs the first Model on it. */
-export function newRoom(id: string, name: string): { room: Room; walls: [Wall] } {
+/**
+ * A new Room, without an API Key: its first Wall, named "default", empty, and its first Bounded Context, the
+ * "Default context". New hangs the first Model on that Wall.
+ */
+export function newRoom(id: string, name: string): { room: Room; walls: [Wall]; boundedContexts: [BoundedContext] } {
     return {
         room: {
             id,
             name,
             nextWall: FIRST_WALL + 1,
             nextModel: 1,
+            nextBoundedContext: DEFAULT_CONTEXT.number + 1,
+            nextModule: 1,
             apiKey: NO_API_KEY,
             closedAt: null,
         },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
+        boundedContexts: [DEFAULT_CONTEXT],
     };
 }
 
@@ -105,16 +116,8 @@ export function wallName(raw: string, walls: Wall[]): Result<string, WallNameErr
     return Ok(name);
 }
 
-/**
- * The new name of a Wall, under the rules of `wallName`. Only the other Walls' names are taken:
- * a Wall may keep its own name, or change only its case.
- */
-export function wallRename(wall: Wall, raw: string, walls: Wall[]): Result<string, WallNameError> {
-    return wallName(
-        raw,
-        walls.filter((w) => w.number !== wall.number),
-    );
-}
+/** The new name of a Wall, under the same rules. */
+export const wallRename = renaming(wallName);
 
 /** A new Wall: last among the Room's Walls, with its Models in alphabetic order. */
 export function newWall(number: number, name: string, walls: Wall[]): Wall {

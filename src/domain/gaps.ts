@@ -28,6 +28,7 @@ import { originsOf } from "./origins";
 import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
 import { isWithheld, whyWithheld } from "./references";
+import { wholeOf } from "./whole-components";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -44,6 +45,10 @@ export const GAP_REASONS = [
     "original is private",
     "in no Domain Event",
     "leads to no Domain Event",
+    "original not named",
+    "original in another Bounded Context",
+    "Component described twice",
+    "Command described twice",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -70,7 +75,8 @@ export interface Gap {
  */
 export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] {
     const aggregates = model.elements.filter(
-        (e) => e.kind === "component" && !aggregateDetails(model, e.id)?.keepsNoData,
+        // The state of an original in another Model is a matter of that one.
+        (e) => e.kind === "component" && !e.reference && !aggregateDetails(model, e.id)?.keepsNoData,
     );
     const inRules = (id: string, of: string) => gapsInRules(id, dictatedOn(model, { of }).rules);
     const inFields = (id: string, fields: Field[] | undefined) => gapsInFields(id, fields && withHeld(model, fields));
@@ -88,6 +94,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
             ]),
+        ...model.elements.filter((e) => e.kind === "component").flatMap(gapsOfComponent),
         ...(designLevel ? model.elements : []).flatMap((policy) =>
             reactionsOf(model, policy).flatMap(({ id, unknown }) =>
                 unknown.map(({ field }) => ({ element: id, field: field.id, reason: "origin unknown" as const })),
@@ -139,6 +146,12 @@ function gapInOriginal({ id: element, original }: Element): Gap[] {
     return reason ? [{ element, reason }] : [];
 }
 
+/** That the Component can't use its original, or that it is one of several originals of the same name. */
+export const gapsOfComponent = (component: Element): Gap[] =>
+    component.alsoDescribedIn
+        ? [{ element: component.id, reason: "Component described twice" }]
+        : gapInOriginal(component);
+
 /** The Gaps of an Element that are not about its data. */
 function ownGaps(model: Model, e: Element): Gap[] {
     const element = e.id;
@@ -149,11 +162,24 @@ function ownGaps(model: Model, e: Element): Gap[] {
         if (!origin) return [{ element, reason: "origin undecided" }];
         return origin === "point_in_time" && !when ? [{ element, reason: "point in time not described" }] : [];
     }
-    if (leadsToNoEvent(model, e)) return [{ element, reason: "leads to no Domain Event" }];
+    const twice: Gap[] = e.alsoDescribedIn ? [{ element, reason: "Command described twice" }] : [];
+    if (leadsToNoEvent(model, e)) return [...twice, { element, reason: "leads to no Domain Event" }];
+    if (twice.length > 0) return twice;
+    if (sentToOtherContext(model, e)) return [{ element, reason: "original not named" }];
     const systemUnderDesign = model.elements.find((x) => x.systemUnderDesign);
     return e.kind === "command" && systemUnderDesign && e.handledBy === systemUnderDesign.id
         ? [{ element, reason: "not assigned to a Component" }]
         : [];
+}
+
+/**
+ * Whether the Command is sent to the System of another Bounded Context, though nobody has said which Command it is
+ * there. In a Model without Components, such as an overview, nobody has to say it.
+ */
+function sentToOtherContext(model: Model, { kind, handledBy }: Element): boolean {
+    if (kind !== "command" || !isDesignLevel(model)) return false;
+    const context = model.elements.find((x) => x.id === handledBy)?.boundedContext;
+    return context !== undefined && !context.own;
 }
 
 /**
@@ -203,14 +229,16 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
 
 /**
  * The fields of an event-sourced Component that are lost, because they are in no Domain Event. Each is a Gap of what has
- * it: the aggregate, or an Entity or Value Object inside.
+ * it: the aggregate, or an Entity or Value Object inside. A Domain Event of any Model that describes the Component counts.
  */
-export const gapsInReplay = (model: Model, component: Element): Gap[] =>
-    fieldsInNoEvent(model, component).map(({ of: element, field }) => ({
+export function gapsInReplay(model: Model, component: Element): Gap[] {
+    const whole = wholeOf(model, component);
+    return fieldsInNoEvent(whole.model, whole.component).map(({ of: element, field }) => ({
         element,
         field,
         reason: "in no Domain Event",
     }));
+}
 
 /** What is undecided about the Invariants of an aggregate or an Entity. */
 export const gapsInRules = (element: string, rules: BusinessRule[] | undefined): Gap[] =>
@@ -246,6 +274,12 @@ export const gapId = ({ element, field, rule, reason }: Gap): string =>
         .digest("hex")
         .slice(0, 12)}`;
 
+/** What is undecided about the state that a Component shows of its original in another Model. */
+export function gapsInState(model: Model, { id, original }: Element): Gap[] {
+    if (!original || isWithheld(original) || original.aggregate?.keepsNoData) return [];
+    return gapsInFields(aggregateId(id), aggregateDetails(model, id)?.fields);
+}
+
 /** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
     ...(isWithheld(e.original) ? gapInOriginal(e) : gapsShown(model, e)),
@@ -253,11 +287,14 @@ export const gapsInPanel = (model: Model, e: Element): Gap[] => [
     ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),
 ];
 
-/** The Gap with this ID, as `gapsOf` lists it or as an Element shows it, or undefined once it is closed. */
-export const findGap = (model: Model, id: string): Gap | undefined =>
-    [...gapsOf(model), ...model.elements.filter((e) => carriesData(e.kind)).flatMap((e) => gapsInPanel(model, e))].find(
-        (gap) => gapId(gap) === id,
-    );
+/** Every Gap that can be explained in this Model, as `gapsOf` lists it or as an Element shows it. */
+export const gapsHere = (model: Model): Gap[] => [
+    ...gapsOf(model),
+    ...model.elements.flatMap((e) => (carriesData(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
+];
+
+/** The Gap with this ID, or undefined once it is closed. */
+export const findGap = (model: Model, id: string): Gap | undefined => gapsHere(model).find((gap) => gapId(gap) === id);
 
 const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "not assigned to a Component",
@@ -265,6 +302,10 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "type undecided",
     "original removed",
     "original is private",
+    "original not named",
+    "original in another Bounded Context",
+    "Component described twice",
+    "Command described twice",
 ];
 
 /**

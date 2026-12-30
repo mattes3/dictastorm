@@ -2,7 +2,7 @@
 
 Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source or exported as a Blueprint.
 
-Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Models, Statements. **The notation** is what a Model consists of: Elements and Links, on three Layers. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Elements, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
+Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Bounded Contexts, Models, Statements. **The notation** is what a Model consists of: Elements and Links, on three Layers. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Elements, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
 
 ## Dictastorm
 
@@ -11,7 +11,7 @@ One dictated line the modeler submits; it either adds to the Model or corrects i
 _Avoid_: Prompt, input, command (Command is an Element kind)
 
 **Model**:
-The event storming model of one process, built up from all Statements so far. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source, and can be exported as a Blueprint.
+The event storming model of one process, built up from all Statements so far. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source, and can be exported as a Blueprint. It belongs to exactly one Bounded Context of its Room.
 _Avoid_: Diagram, board
 
 **Room**:
@@ -21,6 +21,10 @@ _Avoid_: Modeling room, workspace, project, board, space
 **Wall**:
 A named place in a Room where some of its Models hang side by side, like paintings in a museum. Each Model there shows its Title, how many Statements it has, how many Components, Gaps and Hot Spots, and both Views in small. Modelers choose a Model to work on there. A Room has one or more Walls, and the first is named "default" until a Modeler renames it. Each Model hangs on exactly one of them. Each Wall has an order, the same for everyone in the Room. It is alphabetic by Title (the default), oldest first or newest first.
 _Avoid_: Dashboard, gallery, overview, lobby; sorting, sort order (for a Wall's order)
+
+**Bounded Context**:
+A part of the application in which each word has one meaning, e.g. Warehouse. It belongs to a Room and has several Models, which together describe its domain model. Each Model belongs to exactly one. A Room starts with the "Default context".
+_Avoid_: Subdomain, area, namespace, Module
 
 **Taken off**:
 A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase anything; only the Admin can.
@@ -71,7 +75,7 @@ One View of a Model, or the inside of one Component, Policy or System, as PlantU
 _Avoid_: Rendering, image, cached SVG
 
 **Blueprint**:
-One or more Models of a Room, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
+One or more Bounded Contexts of a Room, each as a whole with its Models, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
 _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 
 **Strict**:
@@ -119,7 +123,7 @@ One piece of data that a Command, Domain Event or Read Model carries, such as "q
 _Avoid_: Attribute, property, parameter, column
 
 **Original**:
-The one place where a Command, Domain Event or Read Model is described: in the Model where it is produced or handled. Other Models of the same Room refer to it and show its name and fields, e.g. the kitchen Model starts with "Order Placed" from the order Model.
+The one place where a Command, Domain Event, Read Model or Component is described. A Command, Domain Event or Read Model has it in the Model where it is produced or handled. Other Models of the same Room refer to it and show its name and fields, e.g. the kitchen Model starts with "Order Placed" from the order Model. A Component has it in the Model where its data and rules are dictated, and only Models of the same Bounded Context refer to it.
 _Avoid_: Source, master, copy, import, shared Element
 
 #### Element kinds
@@ -145,7 +149,7 @@ The information an Actor needs to make a decision (green).
 _Avoid_: View, query, projection (for this Element kind only; a Projection updates a Read Model)
 
 **System**:
-What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink).
+What handles a Command and produces Domain Events: a piece of software or an organisation (including a department), inside or outside the modeled process (large, light pink). Another Bounded Context is drawn as a System next to an Element that has its Original there, e.g. "Warehouse" after "Reserve Stock". Such a System is computed, never dictated, and it is no Element of the Model.
 _Avoid_: External System, third party, Aggregate (for this Element kind)
 
 **System under Design**:
@@ -153,7 +157,7 @@ The one System the Model is about; every Command whose System is not named goes 
 _Avoid_: Our system, main system, the app
 
 **Component**:
-A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. Inside, on the DDD Layer, it has an Application Service and usually an Aggregate.
+A part of the System under Design that accepts or rejects a Command and produces Domain Events (wide, yellow); it makes a Model design-level. A Component may be unnamed at first, e.g. when it replaces the System under Design. On the Event Storming Layer it is one box that handles Commands. Inside, on the DDD Layer, it has an Application Service and usually an Aggregate. Several Models of one Bounded Context may show the same Component. Its state, i.e. its name, data and rules, is dictated at its Original. Its Commands are dictated in the Model of the process in which they happen.
 _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:
@@ -161,6 +165,10 @@ An open question, conflict or problem attached to the Model (red/magenta).
 _Avoid_: Issue, problem, todo
 
 ### DDD Layer
+
+**Module**:
+A chapter of the story that a Bounded Context tells, e.g. Storage in the Warehouse. It is a name with the Components and Policies that belong together. Modelers choose it, and Dictastorm never guesses one.
+_Avoid_: Package, folder, layer, Component, Bounded Context
 
 **Application Service**:
 The DDD Element through which a Component or a Policy is called. Others reach the inside only through it. It has one operation per Command, or per Domain Event for a Policy. In a Component, it finds the aggregates, calls them, stores them and updates the Read Models of the Component. It publishes only the Domain Events that others need: a Read Model of another Component or of none, a Policy, or something outside the application. Each Component and each Policy has a computed one, and Modelers may dictate more; each Command belongs to exactly one.
@@ -253,7 +261,7 @@ A place where something enters or leaves a Component or a Policy, such as an Act
 _Avoid_: Endpoint, interface, boundary
 
 **Gateway**:
-The Platform Element through which the application sends Commands to another System, with one operation per Command.
+The Platform Element through which the application sends Commands to another System, with one operation per Command. Another Bounded Context in the same Blueprint is a part of the application and needs none.
 _Avoid_: Client, connector, proxy
 
 **Inbound Event Adapter**:

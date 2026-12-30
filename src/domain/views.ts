@@ -10,6 +10,7 @@ import {
     pumlAliases,
     pumlFileName,
     responsibilityPumlAliases,
+    timeElements,
 } from "./generator";
 import { generateInsidePuml, hasInside, insideElements, insidePumlAliases } from "./inside";
 import type { Element, Model } from "./model";
@@ -63,7 +64,7 @@ const GENERATED_VIEWS: Record<View, Generated> = {
     time: {
         puml: generatePuml,
         aliases: pumlAliases,
-        drawn: (model) => model.elements,
+        drawn: timeElements,
         fileName: (title) => pumlFileName(title),
     },
     responsibility: {
@@ -123,7 +124,7 @@ export function drawingSource(model: Model, diagram: Diagram): { puml: string; h
 /** The aliases the diagram draws each Element with, every copy included. */
 export const diagramAliases = (model: Model, diagram: Diagram) => generated(model, diagram).aliases(model);
 
-/** The Elements the diagram draws. */
+/** The Elements the diagram draws, also the Systems that other Bounded Contexts are. */
 export const drawnElements = (model: Model, diagram: Diagram) => generated(model, diagram).drawn(model);
 
 /** The file name the diagram's `.puml` downloads as. */

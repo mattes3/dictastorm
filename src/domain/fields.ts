@@ -75,6 +75,24 @@ export interface IdReference {
     removed?: true;
 }
 
+/** The ID of the Model with this number, in a Blueprint and in front of the IDs of what is in it. */
+export const modelId = (model: number): string => `m${model}`;
+
+/**
+ * The ID that something in another Model of the Room has here: the number of that Model stands in front, as in the
+ * Blueprint, so that it never clashes with an ID of this Model.
+ */
+export const idFrom = (model: number, id: string): string => `${modelId(model)}/${id}`;
+const FROM_OTHER_MODEL = /^m(\d+)\//;
+export const isFromOtherModel = (id: string): boolean => FROM_OTHER_MODEL.test(id);
+/** The number of the other Model that the ID is from; undefined for an ID of this Model. */
+export const modelFrom = (id: string): number | undefined => {
+    const [, number] = FROM_OTHER_MODEL.exec(id) ?? [];
+    return number === undefined ? undefined : Number(number);
+};
+/** The ID as it is in the Model that has the thing. */
+export const idThere = (id: string): string => id.replace(FROM_OTHER_MODEL, "");
+
 /** Something that has an ID to refer to: the aggregate of a Component, or an Entity inside one. */
 export interface Identifiable {
     id: string;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { mayEraseModel, modelToErase } from "./erasing-models";
 import { applyChanges, applyWithNotes, emptyModel } from "./model";
 import type { ModelInRoom } from "./repositories";
@@ -22,18 +23,18 @@ const startedByOrder = (number: number, title: string | null) =>
             room: {
                 number,
                 models: [
-                    { number: 1, model: order },
-                    { number, model: emptyModel() },
+                    { number: 1, boundedContext: DEFAULT_CONTEXT, model: order },
+                    { number, boundedContext: DEFAULT_CONTEXT, model: emptyModel() },
                 ],
             },
         },
     ).model;
 
 const room = ({ takenOff }: { takenOff: boolean }): ModelInRoom[] => [
-    { number: 1, model: order, takenOff },
-    { number: 2, model: startedByOrder(2, "Kitchen"), takenOff: false },
-    { number: 3, model: emptyModel(), takenOff: false },
-    { number: 4, model: startedByOrder(4, null), takenOff: true },
+    { number: 1, boundedContext: DEFAULT_CONTEXT, model: order, takenOff },
+    { number: 2, boundedContext: DEFAULT_CONTEXT, model: startedByOrder(2, "Kitchen"), takenOff: false },
+    { number: 3, boundedContext: DEFAULT_CONTEXT, model: emptyModel(), takenOff: false },
+    { number: 4, boundedContext: DEFAULT_CONTEXT, model: startedByOrder(4, null), takenOff: true },
 ];
 
 describe("a Model to erase", () => {
@@ -60,7 +61,7 @@ describe("a Model to erase", () => {
 describe("the Admin may erase a Model", () => {
     const WRONG_TITLE = { kind: "wrongTitle" } as const;
     const titled = (title: string | null, takenOff = true): ModelInRoom[] => [
-        { number: 1, model: { ...emptyModel(), title }, takenOff },
+        { number: 1, boundedContext: DEFAULT_CONTEXT, model: { ...emptyModel(), title }, takenOff },
     ];
 
     test("by typing its Title, whatever its case and spaces, because a phone changes those", () => {

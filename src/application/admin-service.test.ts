@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Ok } from "ts-results-es";
 import type { FailedOrStuck } from "../domain/failed-and-stuck";
-import { type Change, emptyModel } from "../domain/model";
+import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { StateFile } from "../domain/state-file";
 import { adminService } from "./admin-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
@@ -165,6 +165,17 @@ describe("erasing a Model", () => {
         expect(shown).toMatchObject({ label: "Order Placed", original: { model: 1, removed: true } });
         expect(db.fired).toEqual([{ name: "fireOriginalChanged", ref: kitchen }]);
         (await models.drawModel(kitchen, { lastAttempt: false })).unwrap();
+    });
+
+    test("has a Model drawn again that has a System with the name of its Bounded Context", async () => {
+        const { admin, rooms, db, order, kitchen } = await aRoomToErase();
+        await rooms.addBoundedContext(order.room, "Ordering");
+        (await rooms.chooseBoundedContext(order, 2)).unwrap();
+        const changes: Change[] = [{ op: "add_element", id: "s", kind: "system", label: "Ordering" }];
+        db.writeBehindTheBack(kitchen, (s) => ({ ...s, model: applyChanges(emptyModel(), changes) }));
+        const before = db.fired.length;
+        (await admin.eraseModel(1, 1, "Order")).unwrap();
+        expect(db.fired.slice(before)).toEqual([{ name: "fireOriginalChanged", ref: kitchen }]);
     });
 
     test("needs its Title typed", async () => {

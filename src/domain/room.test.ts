@@ -62,6 +62,10 @@ describe("a new Room", () => {
         expect(created.walls).toEqual([{ number: 1, name: "default", position: 1, order: "alphabetic" }]);
     });
 
+    test("has one Bounded Context, the Default context", () => {
+        expect(created.boundedContexts).toEqual([{ number: 1, name: "Default context" }]);
+    });
+
     test("has no Model yet, and hands out Wall 2 and Model 1 next", () => {
         expect(created).not.toHaveProperty("firstModel");
         expect(created.room).toEqual({
@@ -69,6 +73,8 @@ describe("a new Room", () => {
             name: "Pizza Shop",
             nextWall: 2,
             nextModel: 1,
+            nextBoundedContext: 2,
+            nextModule: 1,
             apiKey: { hint: null, deletedAt: null, refused: false },
             closedAt: null,
         });

@@ -1,6 +1,7 @@
 // A place for each sort of sentence that `offered-sentences.ts` offers, and the changes that each sentence means. Only
 // tests use them, and the trial that dictates each sentence to Claude.
 
+import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { type OfferedSentence, offeredInBox, offeredInDiagram, offeredInPanel } from "./offered-sentences";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery, resolvedIn } from "./pizza-models";
@@ -83,7 +84,7 @@ const alone = (
 ): OfferExample => ({
     about,
     number: 1,
-    models: [{ number: 1, model: applyChanges(emptyModel(), changes) }],
+    models: [{ number: 1, boundedContext: DEFAULT_CONTEXT, model: applyChanges(emptyModel(), changes) }],
     inside,
     offered,
     means,
@@ -376,7 +377,34 @@ export const OFFER_EXAMPLES: OfferExample[] = [
             },
         );
     }),
+    // Everything about its state is dictated at the original.
+    referringComponent("a Component with its original in another Model", diagram("item"), {
+        "End of the reference": [{ op: "end_reference", id: "item" }],
+    }),
+    referringComponent(
+        "the aggregate of a Component with its original in another Model",
+        box("item", "item/aggregate"),
+        {},
+    ),
 ];
+
+function referringComponent(
+    about: string,
+    offered: OfferExample["offered"],
+    means: OfferExample["means"],
+): OfferExample {
+    const room = (own: Model): RoomModel[] => [
+        ...pizzaRoomWithDelivery().filter((m) => m.number !== DELIVERY),
+        { number: DELIVERY, boundedContext: DEFAULT_CONTEXT, model: own },
+    ];
+    const own = applyChanges(
+        emptyModel(),
+        [element("component", "Order"), { op: "set_reference", id: "new-component", model: ORDER, original: "k2" }],
+        { room: { number: DELIVERY, models: room(emptyModel()) } },
+    );
+    const named = { ...own, elements: own.elements.map((e) => ({ ...e, id: "item" })) };
+    return { about, number: DELIVERY, models: room(named), inside: "item", offered, means };
+}
 
 /** The Model with its references resolved, as pages show it, and as it is stored. */
 export const modelsIn = ({ models, number }: OfferExample): { shown: Model; stored: Model } => ({

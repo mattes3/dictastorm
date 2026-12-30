@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { type Blueprint, blueprintOf, blueprintText } from "./blueprint";
-import { canChoose, choices, choose } from "./chosen-models";
-import { applyChanges, type Change } from "./model";
+import { canChoose, choices, choose, modelsOf } from "./chosen-models";
+import { gapsOf } from "./gaps";
+import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
-import type { RoomModel } from "./references";
+import { type RoomModel, resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/4.json";
 
 const ROOM = pizzaRoomWithDelivery();
@@ -13,7 +14,7 @@ const modelIn = (blueprint: Blueprint, number: number) => blueprint.models.find(
 const named = <T extends { name: string }>(list: T[], name: string) => list.find((x) => x.name === name)!;
 /** The Room after more changes to one of its Models. */
 const changed = (number: number, ...changes: Change[]): RoomModel[] =>
-    ROOM.map((m) => (m.number === number ? { number, model: applyChanges(m.model, changes) } : m));
+    ROOM.map((m) => (m.number === number ? { ...m, model: applyChanges(m.model, changes) } : m));
 
 /** Every ID that leads out of the Blueprint, though nothing beside it says so. */
 function danglingIds(blueprint: Blueprint): string[] {
@@ -109,6 +110,7 @@ describe("what is outside a Blueprint", () => {
             refersTo: "m7/e2",
             outsideThisExport: true,
             model: "Order a Pizza",
+            boundedContextName: "Default context",
             updates: [],
             triggers: ["m9/p1"],
             fields: [
@@ -171,30 +173,186 @@ describe("what is outside a Blueprint", () => {
     });
 });
 
-describe("the Models to choose from", () => {
-    const hanging = ROOM.map((m) => ({ ...m, takenOff: false }));
-    const bookings = { number: 2, model: applyChanges(ROOM[0]!.model, [{ op: "set_title", title: "Bookings" }]) };
-    const room = [{ ...bookings, takenOff: false }, ...hanging];
+/** The Room of the pizza shop, with these Models in the Bounded Context "Delivery" instead of the default one. */
+const DELIVERY_CONTEXT = { number: 2, name: "Delivery Service" };
+const divided = (room: RoomModel[] = ROOM, inDelivery = [DELIVERY]): RoomModel[] =>
+    room.map((m) => (inDelivery.includes(m.number) ? { ...m, boundedContext: DELIVERY_CONTEXT } : m));
+
+describe("the Bounded Contexts of a Blueprint", () => {
+    test("are listed with their Models, and each Model says which one it belongs to", () => {
+        const both = exported([DELIVERY, MENU, ORDER], divided());
+        expect(both.boundedContexts).toEqual([
+            { id: "b1", name: "Default context", modules: [], models: ["m4", "m7"] },
+            { id: "b2", name: "Delivery Service", modules: [], models: ["m9"] },
+        ]);
+        expect(both.models.map((m) => m.boundedContext)).toEqual(["b1", "b1", "b2"]);
+        // In the order of their numbers, not of their Models.
+        const swapped = exported([MENU, ORDER, DELIVERY], divided(ROOM, [MENU]));
+        expect(swapped.boundedContexts.map((b) => [b.id, b.models])).toEqual([
+            ["b1", ["m7", "m9"]],
+            ["b2", ["m4"]],
+        ]);
+    });
+
+    test("are named at each Element whose original is in another one that isn't exported", () => {
+        const { domainEvents, commands } = modelIn(exported([DELIVERY], divided()), DELIVERY).eventStorming;
+        const outside = { model: "Order a Pizza", boundedContextName: "Default context" };
+        expect(named(domainEvents, "Order Placed")).toMatchObject(outside);
+        expect(named(commands, "Place Order")).toMatchObject(outside);
+        const text = blueprintText(exported([MENU, ORDER, DELIVERY], divided()));
+        expect(text).not.toContain('"boundedContextName"');
+    });
+
+    test("change nothing else in a Blueprint of the same Models", () => {
+        const rest = (blueprint: Blueprint) => ({
+            ...blueprint,
+            boundedContexts: [],
+            models: blueprint.models.map((m) => ({ ...m, boundedContext: "" })),
+        });
+        expect(rest(exported([MENU, ORDER, DELIVERY], divided()))).toEqual(rest(exported([MENU, ORDER, DELIVERY])));
+    });
+
+    test("call each other directly: a Policy needs no Gateway for a Command of another one in the export", () => {
+        const gateways = (numbers: number[]) =>
+            exported(numbers, divided()).platforms[0]!.adapters.filter((a) => a.kind === "Gateway");
+        expect(gateways([MENU, ORDER, DELIVERY]).flatMap((g) => ("operations" in g ? g.operations : []))).toEqual([
+            "m7/c3",
+            "m9/c1",
+            "m9/c3",
+        ]);
+    });
+});
+
+describe("a dictated System with the name of a Bounded Context", () => {
+    /** "Order a Pizza" sends "Bake Pizza" to the System "Kitchen", whose Domain Event triggers a Policy there. */
+    const withKitchen = (name = "KITCHEN"): RoomModel[] =>
+        ROOM.map((m) => (m.number === MENU ? { ...m, boundedContext: { number: 3, name } } : m));
+    const kitchenIn = (blueprint: Blueprint) => named(modelIn(blueprint, ORDER).eventStorming.systems, "Kitchen");
+    const adapters = (blueprint: Blueprint) =>
+        blueprint.platforms[0]!.adapters.filter((a) => a.kind === "Gateway" || a.kind === "Inbound Event Adapter");
+
+    test("is that Bounded Context, ignoring case, so it is no other System", () => {
+        const both = exported([MENU, ORDER], withKitchen());
+        expect(kitchenIn(both)).toMatchObject({ id: "m7/s1", boundedContext: "b3" });
+        // Its Domain Events come over the event bus of the application.
+        expect(adapters(both)).toEqual([]);
+        expect(both.platforms[0]!.adapters).toContainEqual({
+            kind: "event subscription adapter",
+            domainEvent: "m7/e3",
+            calls: ["m7/p2/on-e3"],
+        });
+        const validate = new Ajv2020({ allowUnionTypes: true }).compile(SCHEMA);
+        validate(JSON.parse(blueprintText(both)));
+        expect(validate.errors).toBeNull();
+    });
+
+    test("stays another System while that one isn't exported, or has another name", () => {
+        for (const blueprint of [
+            exported([ORDER], withKitchen()),
+            exported([MENU, ORDER], withKitchen("Kitchen Care")),
+        ]) {
+            expect(kitchenIn(blueprint)).not.toHaveProperty("boundedContext");
+            expect(adapters(blueprint).map((a) => a.kind)).toEqual(["Inbound Event Adapter", "Gateway"]);
+        }
+    });
+
+    test("leaves open which Command of it is meant, if the Model has a Component", () => {
+        const marks = (blueprint: Blueprint, number: number, command: string) =>
+            named(modelIn(blueprint, number).eventStorming.commands, command).marks;
+        const notNamed = [{ mark: "gap" as const, reason: "original not named" as const }];
+        expect(marks(exported([MENU, ORDER], withKitchen()), ORDER, "Bake Pizza")).toEqual(notNamed);
+        // Also if the other one isn't exported.
+        expect(marks(exported([ORDER], withKitchen()), ORDER, "Bake Pizza")).toEqual(notNamed);
+        expect(marks(exported([MENU, ORDER]), ORDER, "Bake Pizza")).toBeUndefined();
+        // "Delivery" has no Component, so it is only an overview.
+        const courier = ROOM.map((m) =>
+            m.number === MENU ? { ...m, boundedContext: { number: 3, name: "Courier Service" } } : m,
+        );
+        expect(marks(exported([MENU, ORDER, DELIVERY], courier), DELIVERY, "Book Courier")).toBeUndefined();
+    });
+
+    test("isn't open any more once the Command refers to its original there", () => {
+        const kitchen = applyChanges(emptyModel(), [
+            { op: "add_element", id: "k", kind: "component", label: "Oven" },
+            { op: "add_element", id: "bake", kind: "command", label: "Bake Pizza" },
+            { op: "add_link", from: "bake", to: "k" },
+        ]);
+        const others = [
+            ...ROOM.filter((m) => m.number !== ORDER),
+            { number: 11, boundedContext: { number: 3, name: "Kitchen" }, model: kitchen },
+        ];
+        const order = ROOM.find((m) => m.number === ORDER)!;
+        const reasons = (model: Model) =>
+            gapsOf(resolveReferences(model, [...others, { ...order, model }], ORDER)).map((g) => g.reason);
+        expect(reasons(order.model)).toContain("original not named");
+        const reference: Change = { op: "set_reference", id: "c3", model: 11, original: "bake" };
+        const said = applyChanges(order.model, [reference], { room: { number: ORDER, models: others } });
+        expect(reasons(said)).not.toContain("original not named");
+    });
+});
+
+describe("the Bounded Contexts to choose from", () => {
+    const BOOKINGS = { number: 3, name: "Bookkeeping" };
+    const room = [
+        {
+            number: 2,
+            boundedContext: BOOKINGS,
+            model: applyChanges(ROOM[0]!.model, [{ op: "set_title", title: "Bookings" }]),
+        },
+        ...divided(),
+    ].map((m) => ({ ...m, takenOff: false }));
     const names = (open: number, ticked: number[], models = room) => choices(open, ticked, models).map((c) => c.name);
 
     test("are first the ticked ones and those related to one of them, which say so, then the rest", () => {
-        expect(choices(DELIVERY, [DELIVERY], room)).toEqual([
-            { number: DELIVERY, name: "Delivery", ticked: true, refersTo: [], referredToBy: [] },
-            // An ID in Order Placed names a Pizza of the Menu.
-            { number: MENU, name: "Menu", ticked: false, refersTo: [], referredToBy: ["Delivery"] },
-            { number: ORDER, name: "Order a Pizza", ticked: false, refersTo: [], referredToBy: ["Delivery"] },
-            { number: 2, name: "Bookings", ticked: false, refersTo: [], referredToBy: [] },
+        expect(choices(DELIVERY, [2], room)).toEqual([
+            {
+                number: 1,
+                name: "Default context",
+                ticked: false,
+                models: ["Menu", "Order a Pizza"],
+                refersTo: [],
+                referredToBy: ["Delivery Service"],
+            },
+            {
+                number: 2,
+                name: "Delivery Service",
+                ticked: true,
+                models: ["Delivery"],
+                refersTo: [],
+                referredToBy: [],
+            },
+            {
+                number: 3,
+                name: "Bookkeeping",
+                ticked: false,
+                models: ["Bookings"],
+                refersTo: [],
+                referredToBy: [],
+            },
         ]);
-        expect(choices(MENU, [MENU], room)[2]).toMatchObject({ name: "Order a Pizza", refersTo: ["Menu"] });
-        expect(names(2, [2])).toEqual(["Bookings", "Delivery", "Menu", "Order a Pizza"]);
+        expect(choices(MENU, [1], room)[1]).toMatchObject({ name: "Delivery Service", refersTo: ["Default context"] });
+        expect(names(2, [3])).toEqual(["Bookkeeping", "Default context", "Delivery Service"]);
     });
 
-    test("have one that is taken off only if the dialog was opened in it", () => {
-        const takenOff = room.map((m) => ({ ...m, takenOff: m.number === MENU }));
-        expect(names(ORDER, [ORDER], takenOff)).not.toContain("Menu");
-        expect(names(MENU, [MENU], takenOff)).toContain("Menu");
-        expect(canChoose([ORDER, MENU], ORDER, takenOff)).toBe(false);
-        expect(canChoose([ORDER, MENU], MENU, takenOff)).toBe(true);
-        expect(canChoose([ORDER, 99], ORDER, takenOff)).toBe(false);
+    test("don't show relations between Models of the same one", () => {
+        const [only, ...others] = choices(
+            ORDER,
+            [1],
+            ROOM.map((m) => ({ ...m, takenOff: false })),
+        );
+        expect(others).toEqual([]);
+        expect(only).toMatchObject({ ticked: true, refersTo: [], referredToBy: [] });
+    });
+
+    test("have a Model that is taken off only if the dialog was opened in it", () => {
+        const takenOff = room.map((m) => ({ ...m, takenOff: m.number === MENU || m.number === DELIVERY }));
+        expect(modelsOf([1], ORDER, takenOff)).toEqual([ORDER]);
+        expect(modelsOf([1], MENU, takenOff)).toEqual([MENU, ORDER]);
+        expect(choices(ORDER, [1], takenOff)[0]!.models).toEqual(["Order a Pizza"]);
+        // Without a Model on a Wall, there is nothing to export.
+        expect(names(ORDER, [1], takenOff)).toEqual(["Default context", "Bookkeeping"]);
+        expect(canChoose([1, 2], ORDER, takenOff)).toBe(false);
+        expect(canChoose([1, 2], DELIVERY, takenOff)).toBe(true);
+        expect(canChoose([1, 99], ORDER, takenOff)).toBe(false);
     });
 });

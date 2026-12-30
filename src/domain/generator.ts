@@ -2,12 +2,14 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import type { BoundedContext } from "./bounded-contexts";
 import { shownFields } from "./ddd";
 import { countFields } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
-import { modelName, whyWithheld } from "./references";
+import { modelName, placeOfOriginal, whyWithheld } from "./references";
 import { componentGroups } from "./responsibility";
+import { commandsElsewhere } from "./whole-components";
 
 /** PlantUML stereotype and sticky-note color per Element kind (GLOSSARY.md). */
 export const KIND_COLORS: Record<ElementKind, readonly [stereotype: string, color: string]> = {
@@ -99,6 +101,8 @@ interface Node {
     alias: string;
     element: Element;
     area: Area;
+    /** Another Bounded Context, shown as a System: it is computed, and no Element of the Model (ADR 0027). */
+    computed?: true;
 }
 
 /**
@@ -106,8 +110,11 @@ interface Node {
  * Elements, one per copy of an Actor, a System or a Component.
  */
 export function pumlAliases(model: Model): Record<string, string[]> {
-    return aliasesOf(timeLayout(model).nodes);
+    return aliasesOf(timeLayout(model).nodes.filter((n) => !n.computed));
 }
+
+/** What the Time-based View draws: the Model's Elements, and the Systems that other Bounded Contexts are. */
+export const timeElements = (model: Model): Element[] => [...new Set(timeLayout(model).nodes.map((n) => n.element))];
 
 /** The aliases drawn in the Responsibility-based View for each Element ID it shows: one each. */
 export function responsibilityPumlAliases(model: Model): Record<string, string[]> {
@@ -149,8 +156,35 @@ function timeLayout(model: Model) {
     /** All drawn nodes per Actor ID, in order. */
     const actorNodes = new Map<string, string[]>();
 
+    /** The alias of the copy that a Domain Event from another Bounded Context follows, per Domain Event ID. */
+    const systemBefore = new Map<string, string>();
+    /**
+     * Draws the Bounded Context as a System of its own for this Command or Domain Event, and gives its alias. A
+     * dictated System of that name is the same one, so then it is a copy of that.
+     */
+    const drawContext = ({ number, name }: BoundedContext, beside: Element, area: Area): string => {
+        const dictated = elements.find((e) => e.boundedContext?.number === number);
+        const copy = `${dictated ? alias(dictated) : `bc${number}`}_${alias(beside)}`;
+        if (dictated && !firstSystemNode.has(dictated.id)) firstSystemNode.set(dictated.id, copy);
+        const system: Element = dictated ?? {
+            id: `bounded-context/${number}`,
+            kind: "system",
+            label: name,
+            role: null,
+        };
+        nodes.push({ alias: copy, element: system, area, ...(!dictated && { computed: true }) });
+        return copy;
+    };
+
     for (const e of elements) {
         if (isHandler(e.kind) || e.kind === "actor") continue;
+        const from = e.original?.boundedContext;
+        if (e.kind === "domain_event" && from) {
+            // The System stands before a Domain Event whose Command isn't shown, in the Triggers box if that is there.
+            if (!elements.some((c) => c.kind === "command" && resultsFromShown(e, c))) {
+                systemBefore.set(e.id, drawContext(from, e, e.role === "trigger" ? "triggers" : "process"));
+            }
+        }
         if (e.kind === "command") {
             // An Actor is drawn once per Command they issue, right before it, as on a real
             // event storming wall: each decision gets its own sticky.
@@ -173,6 +207,8 @@ function timeLayout(model: Model) {
             if (!firstSystemNode.has(handler.id)) firstSystemNode.set(handler.id, copy);
             // The copy for an Outcome Command goes in the Outcomes box; all others in the process area.
             nodes.push({ alias: copy, element: handler, area: e.role === "outcome" ? "outcomes" : "process" });
+        } else if (e.kind === "command" && from) {
+            systemCopyFor.set(e.id, drawContext(from, e, e.role === "outcome" ? "outcomes" : "process"));
         }
     }
     for (const e of elements) {
@@ -217,13 +253,34 @@ function timeLayout(model: Model) {
         if (targets.length > 0 && targets.every((t) => areaOfNode.get(t) === "triggers")) n.area = "triggers";
     }
 
-    return { alias, byId, nodes, systemCopyFor, firstSystemNode, actorCopyFor, actorKey, actorNodes, readModelTarget };
+    return {
+        alias,
+        byId,
+        nodes,
+        systemCopyFor,
+        systemBefore,
+        firstSystemNode,
+        actorCopyFor,
+        actorKey,
+        actorNodes,
+        readModelTarget,
+    };
 }
 
 export function generatePuml(model: Model, statements: string[]): string {
     const elements = model.elements;
-    const { alias, byId, nodes, systemCopyFor, firstSystemNode, actorCopyFor, actorKey, actorNodes, readModelTarget } =
-        timeLayout(model);
+    const {
+        alias,
+        byId,
+        nodes,
+        systemCopyFor,
+        systemBefore,
+        firstSystemNode,
+        actorCopyFor,
+        actorKey,
+        actorNodes,
+        readModelTarget,
+    } = timeLayout(model);
 
     const out: string[] = ["@startuml"];
     for (const s of statements) out.push(`' ${oneLine(s)}`);
@@ -255,9 +312,10 @@ export function generatePuml(model: Model, statements: string[]): string {
         if (!copy) continue;
         arrow(alias(e), copy);
         for (const ev of elements) {
-            if (ev.kind === "domain_event" && ev.resultsFrom === e.id) arrow(copy, alias(ev));
+            if (ev.kind === "domain_event" && resultsFromShown(ev, e)) arrow(copy, alias(ev));
         }
     }
+    for (const [event, copy] of systemBefore) arrow(copy, alias(byId.get(event)!));
     for (const l of model.links) {
         const from = byId.get(l.from);
         const to = byId.get(l.to);
@@ -328,6 +386,13 @@ export function generateResponsibilityPuml(model: Model, statements: string[]): 
     return out.join("\n");
 }
 
+/** Whether the Domain Event results from the Command, here or, if both are from the same other Bounded Context, there. */
+const resultsFromShown = (event: Element, command: Element): boolean =>
+    event.resultsFrom === command.id ||
+    (event.original?.resultsFrom !== undefined &&
+        event.original.model === command.original?.model &&
+        event.original.resultsFrom === command.original.element);
+
 function areaOf(e: Element): Area {
     if (e.role === "trigger") return "triggers";
     if (e.role === "outcome") return "outcomes";
@@ -341,8 +406,8 @@ function nodeLine(n: Node, model: Model): string {
 
 /**
  * The label wrapped to its sticky's width and centered in its fixed number of lines. That a Domain Event is private,
- * or where its original is, if that is in another Model, stands right below it. The count of the fields, if there are
- * any, takes the lowest of these lines.
+ * or where its original is, if that is in another Model, stands right below it. The count of the fields, or of the
+ * Commands that other Models add to a Component, if there are any, takes the lowest of these lines.
  */
 function shaped(e: Element, model: Model): string {
     const { width, lines } = SHAPE[e.kind];
@@ -350,7 +415,7 @@ function shaped(e: Element, model: Model): string {
     if (e.kind === "actor") wrapped.unshift(ACTOR_ICON);
     if (e.private) wrapped.push(small(wordsIn(model.fieldsLanguage).private));
     wrapped.push(...originLines(e, model.fieldsLanguage));
-    const count = fieldCount(e, model);
+    const count = [...fieldCount(e, model), ...commandCount(e, model)];
     const blank = Math.max(0, lines - count.length - wrapped.length);
     const above = Math.floor(blank / 2);
     return [...Array(above).fill(""), ...wrapped, ...Array(blank - above).fill(""), ...count].join("\\n");
@@ -365,6 +430,10 @@ const WORDS = {
         noLongerIn: "no longer in",
         private: "private",
         privateIn: "private in",
+        otherContext: "in another Bounded Context",
+        describedTwice: "described twice",
+        commandElsewhere: "Command in another Model",
+        commandsElsewhere: "Commands in other Models",
     },
     de: {
         field: "Feld",
@@ -373,6 +442,10 @@ const WORDS = {
         noLongerIn: "nicht mehr in",
         private: "privat",
         privateIn: "privat in",
+        otherContext: "in anderem Bounded Context",
+        describedTwice: "doppelt beschrieben",
+        commandElsewhere: "Command in einem anderen Model",
+        commandsElsewhere: "Commands in anderen Models",
     },
 };
 const wordsIn = (language: string | undefined) => (language === "de" ? WORDS.de : WORDS.en);
@@ -383,21 +456,26 @@ export const RED = "#B00020";
 /** The font size of what a sticky says below its label. */
 const SMALL = 10;
 const small = (line: string) => `<size:${SMALL}>${line}</size>`;
+/** How many characters of that size fit into a line. */
+const perLineOf = (kind: ElementKind) => Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
 
 /**
- * "↗ Order", for an Element with its original in the Model "Order"; "no longer in Order", in red, if it was
- * removed there, or "private in Order" if it is private. No line for an Element without a reference.
+ * "↗ Order", for an Element with its original in the Model "Order"; "↗ Purchasing: Order", if that Model has another
+ * Bounded Context; "no longer in Order", in red, if it was removed there, or "private in Order" if it is private. A
+ * Component also says in red that its original is in another Bounded Context, or that it is described twice, as a
+ * Command does. No line for any other Element without a reference.
  */
-function originLines({ kind, original }: Element, language: string | undefined): string[] {
+function originLines({ kind, original, alsoDescribedIn }: Element, language: string | undefined): string[] {
+    const words = wordsIn(language);
+    const inRed = (text: string) => wrap(text, perLine).map((line) => small(`<color:${RED}>${line}</color>`));
+    const perLine = perLineOf(kind);
+    if (alsoDescribedIn) return inRed(words.describedTwice);
     if (!original) return [];
-    const model = label(modelName(original.model, original.title));
-    const perLine = Math.floor(SHAPE[kind].width / (SMALL * CHAR_WIDTH));
     const reason = whyWithheld(original);
-    if (!reason) return wrap(`↗ ${model}`, perLine).map(small);
-    const { noLongerIn, privateIn } = wordsIn(language);
-    return wrap(`${reason === "original removed" ? noLongerIn : privateIn} ${model}`, perLine).map((line) =>
-        small(`<color:${RED}>${line}</color>`),
-    );
+    if (!reason) return wrap(`↗ ${label(placeOfOriginal(original))}`, perLine).map(small);
+    if (reason === "original in another Bounded Context") return inRed(words.otherContext);
+    const model = label(modelName(original.model, original.title));
+    return inRed(`${reason === "original removed" ? words.noLongerIn : words.privateIn} ${model}`);
 }
 
 /** "5 fields, 2 undecided", with both Layers taken together, in lines short enough for a sticky; no line for an Element without fields. */
@@ -408,6 +486,15 @@ function fieldCount(e: Element, model: Model): string[] {
     const fields = `${all} ${all === 1 ? words.field : words.fields}`;
     const lines = undecided === 0 ? [fields] : [`${fields},`, `${undecided} ${words.undecided}`];
     return lines.map(small);
+}
+
+/** "+3 Commands in other Models", for a Component whose inside shows more Commands than this Model; else no line. */
+function commandCount(e: Element, model: Model): string[] {
+    const count = commandsElsewhere(model, e);
+    if (count === 0) return [];
+    const words = wordsIn(model.fieldsLanguage);
+    const text = `+${count} ${count === 1 ? words.commandElsewhere : words.commandsElsewhere}`;
+    return wrap(text, perLineOf(e.kind)).map(small);
 }
 
 /** Greedy word wrap; a word longer than a line keeps a line of its own. */

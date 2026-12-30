@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Err, None, Ok } from "ts-results-es";
 import type { Failure } from "../domain/failure";
-import { applyChanges, emptyModel } from "../domain/model";
+import { applyChanges, type Change, emptyModel } from "../domain/model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
+import type { ModelRef } from "../domain/repositories";
 import { emptyState, fail, type State, startProcessing, submit } from "../domain/state";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "./fakes";
 import { modelService } from "./model-service";
@@ -118,6 +119,8 @@ describe("finding a Wall", () => {
                 name: "Pizza Shop",
                 nextWall: 2,
                 nextModel: 1,
+                nextBoundedContext: 2,
+                nextModule: 1,
                 apiKey: { hint: null, deletedAt: null, refused: false },
                 closedAt: null,
             },
@@ -418,6 +421,335 @@ describe("the Models on a Wall", () => {
         const { rooms } = setUp();
         await rooms.create("Pizza Shop");
         expect((await rooms.modelsOnWall(WALL, "oldestFirst")).unwrap()).toEqual([]);
+    });
+});
+
+describe("the Bounded Contexts of a Room", () => {
+    const listed = async (rooms: ReturnType<typeof setUp>["rooms"], room = ROOM_ID) =>
+        (await rooms.boundedContexts(room)).unwrap();
+    /** A Room with the Bounded Contexts "Default context" and, under number 2, "Warehouse", and with one Model. */
+    async function withWarehouse() {
+        const setup = setUp();
+        await setup.rooms.create("Pizza Shop");
+        await setup.rooms.newModel(WALL);
+        const warehouse = (await setup.rooms.addBoundedContext(ROOM_ID, " Warehouse ")).unwrap();
+        return { ...setup, warehouse, ref: { room: ROOM_ID, model: 1 } };
+    }
+
+    test("start with the Default context, to which a new Model belongs", async () => {
+        const { rooms } = setUp();
+        await rooms.create("Pizza Shop");
+        expect(await listed(rooms)).toEqual([{ number: 1, name: "Default context", modelCount: 0 }]);
+        await rooms.newModel(WALL);
+        expect(await listed(rooms)).toEqual([{ number: 1, name: "Default context", modelCount: 1 }]);
+    });
+
+    test("can be added, under a number never used before", async () => {
+        const { rooms, warehouse } = await withWarehouse();
+        expect(warehouse).toEqual({ room: ROOM_ID, boundedContext: 2 });
+        await rooms.removeBoundedContext(warehouse);
+        expect((await rooms.addBoundedContext(ROOM_ID, "Ordering")).unwrap().boundedContext).toBe(3);
+        expect(await listed(rooms)).toEqual([
+            { number: 1, name: "Default context", modelCount: 1 },
+            { number: 3, name: "Ordering", modelCount: 0 },
+        ]);
+    });
+
+    test("can be renamed, the Default context too", async () => {
+        const { rooms } = await withWarehouse();
+        (await rooms.renameBoundedContext({ room: ROOM_ID, boundedContext: 1 }, " Ordering ")).unwrap();
+        expect((await listed(rooms)).map((b) => b.name)).toEqual(["Ordering", "Warehouse"]);
+    });
+
+    test("keep their names when a new one is refused", async () => {
+        const { rooms, warehouse } = await withWarehouse();
+        const taken = { kind: "invalidBoundedContextName", reason: "taken" } as const;
+        expect((await rooms.addBoundedContext(ROOM_ID, "WAREHOUSE")).unwrapErr()).toEqual(taken);
+        expect((await rooms.renameBoundedContext(warehouse, "default context")).unwrapErr()).toEqual(taken);
+        expect((await listed(rooms)).map((b) => b.name)).toEqual(["Default context", "Warehouse"]);
+    });
+
+    test("can't be removed while a Model belongs to them, also one that is taken off", async () => {
+        const { rooms, ref, warehouse } = await withWarehouse();
+        (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+        await rooms.takeOff(ref);
+        expect((await rooms.removeBoundedContext(warehouse)).unwrapErr()).toEqual({
+            kind: "notRemovable",
+            reason: "hasModels",
+        });
+        expect((await listed(rooms)).map((b) => b.modelCount)).toEqual([0, 1]);
+    });
+
+    test("can be removed down to the last one; a new Model then belongs to the lowest number that is left", async () => {
+        const { rooms, ref, warehouse } = await withWarehouse();
+        (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+        (await rooms.removeBoundedContext({ room: ROOM_ID, boundedContext: 1 })).unwrap();
+        expect((await rooms.removeBoundedContext(warehouse)).unwrapErr()).toEqual({
+            kind: "notRemovable",
+            reason: "last",
+        });
+        await rooms.newModel(WALL);
+        expect(await listed(rooms)).toEqual([{ number: 2, name: "Warehouse", modelCount: 2 }]);
+    });
+
+    test("that another Modeler has removed can't be renamed, removed or chosen", async () => {
+        const { rooms, ref, warehouse } = await withWarehouse();
+        await rooms.removeBoundedContext(warehouse);
+        const none = { kind: "noBoundedContext" } as const;
+        expect((await rooms.renameBoundedContext(warehouse, "Stock")).unwrapErr()).toEqual(none);
+        expect((await rooms.removeBoundedContext(warehouse)).unwrapErr()).toEqual(none);
+        expect((await rooms.chooseBoundedContext(ref, 2)).unwrapErr()).toEqual(none);
+    });
+
+    test("of an unknown Room are not found", async () => {
+        const { rooms } = setUp();
+        const nowhere = { room: ROOM_ID, boundedContext: 1 };
+        const notFound = { kind: "notFound" } as const;
+        expect((await rooms.addBoundedContext(ROOM_ID, "Warehouse")).unwrapErr()).toEqual(notFound);
+        expect((await rooms.renameBoundedContext(nowhere, "Warehouse")).unwrapErr()).toEqual(notFound);
+        expect((await rooms.removeBoundedContext(nowhere)).unwrapErr()).toEqual(notFound);
+        expect((await rooms.chooseBoundedContext({ room: ROOM_ID, model: 1 }, 1)).unwrapErr()).toEqual(notFound);
+    });
+
+    describe("divided into Modules", () => {
+        const modules = async (rooms: ReturnType<typeof setUp>["rooms"]) =>
+            (await listed(rooms)).map((b) => b.modules?.map((m) => [m.number, m.name]));
+
+        test("keep each under a number never used before in the Room", async () => {
+            const { rooms, warehouse } = await withWarehouse();
+            const storage = (await rooms.addModule(warehouse, " Storage ")).unwrap();
+            expect(storage).toEqual({ ...warehouse, module: 1 });
+            // The names are unique only within one Bounded Context.
+            await rooms.addModule({ room: ROOM_ID, boundedContext: 1 }, "Storage");
+            await rooms.addModule(warehouse, "Inbound");
+            expect(await modules(rooms)).toEqual([
+                [[2, "Storage"]],
+                [
+                    [1, "Storage"],
+                    [3, "Inbound"],
+                ],
+            ]);
+            (await rooms.removeModule({ ...warehouse, module: 3 })).unwrap();
+            (await rooms.addModule(warehouse, "Outbound")).unwrap();
+            (await rooms.renameModule(storage, "Shelves")).unwrap();
+            (await rooms.renameBoundedContext(warehouse, "Lager")).unwrap();
+            expect((await modules(rooms))[1]).toEqual([
+                [1, "Shelves"],
+                [4, "Outbound"],
+            ]);
+        });
+
+        test("keep their names when a new one is refused", async () => {
+            const { rooms, warehouse } = await withWarehouse();
+            const storage = (await rooms.addModule(warehouse, "Storage")).unwrap();
+            await rooms.addModule(warehouse, "Inbound");
+            const refused = (reason: string) => ({ kind: "invalidModuleName", reason }) as never;
+            expect((await rooms.addModule(warehouse, "STORAGE")).unwrapErr()).toEqual(refused("taken"));
+            expect((await rooms.addModule(warehouse, " ")).unwrapErr()).toEqual(refused("empty"));
+            expect((await rooms.renameModule(storage, "x".repeat(81))).unwrapErr()).toEqual(refused("tooLong"));
+            expect((await modules(rooms))[1]!.map(([, name]) => name)).toEqual(["Storage", "Inbound"]);
+        });
+
+        test("say if the Module or the Bounded Context is gone", async () => {
+            const { rooms, warehouse } = await withWarehouse();
+            const storage = (await rooms.addModule(warehouse, "Storage")).unwrap();
+            const elsewhere = { ...storage, boundedContext: 1 };
+            for (const gone of [{ ...storage, module: 9 }, elsewhere]) {
+                expect((await rooms.renameModule(gone, "Shelves")).unwrapErr()).toEqual({ kind: "noModule" });
+                expect((await rooms.removeModule(gone)).unwrapErr()).toEqual({ kind: "noModule" });
+            }
+            (await rooms.removeBoundedContext(warehouse)).unwrap();
+            expect((await rooms.addModule(warehouse, "Inbound")).unwrapErr()).toEqual({ kind: "noBoundedContext" });
+            expect((await rooms.removeModule(storage)).unwrapErr()).toEqual({ kind: "noBoundedContext" });
+        });
+    });
+
+    describe("chosen for a Model", () => {
+        test("can be changed again, and leave its version and its drawings as they are", async () => {
+            const { db, rooms, ref } = await withWarehouse();
+            const before = db.model(ref)!;
+            (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+            expect(db.model(ref)).toEqual({ ...before, boundedContext: 2 });
+            (await rooms.chooseBoundedContext(ref, 1)).unwrap();
+            expect(db.model(ref)).toEqual(before);
+            expect(db.fired).toEqual([]);
+        });
+
+        test("have both Models drawn again if a Component can no longer use its original (#133)", async () => {
+            const { db, rooms, ref } = await withWarehouse();
+            const other = (await rooms.newModel(WALL)).unwrap();
+            const stock: Change = { op: "add_element", id: "stock", kind: "component", label: "Stock Item" };
+            db.writeBehindTheBack(ref, (state) => ({ ...state, model: applyChanges(state.model, [stock]) }));
+            db.writeBehindTheBack(other, (state) => {
+                const model = applyChanges(state.model, [stock]);
+                const reference = { model: ref.model, element: "stock" };
+                return { ...state, model: { ...model, elements: model.elements.map((e) => ({ ...e, reference })) } };
+            });
+            db.fired.length = 0;
+            (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+            expect(db.fired).toEqual([{ name: "fireOriginalChanged", ref: other }]);
+            // Now both are described here, because the reference is gone.
+            db.writeBehindTheBack(other, (state) => ({
+                ...state,
+                model: { ...state.model, elements: state.model.elements.map(({ reference: _, ...e }) => e) },
+            }));
+            db.fired.length = 0;
+            (await rooms.chooseBoundedContext(ref, 1)).unwrap();
+            expect(db.fired.map(({ ref }) => (ref as ModelRef).model).toSorted()).toEqual([ref.model, other.model]);
+        });
+
+        test("have a Model drawn again that has a System of this name, also when it is renamed", async () => {
+            const { db, rooms, ref } = await withWarehouse();
+            const other = (await rooms.newModel(WALL)).unwrap();
+            db.writeBehindTheBack(ref, (state) => ({
+                ...state,
+                model: applyChanges(state.model, [
+                    { op: "add_element", id: "order", kind: "component", label: "Order" },
+                    { op: "add_element", id: "reserve", kind: "command", label: "Reserve Stock" },
+                    { op: "add_element", id: "warehouse", kind: "system", label: "Warehouse" },
+                    { op: "add_link", from: "reserve", to: "warehouse" },
+                ]),
+            }));
+            const gaps = async () => {
+                const wall = (await rooms.modelsOnWall(WALL, "oldestFirst", { withCounts: true })).unwrap();
+                return wall.find((m) => m.number === ref.model)!.counts!.gaps;
+            };
+            const firedBy = async (change: () => Promise<unknown>) => {
+                const before = db.fired.length;
+                await change();
+                return db.fired.slice(before);
+            };
+            const drawn = [{ name: "fireOriginalChanged", ref }];
+            const before = await gaps();
+
+            // The Bounded Context has no Model until now.
+            expect(await firedBy(async () => rooms.chooseBoundedContext(other, 2))).toEqual(drawn as typeof db.fired);
+            expect(await gaps()).toBe(before + 1);
+            const models = modelService({
+                transactions: db.transactions,
+                changeProposer: fakeChangeProposer([]).proposer,
+                diagramRenderer: fakeDiagramRenderer(),
+                newStatementId: () => "s1",
+            });
+            const { elements } = (await models.read(ref)).unwrap().state.model;
+            expect(elements.find((e) => e.id === "warehouse")).toMatchObject({ boundedContext: { number: 2 } });
+            // It is never stored.
+            expect(JSON.stringify(db.model(ref)!.state)).not.toContain("boundedContext");
+            const warehouse = { room: ROOM_ID, boundedContext: 2 };
+            const renamed = await firedBy(async () => rooms.renameBoundedContext(warehouse, "Stock"));
+            expect(renamed).toEqual(drawn as typeof db.fired);
+            expect(await gaps()).toBe(before);
+            expect(await firedBy(async () => rooms.renameBoundedContext(warehouse, "Storage"))).toEqual([]);
+        });
+
+        describe("that others refer to", () => {
+            /** Model 1 has the Command "Reserve", to which Model 2 refers. Model 3 refers to nothing. */
+            async function withReference() {
+                const setup = await withWarehouse();
+                const { db, rooms, ref } = setup;
+                await rooms.newModel(WALL);
+                await rooms.newModel(WALL);
+                const add: Change = { op: "add_element", id: "c", kind: "command", label: "Reserve" };
+                const refer: Change = { op: "set_reference", id: "c", model: 1, original: "c" };
+                const proposal = (...changes: Change[]) => Ok({ summary: "Added Reserve", language: "en", changes });
+                const models = modelService({
+                    transactions: db.transactions,
+                    changeProposer: fakeChangeProposer([proposal(add), proposal(add, refer)]).proposer,
+                    diagramRenderer: fakeDiagramRenderer(),
+                    newStatementId: () => "s1",
+                });
+                await rooms.setApiKey(ROOM_ID, "sk-test");
+                const referring = { ...ref, model: 2 };
+                for (const model of [ref, referring]) {
+                    await models.dictate(model, "reserve", "Ann");
+                    await models.processModel(model);
+                }
+                db.fired.length = 0;
+                const drawn = async () => {
+                    (await models.drawModel(referring, { lastAttempt: true })).unwrap();
+                    return (await models.drawing(referring, "time")).unwrap().unwrap();
+                };
+                return { ...setup, referring, drawn };
+            }
+            const drawAgain = (ref: ModelRef) => ({ name: "fireOriginalChanged" as const, ref });
+
+            test("have these drawn again when they are chosen or renamed, without a new version", async () => {
+                const { db, rooms, ref, referring, warehouse, drawn } = await withReference();
+                const before = structuredClone(db.model(referring));
+                const first = await drawn();
+                (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+                expect(db.fired).toEqual([drawAgain(referring)]);
+                const chosen = await drawn();
+                expect(chosen.hash).not.toBe(first.hash);
+
+                db.fired.length = 0;
+                (await rooms.renameBoundedContext(warehouse, "Stock")).unwrap();
+                expect(db.fired).toEqual([drawAgain(referring)]);
+                const renamed = await drawn();
+                expect(renamed.hash).not.toBe(chosen.hash);
+                expect(renamed.version).toBe(first.version);
+                expect(db.model(referring)).toEqual(before);
+            });
+
+            test("have the Model itself drawn again if it is the one that refers", async () => {
+                const { db, rooms, referring } = await withReference();
+                (await rooms.chooseBoundedContext(referring, 2)).unwrap();
+                expect(db.fired).toEqual([drawAgain(referring)]);
+            });
+
+            test("have nothing drawn again if no drawing shows the difference", async () => {
+                const { db, rooms, ref, warehouse } = await withReference();
+                (await rooms.chooseBoundedContext(ref, 1)).unwrap();
+                (await rooms.renameBoundedContext({ ...warehouse, boundedContext: 1 }, "Ordering")).unwrap();
+                (await rooms.renameBoundedContext(warehouse, "Stock")).unwrap();
+                expect(db.fired).toEqual([]);
+            });
+        });
+
+        test("stay when the Model is taken off and hung back, and after Undo", async () => {
+            const { db, rooms, ref } = await withWarehouse();
+            const models = modelService({
+                transactions: db.transactions,
+                changeProposer: fakeChangeProposer([
+                    Ok({ summary: "Set the Title", language: "en", changes: [{ op: "set_title", title: "Stock" }] }),
+                ]).proposer,
+                diagramRenderer: fakeDiagramRenderer(),
+                newStatementId: () => "s1",
+            });
+            await rooms.setApiKey(ROOM_ID, "sk-test");
+            await models.dictate(ref, "this is about the stock", "Ann");
+            await models.processModel(ref);
+            (await rooms.chooseBoundedContext(ref, 2)).unwrap();
+
+            await rooms.takeOff(ref);
+            expect(db.model(ref)!.boundedContext).toBe(2);
+            await rooms.hangBack(ref);
+            expect(db.model(ref)!.boundedContext).toBe(2);
+            expect((await models.undo(ref)).unwrap()).toMatchObject({
+                boundedContext: 2,
+                state: { model: { title: null } },
+            });
+        });
+
+        test("are never those of another Room", async () => {
+            const db = fakeDatabase();
+            const ids = [ROOM_ID, "ZyXwVuTsRqPoNmLkJi-_09"];
+            const rooms = roomService({
+                transactions: db.transactions,
+                newRoomId: () => ids.shift()!,
+                changeProposer: fakeChangeProposer([]).proposer,
+            });
+            const mine = (await rooms.create("Pizza Shop")).unwrap();
+            const other = (await rooms.create("Cinema")).unwrap();
+            const ref = (await rooms.newModel(mine)).unwrap();
+            const elsewhere = (await rooms.addBoundedContext(other.room, "Tickets")).unwrap();
+
+            expect((await rooms.chooseBoundedContext(ref, elsewhere.boundedContext)).unwrapErr()).toEqual({
+                kind: "noBoundedContext",
+            });
+            expect(db.model(ref)!.boundedContext).toBe(1);
+            expect((await listed(rooms, other.room)).map((b) => b.modelCount)).toEqual([0, 0]);
+        });
     });
 });
 

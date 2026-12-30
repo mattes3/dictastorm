@@ -13,7 +13,7 @@ import {
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { type Field, wayTo } from "./fields";
-import { type Gap, type GapReason, gapsInPanel, gapsOf } from "./gaps";
+import { type Gap, type GapReason, gapsInPanel, gapsInState, gapsOf } from "./gaps";
 import { missingInputsWith } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
@@ -41,7 +41,10 @@ export function undecidedIn(
         (e) => e.original && !isWithheld(e.original) && !isChosen(e.original.model),
     );
     return {
-        gaps: [...gapsOf(model, designLevel), ...originals.flatMap((e) => gapsInPanel(model, e))],
+        gaps: [
+            ...gapsOf(model, designLevel),
+            ...originals.flatMap((e) => (e.kind === "component" ? gapsInState(model, e) : gapsInPanel(model, e))),
+        ],
         hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
     };
 }
