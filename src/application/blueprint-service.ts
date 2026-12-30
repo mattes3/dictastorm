@@ -10,11 +10,10 @@ import {
     canChoose,
     choices,
     choose,
-    contextOf,
     modelsOf,
 } from "../domain/chosen-models";
 import type { Archetype } from "../domain/platform";
-import { modelName } from "../domain/references";
+import { contextNumberOf, modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
 import { type UndecidedPlace, undecidedIn, undecidedPlaces } from "../domain/undecided";
 import { type NotOpen, openRoom } from "./open-room";
@@ -65,9 +64,10 @@ export type NotDecided = { kind: "notDecided"; undecided: UndecidedModel[] };
 const NONE = 0;
 
 /** The numbers of the chosen Bounded Contexts, also of those that an old link names by one of their Models. */
-const contextsIn = ({ boundedContexts, models }: ExportChoice, open: number, room: ModelInRoom[]): number[] => [
+const contextsIn = ({ boundedContexts, models }: ExportChoice, room: ModelInRoom[]): number[] => [
     ...boundedContexts,
-    ...models.map((n) => contextOf(n, open, room) ?? NONE),
+    // Also of one that is taken off by now: `canChoose` says whether anything of its Bounded Context can be exported.
+    ...models.map((n) => contextNumberOf(n, room) ?? NONE),
 ];
 
 export type BlueprintService = ReturnType<typeof blueprintService>;
@@ -101,7 +101,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
                 transactions
                     .read(({ rooms }) => rooms.boundedContexts(open.room))
                     .map((inRoom) => {
-                        const wanted = contextsIn(choice, open.model, room);
+                        const wanted = contextsIn(choice, room);
                         const ticked = wanted.filter((n) => canChoose([n], open.model, room));
                         return {
                             boundedContexts: choices(open.model, ticked, room),
@@ -126,7 +126,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
             const { archetypes, strict } = choice;
             return roomOf(open)
                 .andThen((room) => {
-                    const contexts = contextsIn(choice, open.model, room);
+                    const contexts = contextsIn(choice, room);
                     return contexts.length > 0 && archetypes.length > 0 && canChoose(contexts, open.model, room)
                         ? Ok({ room, models: modelsOf(contexts, open.model, room) })
                         : Err(NOT_FOUND);

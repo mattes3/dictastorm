@@ -35,7 +35,9 @@ const resolvedIn = ({ number, boundedContext, model }: RoomModel, room: RoomMode
  */
 export function choose(numbers: readonly number[], room: RoomModel[]): ChosenModels {
     const byNumber = room.toSorted((a, b) => a.number - b.number);
-    const asExported = room.map((m) => ({ ...m, takenOff: !numbers.includes(m.number) }));
+    const asExported = room.map(
+        ({ takenOff: _, ...m }): RoomModel => (numbers.includes(m.number) ? m : { ...m, outsideThisExport: true }),
+    );
     return {
         chosen: byNumber.filter((m) => numbers.includes(m.number)).map((m) => resolvedIn(m, asExported)),
         outside: byNumber.filter((m) => !numbers.includes(m.number)),
@@ -154,10 +156,6 @@ function originalsTakenOff(listed: ModelInRoom[], room: ModelInRoom[]): (ModelIn
         })
         .toSorted((a, b) => a.number - b.number);
 }
-
-/** The number of the Bounded Context of a Model that an export from the Model `open` can have. */
-export const contextOf = (model: number, open: number, room: ModelInRoom[]): number | undefined =>
-    exportable(open, room).find((m) => m.number === model)?.boundedContext.number;
 
 /**
  * The Bounded Contexts to choose from. The ticked ones, and those that refer to one of them or that one of them refers

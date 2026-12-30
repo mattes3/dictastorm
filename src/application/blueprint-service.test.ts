@@ -201,6 +201,19 @@ describe("exporting a Model as a Blueprint", () => {
         expect(await modelsIn(choose([1]))).toEqual(["m1"]);
     });
 
+    test("has the Bounded Context of a Model that an old link names, also if that one is taken off by now", async () => {
+        const { blueprints, rooms } = await withOthers();
+        const exported = (model: number) => blueprints.exportModels(REF, { ...choose([]), models: [model] });
+        const third = (await rooms.newModel({ room: ROOM, wall: 1 })).unwrap();
+        (await rooms.chooseBoundedContext(third, 2)).unwrap();
+        (await rooms.takeOff({ room: ROOM, model: 2 })).unwrap();
+        const { text } = (await exported(2)).unwrap();
+        expect(JSON.parse(text).models.map((m: { id: string }) => m.id)).toEqual(["m3"]);
+        // Without another Model on a Wall, there is nothing of it to export.
+        (await rooms.takeOff(third)).unwrap();
+        for (const model of [2, 9]) expect((await exported(model)).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
     test("never takes in a Bounded Context of another Room, one without a Model on a Wall, or none", async () => {
         const { blueprints, rooms } = await withOthers();
         const notFound = { kind: "notFound" as const };

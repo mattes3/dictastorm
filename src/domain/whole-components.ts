@@ -142,7 +142,7 @@ function wholeComponent(
         })?.id;
     const others = models
         .filter((m) => m.number !== number && inSameContext(number, m.number, models))
-        .filter((m) => !m.takenOff || m.number === own)
+        .filter((m) => m.number === own || !(m.takenOff || m.outsideThisExport))
         .toSorted((a, b) => a.number - b.number)
         .flatMap((m): ComponentPlace[] => {
             const element = referring(m);

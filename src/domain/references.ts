@@ -44,8 +44,10 @@ export interface RoomModel {
     number: number;
     boundedContext: BoundedContext;
     model: Model;
-    /** It hangs on no Wall. In an export, the Models that aren't in it count as taken off (`choose`). */
+    /** It hangs on no Wall. */
     takenOff?: boolean;
+    /** The Models are seen as an export has them (`choose`), and this one isn't in it. */
+    outsideThisExport?: true;
 }
 
 /** What a resolved reference says about the original of an Element. */
@@ -131,14 +133,14 @@ export const isWithheld = (original: Original | undefined): boolean => whyWithhe
 export const modelOf = (number: number, models: RoomModel[]): Model | undefined =>
     models.find((m) => m.number === number)?.model;
 
-/** The number of the Bounded Context that the Model with this number belongs to. */
-const contextOf = (number: number | null, models: RoomModel[]): number | undefined =>
+/** The number of the Bounded Context that the Model with this number belongs to; undefined if the Model isn't there. */
+export const contextNumberOf = (number: number | null | undefined, models: RoomModel[]): number | undefined =>
     models.find((m) => m.number === number)?.boundedContext.number;
 
 /** Whether both Models are there and belong to the same Bounded Context. */
 export function inSameContext(a: number | null, b: number, models: RoomModel[]): boolean {
-    const context = contextOf(a, models);
-    return context !== undefined && context === contextOf(b, models);
+    const context = contextNumberOf(a, models);
+    return context !== undefined && context === contextNumberOf(b, models);
 }
 
 /** What the Model says about each field that refers to an aggregate or Entity of another Model. */
@@ -291,11 +293,16 @@ function withContextsNamed(model: Model, models: RoomModel[], own: number): Mode
 /** Until Modelers name a Component, Claude calls it "Component" in their language, with a number if there are several. */
 const isUnnamed = ({ label }: Element): boolean => /^(component|komponente)( \d+)?$/i.test(label.trim());
 
-/** The Model with the other places of each Component that is described more than once in its Bounded Context. */
+/**
+ * The Model with the other places of each Component that is described more than once in its Bounded Context, also if
+ * the other Model is taken off. In an export, only its own Models count.
+ */
 function withDescribedTwice(model: Model, models: RoomModel[], own: number): Model {
     const isOriginal = (e: Element) => e.kind === "component" && !e.reference && !isUnnamed(e);
     if (!model.elements.some(isOriginal)) return model;
-    const others = models.filter((m) => m.number !== own && inSameContext(own, m.number, models));
+    const others = models.filter(
+        (m) => m.number !== own && !m.outsideThisExport && inSameContext(own, m.number, models),
+    );
     const elements = model.elements.map((e) => {
         if (!isOriginal(e)) return e;
         const alsoDescribedIn = others
