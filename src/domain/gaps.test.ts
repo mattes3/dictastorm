@@ -40,6 +40,20 @@ describe("the Gaps of a Model", () => {
         ]);
     });
 
+    test("are the fields of an Actor without a type, but not an Actor without fields", () => {
+        const actor = applyChanges(emptyModel(), [{ op: "add_element", id: "a", kind: "actor", label: "Customer" }]);
+        expect(gapsOf(actor)).toEqual([]);
+        const model = applyChanges(actor, [
+            { op: "add_field", id: "cid", of: "a", name: "customer ID", type: "id", identifies: "Customer" },
+            { op: "add_field", id: "tier", of: "a", name: "tier" },
+            { op: "add_field", id: "name", of: "a", name: "name", type: "group" },
+        ]);
+        expect(gapsOf(model)).toEqual([
+            { element: "a", field: "tier", reason: "type undecided" },
+            { element: "a", field: "name", reason: "no fields described" },
+        ]);
+    });
+
     test("are the Domain Events and Read Models without described fields, and what is undecided inside a group", () => {
         const model = applyChanges(emptyModel(), [
             { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },

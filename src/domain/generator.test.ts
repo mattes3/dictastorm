@@ -527,6 +527,27 @@ describe("generator", () => {
             expect(counts("readmodel")).toEqual(["<size:10>2 fields,", "<size:10>1 undecided"]);
         });
 
+        test("is on every copy of an Actor too, and leaves it as high", () => {
+            const actor = (...changes: Change[]) =>
+                command(
+                    "Pay",
+                    "en",
+                    { op: "add_element", id: "c2", kind: "command", label: "Cancel" },
+                    { op: "add_element", id: "a", kind: "actor", label: "Customer" },
+                    { op: "add_link", from: "a", to: "c" },
+                    { op: "add_link", from: "a", to: "c2" },
+                    ...changes,
+                );
+            const stickies = (model: Model) =>
+                shownLabels(generatePuml(model, []), "actor").map((label) => label.split("\\n"));
+            const known: Change = { op: "add_field", id: "cid", of: "a", name: "customer ID", type: "text" };
+            const [plain] = stickies(actor());
+            const [first, second] = stickies(actor(known));
+            expect(first!.at(-1)).toBe("<size:10>1 field</size>");
+            expect(first!.length).toBe(plain!.length);
+            expect(second).toEqual(first);
+        });
+
         test("makes a sticky taller whose label fills it", () => {
             const label = "Send the Booking Confirmation and the Invoice to the Customer by Mail";
             const plain = shown(command(label, "en"));

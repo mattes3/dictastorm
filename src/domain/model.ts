@@ -2,6 +2,7 @@
 // Terms follow GLOSSARY.md.
 
 import type { Result } from "ts-results-es";
+import { actorFieldProblems } from "./actors";
 import {
     addRejection,
     addRule,
@@ -168,7 +169,8 @@ export interface Element {
     /** Hot Spot only: the question asking what the System under Design is called. */
     asksSystemUnderDesignName?: boolean;
     /**
-     * Command, Domain Event and Read Model only: the data it carries (ADR 0013). Empty when a Modeler
+     * Actor: what the application knows about them (ADR 0028); left out while nobody has said it.
+     * Command, Domain Event and Read Model: the data it carries (ADR 0013). Empty when a Modeler
      * said that it carries no data; left out while no fields are described.
      */
     fields?: Field[];
@@ -238,7 +240,7 @@ export type Change =
     /** `module`: the number of a Module of this Model's Bounded Context, or 0 for none. */
     | { op: "set_module"; id: string; module: number }
     /**
-     * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
+     * `of`: an Element that carries data, an Actor, a DDD Element, a dictated operation, or a Component, for its aggregate.
      * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
      * The inputs of a Read Model are what it is found by.
      */
@@ -374,6 +376,10 @@ export const isHandler = (kind: ElementKind) => HANDLER_KINDS.includes(kind);
 const DATA_KINDS: ReadonlyArray<ElementKind> = ["command", "domain_event", "read_model"];
 export const carriesData = (kind: ElementKind) => DATA_KINDS.includes(kind);
 
+/** The kinds whose fields can be described. Those of an Actor say what the application knows about them. */
+const FIELD_KINDS: ReadonlyArray<ElementKind> = [...DATA_KINDS, "actor"];
+export const mayHaveFields = (kind: ElementKind) => FIELD_KINDS.includes(kind);
+
 /** Whether the Model has a Component. Until then, it says nothing about how the application is built. */
 export const isDesignLevel = (model: Model): boolean => model.elements.some((e) => e.kind === "component");
 
@@ -505,6 +511,7 @@ export function applyWithNotes(
         ...eventOrigins.problems,
         ...impliedFieldProblems(model, withComponents(m, applying)),
         ...settleIdReferences(model, m, applying),
+        ...actorFieldProblems(m),
     ]);
     checkPrivateDomainEvents(m);
     const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
@@ -1683,6 +1690,12 @@ function find(m: Model, id: string): Element {
 /** The Element with this ID, if it is of a kind that carries data. */
 function findDataElement(m: Model, id: string): Element {
     const e = find(m, id);
+    if (e.kind === "actor") {
+        throw new ValidationError(
+            "an Actor without fields is normal, so nobody has to say that there are none; leave set_carries_no_data " +
+                "out, and take away fields with remove_field",
+        );
+    }
     if (!carriesData(e.kind)) {
         const allowed = DATA_KINDS.map(kindName).join(", ");
         const instead = e.kind === "component" ? "; for a Component, use set_keeps_data" : "";
@@ -1692,7 +1705,7 @@ function findDataElement(m: Model, id: string): Element {
 }
 
 /**
- * What has fields and this ID: an Element that carries data, a DDD Element, a dictated operation, or the aggregate of
+ * What has fields and this ID: an Element that carries data, an Actor, a DDD Element, a dictated operation, or the aggregate of
  * a Component. `part` says which fields of it are meant; the inputs of a Read Model are those of its lookup.
  */
 function findFieldOwnerByItsId(m: Model, id: string, part?: FieldPart): FieldOwner {
@@ -1714,8 +1727,8 @@ function eventStormingFieldOwner(m: Model, id: string): FieldOwner {
     const e = find(m, id);
     const owner = { id, name: e.label, part: "fields" as const };
     if (e.kind === "component") return { ...owner, fields: aggregateDetails(m, id)?.fields, is: "aggregate" };
-    if (carriesData(e.kind)) return { ...owner, fields: e.fields, is: "element" };
-    const allowed = DATA_KINDS.map(kindName).join(", ");
+    if (mayHaveFields(e.kind)) return { ...owner, fields: e.fields, is: "element" };
+    const allowed = FIELD_KINDS.map(kindName).join(", ");
     throw new ValidationError(
         `a ${kindName(e.kind)} cannot have fields; allowed: ${allowed}, Component (for its aggregate), Entity, Value ` +
             "Object, dictated operation, factory",
