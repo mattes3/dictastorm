@@ -6,6 +6,7 @@ import {
     type ActorOriginDescription,
     actorFieldProblems,
     type InvalidActorOrigin,
+    type KnownElsewhere,
     setActorOrigin,
     settleActorOrigins,
     withActorOriginsMoved,
@@ -85,7 +86,16 @@ import {
     setImpliedField,
     withOwnIdsKept,
 } from "./event-sourcing";
-import { addField, allFields, changeField, type Field, type InvalidField, idThere, removeField } from "./fields";
+import {
+    addField,
+    allFields,
+    changeField,
+    type Field,
+    type InvalidField,
+    idThere,
+    isFromOtherModel,
+    removeField,
+} from "./fields";
 import type { Module } from "./modules";
 import {
     addOperation,
@@ -134,6 +144,7 @@ import {
     type Reference,
     type RoomModel,
     seenFrom,
+    withActorsElsewhere,
     withOriginalComponents,
 } from "./references";
 import type { WholeComponent } from "./whole-components";
@@ -194,6 +205,13 @@ export interface Element {
      * those that have one of the same name for the same Component.
      */
     alsoDescribedIn?: { model: number; title: string | null }[];
+    /** Actor only, never stored: what the Room's other Models say about an Actor of the same name (ADR 0028). */
+    knownElsewhere?: KnownElsewhere[];
+    /**
+     * Actor only, never stored: the names of the fields that a dictated origin takes from Models that don't count now.
+     * Another Model may say the same field.
+     */
+    formerlyKnownBy?: Pick<Field, "id" | "name">[];
     /** Component only, never stored: all of it, if other Models of its Bounded Context describe a part of it. */
     whole?: WholeComponent;
 }
@@ -343,7 +361,9 @@ export type Note =
     /** An Outcome was made private, so it lost that role. */
     | { kind: "noLongerOutcome"; element: string }
     /** A Domain Event was made private that these other Models refer to. */
-    | { kind: "privateButReferredTo"; element: string; models: string[] };
+    | { kind: "privateButReferredTo"; element: string; models: string[] }
+    /** A Statement changed or removed a field of an Actor, but these other Models say it, so it still holds. */
+    | { kind: "saidElsewhere"; actor: string; field: string; models: string[] };
 
 /** What Modelers said about the state of a Component as a whole. */
 export type StateSetting = "keepsNoData" | "onlyOne" | StorageStyle;
@@ -434,6 +454,8 @@ interface Applying {
     skipped: Set<Change>;
     /** The IDs of what would have been added to such an Element, by the Element it was for. */
     skippedIds: Map<string, Element>;
+    /** The IDs of fields that would have been added to a group which another Model said about an Actor. */
+    skippedAtActors: Set<string>;
     /** The IDs of the fields that a change described: what they refer to is checked after all changes. */
     described: Set<string>;
     /** What was dictated about where fields come from, and leads nowhere since a reference was given or ended. */
@@ -467,6 +489,7 @@ export function applyWithNotes(
         notes: [],
         skipped: new Set(),
         skippedIds: new Map(),
+        skippedAtActors: new Set(),
         described: new Set(),
         lostOrigins: [],
         saidOrigins: [],
@@ -514,7 +537,9 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
-    const actorOrigins = settleActorOrigins(model, m, (e) => fieldsAnywhere(m, e, applying));
+    const actorOrigins = settleActorOrigins(model, withActorsElsewhere(m, applying.models, applying.number), (e) =>
+        fieldsAnywhere(m, e, applying),
+    );
     m.ddd = actorOrigins.layer;
     m.ddd = withOwnIdsKept(model, m);
     tidyDddLayer(m);
@@ -544,6 +569,7 @@ export function applyWithNotes(
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
             ...privateButReferredTo(model, m, room),
+            ...stillSaidElsewhere(model, withActorsElsewhere(m, applying.models, applying.number)),
             ...createEachTimeNow(withComponents(model, applying), withComponents(m, applying)).map(
                 ({ command, component }): Note => ({
                     kind: "createsEachTime",
@@ -636,6 +662,45 @@ const privateButReferredTo = (before: Model, after: Model, room: ApplyOptions["r
         const models = referring.map((n) => nameOf(n, room!.models));
         return [{ kind: "privateButReferredTo", element: label, models }];
     });
+
+type SaidElsewhere = Extract<Note, { kind: "saidElsewhere" }>;
+
+/** For each field that this Model no longer says about an Actor, but other Models do: which ones. */
+const stillSaidElsewhere = (before: Model, after: Model): Note[] =>
+    before.elements
+        .filter((e) => e.kind === "actor")
+        .flatMap(({ id, fields = [] }) => {
+            const actor = after.elements.find((e) => e.id === id);
+            const isGone = (f: Field) => !actor?.fields?.some((now) => sameWord(now.name, f.name));
+            return actor ? fields.filter(isGone).flatMap((f) => saidElsewhere(actor, f.name) ?? []) : [];
+        });
+
+/** That other Models say this field about the Actor; undefined if none does. */
+function saidElsewhere({ label, knownElsewhere = [] }: Element, field: string): SaidElsewhere | undefined {
+    const models = knownElsewhere.filter((m) => m.fields.some((f) => sameWord(f.name, field)));
+    if (models.length === 0) return undefined;
+    return { kind: "saidElsewhere", actor: label, field, models: models.map((m) => modelName(m.model, m.title)) };
+}
+
+/**
+ * The outermost field of an Actor that the change is about, if another Model says it. Such a change does nothing here
+ * (ADR 0028).
+ */
+function changedAtOtherActor(m: Model, change: Change, applying: Applying): SaidElsewhere | undefined {
+    const id =
+        change.op === "change_field" || change.op === "remove_field"
+            ? change.id
+            : change.op === "add_field"
+              ? change.parent
+              : undefined;
+    if (!id || !isFromOtherModel(id)) return undefined;
+    for (const actor of withActorsElsewhere(m, applying.models, applying.number).elements) {
+        const fields = actor.knownElsewhere?.flatMap((known) => known.fields) ?? [];
+        const field = fields.find((f) => allFields([f]).some((inside) => inside.id === id));
+        if (field) return saidElsewhere(actor, field.name);
+    }
+    return undefined;
+}
 
 const nameOf = (number: number, models: RoomModel[]): string =>
     modelName(number, modelOf(number, models)?.title ?? null);
@@ -785,7 +850,18 @@ const labelOf = (e: Element, others: RoomModel[]): string =>
     (e.reference && originalOf(e.reference, e.kind, others)?.element.label) || e.label;
 
 function applyChange(m: Model, change: Change, applying: Applying): void {
-    const { others } = applying;
+    const { others, skippedAtActors } = applying;
+    const said = changedAtOtherActor(m, change, applying);
+    if (said || ("id" in change && skippedAtActors.has(change.id))) {
+        applying.skipped.add(change);
+        if (change.op === "add_field") skippedAtActors.add(change.id);
+        if (
+            said &&
+            !applying.notes.some((n) => n.kind === said.kind && n.actor === said.actor && n.field === said.field)
+        )
+            applying.notes.push(said);
+        return;
+    }
     const elsewhere = changedAtOriginal(m, change, applying);
     if (elsewhere) {
         applying.skipped.add(change);

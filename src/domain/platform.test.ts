@@ -647,7 +647,7 @@ describe("the fields of a Command that an Actor supplies", () => {
                 described,
             );
         expect(suppliers("m7/c2", [ORDER, DELIVERY], elsewhere())).toEqual([
-            { by: "m7/a1", origins: [{ ...fromCustomer, from: "m9/a1" }] },
+            { by: "m7/a1", origins: [fromCustomer] },
         ]);
         const entered = elsewhere(said("a1", "c2", "customer ID", "entered"));
         expect(suppliers("m7/c2", [ORDER, DELIVERY], entered)).toEqual([{ by: "m7/a1" }]);

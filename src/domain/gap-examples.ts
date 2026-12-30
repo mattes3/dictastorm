@@ -350,6 +350,30 @@ export const GAP_EXAMPLES: GapExample[] = [
             ]),
         })),
     },
+    {
+        about: "a field of an Actor that another Model says with another type",
+        reason: "two different types",
+        number: NUMBER,
+        models: [
+            {
+                number: NUMBER,
+                boundedContext: DEFAULT_CONTEXT,
+                model: applyChanges(emptyModel(), [
+                    ...ORDER,
+                    field("customer", "customer ID", { type: "id", identifies: "Customer" }),
+                ]),
+            },
+            {
+                number: OTHER,
+                boundedContext: { number: 2, name: "Logistics" },
+                model: applyChanges(emptyModel(), [
+                    { op: "set_title", title: "Delivery" },
+                    { op: "add_element", id: "recipient", kind: "actor", label: "Customer" },
+                    field("recipient", "customer ID", { type: "text" }),
+                ]),
+            },
+        ],
+    },
 ];
 
 /** Two Models with a Component "Stock Item": the other one is in this Bounded Context, and the first may refer to it. */

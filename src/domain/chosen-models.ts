@@ -31,12 +31,14 @@ const resolvedIn = ({ number, boundedContext, model }: RoomModel, room: RoomMode
 
 /**
  * Splits the Room's Models. A number that no Model of this Room has is left out. A Component has the Commands of the
- * chosen Models only, also of one that is taken off, so that everything in the export refers to something in it.
+ * chosen Models only, also of one that is taken off, so that everything in the export refers to something in it. An Actor
+ * has the fields that any Model on a Wall says, because a coding agent would otherwise take them from the request.
  */
 export function choose(numbers: readonly number[], room: RoomModel[]): ChosenModels {
     const byNumber = room.toSorted((a, b) => a.number - b.number);
     const asExported = room.map(
-        ({ takenOff: _, ...m }): RoomModel => (numbers.includes(m.number) ? m : { ...m, outsideThisExport: true }),
+        ({ takenOff, ...m }): RoomModel =>
+            numbers.includes(m.number) ? m : { ...m, ...(takenOff && { takenOff }), outsideThisExport: true },
     );
     return {
         chosen: byNumber.filter((m) => numbers.includes(m.number)).map((m) => resolvedIn(m, asExported)),

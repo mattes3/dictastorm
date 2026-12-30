@@ -1,6 +1,7 @@
 // What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
 // `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
 
+import { knownFields } from "./actors";
 import { dictatedOn } from "./business-rules";
 import {
     aggregateDetails,
@@ -13,7 +14,7 @@ import {
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { type Field, wayTo } from "./fields";
-import { type Gap, type GapReason, gapsInPanel, gapsInState, gapsOf } from "./gaps";
+import { type Gap, type GapReason, gapsInPanel, gapsInState, gapsOf, gapsOfActorElsewhere } from "./gaps";
 import { missingInputsWith } from "./lookup-inputs";
 import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
@@ -29,7 +30,7 @@ export interface Undecided {
 /**
  * The Gaps and Hot Spots of a Model whose references are resolved. What is undecided about the fields and the lookup of
  * an original counts too, because the Model shows them, unless the original's Model `isChosen` for the same export: then
- * it counts there.
+ * it counts there. The same goes for the fields that other Models say about an Actor.
  * `designLevel`: a Model of the same export has a Component.
  */
 export function undecidedIn(
@@ -44,6 +45,10 @@ export function undecidedIn(
         gaps: [
             ...gapsOf(model, designLevel),
             ...originals.flatMap((e) => (e.kind === "component" ? gapsInState(model, e) : gapsInPanel(model, e))),
+            ...model.elements
+                .filter((e) => e.kind === "actor")
+                .flatMap((e) => gapsOfActorElsewhere(model, e))
+                .flatMap(({ saidIn, gaps }) => (isChosen(saidIn) ? [] : gaps)),
         ],
         hotSpots: model.elements.filter((e) => e.kind === "hot_spot"),
     };
@@ -86,6 +91,12 @@ export function placeOfGap(model: Model, gap: Gap): string {
 /** What a Gap names by this ID, with its fields. `rulesOf` is the ID its Business Rules are dictated on. */
 function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fields?: Field[]; rulesOf?: string } {
     for (const e of model.elements) {
+        if (e.id === id && e.kind === "actor") {
+            const known = knownFields(model, e);
+            const saidIn = known.find((k) => wayTo([k.field], field ?? ""))?.saidIn;
+            const from = saidIn ? ` from ${quoted(modelName(saidIn.model, saidIn.title))}` : "";
+            return { name: `${inWords(e)}${from}`, fields: known.map((k) => k.field) };
+        }
         if (e.id === id) {
             return { name: named(e), fields: e.fields };
         }

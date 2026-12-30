@@ -284,6 +284,11 @@ Say it if the application knows who uses it, e.g. because they are logged in:
 - They can't be optional. Somebody who isn't logged in is an Actor of their own: "the Visitor looks at the menu".
 - You needn't say it. An Actor without fields is normal, and nothing is red. Only a field without a type is a Gap.
 - The sticky of the Actor counts the fields. Click it to see them. They are in the Blueprint too.
+- **Say it once.** It holds in every Model of the Room that has an Actor of the same name, also in another Bounded Context. If you say it in "Order", "Delivery" takes the customer ID from the Actor too. A Model counts as long as it hangs on a Wall, and the open one always counts.
+- If several Models say something about the Actor, it adds up. The field panel shows "↗ Order" beside a field that another Model says, with a link.
+- Change or remove a field in the Model that says it. If you dictate that elsewhere, nothing changes, and the summary says where to go.
+- If two Models say two different types for the same field, both say in red "two different types". Until that is decided, no Command takes the field from the Actor, and its origin is unknown.
+- If "Customer" means two things in your Room, give one of these Actors another name.
 
 ### What comes from the Actor
 
@@ -298,11 +303,12 @@ If an Actor issues a Command, a field of the Command that the Actor has too, wit
 - Each sentence is about one Actor, one Command and one field. The Support Agent may enter the customer ID in Place Order, although it comes from the Actor when the Customer orders.
 - If your sentence makes it clear, e.g. "a manager promotes another employee", the AI records it and says so in its summary.
 - Say something else to replace it, or take it back: "forget that the Manager enters the employee ID". Then what Dictastorm works out counts again. It also goes away when you remove the Actor, the Command, one of the two fields, or the Link between Actor and Command.
+- The field of the Actor may be one that another Model says. If no Model on a Wall says it any more, your sentence has no effect until one does again, e.g. after Hang back.
 - It is about whole fields. For a field in a group, say it about the group.
 - If the Command is the one from [another Model](#an-element-of-another-model), say it in the Model where the Actor issues it.
 - A Command gets no field by itself. "All Commands of the Customer carry the customer ID" adds it to each of them.
 - If a Policy issues the Command, no Actor is there. Its fields come from the Domain Event or a Read Model, as [described below](#what-an-operation-creates-and-where-its-data-comes-from).
-- Click the Command to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". The panel says nothing about it while no Actor of the Command has fields and you have said none of this.
+- Click the Command to see it for each Actor: "From the Actor: customer ID", "Entered: lines", "Left out: customer ID". A red "Origin unknown: customer ID" means that two Models say [two different types](#what-the-application-knows-about-an-actor) for it. The panel says nothing about it while no Actor of the Command has fields and you have said none of this.
 - The Blueprint says it at each place where an Actor calls the application, and tells the coding agent never to take such a field from the request.
 
 ### What is inside a Component
@@ -489,6 +495,7 @@ These are all the Gaps, each with a sentence that closes it:
 | original not named           | nobody has said which Command of another Bounded Context it is                                    | "Reserve Stock is the one from the Stocktaking Model"          |
 | in another Bounded Context   | the Original of a Component can't be used any more                                                | "Stock Item now belongs to this Model"                         |
 | described twice              | two Models describe a Component of the same name, or a Command of the same name for one Component | "Stock Item is the one from the Supplier Model"                |
+| two different types          | two Models say two different types for a field of the same Actor                                  | "the customer ID of the Customer is an ID"                     |
 | no longer in the other Model | the Original was removed                                                                          | "Order Placed now belongs to this Model"                       |
 | private in the other Model   | the Original must not leave its Component                                                         | "Order Placed now belongs to this Model"                       |
 
@@ -501,7 +508,7 @@ You needn't know this by heart. Click the red text inside a Component, or the re
 - Click a sentence to put it into the field. The part to replace is selected, so you can say or type your own words at once. Nothing is sent until you press Enter.
 - Text that was already in the field stands in a line below it. **Put it back** brings it back, and so does Ctrl/⌘+Z.
 - The sentences are in English or German, like your last Statement. After a Statement in any other language, they are in English.
-- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, a Command to another Bounded Context whose Original nobody has named, data or a type that nobody has described, an Element whose Original was removed or is private, and a Component that is described twice or has its Original in another Bounded Context, and a Command that is described twice. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
+- When you open the field panel in a View, only what matters for event storming is red: a Command without a Component, a Command to another Bounded Context whose Original nobody has named, data or a type that nobody has described, an Element whose Original was removed or is private, and a Component that is described twice or has its Original in another Bounded Context, a Command that is described twice, and a field of an Actor with two different types. The rest is one gray line, e.g. "2 more questions for the design". Click it if you want to see them.
 - If the Original is in another Model, the box leads you there.
 
 Business Rules, Rejections, Finders and the like are optional, so nothing is red without them. You find them in three places:
@@ -528,6 +535,7 @@ The Blueprint has each Model as it is after the last finished Statement. It cont
 - The Blueprint lists the [Modules](#modules) of each ticked Bounded Context, and says which Component and which Policy belongs to which. A developer's rule may turn each Module into a folder.
 - If another System in your Model has the name of a ticked Bounded Context, in whatever case, it is that Bounded Context and no other System. The Gap "original not named" then asks which of its Commands you mean.
 - What an exported Model refers to in a Model that isn't exported is in the Blueprint too: name, fields, the Title of its Model and the name of its Bounded Context, marked "outside this export". For an ID, it is only the name of the aggregate or Entity. This isn't a Gap, unless the Original was removed, or its fields or its lookup are undecided.
+- An Actor in the Blueprint has all that the Room's Models on a Wall say about them, also Models that aren't exported. Otherwise the coding agent would take these values from the request.
 - The Blueprint also says how calls enter and leave the application: which Commands and Read Models are offered to whom, which Domain Events come from outside or go there, which ones the Components publish because others need them, and which other Systems it calls. Dictastorm computes this, so you can't dictate it. A Model that isn't exported counts as another System.
 - Tick the **archetype**, the sort of application: web application, CLI or both. The web application is ticked when the dialog opens. At least one must be. A CLI reads Commands from stdin, and also what a Read Model is found by, and answers on stdout. A point in time, or a Domain Event from outside, is a call of its own there. With both, the same application can be called in both ways, and only this part is in the Blueprint twice.
 - Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't exported refers to it. An Actor or a System with the same name in two exported Models counts as one.

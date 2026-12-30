@@ -2,12 +2,15 @@
 // like those of any Element, and `fields.ts` and `ddd.ts` own the rules for that. What differs for an Actor is here, and
 // so is which fields of a Command take their value from the Actor who issues it. That is computed by name and type, as in
 // `origins.ts`, and Modelers dictate only the exceptions. `applyChanges` in `model.ts` calls this module.
+//
+// What is said about an Actor in one Model holds in every Model of the Room that has an Actor of the same name.
+// `resolveReferences` brings along what the others say, and here it is put together.
 
 import { Err, Ok, type Result } from "ts-results-es";
 import { type DddLayer, isLinked, shownFields } from "./ddd";
-import { allFields, type Field } from "./fields";
+import { allFields, type Field, isFromOtherModel } from "./fields";
 import type { Element, Model } from "./model";
-import { matching } from "./origins";
+import { isUndescribed, matching } from "./origins";
 import { sameWord } from "./words";
 
 /** Where the value of a field comes from when an Actor issues the Command: they enter it, the application knows it, or nobody gives it. */
@@ -35,31 +38,122 @@ export type InvalidActorOrigin = { kind: "invalidActorOrigin"; reason: string };
 
 const invalid = (reason: string) => Err({ kind: "invalidActorOrigin" as const, reason });
 
-// ---------- Reading ----------
+// ---------- What an Actor is known by ----------
+
+/** What another Model of the Room says about an Actor of the same name. */
+export interface KnownElsewhere {
+    /** Its number and its Title. */
+    model: number;
+    title: string | null;
+    /** As this Model shows them: their IDs have the number of the other Model in front. */
+    fields: Field[];
+}
+
+/** An outermost field of an Actor. */
+export interface KnownField {
+    field: Field;
+    /** The other Model that says it; left out for a field of this Model. */
+    saidIn?: KnownElsewhere;
+    /** The Room's Models say two different types for it, so nobody knows its value. */
+    disputed?: true;
+}
+
+type KnownActor = Pick<Element, "id" | "fields" | "knownElsewhere" | "formerlyKnownBy">;
+
+/** Every outermost field that this Model and the others say, also the same one several times: first those of this Model. */
+const saidAbout = (model: Model, actor: KnownActor): KnownField[] => [
+    ...(shownFields(model, { fields: actor.fields }) ?? []).map((field) => ({ field })),
+    ...(actor.knownElsewhere ?? []).flatMap((saidIn) => saidIn.fields.map((field) => ({ field, saidIn }))),
+];
+
+/** Whether both have the same type, as far as anybody has said it. */
+const haveSameType = (a: Field, b: Field): boolean => !!matching(a, [b]) && !!matching(b, [a]);
+
+/**
+ * The outermost fields of the Actor: all of this Model, then what the Room's other Models add. The same field with the
+ * same type stands here once, and one with two different types once for each. One that is still undecided in another
+ * Model adds nothing if somebody has decided it.
+ */
+export function knownFields(model: Model, actor: KnownActor): KnownField[] {
+    const said = saidAbout(model, actor);
+    return said.flatMap((known, i) => {
+        const { field, saidIn } = known;
+        const isAdded = (other: KnownField, at: number) =>
+            isUndescribed(field)
+                ? at < i || !isUndescribed(other.field)
+                : at < i && !isUndescribed(other.field) && haveSameType(other.field, field);
+        const isSameName = (other: KnownField) => other !== known && sameWord(other.field.name, field.name);
+        if (saidIn && said.some((other, at) => isSameName(other) && isAdded(other, at))) return [];
+        const disputed = said.some((other) => isSameName(other) && !haveSameType(other.field, field));
+        return [{ ...known, ...(disputed && { disputed: true as const }) }];
+    });
+}
+
+/** The same with each field once, whatever types it has: the first place that says it, and a decided one if there is any. */
+export function knownOnce(model: Model, actor: KnownActor): KnownField[] {
+    const known = knownFields(model, actor);
+    const named = (name: string) => known.filter((k) => sameWord(k.field.name, name));
+    return known
+        .filter((k) => named(k.field.name)[0] === k)
+        .map((k) => named(k.field.name).find((other) => !isUndescribed(other.field)) ?? k);
+}
+
+/** The field with this ID or, once no Model that counts has it, the one that has its name; undefined if there is none. */
+function knownWithId(model: Model, actor: KnownActor, id: string): Pick<KnownField, "field" | "disputed"> | undefined {
+    const once = knownOnce(model, actor);
+    const withinOne = (among: KnownField[], isIt: (f: Field) => boolean) => {
+        for (const { field: outermost } of among) {
+            const field = allFields([outermost]).find(isIt);
+            const disputed = once.find((k) => sameWord(k.field.name, outermost.name))?.disputed;
+            if (field) return { field, ...(disputed && { disputed }) };
+        }
+        return undefined;
+    };
+    const name = actor.formerlyKnownBy?.find((f) => f.id === id)?.name;
+    return (
+        withinOne(saidAbout(model, actor), (f) => f.id === id) ??
+        (name === undefined ? undefined : withinOne(once, (f) => sameWord(f.name, name)))
+    );
+}
+
+// ---------- Where the fields of a Command come from ----------
+
+/** What the Actor supplies, or that nobody knows it, because the Room's Models don't agree on the field of the Actor. */
+export type SuppliedOrigin = ActorOrigin | "unknown";
 
 /** An outermost field of a Command, and where its value comes from when a certain Actor issues it. */
 export interface SuppliedField {
     field: Field;
-    origin: ActorOrigin;
+    origin: SuppliedOrigin;
     /** From the Actor only: their field. */
     fromField?: Field;
     /** A Modeler said it. */
     dictated?: true;
 }
 
-/** Where each field of the Command comes from when this Actor issues it; none while the Command shows no fields. */
+/**
+ * Where each field of the Command comes from when this Actor issues it; none while the Command shows no fields. What was
+ * dictated with a field of the Actor rests while no Model that counts says that field.
+ */
 export function suppliedBy(model: Model, actor: Element, command: Element): SuppliedField[] {
-    const known = shownFields(model, actor) ?? [];
+    const known = knownOnce(model, actor);
     return (shownFields(model, command) ?? []).map((field): SuppliedField => {
         const said = model.ddd?.actorOrigins?.find((o) =>
             isSame(o, { actor: actor.id, of: command.id, field: field.id }),
         );
-        const fromField = said ? allFields(known).find((f) => f.id === said.fromField) : matching(field, known);
+        const named = said?.fromField === undefined ? undefined : knownWithId(model, actor, said.fromField);
+        const isDictated = said && (said.origin !== "from_actor" || named);
+        // While its type is disputed, nobody can say whether a field of the same name is the same one.
+        const same = known.find(
+            (k) => sameWord(k.field.name, field.name) && (k.disputed || matching(field, [k.field])),
+        );
+        const from = isDictated ? named : same;
+        const origin = isDictated ? said.origin : from ? "from_actor" : "entered";
         return {
             field,
-            origin: said?.origin ?? (fromField ? "from_actor" : "entered"),
-            ...(fromField && { fromField }),
-            ...(said && { dictated: true as const }),
+            origin: from?.disputed ? "unknown" : origin,
+            ...(from && !from.disputed && { fromField: from.field }),
+            ...(isDictated && { dictated: true as const }),
         };
     });
 }
@@ -73,18 +167,21 @@ export function suppliedByActors(model: Model, command: Element): { actor: Eleme
         .filter((e) => e.kind === "actor" && isLinked(model, e.id, command.id))
         .map((actor) => ({ actor, fields: suppliedBy(model, actor, command) }))
         .filter(({ fields }) => fields.length > 0);
-    const isSaid = actors.some(({ actor, fields }) => actor.fields || fields.some((f) => f.dictated));
+    const isSaid = actors.some(
+        ({ actor, fields }) => saidAbout(model, actor).length > 0 || fields.some((f) => f.dictated),
+    );
     return isSaid ? actors : [];
 }
 
 /**
  * What an Actor supplies for one Command that they issue in several Models of an export: one adapter does it for all of
- * them. For each field, what is dictated wins over what is computed. If two Models still differ, it comes from the Actor,
- * because that mistake is visible (ADR 0028).
+ * them. For each field, what is dictated wins over what is computed. If two Models still differ, it is unknown if one of
+ * them says so, and otherwise it comes from the Actor, because that mistake is visible (ADR 0028).
  */
 export function combined<A>(places: { actor: A; fields: SuppliedField[] }[]): (SuppliedField & { actor: A })[] {
     const all = places.flatMap(({ actor, fields }) => fields.map((f) => ({ ...f, actor })));
-    const weight = (f: SuppliedField) => (f.dictated ? 2 : 0) + (f.origin === "from_actor" ? 1 : 0);
+    const weights: Record<SuppliedOrigin, number> = { entered: 0, left_out: 0, from_actor: 1, unknown: 2 };
+    const weight = (f: SuppliedField) => (f.dictated ? 3 : 0) + weights[f.origin];
     return all
         .filter((f, i) => all.findIndex((other) => sameWord(other.field.name, f.field.name)) === i)
         .map((f) =>
@@ -146,7 +243,8 @@ export function setActorOrigin(
 
 /**
  * The layer after a Statement, and what is wrong with what the Statement itself said. What was dictated before goes
- * without a word when its Actor, its Command, one of the two fields or the Link is gone.
+ * without a word when its Actor, its Command, one of the two fields or the Link is gone. A field of the Actor that another
+ * Model says is never gone, because an Undo or Hang back may bring it back. `model` knows what the other Models say.
  */
 export function settleActorOrigins(
     before: Model,
@@ -158,7 +256,7 @@ export function settleActorOrigins(
         const isOld = !!before.ddd?.actorOrigins?.some(
             (b) => isSame(b, o) && b.origin === o.origin && b.fromField === o.fromField,
         );
-        const settled = settledActorOrigin(model, o, fieldsOf, isOld);
+        const settled = settledActorOrigin(before, model, o, fieldsOf, isOld);
         if (settled.isOk()) return [settled.value];
         if (!isOld) problems.push(settled.error.reason);
         return [];
@@ -168,6 +266,7 @@ export function settleActorOrigins(
 
 /** The origin with the ID of the field it names, or why there can't be such an origin. */
 function settledActorOrigin(
+    before: Model,
     model: Model,
     said: DictatedActorOrigin,
     fieldsOf: (e: Element) => Field[] | undefined,
@@ -188,11 +287,16 @@ function settledActorOrigin(
         return invalid(`the Command "${of}" has no outermost field "${fieldId}"; leave set_actor_origin out`);
     }
     if (fromField === undefined) return Ok(said);
-    const known = actor.fields ?? [];
-    const every = allFields(known);
+    if (allFields(saidAbout(model, actor).map((k) => k.field)).some((f) => f.id === fromField)) return Ok(said);
+    if (isOld && isFromOtherModel(fromField)) return Ok(said);
+    const known = knownOnce(model, actor).map((k) => k.field);
+    // If the field was removed here, another Model may still say it.
+    const removed = allFields(before.elements.find((e) => e.id === actorId)?.fields ?? []).find(
+        (f) => f.id === fromField,
+    );
+    const name = isOld && removed ? removed.name : fromField;
     // An outermost field first, as when an origin names a field.
-    const found =
-        every.find((f) => f.id === fromField) ?? [...known, ...every].find((f) => sameWord(f.name, fromField));
+    const found = [...known, ...allFields(known)].find((f) => sameWord(f.name, name));
     if (found) return Ok({ ...said, fromField: found.id });
     return invalid(
         `the Actor "${actorId}" has no field "${fromField}" for "${field?.name ?? fieldId}" to come from; it has ` +
@@ -223,7 +327,7 @@ export const withoutActorOriginsOf = (layer: DddLayer, actor: string, command: s
     actorOrigins: layer.actorOrigins?.filter((o) => o.actor !== actor || o.of !== command),
 });
 
-// ---------- The fields of an Actor ----------
+// ---------- The rules for the fields of an Actor ----------
 
 /**
  * What is wrong with the fields of the Actors, after all changes. None is optional, because a value that may be missing
