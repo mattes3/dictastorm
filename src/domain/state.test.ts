@@ -265,9 +265,9 @@ describe("Undo", () => {
         expect(s.model.elements.map((e) => e.id)).toEqual(["A"]);
     });
 
-    test("takes back fields", () => {
-        const command: Element = { id: "c", kind: "command", label: "Add Pizza", role: null };
-        const before: Model = { title: null, elements: [command], links: [] };
+    test.each(["command", "actor"] as const)("takes back the fields of a %s", (kind) => {
+        const element: Element = { id: "c", kind, label: "Add Pizza", role: null };
+        const before: Model = { title: null, elements: [element], links: [] };
         const after = applyChanges(before, [{ op: "add_field", id: "q", of: "c", name: "quantity" }]);
         expect(after.elements[0]!.fields).toHaveLength(1);
         const s = { ...withStatements("x"), model: before };

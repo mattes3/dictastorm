@@ -151,6 +151,15 @@ describe("the sentences for what is optional", () => {
         expect(what).toEqual(["Optional field", "Policy"]);
     });
 
+    test("offer to an Actor what the application may know about them, under a name that is free", () => {
+        expect(saidAbout("an Actor")).toEqual(["The actor Customer is known by [the Customer ID]."]);
+        expect(saidAbout("an Actor", "de")).toEqual(["Der Akteur Customer ist über [die Customer-ID] bekannt."]);
+        expect(saidAbout("an Actor with an ID")).toEqual(["The actor Customer is known by [an email address (text)]."]);
+        expect(saidAbout("an Actor with an ID", "de")).toEqual([
+            "Der Akteur Customer ist über [eine E-Mail-Adresse (Text)] bekannt.",
+        ]);
+    });
+
     test("offer to be event-sourced only without a finder, and no finder once it is", () => {
         expect(saidAbout("a repository")[1]).toBe("The component Order is event-sourced.");
         expect(saidAbout("a repository with a finder").join()).not.toContain("event-sourced");

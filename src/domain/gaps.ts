@@ -22,7 +22,7 @@ import { eventOriginOf, needsOrigin } from "./event-origins";
 import { fieldsInNoEvent, leadsToNoEvent } from "./event-sourcing";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { type MissingInputs, missingInputs } from "./lookup-inputs";
-import { carriesData, type Element, isDesignLevel, type Model } from "./model";
+import { carriesData, type Element, isDesignLevel, type Model, mayHaveFields } from "./model";
 import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
 import { reactionsOf } from "./policies";
@@ -86,10 +86,10 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
     };
     return [
         ...model.elements
-            .filter((e) => carriesData(e.kind))
+            .filter((e) => mayHaveFields(e.kind))
             .flatMap((e) => [
                 ...ownGaps(model, e),
-                ...(e.reference ? [] : inFields(e.id, e.fields)),
+                ...(e.reference ? [] : inFields(e.id, fieldsToCheck(e, e.fields))),
                 ...gapsInOrigins(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
@@ -194,6 +194,10 @@ export function gapsInFields(element: string, fields: Field[] | undefined): Gap[
         .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
 }
 
+/** The fields of an Element in which something may be undecided. An Actor without any is normal, and no Gap. */
+const fieldsToCheck = (e: Element, fields: Field[] | undefined): Field[] | undefined =>
+    fields ?? (carriesData(e.kind) ? undefined : []);
+
 /**
  * What is undecided about the inputs and the result of a dictated operation. A finder may need no input, because its
  * name and its Business Rules say what it finds. Nobody has to say that an operation returns nothing.
@@ -254,7 +258,7 @@ export function gapsShown(model: Model, e: Element, fields = shownFields(model, 
     if (isWithheld(e.original)) return [];
     return [
         ...(e.reference ? [] : ownGaps(model, e)),
-        ...gapsInFields(e.id, fields),
+        ...gapsInFields(e.id, fieldsToCheck(e, fields)),
         ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
         ...(e.original?.fromNowhere ?? []).map((field) => ({
             element: e.id,
@@ -290,7 +294,7 @@ export const gapsInPanel = (model: Model, e: Element): Gap[] => [
 /** Every Gap that can be explained in this Model, as `gapsOf` lists it or as an Element shows it. */
 export const gapsHere = (model: Model): Gap[] => [
     ...gapsOf(model),
-    ...model.elements.flatMap((e) => (carriesData(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
+    ...model.elements.flatMap((e) => (mayHaveFields(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
 ];
 
 /** The Gap with this ID, or undefined once it is closed. */

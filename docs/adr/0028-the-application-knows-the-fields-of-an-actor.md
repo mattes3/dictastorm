@@ -1,0 +1,38 @@
+# The application knows the fields of an Actor
+
+A Modeler can say what the application knows about an Actor who uses it: "The Customer is known by customer ID". These are fields of the Actor. A field of a Command that the Actor issues, with the same name and type, then takes its value from the Actor and not from the input. So do the inputs of the Lookup of a Read Model that the Actor sees. Decided in #140.
+
+Until now, a customer ID was a field of the Command like any other, and a coding agent took it from the request. Then any customer could order as another one, or see the orders of another one. `about` left sign-in to the mapping rules, but didn't say which fields it concerns, because the Model didn't know it.
+
+## A wrong guess must be visible
+
+A value wrongly taken from the Actor is a visible fault. One wrongly taken from the input is a security hole that nobody notices. So a match comes from the Actor. Where names and types don't decide it, Dictastorm asks with a Gap:
+
+- The field is the ID of what the Command works on. "Change Address" by a Customer and "Promote Employee" by a Manager look the same, but only the first means the person who is logged in. The same holds for a Read Model that is found by the ID of the aggregate it shows.
+- Another Actor of the same Command or Read Model doesn't have the field.
+- The names differ, but the IDs refer to the same thing, e.g. a sender ID and a recipient ID.
+
+A Modeler can decide it for each Actor, for each Command or Read Model, and for each field: it is entered, it comes from this field of the Actor, or it is left out. That wins over what is computed.
+
+## What the fields of an Actor are
+
+- They are fields as at other Elements, with the same changes, so the change schema gets no new shape ([ADR 0018](0018-the-change-schema-needs-a-claude-5-6-model.md)). The Actor owns them ([ADR 0013](0013-each-element-owns-its-fields.md)).
+- They are never optional, also inside a group. Somebody who isn't logged in is an Actor of their own, e.g. a Visitor.
+- An Actor without fields is normal, and no Gap. So nobody has to say that an Actor "carries no data", and such a change is refused. A field without a type is a Gap, as elsewhere.
+- They are said once and hold in every Model of the Room that has an Actor with that name, across Bounded Contexts. Otherwise a Model where nobody repeated the sentence would silently take the ID from the input. They are changed where they were said.
+
+## Consequences
+
+- A Command gets no field by itself. It shows the field where the domain needs it, because a Policy that issues the same Command has to supply it too. For a Policy, nobody is logged in, and its Commands are computed as before.
+- Who may do what stays a Business Rule: "Only the customer who placed the order may cancel it."
+- How the application knows the Actor, e.g. from a session or a token, stays with the mapping rules.
+- If "Customer" means two things in two Bounded Contexts, one of the Actors needs another name. An export already treats Actors with the same name as one.
+- A Model whose Actors have no fields gives the same diagrams as before, and apart from `about` the same Blueprint. `schemaVersion` stays, because the Blueprint only gets more properties ([ADR 0017](0017-the-blueprint-is-a-format-of-its-own.md)).
+
+## Considered Options
+
+- **Leave it to the mapping rules.** Rejected: the Model needs no change, but the developer has to know which fields are meant, and forgetting one is a security hole.
+- **Always take a match from the Actor, without asking.** Rejected: one question less for Change Address, but in Promote Employee the Managers would promote themselves.
+- **Share the fields of an Actor only within a Bounded Context.** Rejected: it is stricter, but the sentence has to be repeated in each one, and forgetting it is a security hole.
+- **An Origin for each field of a Command:** "the customer ID comes from the login". Rejected: it is precise, but repeated for every Command, and wrong once a second Actor or a Policy issues it.
+- **A context around every Command that the Model doesn't show.** Rejected: it hides data that the domain uses, and a Command issued by a Policy has no such user.

@@ -119,7 +119,7 @@ The tab that shows each Component once, with the Commands it handles on the left
 _Avoid_: Design view, component view, aggregate view
 
 **Field**:
-One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
+One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. An Actor can have fields too: what the application knows about whoever uses it as this Actor, e.g. the customer ID of a Customer. They are never optional, and an Actor without fields is normal. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
 **Original**:

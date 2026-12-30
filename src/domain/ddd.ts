@@ -262,7 +262,7 @@ export const FIELD_PARTS = ["fields", "inputs", "result"] as const;
 export type FieldPart = (typeof FIELD_PARTS)[number];
 
 /**
- * Something that has fields: an Element that carries data, the aggregate of a Component, a DDD Element, or a
+ * Something that has fields: an Element that carries data, an Actor, the aggregate of a Component, a DDD Element, or a
  * dictated operation, once for its inputs and once for its result. The lookup of a Read Model has inputs too.
  */
 export interface FieldOwner {

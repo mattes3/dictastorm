@@ -52,6 +52,7 @@ const ABOUT = [
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. The code goes on there and is marked.",
     "An empty list means 'deliberately nothing'. A list that is missing without a mark means that nobody has said anything about it. That is no gap: add nothing.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
+    "An Actor may have 'fields': what the application knows about whoever uses it as this Actor, e.g. their customer ID. They are never optional: somebody who isn't logged in is another Actor. Without 'fields', nobody has said that the application knows anything, and that is no gap.",
     "A Component may take part in several processes, so several Models of one Bounded Context may show it. It is one Component. One of them has its original, and in the others it has 'refersTo' and stands only in 'eventStorming'. So 'components' of 'ddd' has it once, in the Model of its original, with its data and with the operations for the Commands of all these Models. The ID of each operation names the Model of its Command. The gap 'Command described twice' means that two of these Models have a Command of the same name for it, and nobody has said whether they are the same: ask.",
     "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, 'boundedContextName' names its Bounded Context, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
@@ -133,7 +134,8 @@ interface Handler extends Named {
 }
 
 export interface EventStormingSection {
-    actors: (Named & { issues: string[]; sees: string[] })[];
+    /** `fields`: what the application knows about them; left out, without a mark, while nobody has said it. */
+    actors: (Named & { issues: string[]; sees: string[]; fields?: BlueprintField[] })[];
     commands: (Named & {
         issuedBy: string[];
         handledBy?: string;
@@ -596,6 +598,7 @@ function eventStorming(roomModel: RoomModel, application: Application): EventSto
             ...named(e),
             issues: to(e, "command"),
             sees: from(e, "read_model"),
+            ...data(e),
         })),
         commands: ofKind("command").map((e) => ({
             ...named(e),
