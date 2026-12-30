@@ -16,7 +16,7 @@ import {
     type NoBoundedContext,
     type NotRemovable,
 } from "../domain/bounded-contexts";
-import { type RoomModel, resolveReferences } from "../domain/references";
+import { hasReferences, modelsReferringTo, type RoomModel, resolveReferences } from "../domain/references";
 import {
     type BoundedContextRef,
     type DrawingOnWall,
@@ -94,6 +94,14 @@ export interface RoomServiceDeps {
 export type RoomService = ReturnType<typeof roomService>;
 
 export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
+    /**
+     * Fires `originalChanged` for each of these Models, because another Bounded Context may be drawn differently in
+     * them. The Models stay as they are, and so do their versions.
+     */
+    async function drawAgain(eventBus: EventBus, room: string, numbers: number[]): Promise<void> {
+        for (const model of new Set(numbers)) await eventBus.fireOriginalChanged({ room, model });
+    }
+
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
      * itself, its version and its drawings stay as they were. The Model is held, so that it is either
@@ -307,16 +315,24 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
             );
         },
 
-        /** Renames the Bounded Context, the "Default context" too. A name that is refused leaves the old one. */
+        /**
+         * Renames the Bounded Context, the "Default context" too. A name that is refused leaves the old one. The Models
+         * of other Bounded Contexts that refer to one of its Models show the name, so they are drawn again.
+         */
         renameBoundedContext(
             ref: BoundedContextRef,
             rawName: string,
         ): AsyncResult<BoundedContext, NotOpen | NoBoundedContext | BoundedContextNameError> {
-            return transactions.run(({ rooms }) =>
+            return transactions.run(({ rooms, models, eventBus }) =>
                 boundedContextInTurn(rooms, ref)
                     .andThen(({ found, inRoom }) => boundedContextRename(found, rawName, inRoom))
-                    .map(async (name) => {
+                    .andThen((name) => models.inRoom(ref.room).map((inRoom) => ({ name, inRoom })))
+                    .map(async ({ name, inRoom }) => {
                         await rooms.renameBoundedContext(ref, name);
+                        const its = inRoom.filter((m) => m.boundedContext.number === ref.boundedContext);
+                        const referring = its.flatMap((m) => modelsReferringTo({ model: m.number }, inRoom));
+                        const elsewhere = referring.filter((number) => !its.some((m) => m.number === number));
+                        await drawAgain(eventBus, ref.room, elsewhere);
                         return { number: ref.boundedContext, name };
                     }),
             );
@@ -333,14 +349,24 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /**
          * Gives the Model a Bounded Context of its Room, by its number. It isn't part of the stored Model, so the
-         * version stays, and Undo doesn't change it.
+         * version stays, and Undo doesn't change it. Its own drawing, if it refers to other Models, and those of the
+         * Models that refer to it may show another Bounded Context now, or no longer.
          */
         chooseBoundedContext(ref: ModelRef, boundedContext: number): AsyncResult<void, NotOpen | NoBoundedContext> {
-            return transactions.run(({ rooms, models }) =>
+            return transactions.run(({ rooms, models, eventBus }) =>
                 boundedContextInTurn(rooms, { room: ref.room, boundedContext })
                     .andThen(() => models.findHanging(ref))
                     .andThen((found) => found.toResult(NOT_FOUND))
-                    .map(() => models.setBoundedContext(ref, boundedContext)),
+                    .andThen(() => models.inRoom(ref.room))
+                    .map(async (inRoom) => {
+                        const own = inRoom.find((m) => m.number === ref.model)!;
+                        if (own.boundedContext.number === boundedContext) return;
+                        await models.setBoundedContext(ref, boundedContext);
+                        await drawAgain(eventBus, ref.room, [
+                            ...(hasReferences(own.model) ? [ref.model] : []),
+                            ...modelsReferringTo({ model: ref.model }, inRoom),
+                        ]);
+                    }),
             );
         },
 
