@@ -56,4 +56,4 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 - **Always take a match from the Actor, without asking.** Rejected: one question less for Change Address, but in Promote Employee the Managers would promote themselves.
 - **Share the fields of an Actor only within a Bounded Context.** Rejected: it is stricter, but the sentence has to be repeated in each one, and forgetting it is a security hole.
 - **An Origin for each field of a Command:** "the customer ID comes from the login". Rejected: it is precise, but repeated for every Command, and wrong once a second Actor or a Policy issues it.
-- **A context around every Command that the Model doesn't show.** Rejected: it hides data that the domain uses, and a Command issued by a Policy has no such user.
+- **A context around every Command that the Model doesn't show.** Rejected: it hides data that the domain uses, and a Command issued by a Policy has no such Actor.
