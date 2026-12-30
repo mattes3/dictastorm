@@ -6,7 +6,7 @@ import { choose } from "./chosen-models";
 import type { GapReason } from "./gaps";
 import { applyChanges, type Change, emptyModel } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
-import { type Crossing, crossingsOf, type Platform, platformOf } from "./platform";
+import { type Adapter, type Crossing, crossingsOf, type Platform, platformOf } from "./platform";
 import type { RoomModel } from "./references";
 import SCHEMA from "./schemas/blueprint/4.json";
 import { undecidedIn } from "./undecided";
@@ -735,6 +735,88 @@ describe("the fields of a Command that an Actor supplies", () => {
             const validate = new Ajv2020({ allErrors: true }).compile(SCHEMA);
             expect(validate(exported(room))).toBe(true);
         });
+    });
+});
+
+describe("the inputs of a Lookup that an Actor supplies", () => {
+    const customerId = (id: string, of: string): Change => ({
+        op: "add_field",
+        id,
+        of,
+        ...(of === "r9" && { part: "inputs" as const }),
+        name: "customer ID",
+        type: "id",
+        identifies: "Customer",
+    });
+    /** The Customer, the Support Agent and the Visitor see My Orders, which Place Order updates. */
+    const room = changed(ORDER, [
+        customerId("known", "a1"),
+        add("read_model", "r9", "My Orders"),
+        link("e2", "r9"),
+        customerId("whose", "r9"),
+        add("actor", "a2", "Support Agent"),
+        add("actor", "a3", "Visitor"),
+        add("actor", "a4", "Auditor"),
+        ...["a1", "a2", "a3", "a4"].map((actor) => link("r9", actor)),
+        { op: "set_actor_origin", actor: "a2", of: "r9", field: "whose", origin: "entered" },
+        { op: "set_actor_origin", actor: "a3", of: "r9", field: "whose", origin: "left_out" },
+    ]);
+    const showing = (readModel: string, adapters: Adapter[]) =>
+        adapters.flatMap(({ kind: _, ...a }) => ("shows" in a && a.shows === readModel ? [a] : []));
+    const marked = (reason: GapReason) => [{ field: "customer ID", marks: [{ mark: "gap" as const, reason }] }];
+    const fromCustomer = { field: "customer ID", from: "m7/a1", fromField: "customer ID" };
+
+    test("stand at the adapter of each Actor, on both archetypes", () => {
+        const expected = [
+            { actor: "m7/a1", shows: "m7/r9", origins: [fromCustomer] },
+            { actor: "m7/a2", shows: "m7/r9" },
+            {
+                actor: "m7/a3",
+                shows: "m7/r9",
+                origins: marked("required, but left out"),
+                leavesOut: ["customer ID"],
+            },
+            { actor: "m7/a4", shows: "m7/r9", origins: marked("origin unknown") },
+        ];
+        for (const platform of [web([ORDER], room), cli([ORDER], room)]) {
+            expect(showing("m7/r9", platform.adapters)).toEqual(expected as never);
+        }
+        const validate = new Ajv2020({ allErrors: true }).compile(SCHEMA);
+        validate(blueprintOf(choose([ORDER], room)));
+        expect(validate.errors ?? []).toEqual([]);
+    });
+
+    test("have such an adapter also for each Read Model in the answer to a Command", () => {
+        const issuing = web([ORDER], room).adapters.flatMap((a) =>
+            "answersWith" in a && a.answersWith.includes("m7/r9") ? [a] : [],
+        );
+        expect(issuing.map((a) => a.actor)).toEqual(["m7/a1"]);
+        // `about` says to go by that one, so the answer needs no list of its own.
+        expect(showing("m7/r9", web([ORDER], room).adapters)[0]).toMatchObject({
+            actor: "m7/a1",
+            origins: [fromCustomer],
+        });
+        const { about } = blueprintOf(choose([ORDER], room));
+        expect(about).toContain("the adapter with 'shows' for the same Actor and Read Model");
+    });
+
+    test("are those of the original, if the Actor sees it in another Model of the export", () => {
+        const elsewhere = changed(
+            DELIVERY,
+            [
+                add("actor", "a7", "Clerk"),
+                { ...customerId("clerk", "a7") },
+                add("read_model", "r7", "My Orders"),
+                link("r7", "a7"),
+                { op: "set_reference", id: "r7", model: ORDER, original: "r9" },
+            ],
+            room,
+        );
+        expect(showing("m7/r9", web([ORDER, DELIVERY], elsewhere).adapters).at(-1)).toEqual({
+            actor: "m9/a7",
+            shows: "m7/r9",
+            origins: [{ ...fromCustomer, from: "m9/a7" }],
+        } as never);
     });
 });
 

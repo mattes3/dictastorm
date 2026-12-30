@@ -156,3 +156,68 @@ describe("what a Model says about an Actor, in the other Models of the Room", ()
         expect(await twoTypes()).toBe(false);
     });
 });
+
+describe("a strict Blueprint", () => {
+    const EMPLOYEE_ID = { name: "employee ID", type: "id", identifies: "Employee" } as const;
+    /** A Manager who is known by the employee ID promotes an employee, or sees the file of one. Everything else is decided. */
+    const PROMOTE: Change[] = [
+        { op: "set_title", title: "Promotion" },
+        { op: "add_element", id: "manager", kind: "actor", label: "Manager" },
+        { op: "add_field", id: "known", of: "manager", ...EMPLOYEE_ID },
+        { op: "add_element", id: "employee", kind: "component", label: "Employee" },
+        { op: "add_field", id: "level", of: "employee", name: "level", type: "whole_number" },
+        { op: "add_element", id: "promote", kind: "command", label: "Promote Employee" },
+        { op: "add_link", from: "manager", to: "promote" },
+        { op: "add_link", from: "promote", to: "employee" },
+        { op: "add_field", id: "whom", of: "promote", ...EMPLOYEE_ID },
+        { op: "add_field", id: "new-level", of: "promote", name: "level", type: "whole_number" },
+        { op: "add_element", id: "promoted", kind: "domain_event", label: "Employee Promoted" },
+        { op: "add_link", from: "employee", to: "promoted", command: "promote" },
+        { op: "add_field", id: "who", of: "promoted", ...EMPLOYEE_ID },
+        { op: "add_field", id: "its-level", of: "promoted", name: "level", type: "whole_number" },
+    ];
+    const FILE: Change[] = [
+        { op: "add_element", id: "file", kind: "read_model", label: "Employee File" },
+        { op: "add_link", from: "promoted", to: "file" },
+        { op: "add_link", from: "file", to: "manager" },
+        { op: "add_field", id: "shown-level", of: "file", name: "level", type: "whole_number" },
+        { op: "add_field", id: "found-by", of: "file", part: "inputs", ...EMPLOYEE_ID },
+    ];
+    const entered = (of: string, field: string): Change => ({
+        op: "set_actor_origin",
+        actor: "manager",
+        of,
+        field,
+        origin: "entered",
+    });
+
+    test.each<[string, Change[], Change, string]>([
+        [
+            "a Command",
+            PROMOTE,
+            entered("promote", "whom"),
+            "Command “Promote Employee” issued by Actor “Manager”, field “employee ID”",
+        ],
+        [
+            "the Lookup of a Read Model",
+            [...PROMOTE, entered("promote", "whom"), ...FILE],
+            entered("file", "found-by"),
+            "Lookup of Read Model “Employee File” seen by Actor “Manager”, field “employee ID”",
+        ],
+    ])("isn't made while it is unclear what the Actor supplies for %s", async (_, changes, decision, where) => {
+        const { say, transactions } = await setUp(changes, [decision]);
+        const strictly = () =>
+            blueprintService({ transactions }).exportBoundedContexts(CRM, {
+                boundedContexts: [],
+                models: [CRM.model],
+                archetypes: ["web application", "CLI"],
+                strict: true,
+            });
+        await say(CRM);
+        const stopped = JSON.stringify((await strictly()).unwrapErr());
+        expect(stopped).toContain(where);
+        expect(stopped.split('"reason":')).toHaveLength(2);
+        await say(CRM);
+        expect((await strictly()).unwrap().text).toContain('"employee ID"');
+    });
+});
