@@ -5,7 +5,7 @@ import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { outlineOf } from "./outline";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { complete, emptyState, startProcessing, submit, undo } from "./state";
 import { withNotes } from "./summary";
 
@@ -52,10 +52,8 @@ const refusal = (model: Model, ...changes: Change[]) => {
     }
     throw new Error("the changes were not refused");
 };
-const moduleIn = (model: Model, from: string) =>
-    blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd.modules.find(
-        (m) => m.from === `m7/${from}`,
-    )!;
+const dddOf = (model: Model) => blueprintOf({ chosen: [{ number: 7, model }], outside: [] }).models[0]!.ddd;
+const componentIn = (model: Model, id: string) => dddOf(model).components.find((c) => c.from === `m7/${id}`)!;
 
 describe("the steps of an operation", () => {
     test("go to the end, or before another step", () => {
@@ -300,7 +298,7 @@ describe("the inside of a Component", () => {
 
 describe("the Blueprint", () => {
     test("has the complete sentences where they belong, and marks only what is unknown", () => {
-        const { application, domain } = moduleIn(DESCRIBED, "cart");
+        const { application, domain } = componentIn(DESCRIBED, "cart");
         expect(domain.aggregate).toMatchObject({
             rules: [
                 { rule: LONG, rejection: "Cart Full" },
@@ -329,7 +327,7 @@ describe("the Blueprint", () => {
     });
 
     test("has them at the Application Service if there is no aggregate", () => {
-        const [reacts] = moduleIn(DESCRIBED, "policy").application.applicationServices[0]!.operations;
+        const [reacts] = dddOf(DESCRIBED).policies[0]!.application.applicationServices[0]!.operations;
         expect(reacts).toMatchObject({ steps: ["Issue Bake Pizza."] });
         expect(reacts).not.toHaveProperty("marks");
         const calculator = applyChanges(PIZZA, [
@@ -338,13 +336,13 @@ describe("the Blueprint", () => {
             { op: "set_keeps_data", id: "order", keepsData: false },
             step("sum", "price", "Add up the prices."),
         ]);
-        expect(moduleIn(calculator, "order").application.applicationServices[0]!.operations[0]).toMatchObject({
+        expect(componentIn(calculator, "order").application.applicationServices[0]!.operations[0]).toMatchObject({
             steps: ["Add up the prices."],
         });
     });
 
     test("leaves out what nobody dictated, without a Gap", () => {
-        const { aggregate } = moduleIn(PIZZA, "cart").domain;
+        const { aggregate } = componentIn(PIZZA, "cart").domain;
         expect(aggregate).not.toHaveProperty("rules");
         const [operation] = aggregate!.operations;
         expect(operation).not.toHaveProperty("rules");

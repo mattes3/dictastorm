@@ -1,4 +1,4 @@
-// Private Domain Events (ADR 0025): one that never leaves the module that produces it. Modelers dictate the mark. What a
+// Private Domain Events (ADR 0025): one that never leaves the Component that produces it. Modelers dictate the mark. What a
 // private Domain Event may do is checked on the whole Model after every Statement, so the order in which things were
 // dictated doesn't matter. `applyChanges` in `model.ts` calls this module and stays the only way in.
 
@@ -26,23 +26,25 @@ function problemsOf(model: Model, event: Element): string[] {
     }
     const linked = (kind: Element["kind"]) =>
         model.elements.filter((e) => e.kind === kind && isLinked(model, event.id, e.id));
-    // While no Component handles the Command, nobody knows the module.
+    // While no Component handles the Command, nobody knows whose it is.
     const component = producerOf(model, event);
     const outside = component?.kind === "component" ? linked("read_model") : [];
     return [
         ...(event.role === "outcome"
-            ? [`${its} can't be an Outcome, because it never leaves its module: set its role to null, or ${TAKE_BACK}`]
+            ? [
+                  `${its} can't be an Outcome, because it never leaves its Component: set its role to null, or ${TAKE_BACK}`,
+              ]
             : []),
         ...linked("policy").map(
             (policy) =>
-                `${its} can't trigger the Policy "${policy.id}", because it never leaves its module: remove the Link ` +
+                `${its} can't trigger the Policy "${policy.id}", because it never leaves its Component: remove the Link ` +
                 `between them, or ${TAKE_BACK}. ${OTHERWISE_ASK}`,
         ),
         ...outside.flatMap((readModel) => {
             const owner = componentShowing(model, readModel);
             if (!owner || owner.id === component!.id) return [];
             return [
-                `${its} can't update the Read Model "${readModel.id}", because that is in the module of the Component ` +
+                `${its} can't update the Read Model "${readModel.id}", because that belongs to the Component ` +
                     `"${owner.id}", whose Domain Event was linked to it first, and "${component!.id}" produces this one: ` +
                     `remove the Link between them, or ${TAKE_BACK}. ${OTHERWISE_ASK}`,
             ];
@@ -50,7 +52,7 @@ function problemsOf(model: Model, event: Element): string[] {
     ];
 }
 
-/** Why no module of the application produces the Domain Event, or will do so. */
+/** Why no Component of the application produces the Domain Event, or will do so. */
 function whyNotOurs(model: Model, event: Element): string | undefined {
     if (event.reference) return `has its original in Model ${event.reference.model}`;
     if (!event.resultsFrom) return "results from no Command of this Model";

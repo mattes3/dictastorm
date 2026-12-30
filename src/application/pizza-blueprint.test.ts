@@ -8,7 +8,7 @@ import type { Blueprint } from "../domain/blueprint";
 import type { Change } from "../domain/model";
 import { MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
 import type { Archetype } from "../domain/platform";
-import SCHEMA from "../domain/schemas/blueprint/3.json";
+import SCHEMA from "../domain/schemas/blueprint/4.json";
 import { blueprintService } from "./blueprint-service";
 import { fakeChangeProposer, fakeDatabase } from "./fakes";
 import { roomService } from "./room-service";
@@ -108,7 +108,7 @@ describe("the pizza Blueprint", () => {
         expect(validate(blueprint) ? [] : validate.errors).toEqual([]);
         expect(blueprint.platforms.map((p) => p.archetype)).toEqual(archetypes);
         const aggregates = blueprint.models.flatMap((m) =>
-            m.ddd.modules.flatMap(({ domain }) => domain.aggregate ?? []),
+            m.ddd.components.flatMap(({ domain }) => domain.aggregate ?? []),
         );
         expect(aggregates.map(({ name, storageStyle, impliedFields }) => [name, storageStyle, impliedFields])).toEqual([
             ["Menu", "state-based", undefined],

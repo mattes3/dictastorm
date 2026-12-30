@@ -2,6 +2,8 @@
 
 A Command may return values besides the ID of a new aggregate, such as the API key that "Register Agent" generates. A Returned Value is a field of the Command's own aggregate, and the aggregate works it out in this very operation. A Command never returns data that was already there. Decided in #119.
 
+_"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
+
 Commands change something and Read Models show something, and we want to keep the two apart. But some values exist for the caller only at this moment: nobody can look up a new API key later. The ID of a new aggregate was the same kind of exception from the start.
 
 ## How Dictastorm knows the limit

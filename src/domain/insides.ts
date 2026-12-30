@@ -1,4 +1,4 @@
-// The DDD Layer of a Model: what is inside each Component and Policy, as modules (ADR 0014). It is
+// The DDD Layer of a Model: the inside of each Component and Policy (ADR 0014, ADR 0027). It is
 // computed each time (ADR 0012), together with what Modelers dictated: DDD Elements in `ddd.ts`, and operations in `operations.ts`. The
 // Blueprint and the diagrams take it from here.
 
@@ -102,7 +102,7 @@ export interface OtherService {
     ownOperations: OwnOperation[];
 }
 
-/** A dictated factory: an operation that creates the aggregate, an Entity or a Value Object of its module. */
+/** A dictated factory: an operation that creates the aggregate, an Entity or a Value Object of its Component or Policy. */
 export interface Factory {
     id: string;
     name: string;
@@ -150,8 +150,9 @@ export interface Repository extends Computed {
     finders: OwnOperation[];
 }
 
-export interface Module extends Computed {
-    /** The application part: how the module is called, and what it shows. */
+/** The inside of a Component or a Policy. */
+export interface Inside extends Computed {
+    /** The application part: how the Component or Policy is called, and what it shows. */
     application: { services: ApplicationService[]; readModels: Element[] };
     /** Services that belong to neither part yet, because nobody has said which sort they are. */
     undecidedServices: OtherService[];
@@ -173,26 +174,30 @@ export interface Module extends Computed {
 export type DictatedElement = DddElement & { rules?: BusinessRule[]; ownOperations: OwnOperation[] };
 
 /**
- * The modules of the Model: one per Component and one per Policy, in the order of its Elements. There are none, not
+ * The insides of the Model: one per Component and one per Policy, in the order of its Elements. There are none, not
  * even for its Policies, while the application isn't design-level. If the application consists of several Models, a
  * Component in one of them is enough, so the caller says it.
  */
-export function modulesOf(model: Model, designLevel = isDesignLevel(model)): Module[] {
+export function insidesOf(model: Model, designLevel = isDesignLevel(model)): Inside[] {
     if (!designLevel) return [];
-    return model.elements.flatMap((e) => moduleOf(model, e, designLevel) ?? []);
+    return model.elements.flatMap((e) => insideOfElement(model, e, designLevel) ?? []);
 }
 
 /**
- * The module of a Component or a Policy; other Elements have none. A Policy has one in every Model,
+ * The inside of a Component or a Policy; other Elements have none. A Policy has one in every Model,
  * because a Modeler can step inside it before there is a Component.
  */
-export function moduleOf(model: Model, element: Element, designLevel = isDesignLevel(model)): Module | undefined {
-    if (element.kind === "component") return moduleOfComponent(model, element);
-    if (element.kind === "policy") return moduleOfPolicy(model, element, designLevel);
+export function insideOfElement(
+    model: Model,
+    element: Element,
+    designLevel = isDesignLevel(model),
+): Inside | undefined {
+    if (element.kind === "component") return insideOfComponent(model, element);
+    if (element.kind === "policy") return insideOfPolicy(model, element, designLevel);
     return undefined;
 }
 
-function moduleOfComponent(model: Model, component: Element): Module {
+function insideOfComponent(model: Model, component: Element): Inside {
     const { id, label: name } = component;
     const commands = model.elements.filter((e) => e.kind === "command" && e.handledBy === id);
     const aggregate = aggregateId(id);
@@ -215,7 +220,7 @@ function moduleOfComponent(model: Model, component: Element): Module {
     };
 
     return {
-        id: `${id}/module`,
+        id: `${id}/inside`,
         from: component,
         name,
         application: {
@@ -271,12 +276,12 @@ function moduleOfComponent(model: Model, component: Element): Module {
     };
 }
 
-function moduleOfPolicy(model: Model, policy: Element, designLevel: boolean): Module {
+function insideOfPolicy(model: Model, policy: Element, designLevel: boolean): Inside {
     const { id, label: name } = policy;
     const issues = issuedBy(model, policy);
     const missing = missingInputs(model, policy);
     return {
-        id: `${id}/module`,
+        id: `${id}/inside`,
         from: policy,
         name,
         application: {

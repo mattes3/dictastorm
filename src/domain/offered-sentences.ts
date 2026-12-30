@@ -10,9 +10,9 @@ import { aggregateDetails, dddElementsOf, isEventSourced } from "./ddd";
 import { eventOriginOf } from "./event-origins";
 import type { Field } from "./fields";
 import { oneLine } from "./generator";
-import { moduleBoxes } from "./inside";
+import { insideBoxes } from "./inside";
+import { type ApplicationService, type Inside, insideOfElement, type OwnOperation } from "./insides";
 import type { Element, Model } from "./model";
-import { type ApplicationService, type Module, moduleOf, type OwnOperation } from "./modules";
 import { serviceWith } from "./operations";
 import { originsOf } from "./origins";
 import { isWithheld } from "./references";
@@ -72,18 +72,18 @@ export function offeredInDiagram(model: Model, inside: Element | null): Offered 
 
 /** What concerns one box inside the Element, by the ID of the box; undefined if there is no such box or nothing to say. */
 export function offeredInBox(model: Model, inside: Element, box: string): Offered | undefined {
-    const module = moduleOf(model, inside);
-    const found = module && boxesOf(model, module).find((b) => b.id === box);
+    const parts = insideOfElement(model, inside);
+    const found = parts && boxesOf(model, parts).find((b) => b.id === box);
     if (!found || found.offers.length === 0) return undefined;
     return { about: found.about, sentences: inLanguage(model, found.offers) };
 }
 
 /** The ID of the box behind each alias inside the Element, for the boxes about which something can be said. */
 export function boxesWithOffers(model: Model, inside: Element): Record<string, string> {
-    const module = moduleOf(model, inside);
-    if (!module) return {};
-    const ids = new Set(boxesOf(model, module).flatMap((b) => (b.offers.length > 0 ? [b.id] : [])));
-    return Object.fromEntries(moduleBoxes(model, inside).flatMap((b) => (ids.has(b.id) ? [[b.alias, b.id]] : [])));
+    const parts = insideOfElement(model, inside);
+    if (!parts) return {};
+    const ids = new Set(boxesOf(model, parts).flatMap((b) => (b.offers.length > 0 ? [b.id] : [])));
+    return Object.fromEntries(insideBoxes(model, inside).flatMap((b) => (ids.has(b.id) ? [[b.alias, b.id]] : [])));
 }
 
 /** What else can be said about a Command, Domain Event or Read Model, as its field panel offers it. */
@@ -243,13 +243,13 @@ function inSystem(model: Model, system: Element): Offer[] {
 // ---------- A box inside a Component or Policy ----------
 
 interface Box {
-    /** As in `moduleBoxes`. */
+    /** As in `insideBoxes`. */
     id: string;
     about: string;
     offers: Offer[];
 }
 
-function boxesOf(model: Model, { application, undecidedServices, domain, from }: Module): Box[] {
+function boxesOf(model: Model, { application, undecidedServices, domain, from }: Inside): Box[] {
     const { aggregate, repository } = domain;
     const box = (id: string, offers: Offer[], about = en(findThing(model, id))): Box => ({ id, about, offers });
     return [
@@ -298,7 +298,7 @@ function boxesOf(model: Model, { application, undecidedServices, domain, from }:
 function aboutAggregate(
     model: Model,
     component: Element,
-    { fields, rules, onlyOne, ownOperations }: NonNullable<Module["domain"]["aggregate"]>,
+    { fields, rules, onlyOne, ownOperations }: NonNullable<Inside["domain"]["aggregate"]>,
 ): Offer[] {
     const its = findThing(model, component.id);
     return [

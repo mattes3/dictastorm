@@ -1,6 +1,6 @@
 // The operations that Modelers dictate, finders among them, and which dictated Application Service has a
 // Command. `ddd.ts` keeps their inputs and results, like all fields of the DDD Layer, and `applyChanges` in
-// `model.ts` stays the only way in. What is computed from them is in `modules.ts`.
+// `model.ts` stays the only way in. What is computed from them is in `insides.ts`.
 //
 // They stand in flat lists of the `DddLayer`. Their Business Rules, steps and Rejections are in
 // `business-rules.ts`, attached to the ID of the operation.

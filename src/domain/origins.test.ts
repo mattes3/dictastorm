@@ -3,12 +3,12 @@ import Ajv2020 from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
 import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
+import { insidesOf } from "./insides";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
-import { modulesOf } from "./modules";
 import { outlineOf } from "./outline";
 import { MENU, ORDER, pizzaRoom, resolvedIn } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 
 const link = (from: string, to: string, command?: string): Change => ({ op: "add_link", from, to, command });
@@ -31,10 +31,10 @@ const origin = (command: string, of: string, from: string | null, fromField?: st
     fromField,
 });
 
-/** What the Blueprint says about the operations in one module. */
+/** What the Blueprint says about the operations of one Component. */
 function operations(model: Model, component: string, number = 1) {
-    const { modules } = blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!.ddd;
-    const { application, domain } = modules.find((m) => m.from === `m${number}/${component}`)!;
+    const { components } = blueprintOf({ chosen: [{ number, model }], outside: [] }).models[0]!.ddd;
+    const { application, domain } = components.find((c) => c.from === `m${number}/${component}`)!;
     return {
         ofService: application.applicationServices.flatMap((s) => s.operations) as object[] as Record<
             string,
@@ -698,5 +698,5 @@ describe("the inside of a Component", () => {
 
 test("a Model without anything about origins is stored as before", () => {
     expect(account(amount("c"))).not.toHaveProperty("ddd");
-    expect(modulesOf(account(amount("c")))[0]!.application.services[0]!.operations[0]!.origins!.dictated).toEqual([]);
+    expect(insidesOf(account(amount("c")))[0]!.application.services[0]!.operations[0]!.origins!.dictated).toEqual([]);
 });

@@ -2,6 +2,8 @@
 
 A Modeler can say that a Domain Event is private: "Agent Key Generated is private". From then on it never leaves the module of the Component that handles its Command. It may update Read Models of that module, or nothing. It is never published, triggers no Policy, is no Outcome, and no other Model can refer to it. Decided in #125.
 
+_"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
+
 Until now, Dictastorm only computed which Domain Events are published ([ADR 0022](0022-a-module-changes-only-its-own-data.md)): those that something outside the module needs. So one more Link, or a reference in another Model, was enough to publish a Domain Event that carries a secret, and nobody was told. A Modeler had no way to say "never".
 
 ## What "private" means

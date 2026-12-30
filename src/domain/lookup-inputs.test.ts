@@ -6,7 +6,7 @@ import { findGap, gapId, gapsInPanel, gapsOf, isOfEventStorming } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { explainGap, sentenceText } from "./sentences";
 import { undecidedIn, undecidedPlaces } from "./undecided";
 import { diagramPuml, insideDiagram } from "./views";
@@ -191,7 +191,7 @@ describe("a missing input of a lookup", () => {
         const validate = new Ajv2020().compile(SCHEMA);
         expect(validate(file) || validate.errors).toBe(true);
         const marks = [{ mark: "gap", reason: "origin unknown" }] as const;
-        const { application } = file.models[0]!.ddd.modules[0]!;
+        const { application } = file.models[0]!.ddd.components[0]!;
         const [operation] = application.applicationServices[0]!.operations;
         expect(operation).toMatchObject({ origins: [{ field: "Shop ID", of: "m1/menu", marks }] });
         expect(application.readModels[0]!.projections).toMatchObject([

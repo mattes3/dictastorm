@@ -5,7 +5,7 @@ import { gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { outlineOf } from "./outline";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 import { insideDiagram } from "./views";
 
@@ -51,7 +51,9 @@ const worksOutKey = (command: string) => origin(command, "agent-key", "agent");
 
 const operation = (model: Model, command: string) => {
     const [its] = blueprintOf({ chosen: [{ number: 1, model }], outside: [] }).models;
-    const operations = its!.ddd.modules.flatMap((m) => m.application.applicationServices.flatMap((s) => s.operations));
+    const operations = its!.ddd.components.flatMap((c) =>
+        c.application.applicationServices.flatMap((s) => s.operations),
+    );
     return operations.find((o) => "from" in o && o.from === `m1/${command}`) as unknown as Record<string, unknown>;
 };
 const inside = (model: Model) => generateInsidePuml(model, model.elements.find((e) => e.id === "agent")!, []);

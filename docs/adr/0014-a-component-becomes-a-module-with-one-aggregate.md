@@ -2,6 +2,8 @@
 
 On the DDD Layer, a Component becomes a module with an Application Service, exactly one aggregate and one repository. The Application Service has one operation per Command. A second aggregate means a second Component. If a Modeler says that a Component keeps no data, such as a price calculator, its module has no aggregate and no repository. We chose this so that each Component on the Event Storming Layer stays one unit that accepts or rejects a Command as a whole. Decided in #64.
 
+_"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
+
 ## Consequences
 
 - An operation never has to say which kind of aggregate it works on. It may use several aggregates of that kind: "Transfer Money" calls "withdraw()" on one Account and "deposit()" on another. All of them are stored in one transaction (added in #65).

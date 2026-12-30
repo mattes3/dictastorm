@@ -89,7 +89,7 @@ describe("inside the changed Component", () => {
         expect(inside("cart", state).aliases).toEqual(["module", "service", "aggregate", "repository"]);
     });
 
-    test("so it is inside a Policy and a System, which has no module", () => {
+    test("so it is inside a Policy and a System, which has no Application Service", () => {
         const reacts = after(add("paid", "domain_event", "Paid"), link("paid", "bake"));
         expect(inside("bake", reacts).aliases).toEqual(["e2", "service"]);
         const charges = after(add("charge", "command", "Charge"), link("charge", "bank"));

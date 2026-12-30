@@ -2,6 +2,8 @@
 
 A Modeler can say how a Component keeps its Aggregate: "The Agent is event-sourced". Its repository then stores the Domain Events and replays them to build the Aggregate again. Without a word, a Component is state-based, as before. The Storage Style is part of the Model, not a choice at export. For an event-sourced Component, the Projections of its own module may run right after its Domain Events are stored, if the Read Models are in another database. Decided in #126.
 
+_"Module" here means the inside of a Component or a Policy ([ADR 0027](0027-a-bounded-context-belongs-to-the-room.md))._
+
 ## Why the Modeler decides, and not whoever exports
 
 - The style changes what the Model has to say. If only Domain Events are stored, a field of the Aggregate that is in none of them is lost, and a Command without a Domain Event stores nothing. Only Modelers can close such a Gap, so they have to see it while they model. At export it would be too late.

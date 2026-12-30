@@ -264,7 +264,7 @@ describe("a Read Model or Domain Event in the field panel", () => {
         const model = pizza([...added, command]);
         const withPrivate = applyChanges(model, [{ op: "set_private", id: "added", private: true }]);
         expect(words(panel(model, "added"))).not.toMatch(/private/i);
-        expect(words(panel(withPrivate, "added"))).toContain("Private: it never leaves its module");
+        expect(words(panel(withPrivate, "added"))).toContain("Private: it never leaves its Component");
         const referring = applyChanges(
             emptyModel(),
             [

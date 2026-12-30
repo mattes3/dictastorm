@@ -5,7 +5,7 @@ import { canChoose, choices, choose } from "./chosen-models";
 import { applyChanges, type Change } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import type { RoomModel } from "./references";
-import SCHEMA from "./schemas/blueprint/3.json";
+import SCHEMA from "./schemas/blueprint/4.json";
 
 const ROOM = pizzaRoomWithDelivery();
 const exported = (numbers: number[], room = ROOM) => blueprintOf(choose(numbers, room));
@@ -67,15 +67,15 @@ describe("a Blueprint of several Models", () => {
         });
         expect(JSON.stringify(both.models)).not.toContain('"refersToName"');
         // The Projection of the Shopping Cart reads the original.
-        const [cart] = modelIn(both, ORDER).ddd.modules.flatMap((m) => m.application.readModels);
+        const [cart] = modelIn(both, ORDER).ddd.components.flatMap((m) => m.application.readModels);
         expect(cart!.projections[0]!.reads).toEqual(["m4/r1"]);
     });
 
-    test("has modules for the Policies of a Model without Components once another Model has one", () => {
-        const policies = (numbers: number[]) => modelIn(exported(numbers), DELIVERY).ddd.modules.map((m) => m.from);
+    test("has the insides of the Policies of a Model without Components once another Model has one", () => {
+        const policies = (numbers: number[]) => modelIn(exported(numbers), DELIVERY).ddd.policies.map((m) => m.from);
         expect(policies([DELIVERY])).toEqual([]);
         expect(policies([ORDER, DELIVERY])).toEqual(["m9/p1", "m9/p2", "m9/p3"]);
-        const [book, again] = modelIn(exported([ORDER, DELIVERY]), DELIVERY).ddd.modules;
+        const [book, again] = modelIn(exported([ORDER, DELIVERY]), DELIVERY).ddd.policies;
         expect(book!.application.applicationServices[0]!.operations).toEqual([
             {
                 id: "m9/p1/on-e1",

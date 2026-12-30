@@ -1,5 +1,5 @@
-// The Platform Layer: how calls enter and leave the modules of one application (ADR 0016). `crossingsOf` lists the
-// places where something enters or leaves a module, the same for every archetype. An archetype is a table that says
+// The Platform Layer: how calls enter and leave the Components and Policies of one application (ADR 0016). `crossingsOf` lists the
+// places where something enters or leaves a Component or a Policy, the same for every archetype. An archetype is a table that says
 // which Platform Element each crossing becomes (#65), so a new one only adds a table. Everything is computed, and it
 // appears only in the Blueprint.
 //
@@ -9,13 +9,13 @@
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
+import { insidesOf } from "./insides";
 import type { Element, ElementKind } from "./model";
-import { modulesOf } from "./modules";
 import { projectionsOf } from "./read-models";
 import { isWithheld, modelName, type RoomModel, resolveReferences } from "./references";
 
 /**
- * A place where something enters or leaves a module. Apart from `crossing` and `topic`, the properties are written into
+ * A place where something enters or leaves a Component or a Policy. Apart from `crossing` and `topic`, the properties are written into
  * the Blueprint as they are. `calls` is a list everywhere, so that a reader needn't know how many there can be. All IDs are those of the Blueprint. An Element that refers to an original in the export
  * has the ID of the original.
  */
@@ -28,9 +28,14 @@ export type Crossing =
     | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string[] }
     /** One for each Projection, wherever it runs. */
     | { crossing: "Domain Event updates Read Model"; runs: string }
-    /** The Read Model isn't in the module that produces the Domain Event, or nobody knows yet which one that is. So its Projection takes the Domain Event from the event bus (ADR 0022). */
-    | { crossing: "Domain Event updates Read Model outside its module"; domainEvent: string; calls: []; runs: [string] }
-    /** Only a Domain Event that something outside its module needs. */
+    /** The Read Model doesn't belong to the Component that produces the Domain Event, or nobody knows yet which one that is. So its Projection takes the Domain Event from the event bus (ADR 0022). */
+    | {
+          crossing: "Domain Event updates Read Model outside its Component";
+          domainEvent: string;
+          calls: [];
+          runs: [string];
+      }
+    /** Only a Domain Event that something outside its Component needs. */
     | { crossing: "Component publishes Domain Event"; domainEvent: string }
     | ({
           crossing: "Domain Event comes from outside";
@@ -92,7 +97,7 @@ const TABLES: Record<Archetype, Table> = {
             "Actor sees Read Model": { kind: "HTTP answer" },
             "Domain Event triggers Policy": { kind: "event subscription adapter" },
             "Domain Event updates Read Model": { kind: "Projection" },
-            "Domain Event updates Read Model outside its module": { kind: "event subscription adapter" },
+            "Domain Event updates Read Model outside its Component": { kind: "event subscription adapter" },
             "Component publishes Domain Event": { kind: "event bus" },
             "Domain Event comes from outside": { kind: "Inbound Event Adapter", as: "HTTP endpoint" },
             "point in time is reached": { kind: "Scheduler", topic: "scheduling" },
@@ -116,7 +121,7 @@ const TABLES: Record<Archetype, Table> = {
             "Actor sees Read Model": { kind: "stdout" },
             "Domain Event triggers Policy": { kind: "event subscription adapter", finishedBeforeProgramEnds: true },
             "Domain Event updates Read Model": { kind: "Projection" },
-            "Domain Event updates Read Model outside its module": {
+            "Domain Event updates Read Model outside its Component": {
                 kind: "event subscription adapter",
                 finishedBeforeProgramEnds: true,
             },
@@ -153,7 +158,7 @@ export type Adapter = Omit<Becomes, "topic"> & Written<Crossing> & { marks?: Map
 export interface Platform {
     archetype: Archetype;
     adapters: Adapter[];
-    /** The Domain Events that Components publish, because something outside their module needs them. */
+    /** The Domain Events that Components publish, because something outside their Component needs them. */
     eventBus: { publishes: string[] } & BusDetails;
     /** The IDs of all Projections that run; the DDD Layer describes them. */
     projections: string[];
@@ -214,7 +219,7 @@ type Source = { from: "inside"; component?: string } | { from: "outside"; sentBy
 
 /**
  * Every crossing of the application that the chosen Models form, sorted by the sort of crossing, then in the order of
- * the Models and their Elements. There are none while no Model has a Component, because then there are no modules.
+ * the Models and their Elements. There are none while no Model has a Component, because then the application isn't design-level.
  */
 export function crossingsOf(models: ChosenModels): Crossing[] {
     const { chosen, outside } = models;
@@ -280,10 +285,10 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         return said && { from: said.origin === "outside" ? "outside" : "point in time" };
     };
 
-    const modules = chosen.map((m) => ({ number: m.number, modules: modulesOf(m.model, designLevel) }));
+    const insides = chosen.map((m) => ({ number: m.number, insides: insidesOf(m.model, designLevel) }));
     /** The operation of the Component or Policy `of` for this Command or Domain Event. */
     const operationOf = ({ in: { number }, element: input }: Place, of: Element): string => {
-        const its = modules.find((m) => m.number === number)!.modules.find((m) => m.from.id === of.id)!;
+        const its = insides.find((m) => m.number === number)!.insides.find((i) => i.from.id === of.id)!;
         const operations = its.application.services.flatMap((s) => s.operations);
         return idIn(`m${number}`)(operations.find((o) => o.input.id === input.id)!.id);
     };
@@ -291,7 +296,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     /** The Policies' operations that the Domain Event calls. */
     const callsOf = (event: Shown) =>
         event.places.flatMap((p) => linked(p, "policy", "to").map(({ element }) => operationOf(p, element)));
-    /** The ID of the Component whose module has the Read Model. */
+    /** The ID of the Component that the Read Model belongs to. */
     const ownerOf = ({ in: m, element }: Place): string | undefined => {
         const component = componentShowing(m.model, element);
         return component && idOf({ in: m, element: component });
@@ -309,8 +314,8 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
     };
 
     /**
-     * The Read Models that are built from a Domain Event of this Command and lead to this Actor. Those outside the
-     * module may not be up to date yet when the answer is given (ADR 0022).
+     * The Read Models that are built from a Domain Event of this Command and lead to this Actor. Those of other
+     * Components may not be up to date yet when the answer is given (ADR 0022).
      */
     const answersFor = (command: Shown, actor: Element) => {
         const results = domainEvents.filter(
@@ -358,7 +363,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                 runs: updates.map((p) => p.id),
                 /**
                  * Those of `runs` that don't run in the transaction of the operation that produces it. A private Domain
-                 * Event has none, also while nobody has said which module it is in.
+                 * Event has none, also while nobody has said which Component produces it.
                  */
                 runsOutside:
                     source.from === "inside" && !event.element.private
@@ -417,7 +422,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
         ...events.flatMap(({ id, runsOutside }) =>
             runsOutside.map(
                 (projection): Crossing => ({
-                    crossing: "Domain Event updates Read Model outside its module",
+                    crossing: "Domain Event updates Read Model outside its Component",
                     domainEvent: id,
                     calls: [],
                     runs: [projection],
@@ -463,8 +468,8 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     : undefined;
             },
         ),
-        ...modules.flatMap(({ number, modules }) =>
-            modules.flatMap(({ domain: { repository } }): Crossing[] =>
+        ...insides.flatMap(({ number, insides }) =>
+            insides.flatMap(({ domain: { repository } }): Crossing[] =>
                 repository
                     ? [
                           {
