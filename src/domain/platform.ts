@@ -7,6 +7,7 @@
 // stands at the Element.
 
 import { combined, suppliedBy } from "./actors";
+import type { Mark } from "./blueprint";
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
@@ -67,10 +68,12 @@ interface Reactions {
     runs?: string[];
 }
 
+type SuppliedOrigins = NonNullable<Supplied["origins"]>;
+
 /** Which fields the person who uses an adapter doesn't enter. */
 interface Supplied {
-    /** The fields that come from a field of the Actor; left out while there are none. */
-    origins?: { field: string; from: string; fromField?: string }[];
+    /** The fields that come from a field of the Actor, or, with a mark, of which nobody knows it; left out while there are none. */
+    origins?: { field: string; from?: string; fromField?: string; marks?: Mark[] }[];
     /** The names of the fields that this Actor doesn't give at all; left out while there are none. */
     leavesOut?: string[];
 }
@@ -385,11 +388,12 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     })),
             ),
         );
-        const origins = fields.flatMap(({ actor, field, origin, fromField }) =>
-            origin === "from_actor"
-                ? [{ field: field.name, from: actor, ...(fromField && { fromField: fromField.name }) }]
-                : [],
-        );
+        const origins = fields.flatMap(({ actor, field: { name: field }, origin, fromField }): SuppliedOrigins => {
+            if (origin === "unknown") return [{ field, marks: [{ mark: "gap", reason: "origin unknown" }] }];
+            return origin === "from_actor"
+                ? [{ field, from: actor, ...(fromField && { fromField: fromField.name }) }]
+                : [];
+        });
         const leavesOut = fields.flatMap((f) => (f.origin === "left_out" ? [f.field.name] : []));
         return { ...(origins.length > 0 && { origins }), ...(leavesOut.length > 0 && { leavesOut }) };
     };

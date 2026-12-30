@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { Ajv2020 } from "ajv/dist/2020";
 import { blueprintOf } from "./blueprint";
 import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
+import type { GapReason } from "./gaps";
 import { applyChanges, type Change, emptyModel } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { type Crossing, crossingsOf, type Platform, platformOf } from "./platform";
 import type { RoomModel } from "./references";
+import SCHEMA from "./schemas/blueprint/4.json";
 import { undecidedIn } from "./undecided";
 
 const ROOM = pizzaRoomWithDelivery();
@@ -646,11 +649,59 @@ describe("the fields of a Command that an Actor supplies", () => {
                 [add("actor", "a1", "Customer"), customerId("known", "a1"), link("a1", "c2"), ...changes],
                 described,
             );
-        expect(suppliers("m7/c2", [ORDER, DELIVERY], elsewhere())).toEqual([
-            { by: "m7/a1", origins: [{ ...fromCustomer, from: "m9/a1" }] },
-        ]);
+        expect(suppliers("m7/c2", [ORDER, DELIVERY], elsewhere())).toEqual([{ by: "m7/a1", origins: [fromCustomer] }]);
         const entered = elsewhere(said("a1", "c2", "customer ID", "entered"));
         expect(suppliers("m7/c2", [ORDER, DELIVERY], entered)).toEqual([{ by: "m7/a1" }]);
+    });
+
+    describe("if another Model says what the Actor is known by", () => {
+        /** Place Order carries the customer ID, and only Models outside the export describe the Customer. */
+        const outside = (...types: ("id" | "text")[]): RoomModel[] => [
+            ...changed(ORDER, [customerId("ordered-by", "c2")]),
+            ...types.map(
+                (type, i): RoomModel => ({
+                    number: 20 + i,
+                    boundedContext: { number: 5, name: "Marketing" },
+                    model: applyChanges(emptyModel(), [
+                        { op: "set_title", title: `Newsletter ${i + 1}` },
+                        add("actor", "x", "customer"),
+                        type === "id"
+                            ? customerId("k", "x")
+                            : { op: "add_field", id: "k", of: "x", name: "customer ID", type },
+                    ]),
+                }),
+            ),
+        ];
+        const exported = (room: RoomModel[]) => blueprintOf(choose([ORDER], room));
+        const customer = (room: RoomModel[]) => exported(room).models[0]!.eventStorming.actors[0]!;
+        const gap = (reason: GapReason) => ({ marks: [{ mark: "gap" as const, reason }] });
+
+        test("come from the Actor, who has the field also in an export without that Model", () => {
+            const room = outside("id");
+            expect(suppliers("m7/c2", [ORDER], room)![0]).toEqual({ by: "m7/a1", origins: [fromCustomer] });
+            expect(customer(room).fields).toEqual([{ name: "customer ID", type: "ID", identifies: "Customer" }]);
+            const off = room.map((m) => (m.number === 20 ? { ...m, takenOff: true } : m));
+            expect(suppliers("m7/c2", [ORDER], off)![0]).toEqual({ by: "m7/a1" });
+            expect(customer(off)).not.toHaveProperty("fields");
+        });
+
+        test("are unknown while two Models say two different types, and a strict Blueprint would stop", () => {
+            const room = outside("id", "text");
+            expect(suppliers("m7/c2", [ORDER], room)![0]).toEqual({
+                by: "m7/a1",
+                origins: [{ field: "customer ID", ...gap("origin unknown") }],
+            });
+            expect(customer(room).fields).toEqual([
+                { name: "customer ID", type: "ID", identifies: "Customer", ...gap("two different types") },
+                { name: "customer ID", type: "text", ...gap("two different types") },
+            ]);
+            const [order] = choose([ORDER], room).chosen;
+            expect(undecidedIn(order!.model, (n) => n === ORDER).gaps.map((g) => g.reason)).toContain(
+                "two different types",
+            );
+            const validate = new Ajv2020({ allErrors: true }).compile(SCHEMA);
+            expect(validate(exported(room))).toBe(true);
+        });
     });
 });
 

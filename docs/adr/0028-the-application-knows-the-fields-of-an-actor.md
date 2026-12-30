@@ -19,7 +19,9 @@ A Modeler can decide it for each Actor, for each Command or Read Model, and for 
 - They are fields as at other Elements, with the same changes, so the change schema gets no new shape ([ADR 0018](0018-the-change-schema-needs-a-claude-5-6-model.md)). The Actor owns them ([ADR 0013](0013-each-element-owns-its-fields.md)).
 - They are never optional, also inside a group. Somebody who isn't logged in is an Actor of their own, e.g. a Visitor.
 - An Actor without fields is normal, and no Gap. So nobody has to say that an Actor "carries no data", and such a change is refused. A field without a type is a Gap, as elsewhere.
-- They are said once and hold in every Model of the Room that has an Actor with that name, across Bounded Contexts. Otherwise a Model where nobody repeated the sentence would silently take the ID from the input. They are changed where they were said.
+- They are said once and hold in every Model of the Room that has an Actor with that name, across Bounded Contexts. Otherwise a Model where nobody repeated the sentence would silently take the ID from the input. They are changed where they were said. A Model that is taken off doesn't count, except the open one.
+- Several Models add up. If two say two different types for one field, that is a Gap in each of them, and the field supplies no value in any Model. Then nobody knows where a field of that name comes from, whatever its type, and the panel and the adapter say so. A type that is still undecided is no different type.
+- What another Model says is never stored here. A dictated origin may name such a field. It stays stored when that Model is taken off, erased or undone, and rests until a Model that counts says the field again. If another Model says a field of the same name, it goes on with that one.
 
 ## Consequences
 

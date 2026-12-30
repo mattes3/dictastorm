@@ -2,6 +2,7 @@
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
 import { createHash } from "node:crypto";
+import { type KnownField, knownFields } from "./actors";
 import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
 import {
     aggregateDetails,
@@ -29,6 +30,7 @@ import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
 import { isWithheld, whyWithheld } from "./references";
 import { wholeOf } from "./whole-components";
+import { sameWord } from "./words";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -49,6 +51,7 @@ export const GAP_REASONS = [
     "original in another Bounded Context",
     "Component described twice",
     "Command described twice",
+    "two different types",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
 
@@ -90,6 +93,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
             .flatMap((e) => [
                 ...ownGaps(model, e),
                 ...(e.reference ? [] : inFields(e.id, fieldsToCheck(e, e.fields))),
+                ...(e.kind === "actor" ? gapsInTypes(e.id, knownFields(model, e)).filter(isOfThisModel(e)) : []),
                 ...gapsInOrigins(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
@@ -194,6 +198,33 @@ export function gapsInFields(element: string, fields: Field[] | undefined): Gap[
         .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
 }
 
+/** The fields of an Actor for which the Room's Models say two different types, each once: where this Model says it, if it does. */
+const gapsInTypes = (element: string, known: KnownField[]): Gap[] =>
+    known
+        .filter((k, i) => k.disputed && known.findIndex((other) => sameWord(other.field.name, k.field.name)) === i)
+        .map(({ field }) => ({ element, field: field.id, reason: "two different types" }));
+
+const isOfThisModel =
+    ({ fields = [] }: Element) =>
+    (gap: Gap): boolean =>
+        fields.some((f) => f.id === gap.field);
+
+/** What is undecided about the fields that other Models say about the Actor, for each of these Models. */
+export function gapsOfActorElsewhere(model: Model, actor: Element): { saidIn: number; gaps: Gap[] }[] {
+    const known = knownFields(model, actor);
+    const inTypes = gapsInTypes(actor.id, known);
+    return known.flatMap(({ field, saidIn }) =>
+        saidIn
+            ? [
+                  {
+                      saidIn: saidIn.model,
+                      gaps: [...gapsInFields(actor.id, [field]), ...inTypes.filter((gap) => gap.field === field.id)],
+                  },
+              ]
+            : [],
+    );
+}
+
 /** The fields of an Element in which something may be undecided. An Actor without any is normal, and no Gap. */
 const fieldsToCheck = (e: Element, fields: Field[] | undefined): Field[] | undefined =>
     fields ?? (carriesData(e.kind) ? undefined : []);
@@ -259,6 +290,12 @@ export function gapsShown(model: Model, e: Element, fields = shownFields(model, 
     return [
         ...(e.reference ? [] : ownGaps(model, e)),
         ...gapsInFields(e.id, fieldsToCheck(e, fields)),
+        ...(e.kind === "actor"
+            ? [
+                  ...gapsInTypes(e.id, knownFields(model, e)).filter(isOfThisModel(e)),
+                  ...gapsOfActorElsewhere(model, e).flatMap(({ gaps }) => gaps),
+              ]
+            : []),
         ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
         ...(e.original?.fromNowhere ?? []).map((field) => ({
             element: e.id,
@@ -310,6 +347,7 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "original in another Bounded Context",
     "Component described twice",
     "Command described twice",
+    "two different types",
 ];
 
 /**

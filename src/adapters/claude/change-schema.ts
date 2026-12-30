@@ -213,9 +213,9 @@ const fieldsAsAnswered = (fields: Field[]): object[] =>
         ...(field.fields && { fields: fieldsAsAnswered(field.fields) }),
     }));
 
-/** The Room's other Models as Claude reads them, with the fields of their Components written in the same way. */
+/** The Room's other Models as Claude reads them, with the fields of their Components and Actors written in the same way. */
 export const otherModelsAsAnswered = (models: OtherModel[]): object[] =>
-    models.map(({ components, ...model }) => ({
+    models.map(({ components, actors, ...model }) => ({
         ...model,
         ...(components && {
             components: components.map(({ fields, ...component }) => ({
@@ -223,6 +223,7 @@ export const otherModelsAsAnswered = (models: OtherModel[]): object[] =>
                 ...(fields && { fields: fieldsAsAnswered(fields) }),
             })),
         }),
+        ...(actors && { actors: actors.map(({ name, fields }) => ({ name, fields: fieldsAsAnswered(fields) })) }),
     }));
 
 /**

@@ -4,6 +4,7 @@
 //
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
+import { knownFields } from "./actors";
 import { eventsAt } from "./business-rules";
 import {
     aggregateDetails,
@@ -42,9 +43,12 @@ export interface Explained {
     what: string;
     /** One or two, each of which closes the Gap; none if it is a Gap of another Model. */
     sentences: Sentence[];
-    /** Where to say it instead, when the original in another Model describes it. */
-    elsewhere?: Original;
+    /** Where to say it instead, when another Model describes it. */
+    elsewhere?: DescribedElsewhere;
 }
+
+/** The other Model that describes something: the original of an Element, or a field of an Actor. */
+export type DescribedElsewhere = Pick<Original, "model" | "title"> & { isActor?: true };
 
 /** The language of the example sentences: that of the last Statement, or English for any other and for an empty Model. */
 export const sentenceLanguage = ({ elements, dictationLanguage }: Model): SentenceLanguage =>
@@ -71,8 +75,10 @@ export function explainGap(model: Model, gap: Gap): Explained {
 /** As the Export dialog lists it. */
 const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.reason}`;
 
-/** The original that describes what is undecided: it can be said in its own Model only. */
-function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
+/** The other Model that describes what is undecided: it can be said there only. */
+function describedElsewhere(model: Model, { element, field, reason }: Gap): DescribedElsewhere | undefined {
+    const known = elementWith(model, element)?.knownElsewhere?.find((k) => field && wayTo(k.fields, field));
+    if (known) return { model: known.model, title: known.title, isActor: true };
     const isAboutOriginal =
         reason === "original is private" ||
         reason === "original in another Bounded Context" ||
@@ -401,6 +407,21 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
                 en: say`rename ${en(thing)} to ${replace(`Other ${thing.name}`)}.`,
                 de: say`benenne ${de(thing)} in ${replace(`${thing.name} 2`)} um.`,
             },
+        ];
+    },
+
+    "two different types": (model, gap, place) => {
+        const field = fieldWords(place);
+        const other = knownFields(model, elementWith(model, gap.element)!).find(
+            ({ saidIn, field: { name } }) => saidIn && sameWord(name, place.field?.name ?? ""),
+        )!.saidIn!;
+        const there = oneLine(modelName(other.model, other.title));
+        return [
+            {
+                en: say`${field.en} has the same type as in the Model “${there}”.`,
+                de: say`${field.de} hat denselben Typ wie im Model „${there}“.`,
+            },
+            { en: say`remove ${field.en}.`, de: say`entferne ${field.de}.` },
         ];
     },
 

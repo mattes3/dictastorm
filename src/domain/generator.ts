@@ -2,9 +2,10 @@
 // The output depends only on the Model and the Statements, so the same input
 // always gives the same text.
 
+import { knownOnce } from "./actors";
 import type { BoundedContext } from "./bounded-contexts";
 import { shownFields } from "./ddd";
-import { countFields } from "./fields";
+import { countFields, type Field } from "./fields";
 import { fileSlug } from "./file-name";
 import { type Element, type ElementKind, isHandler, type Link, type Model } from "./model";
 import { modelName, placeOfOriginal, whyWithheld } from "./references";
@@ -478,9 +479,17 @@ function originLines({ kind, original, alsoDescribedIn }: Element, language: str
     return inRed(`${reason === "original removed" ? words.noLongerIn : words.privateIn} ${model}`);
 }
 
+/** What the whole Room knows about the Actor. A field with two different types is undecided. */
+const knownForCount = (model: Model, actor: Element): Field[] =>
+    knownOnce(model, actor).map(({ field, disputed }) =>
+        disputed ? { id: field.id, name: field.name, type: null } : field,
+    );
+
 /** "5 fields, 2 undecided", with both Layers taken together, in lines short enough for a sticky; no line for an Element without fields. */
 function fieldCount(e: Element, model: Model): string[] {
-    const { all, undecided } = countFields(shownFields(model, e) ?? []);
+    const { all, undecided } = countFields(
+        e.kind === "actor" ? knownForCount(model, e) : (shownFields(model, e) ?? []),
+    );
     if (all === 0) return [];
     const words = wordsIn(model.fieldsLanguage);
     const fields = `${all} ${all === 1 ? words.field : words.fields}`;
