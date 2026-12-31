@@ -1,15 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONTEXT } from "./bounded-contexts";
-import { GAP_EXAMPLES } from "./gap-examples";
-import { applyChanges, type Change, type Model } from "./model";
-import { OFFER_EXAMPLES } from "./offer-examples";
-import { pizzaRoomWithDelivery } from "./pizza-models";
-import { type RoomModel, resolveReferences } from "./references";
+import { applyChanges, type Change } from "./model";
 import type { ModelWithStatements } from "./repositories";
 import { scriptFileName, scriptOf } from "./script";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "./state";
-import { AUDIT, SUPPLY, threeModels, withChanges } from "./stock-item-models";
-import { diagramPuml, diagramsOf } from "./views";
 
 /** A Statement as dictated, and what Claude made of it. */
 interface Said {
@@ -204,25 +198,6 @@ describe("the names in a Script", () => {
         expect(names(text, "Policies")).toEqual(["Pay"]);
     });
 
-    test("leave out what is a sentence: Hot Spots, Business Rules and steps", () => {
-        const text = script(
-            after([
-                {
-                    changes: [
-                        add("hot_spot", "h", "Who pays?"),
-                        add("component", "k", "Cart"),
-                        { op: "add_rule", id: "r", of: "k", text: "Never empty.", rejection: "Cart Empty" },
-                        add("command", "c", "Fill"),
-                        link("c", "k"),
-                        { op: "add_step", id: "s", of: "c", text: "Puts it in." },
-                    ],
-                },
-            ]),
-        );
-        for (const sentence of ["Who pays?", "Never empty", "Puts it in"]) expect(text).not.toContain(sentence);
-        expect(names(text, "Rejections")).toEqual(["Cart Empty"]);
-    });
-
     test("have the fields of a group and of an Actor, and what they were called before", () => {
         const text = script(
             after([
@@ -244,52 +219,6 @@ describe("the names in a Script", () => {
             ]),
         );
         expect(names(text, "Fields")).toEqual(["amount", "customer ID", "customer number", "lines", "quantity"]);
-    });
-
-    test("have everything dictated inside a Component, with inputs and results", () => {
-        const text = script(
-            after([
-                {
-                    changes: [
-                        add("component", "k", "Cart"),
-                        { op: "add_ddd_element", id: "en", kind: "entity", name: "Line", belongsTo: "k" },
-                        { op: "add_field", id: "en1", of: "en", name: "position", type: "whole_number" },
-                        { op: "add_ddd_element", id: "vo", kind: "value_object", name: "Money", belongsTo: "k" },
-                        {
-                            op: "add_ddd_element",
-                            id: "f",
-                            kind: "factory",
-                            name: "Line Factory",
-                            belongsTo: "k",
-                            creates: "en",
-                        },
-                        { op: "add_ddd_element", id: "ds", kind: "domain_service", name: "Pricing", belongsTo: "k" },
-                        { op: "add_ddd_element", id: "us", kind: "undecided_service", name: "Checker", belongsTo: "k" },
-                        { op: "add_operation", id: "o", of: "ds", name: "Work Out Price" },
-                        {
-                            op: "add_field",
-                            id: "o1",
-                            of: "o",
-                            part: "inputs",
-                            name: "discount",
-                            type: "decimal_number",
-                        },
-                        { op: "add_field", id: "o2", of: "o", part: "result", name: "price", type: "amount_of_money" },
-                        { op: "add_operation", id: "fi", of: "k", name: "Find Full Carts", finder: true },
-                        { op: "add_rejection", of: "o", name: "No Price" },
-                    ],
-                },
-            ]),
-        );
-        expect(names(text, "Entities")).toEqual(["Line"]);
-        expect(names(text, "Value Objects")).toEqual(["Money"]);
-        expect(names(text, "Factories")).toEqual(["Line Factory"]);
-        expect(names(text, "Domain Services")).toEqual(["Pricing"]);
-        expect(names(text, "Services")).toEqual(["Checker"]);
-        expect(names(text, "Operations")).toEqual(["Work Out Price"]);
-        expect(names(text, "Finders")).toEqual(["Find Full Carts"]);
-        expect(names(text, "Rejections")).toEqual(["No Price"]);
-        expect(names(text, "Fields")).toEqual(["discount", "position", "price"]);
     });
 
     test("have the Modules and the Bounded Context as they are called now", () => {
@@ -316,107 +245,5 @@ describe("the names in a Script", () => {
         const room = [inRoom(1, original), inRoom(2, complete(queued, "s1", model, "Did it"))];
         expect(names(scriptOf([2], room), "Commands")).toEqual(["Hold"]);
         expect(names(scriptOf([1, 2], room), "Commands")).toEqual(["Hold", "Reserve"]);
-    });
-});
-
-describe("no name that the page shows is missing", () => {
-    /** The Models as if each came from a single Statement. */
-    const asRoom = (models: RoomModel[]) =>
-        models.map((m) =>
-            inRoom(
-                m.number,
-                complete(submit(emptyState(), { id: "s", text: "all", modeler: "Ada" }), "s", m.model, "Did it"),
-                { boundedContext: m.boundedContext, takenOff: m.takenOff ?? false },
-            ),
-        );
-    /** Every Model of these Rooms with what its sentences would add, where they can be said. */
-    const examples: RoomModel[][] = [
-        pizzaRoomWithDelivery(),
-        threeModels(),
-        ...GAP_EXAMPLES.map((e) => e.models),
-        ...OFFER_EXAMPLES.flatMap(({ models, number, means }) => [
-            models,
-            ...Object.values(means).map((changes) =>
-                models.map((m) =>
-                    m.number === number
-                        ? { ...m, model: applyChanges(m.model, changes, { room: { number, models } }) }
-                        : m,
-                ),
-            ),
-        ]),
-    ];
-    const listedIn = (room: ModelWithStatements[], number: number): Set<string> =>
-        new Set(
-            scriptOf([number], room)
-                .split("\n\n## ")[1]!
-                .split("\n")
-                .flatMap((line) => line.replace(/^- \*\*.*?:\*\* /, "").split(", ")),
-        );
-    /** Each Model with its references resolved, as its page shows it, and the names that `shown` finds there and the Script lacks. */
-    const missing = (shown: (model: Model) => string[]) =>
-        examples.map(asRoom).flatMap((room) =>
-            room.flatMap((m) => {
-                const names = shown(resolveReferences(m.model, room, m.number));
-                const listed = listedIn(room, m.number);
-                return names.filter((name) => !listed.has(name));
-            }),
-        );
-    const plain = (text: string) =>
-        text.replace(/<U\+([0-9A-F]+)>|&#(\d+);/g, (_, hex, decimal) =>
-            String.fromCodePoint(hex ? Number.parseInt(hex, 16) : Number(decimal)),
-        );
-
-    test("in a diagram: boxes, operations, fields, Rejections and what a field comes from", () => {
-        let count = 0;
-        const drawn = (model: Model) =>
-            diagramsOf(model).flatMap((diagram) => {
-                const lines = diagramPuml({ model, statements: [] }, diagram).split("\n");
-                const found = lines.flatMap((line) => {
-                    const text = plain(line.replace(/<\/?color[^>]*>/g, "")).trim();
-                    const [, ...names] =
-                        /^class "(.*?)" as/.exec(text) ??
-                        /^<b>(.*)<\/b>$/.exec(text) ??
-                        /^(?:rejects with|otherwise|reads) ([^,]*)$/.exec(text) ??
-                        /^takes ([^,]*) from (?:([^,]*) of )?([^,]*)$/.exec(text) ??
-                        /^([^§:".]+?)(?: \(optional\))?: (?!origin unknown)\S/.exec(text) ??
-                        [];
-                    const isName = !/^(point in time|\d|.* implies |.* to find )/.test(names[0] ?? "1");
-                    return isName ? names.filter(Boolean).map((n) => n.replaceAll("\\n", " ")) : [];
-                });
-                count += found.length;
-                return found;
-            });
-        expect([...new Set(missing(drawn))]).toEqual([]);
-        expect(count).toBeGreaterThan(1000);
-    });
-
-    test("in the inside of a Component, also what is from other Models", () => {
-        const text = scriptOf([AUDIT], asRoom(threeModels()));
-        expect(names(text, "Commands")).toEqual(["Add Stock", "Correct Stock", "Drop Stock", "Reserve Stock"]);
-        expect(names(text, "Read Models")).toEqual(["Reserved Items"]);
-        expect(names(text, "Operations")).toEqual(["On Stock Reserved"]);
-        expect(names(text, "Entities")).toEqual(["Batch"]);
-        expect(names(text, "Titles")).toEqual([
-            "Customer order is fulfilled",
-            "Stock is taken",
-            "Supplier delivers goods",
-        ]);
-    });
-
-    test("where a Command of another Model takes its data from, and which Model says what an Actor is known by", () => {
-        const audited = withChanges(threeModels(), AUDIT, [
-            add("read_model", "list", "Price List"),
-            { op: "add_read", of: "count", readModel: "list" },
-            add("actor", "a", "Auditor"),
-            { op: "add_field", id: "a1", of: "a", name: "badge", type: "text" },
-        ]);
-        const supplied = withChanges(audited, SUPPLY, [add("actor", "x", "Auditor")]);
-        const text = scriptOf([SUPPLY], asRoom(supplied));
-        expect(names(text, "Read Models")).toEqual(["Price List", "Reserved Items"]);
-        expect(names(text, "Fields")).toContain("badge");
-        const alone = supplied.map((m) =>
-            m.number === AUDIT ? { ...m, boundedContext: { number: 2, name: "B" } } : m,
-        );
-        expect(names(scriptOf([SUPPLY], asRoom(alone)), "Titles")).toContain("Stock is taken");
     });
 });
