@@ -1,5 +1,5 @@
 // What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
-// `gaps.ts`. The Blueprint marks the same ones, so that the Export dialog and the file always agree.
+// `gaps.ts`. The Blueprint marks the same ones, so that the Blueprint dialog and the file always agree.
 
 import { contradict, knownFields, suppliesOf, supplyWith } from "./actors";
 import { dictatedOn } from "./business-rules";

@@ -81,7 +81,7 @@ interface Supplied {
     leavesOut?: string[];
 }
 
-/** The sorts of application, in the order in which the Blueprint and the Export dialog have them. */
+/** The sorts of application, in the order in which the Blueprint and the Blueprint dialog have them. */
 export const ARCHETYPES = ["web application", "CLI"] as const;
 
 export type Archetype = (typeof ARCHETYPES)[number];

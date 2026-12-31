@@ -17,6 +17,8 @@ import {
     type ModelRef,
     type ModelRepository,
     type ModelTakenOff,
+    type ModelWithCounts,
+    type ModelWithStatements,
     NOT_FOUND,
     type PlaceInRoom,
     type RoomOverviewRepository,
@@ -217,6 +219,31 @@ export function modelRepository(sql: SQL): ModelRepository {
                        m.taken_off_at IS NOT NULL AS "takenOff"
                 FROM models m JOIN bounded_contexts b ON b.room = m.room AND b.number = m.bounded_context
                 WHERE m.room = ${room} ORDER BY m.number`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        withStatements(room, numbers) {
+            const rows: Promise<ModelWithStatements[]> = sql`
+                SELECT m.number, ${boundedContextOf} AS "boundedContext", m.model,
+                       m.taken_off_at IS NOT NULL AS "takenOff",
+                       CASE WHEN m.number = ANY (SELECT jsonb_array_elements_text(${numbers}::jsonb)::integer)
+                           THEN (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                     'text', s.text, 'modeler', s.modeler, 'status', s.status, 'summary', s.summary,
+                                     'modelBefore', s.model_before) ORDER BY s.position), '[]')
+                                 FROM statements s WHERE s.room = m.room AND s.model = m.number)
+                           ELSE '[]' END AS statements
+                FROM models m JOIN bounded_contexts b ON b.room = m.room AND b.number = m.bounded_context
+                WHERE m.room = ${room} ORDER BY m.number`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
+        },
+
+        withCounts(room) {
+            const rows: Promise<ModelWithCounts[]> = sql`
+                SELECT m.number, m.model->>'title' AS title, m.wall, m.taken_off_at IS NOT NULL AS "takenOff",
+                       count(s.id) FILTER (WHERE s.status = 'done')::integer AS processed,
+                       count(s.id) FILTER (WHERE s.status <> 'done')::integer AS unprocessed
+                FROM models m LEFT JOIN statements s ON s.room = m.room AND s.model = m.number
+                WHERE m.room = ${room} GROUP BY m.room, m.number ORDER BY m.number`;
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 

@@ -9,6 +9,7 @@ import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { testDatabase } from "../postgres/test-database";
 import { postgresTransactions } from "../postgres/transactions";
 import { smtpMailer } from "../smtp/smtp";
@@ -70,6 +71,7 @@ function newProcess() {
         }),
         rooms: roomService({ transactions, changeProposer, newRoomId: () => ROOM }),
         blueprints: blueprintService({ transactions }),
+        scripts: scriptService({ transactions }),
         login: {
             service: loginService({
                 logins: store.logins,

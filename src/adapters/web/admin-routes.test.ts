@@ -5,6 +5,7 @@ import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { newLogin } from "../../domain/admin-login";
 import { webApp } from "./app";
 
@@ -34,6 +35,7 @@ async function setUp({ time = { now: NOW }, admin = true, isHttps = false, dicta
         models,
         rooms,
         blueprints: blueprintService({ transactions }),
+        scripts: scriptService({ transactions }),
         publicUrl: "http://localhost",
         plausibleScriptUrl: "https://plausible.example/js/x.js",
         admin: admin

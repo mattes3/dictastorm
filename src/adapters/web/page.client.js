@@ -129,42 +129,52 @@ async function fetchFromRoom(url) {
     return new Promise(() => {});
 }
 
-// Copy .puml fetches the open diagram's .puml from the download route, and Copy in the Export dialog the
-// Blueprint from its own route. Both are served inline and go on the clipboard.
+// Download and Copy in the dialog of an export fetch the file from the same link, Copy with `&inline`. A Model may have been
+// taken off, or a Gap may be new, since the dialog was drawn. Then there is no file, and the dialog says so, instead of a
+// download that fails.
 document.addEventListener("click", (event) => {
-    copyOnClick(event, "data-copy-puml", "Copy .puml")?.catch(() => {});
-    copyOnClick(event, "data-copy-blueprint", "Copy")?.catch(showExportAgain);
-});
-
-// Download in the Export dialog fetches the Blueprint first. A Model may have been taken off, or a Gap may be new, since
-// the dialog was drawn. Then there is no file, and the dialog says why, instead of a download that fails.
-document.addEventListener("click", (event) => {
-    if (event.target.closest?.("[data-open-export]")) sayExportFailed(false);
-    const link = event.target.closest?.("[data-blueprint-file]");
-    if (!link) return;
+    const button = event.target.closest?.("[data-export-file], [data-copy-export]");
+    if (!button) return;
     event.preventDefault();
-    sayExportFailed(false);
-    fetchFromRoom(link.href)
-        .then(async (r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            const name = /filename="([^"]*)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
-            saveAs(await r.blob(), name ?? "blueprint.json");
-        })
-        .catch(showExportAgain);
-});
-document.addEventListener("change", (event) => {
-    if (event.isTrusted && event.target.closest?.("#export-dialog")) sayExportFailed(false);
+    const dialog = dialogOf(event);
+    const link = dialog.querySelector("[data-export-file]");
+    sayFailed(dialog, false);
+    const done = button === link ? download(link) : copy(`${link.href}&inline`, dialog);
+    done.catch(() => showChoiceAgain(dialog));
 });
 
-function sayExportFailed(failed) {
-    const message = document.getElementById("export-failed");
+// The link follows the choice at once, before the server's answer brings the dialog's body for it, so that nobody gets a
+// file of an earlier choice. `chosen` is in the form, so a choice of nothing stays one.
+document.addEventListener("change", (event) => {
+    if (event.isTrusted) sayFailed(dialogOf(event), false);
+    const link = dialogOf(event)?.querySelector("[data-export-file]");
+    if (link && event.target.form) link.search = new URLSearchParams(new FormData(event.target.form));
+});
+
+// The body of the last time goes away when the dialog opens again, because its choice does too.
+document.addEventListener("click", (event) => {
+    const opens = event.target.closest?.("[data-open-dialog]");
+    if (!opens) return;
+    sayFailed(document.getElementById(opens.dataset.openDialog), false);
+    document.getElementById(`${opens.dataset.openDialog}-body`)?.replaceChildren();
+});
+
+/** The dialog in which the event happened. */
+const dialogOf = (event) => event.target.closest?.(DIALOGS);
+
+/** Shows or hides the message of an export's dialog that there is no file; the Room dialog has none. */
+function sayFailed(dialog, failed) {
+    const message = dialog?.querySelector(":scope > .stopped[role=alert]");
     if (message) message.hidden = !failed;
 }
 
-/** Fetches the dialog's body again for the same choice, which says what is no longer there and what is undecided. */
-function showExportAgain() {
-    sayExportFailed(true);
-    document.getElementById("export-dialog-body")?.dispatchEvent(new Event("change"));
+/**
+ * Says that there is no file, and fetches the dialog's body again for the same choice, which says what is no longer there
+ * and what is undecided. The PlantUML dialog has nothing to choose, and polling brings its links.
+ */
+function showChoiceAgain(dialog) {
+    sayFailed(dialog, true);
+    document.getElementById(`${dialog?.id}-body`)?.dispatchEvent(new Event("change"));
 }
 
 function saveAs(blob, name) {
@@ -175,17 +185,19 @@ function saveAs(blob, name) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
+/** Saves the file at the link, under the name that the answer gives, or else the link. */
+async function download(link) {
+    const response = await fetchFile(link.href);
+    const name = /filename="([^"]*)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    saveAs(await response.blob(), name ?? link.download);
+}
+
 /**
- * Copies the text at the URL in the clicked control's `attribute`. The ClipboardItem takes the
- * pending text, so that Safari still counts the click. The promise fails if there is no text at the URL.
+ * Copies the text at the URL, and says on the dialog's Copy whether that worked. The ClipboardItem takes the pending
+ * text, so that Safari still counts the click. The promise fails if there is no text at the URL.
  */
-function copyOnClick(event, attribute, label) {
-    const url = event.target.closest?.(`[${attribute}]`)?.getAttribute(attribute);
-    if (!url) return;
-    const text = fetchFromRoom(url).then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.text();
-    });
+function copy(url, dialog) {
+    const text = fetchFile(url).then((r) => r.text());
     const copied =
         typeof ClipboardItem === "function"
             ? navigator.clipboard.write([
@@ -193,24 +205,28 @@ function copyOnClick(event, attribute, label) {
               ])
             : text.then((t) => navigator.clipboard.writeText(t));
     copied.then(
-        () => showCopyResult(attribute, label, "Copied"),
-        () => showCopyResult(attribute, label, "Copy failed"),
+        () => showCopyResult(dialog, "Copied"),
+        () => showCopyResult(dialog, "Copy failed"),
     );
     return text;
 }
 
+async function fetchFile(url) {
+    const response = await fetchFromRoom(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+}
+
 /**
- * Shows the result on the control for a moment; polling may have swapped the button bar meanwhile.
+ * Shows the result on Copy for a moment; a swap may have replaced it meanwhile.
  * room.client.js runs on this page too, so its function names must not be used here.
  */
-function showCopyResult(attribute, label, message) {
-    const button = document.querySelector(`[${attribute}]`);
+function showCopyResult(dialog, message) {
+    const button = dialog.querySelector("[data-copy-export]");
     if (!button) return;
     button.textContent = message;
-    button.classList.add("copied");
     setTimeout(() => {
-        button.textContent = label;
-        button.classList.remove("copied");
+        button.textContent = "Copy";
     }, 1500);
 }
 
@@ -572,9 +588,9 @@ function run(name) {
     if (control && !control.disabled) control.click();
 }
 
-/** The Room dialog (room.client.js) and the Export dialog: while one is open, its keys and its focus are its own. */
-const DIALOGS = "#room-dialog, #export-dialog";
-const inDialog = () => document.querySelector(`:is(${DIALOGS})[open]`) !== null;
+/** The Room dialog (room.client.js) and the dialogs of the exports: while one is open, its keys and its focus are its own. */
+const DIALOGS = ".dialog";
+const inDialog = () => document.querySelector(`${DIALOGS}[open]`) !== null;
 
 document.addEventListener("keydown", (event) => {
     if (inDialog()) return;
@@ -593,9 +609,6 @@ document.addEventListener("keydown", (event) => {
         if (field()?.value) return;
         event.preventDefault();
         run("undo");
-    } else if (mod && plain && event.code === "KeyS") {
-        event.preventDefault();
-        run("download");
     } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         const view = { Digit1: "time", Digit2: "responsibility" }[event.code];
         if (!view) return;
@@ -625,15 +638,53 @@ document.addEventListener("keydown", (event) => {
 
 // After every button and link the focus goes back to the field, so the next dictation lands there.
 // The palette's own button opens the palette instead.
-// The Room dialog and the Export dialog keep the focus while they are open, and give it back to the
-// field when they close.
+// The dialogs keep the focus while they are open, and give it back to the field when they close. So does the
+// menu under Export….
 document.addEventListener("click", (event) => {
+    const opens = event.target.closest?.("[data-open-dialog]");
     if (event.target.closest?.('[data-shortcut="palette"]')) openPalette();
-    else if (event.target.closest?.("[data-open-export]")) document.getElementById("export-dialog")?.showModal();
-    else if (event.target.closest?.(`${DIALOGS}, [data-open-room]`)) return;
+    else if (opens) document.getElementById(opens.dataset.openDialog)?.showModal();
+    else if (event.target.closest?.(`${DIALOGS}, [data-open-room], #export-menu, #export-menu-button`)) return;
     else if (event.target.closest?.("button, a, summary")) setTimeout(() => field()?.focus());
 });
-for (const dialog of document.querySelectorAll(DIALOGS)) dialog.addEventListener("close", () => field()?.focus());
+// On the document, because the browser's Back button replaces the dialogs and the palette.
+document.addEventListener("close", (event) => event.target.matches?.(`${DIALOGS}, #palette`) && field()?.focus(), true);
+
+// The menu under Export… opens with the focus on its first entry. The arrow keys, Home and End choose, Enter runs, and
+// Esc closes it, as does moving the focus elsewhere. While a dialog is open, the field can't take the focus, so an
+// entry's dialog keeps it.
+const exportMenu = () => document.getElementById("export-menu");
+const exportMenuEntries = () => [...exportMenu().querySelectorAll('[role="menuitem"]:not(:disabled)')];
+
+document.addEventListener(
+    "toggle",
+    (event) => {
+        if (event.target !== exportMenu()) return;
+        if (event.newState === "open") exportMenuEntries()[0]?.focus();
+        else field()?.focus();
+    },
+    true,
+);
+document.addEventListener("keydown", (event) => {
+    if (!exportMenu()?.matches(":popover-open")) return;
+    const entries = exportMenuEntries();
+    const at = entries.indexOf(document.activeElement);
+    const next = {
+        ArrowDown: at + 1,
+        ArrowUp: at < 0 ? -1 : at - 1,
+        Home: 0,
+        End: -1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    entries.at(next % entries.length)?.focus();
+});
+document.addEventListener("focusout", (event) => {
+    const to = event.relatedTarget;
+    // A click on Export… closes the menu itself; closed here before, it would open again.
+    if (!to || !event.target.closest?.("#export-menu") || to.closest("#export-menu, #export-menu-button")) return;
+    if (exportMenu().matches(":popover-open")) exportMenu().hidePopover();
+});
 
 // The menu lists what can be done right now. Its entries come with the button
 // bar, so they follow the State, and each names the control it runs: choosing an entry clicks that
@@ -692,11 +743,14 @@ function runEntry(runs) {
     field()?.focus();
 }
 
-paletteFilter()?.addEventListener("input", () => {
+// On the document too, because Back replaces the palette.
+document.addEventListener("input", (event) => {
+    if (event.target !== paletteFilter()) return;
     chosen = 0;
     showEntries();
 });
-paletteFilter()?.addEventListener("keydown", (event) => {
+document.addEventListener("keydown", (event) => {
+    if (event.target !== paletteFilter()) return;
     const count = document.getElementById("palette-list")?.children.length ?? 0;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -707,21 +761,18 @@ paletteFilter()?.addEventListener("keydown", (event) => {
         runEntry(document.getElementById("palette-list")?.children[chosen]?.dataset.runs);
     }
 });
-document.getElementById("palette-list")?.addEventListener("click", (event) => {
-    const entry = event.target.closest?.('[role="option"]');
+document.addEventListener("click", (event) => {
+    const entry = event.target.closest?.('#palette-list [role="option"]');
     if (entry) runEntry(entry.dataset.runs);
+    // A click on the backdrop closes it.
+    else if (palette() && event.target === palette()) palette().close();
 });
-// A click on the backdrop closes it.
-palette()?.addEventListener("click", (event) => {
-    if (event.target === palette()) palette().close();
-});
-palette()?.addEventListener("close", () => field()?.focus());
 // Polling may change the actions while the palette is open, e.g. Undo becomes possible.
 document.addEventListener("htmx:after:swap", () => palette()?.open && showEntries());
 // Polling morphs the button bar and the tabs, so a control keeps the focus. Switching Views replaces
 // them, and a keyboard user stays on the replacement. When a swap removed the focused control
 // and it has none, e.g. Retry, the focus goes to the field.
-const SAME_CONTROL = ["data-shortcut", "data-open-export", "id", "popovertarget", "hx-post", "hx-get"];
+const SAME_CONTROL = ["data-shortcut", "data-open-dialog", "id", "popovertarget", "hx-post", "hx-get"];
 let focusedControl = null;
 document.addEventListener("htmx:before:swap", () => {
     const control = document.activeElement;

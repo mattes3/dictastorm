@@ -15,10 +15,10 @@ import type { Archetype } from "../domain/platform";
 import { contextNumberOf, modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
 import { type UndecidedPlace, undecidedInExport, undecidedPlaces } from "../domain/undecided";
-import { type NotOpen, openRoom } from "./open-room";
+import { type NotOpen, openRoom, withOpenModel } from "./open-room";
 import type { Transactions } from "./ports";
 
-/** What a Modeler chose in the Export dialog. It is never stored. */
+/** What a Modeler chose in the Blueprint dialog. It is never stored. */
 export interface ExportChoice {
     /** The numbers of the ticked Bounded Contexts, in any order. */
     boundedContexts: number[];
@@ -42,7 +42,7 @@ export interface UndecidedModel {
     places: UndecidedPlace[];
 }
 
-/** What the Export dialog shows. */
+/** What the Blueprint dialog shows. */
 export interface ExportOptions {
     boundedContexts: Choice[];
     /** The ticked ones. */
@@ -76,7 +76,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
     const roomOf = (open: ModelRef): AsyncResult<ModelInRoom[], NotOpen> =>
         transactions
             .read(({ rooms, models }) => openRoom(rooms, open.room).andThen(() => models.inRoom(open.room)))
-            .andThen((room) => (room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND)));
+            .andThen((room) => withOpenModel(open, room));
 
     const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] => {
         return undecidedInExport(choose(numbers, room))
@@ -90,7 +90,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
 
     return {
         /**
-         * What the Export dialog shows that was opened in this Model. A ticked Bounded Context that it doesn't list any
+         * What the Blueprint dialog shows that was opened in this Model. A ticked Bounded Context that it doesn't list any
          * more, for example because its last Model was taken off meanwhile, isn't ticked any more either.
          */
         options(open: ModelRef, choice: ExportChoice): AsyncResult<ExportOptions, NotOpen> {

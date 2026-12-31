@@ -16,7 +16,7 @@ You speak a Statement into a text field ("the customer books a ticket") with you
 
 You start at process level and can go on to design level by bringing in Components. Step inside a Component to see its service, aggregate and repository, and dictate its data, its Business Rules and how its operations work. Models in the same Room can refer to each other. Whatever is still undecided is red, and one click shows what you can say about it.
 
-When you're done, download the `.puml` source or copy it to the clipboard, or export one or more Bounded Contexts as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent.
+When you're done, export the PlantUML source of a diagram, or one or more Bounded Contexts as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent. Or export a Script: every name and Statement of the Models you choose, to read or to help transcribe a video.
 
 ![Dictastorm with the Model “Order a Pizza” in the Time-based View: the Statement field and the button bar on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 
@@ -32,7 +32,7 @@ A Room holds Walls, and Models hang on the Walls. You dictate Statements into a 
 
 A `.puml` file is made for drawing. A **Blueprint** is made for building: one JSON file that says what happens in the application, which objects and operations inside the Components and Policies do it, and how calls enter and leave it, for a web application, a CLI or both. A coding agent that gets it, together with your own rules for language, framework and database, doesn't have to invent the structure. What is still undecided is marked, so the agent asks instead of guessing.
 
-To get one, open a Model, press **Export…**, tick the Bounded Contexts that belong to the application and the sort of application, then press **Download** or **Copy**. Tick **Strict** to get a Blueprint only if nothing is undecided. [`HOWTOUSE.md`](HOWTOUSE.md#exporting-a-blueprint) says more about the choice.
+To get one, open a Model, press **Export…**, choose **Blueprint**, tick the Bounded Contexts that belong to the application and the sort of application, then press **Download** or **Copy**. Tick **Strict** to get a Blueprint only if nothing is undecided. [`HOWTOUSE.md`](HOWTOUSE.md#exporting-a-blueprint) says more about the choice.
 
 [`docs/examples/`](docs/examples) has the Blueprint of a pizza shop, for a [web application](docs/examples/pizza-web-application.blueprint.json) and for a [CLI](docs/examples/pizza-cli.blueprint.json). The format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/4.json) that explains every property. Its version 4 is stable: a name in it changes only with a new version number.
 

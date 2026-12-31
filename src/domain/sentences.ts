@@ -76,7 +76,7 @@ export function explainGap(model: Model, gap: Gap): Explained {
     };
 }
 
-/** As the Export dialog lists it. */
+/** As the Blueprint dialog lists it. */
 const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.reason}`;
 
 /** The other Model that describes what is undecided: it can be said there only. */

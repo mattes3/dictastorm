@@ -5,6 +5,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fake
 import { type LoginService, loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { CODES_PER_ADDRESS } from "../../domain/login";
 import { webApp } from "./app";
 import { testBrowser } from "./test-browser";
@@ -33,6 +34,7 @@ async function setUp({ login = true, override = {} as Partial<LoginService> } = 
         models,
         rooms,
         blueprints: blueprintService({ transactions: db.transactions }),
+        scripts: scriptService({ transactions: db.transactions }),
         publicUrl: "https://dictastorm.example.org/",
         plausibleScriptUrl: "https://plausible.example/js/x.js",
         login: login

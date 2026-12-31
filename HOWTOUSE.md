@@ -7,7 +7,7 @@ If you are new, read the first four sections, up to [Working as a small group](#
 - **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call) · [Logging in](#logging-in)
 - **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
 - **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
-- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-a-blueprint)
+- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting](#exporting)
 
 ## The mental model
 
@@ -68,7 +68,7 @@ Go from rough to fine, just like on a paper wall.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Describe the data and the inside.** "Place Order carries a delivery address." Then step inside a Component and say what it consists of and which rules hold.
 7. **Close the Gaps.** Everything red is still undecided. Click it to see what you can say.
-8. **Take it with you.** **Download** and **Copy .puml** give the PlantUML source of the open diagram. **Export…** gives a Blueprint for a coding agent.
+8. **Take it with you.** **Export…** opens a menu: a [Blueprint](#exporting-a-blueprint) for a coding agent, the [PlantUML source](#exporting-plantuml) of the open diagram, or a [Script](#exporting-a-script) to read.
 
 Tips:
 
@@ -95,7 +95,7 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
-**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, export the diagrams as [PlantUML](#exporting-plantuml), export a [Script](#exporting-a-script) if you recorded the call and want to transcribe it, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
 
 ## Logging in
 
@@ -176,7 +176,6 @@ Dictastorm outlines it until the next Statement. In a View, it outlines a Compon
 | Enter                          | sends the Statement                                                              |
 | Ctrl+K                         | opens the menu                                                                   |
 | Ctrl+Z                         | Undo; while there is text in the field, it undoes your typing                    |
-| Ctrl+S                         | downloads the `.puml` of the open diagram                                        |
 | Alt+1, Alt+2                   | Time-based View, Responsibility-based View                                       |
 | Esc                            | closes what is open: example sentences, then the field panel, then the Component |
 | Ctrl + scroll over the diagram | zooms                                                                            |
@@ -375,7 +374,7 @@ You answer with a sentence as above, for each Actor. Until then, the origin is u
 - The questions are in Models with Components only. Click the Command or Read Model inside a Component to see them in red. In a View, they are in the gray line, e.g. "2 more questions for the design". A Model without Components only shows "Origin unknown".
 - If your Statement already gives the answer, e.g. "a customer changes their own address", the AI records it at once and nothing is asked.
 - Dictastorm compares the Actors who issue the Command or see the Read Model in the same Model. If it is the one from another Model, answer in each Model where an Actor uses it.
-- If you export Models that contradict each other, e.g. the Visitor enters the customer ID in one and leaves it out in the other, the Blueprint says "origin unknown". The Export dialog names each of these Models. Say the same in all of them.
+- If you export Models that contradict each other, e.g. the Visitor enters the customer ID in one and leaves it out in the other, the Blueprint says "origin unknown". The Blueprint dialog names each of these Models. Say the same in all of them.
 
 ### What is inside a Component
 
@@ -593,11 +592,27 @@ Business Rules, Rejections, Finders and the like are optional, so nothing is red
 
 You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
 
-## Exporting a Blueprint
+## Exporting
+
+**Export…** on the Model page opens a menu of what you can take with you:
+
+- **Blueprint**: One JSON file from which a coding agent builds the application.
+- **PlantUML**: The source of the open diagram, to draw or edit it elsewhere.
+- **Script**: Every name and Statement of the Models you choose, to read or to help transcribe a video.
+
+Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K has them too, as "Export Blueprint", "Export PlantUML" and "Export Script". When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
+
+### Exporting PlantUML
+
+Open the diagram you want: a View, or the inside of a Component, Policy or System. Then press **Export…** and choose **PlantUML**. **Download** gives a `.puml` file, and **Copy** puts the same text on the clipboard. Your finished Statements are in it as comments.
+
+While the open diagram has nothing to draw, or its Component, Policy or System is gone, **PlantUML** is switched off.
+
+### Exporting a Blueprint
 
 A Blueprint is for a coding agent that builds the application. It says what happens, which objects inside the Components and Policies do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
-To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
+To get one, press **Export…** in a Model, choose **Blueprint**, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
 The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/5.json).
 
@@ -617,3 +632,21 @@ The Blueprint has each Model as it is after the last finished Statement. It cont
 - The dialog counts and lists the Gaps and Hot Spots of the Models in the ticked Bounded Contexts. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't exported counts too.
 - Tick **Strict** if the coding agent should have nothing to ask about your Models. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
 - If a ticked Bounded Context lost its last Model on a Wall, or a new Gap stops a strict Blueprint, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now. If only one of several Models was taken off or got another Bounded Context, you get the file without it.
+
+### Exporting a Script
+
+A Script is a text to read. It helps whoever transcribes a video of your modeling to spell the names, and it tells others how the Models came about.
+
+To get one, press **Export…** in a Model, choose **Script**, tick the Models, then press **Download** or **Copy**. You get one Markdown file with all ticked Models. It has two parts:
+
+- **The names** come first, once for all ticked Models and grouped by kind. They are all the names that the diagrams and the field panel showed after any of the Statements, also those that you renamed or removed later, and the computed ones such as "Shopping Cart Service". What an ID identifies and the values of a choice are there too.
+- **The Statements** of each Model follow, the oldest Model first. Each has its text, its Modeler and the summary from the side panel.
+
+Good to know:
+
+- The dialog lists the Models of the Room by Wall, from all Bounded Contexts. The open one is ticked at first. It doesn't remember your choice. A Model that is taken off isn't listed; hang it back to export it.
+- **The file contains the names of the Modelers.** Think of that before you pass it on.
+- Only processed Statements are in it. The dialog says how many Statements of which ticked Model are left out because they are still waiting, are being processed or failed. A Model without any processed Statement is left out too. While no ticked Model has one, Download and Copy are switched off.
+- Hot Spots, Business Rules and steps aren't listed as names, because they are sentences. What a Statement said about them is in its text.
+- Names from a Statement that you took back with Undo are missing. Of Modules, Bounded Contexts and Elements described in another Model, you get only the present name. If you also tick that other Model, the earlier names of such an Element are there too.
+- If a ticked Model was taken off after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.

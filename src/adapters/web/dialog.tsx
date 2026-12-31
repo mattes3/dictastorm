@@ -1,4 +1,4 @@
-// The frame that the Room dialog and the Export dialog share: a closed <dialog> with a Close button.
+// The frame that the Room dialog, the Blueprint dialog, the PlantUML dialog and the Script dialog share: a closed <dialog> with a Close button.
 // Pure, like page.tsx.
 
 import type { Child } from "hono/jsx";

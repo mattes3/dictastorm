@@ -1,4 +1,4 @@
-// The Export dialog of the Model page: a Modeler ticks the Bounded Contexts that belong to the application and the archetypes it
+// The Blueprint dialog of the Model page: a Modeler ticks the Bounded Contexts that belong to the application and the archetypes it
 // is for, and gets one Blueprint, as a file or on the clipboard. Pure, like page.tsx. The page script opens it and
 // copies. htmx fetches its body when it opens and after each change, so the choice is only ever in the browser.
 
@@ -9,32 +9,18 @@ import type { UndecidedPlace } from "../../domain/undecided";
 import { enumerated } from "../../domain/words";
 import { counted } from "./counted";
 import { Dialog } from "./dialog";
+import { ExportFile, NoFile } from "./export-file";
 
-/** The button that opens the Export dialog, with the Bounded Context of the open Model ticked. */
-export const OpensExport = ({ base }: { base: string }) => (
-    <button
-        type="button"
-        data-open-export
-        hx-get={`${base}/export`}
-        hx-target="#export-dialog-body"
-        hx-swap="outerHTML"
-    >
-        Export…
-    </button>
-);
-
-/** The dialog, closed. Its body comes when it opens. */
-export const ExportDialog = () => (
-    <Dialog id="export-dialog">
-        <h2 id="export-dialog-title">Export as a Blueprint</h2>
+/** The dialog, closed. Its body comes when it opens, with the Bounded Context of the open Model ticked. */
+export const BlueprintDialog = () => (
+    <Dialog id="blueprint-dialog">
+        <h2 id="blueprint-dialog-title">Export as a Blueprint</h2>
         <p>
             One JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the
             Statements. What is still undecided is marked as a Gap.
         </p>
-        <p id="export-failed" class="stopped" role="alert" hidden>
-            There is no Blueprint of this choice. Check what is ticked, and try again.
-        </p>
-        <div id="export-dialog-body" />
+        <NoFile>There is no Blueprint of this choice. Check what is ticked, and try again.</NoFile>
+        <div id="blueprint-dialog-body" />
     </Dialog>
 );
 
@@ -55,15 +41,14 @@ const blueprintQuery = ({ boundedContexts, archetypes, strict }: ExportOptions):
  * which give the same text. Neither is offered while no Bounded Context or no archetype is ticked, or while something stops a strict Blueprint. The hidden
  * `chosen` tells the server that nothing is ticked on purpose.
  */
-export const ExportDialogBody = ({ base, options }: { base: string; options: ExportOptions }) => {
+export const BlueprintDialogBody = ({ base, options }: { base: string; options: ExportOptions }) => {
     const { boundedContexts, archetypes, strict, withoutModels, alsoContains, undecided } = options;
     const isEmpty = !boundedContexts.some((b) => b.ticked);
     const missing = [...(isEmpty ? ["Bounded Context"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
     const isStopped = strict && undecided.length > 0;
-    const file = `${base}/blueprint?${blueprintQuery(options)}`;
     return (
         <form
-            id="export-dialog-body"
+            id="blueprint-dialog-body"
             hx-get={`${base}/export`}
             hx-trigger="change"
             hx-target="this"
@@ -91,7 +76,7 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
                             <label>
                                 <input
                                     type="checkbox"
-                                    id={`export-archetype-${i + 1}`}
+                                    id={`blueprint-archetype-${i + 1}`}
                                     name="archetype"
                                     value={archetype}
                                     checked={archetypes.includes(archetype)}
@@ -104,34 +89,18 @@ export const ExportDialogBody = ({ base, options }: { base: string; options: Exp
             </fieldset>
             <p>
                 <label>
-                    <input type="checkbox" id="export-strict" name="strict" checked={strict} /> Strict: only if there is
-                    no Gap and no Hot Spot
+                    <input type="checkbox" id="blueprint-strict" name="strict" checked={strict} /> Strict: only if there
+                    is no Gap and no Hot Spot
                 </label>
             </p>
             {isStopped && <p class="stopped">There is no strict Blueprint yet. These Gaps and Hot Spots stopped it:</p>}
             {!isEmpty && <Undecided models={undecided} />}
-            <p class="actions">
-                {missing.length > 0 || isStopped ? (
-                    <>
-                        <button type="button" disabled>
-                            Download
-                        </button>
-                        <button type="button" disabled>
-                            Copy
-                        </button>
-                        {missing.map((what) => ` Tick at least one ${what}.`)}
-                    </>
-                ) : (
-                    <>
-                        <a href={file} download data-blueprint-file>
-                            Download
-                        </a>
-                        <button type="button" data-copy-blueprint={`${file}&inline`}>
-                            Copy
-                        </button>
-                    </>
-                )}
-            </p>
+            <ExportFile
+                url={missing.length > 0 || isStopped ? null : `${base}/blueprint?${blueprintQuery(options)}`}
+                name="blueprint.json"
+            >
+                {missing.map((what) => `Tick at least one ${what}.`).join(" ")}
+            </ExportFile>
         </form>
     );
 };
@@ -154,7 +123,13 @@ const ContextToTick = ({ number, name, ticked, models, refersTo, referredToBy }:
     return (
         <li>
             <label>
-                <input type="checkbox" id={`export-context-${number}`} name="context" value={number} checked={ticked} />{" "}
+                <input
+                    type="checkbox"
+                    id={`blueprint-context-${number}`}
+                    name="context"
+                    value={number}
+                    checked={ticked}
+                />{" "}
                 {name}
                 {relations.length > 0 && <small> {relations.join("; ")}</small>}
             </label>
@@ -204,20 +179,17 @@ export const notDecidedText = (undecided: UndecidedModel[]): string =>
         ...undecided.flatMap(({ name, places }) => places.map((place) => `${name}: ${inWords(place)}`)),
     ].join("\n");
 
-export const EXPORT_DIALOG_STYLE = `
-#export-dialog { width: min(520px, 92vw); font-size: .875rem; }
-#export-dialog p { margin: 0 0 12px; }
-#export-dialog fieldset { margin: 0 0 12px; padding: 0; border: none; }
-#export-dialog legend, #export-dialog h3 { margin: 0 0 4px; padding: 0; font-size: .875rem; font-weight: bold; }
-#export-dialog ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-#export-dialog fieldset > ul { max-height: 30vh; overflow: auto; }
-#export-dialog .models { padding-left: 24px; color: var(--muted); }
-#export-dialog li { padding: 2px 0; }
-#export-dialog small { color: var(--muted); }
-#export-dialog .undecided { max-height: 25vh; overflow: auto; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; }
-#export-dialog .undecided ul + h3 { margin-top: 8px; }
-#export-dialog .stopped { color: var(--danger); }
-#export-dialog .actions { margin: 0; }
-#export-dialog .actions a, #export-dialog .actions button { font-size: .875rem; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); text-decoration: none; }
-#export-dialog .actions button:disabled { border-color: var(--line); color: var(--muted); }
+export const BLUEPRINT_DIALOG_STYLE = `
+#blueprint-dialog { width: min(520px, 92vw); font-size: .875rem; }
+#blueprint-dialog p { margin: 0 0 12px; }
+#blueprint-dialog fieldset { margin: 0 0 12px; padding: 0; border: none; }
+#blueprint-dialog legend, #blueprint-dialog h3 { margin: 0 0 4px; padding: 0; font-size: .875rem; font-weight: bold; }
+#blueprint-dialog ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+#blueprint-dialog fieldset > ul { max-height: 30vh; overflow: auto; }
+#blueprint-dialog .models { padding-left: 24px; color: var(--muted); }
+#blueprint-dialog li { padding: 2px 0; }
+#blueprint-dialog small { color: var(--muted); }
+#blueprint-dialog .undecided { max-height: 25vh; overflow: auto; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; }
+#blueprint-dialog .undecided ul + h3 { margin-top: 8px; }
+#blueprint-dialog .actions { margin: 0; }
 `;

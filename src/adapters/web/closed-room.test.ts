@@ -5,6 +5,7 @@ import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { webApp } from "./app";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
@@ -38,6 +39,7 @@ async function setUp() {
         models,
         rooms,
         blueprints: blueprintService({ transactions }),
+        scripts: scriptService({ transactions }),
         publicUrl: "http://localhost",
         now: () => time.now,
     });

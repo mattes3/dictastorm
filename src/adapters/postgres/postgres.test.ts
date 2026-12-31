@@ -1089,6 +1089,40 @@ describe("the Models of a Room", () => {
         ]);
     });
 
+    test("come with their Statements or the numbers of them, the Model being the one after the last processed one", async () => {
+        const first = await aRoom();
+        const models = modelRepository(sql);
+        const second = { room: first.room, model: await roomRepository(sql).takeModelNumber(first.room) };
+        await models.create(second, { wall: 1, boundedContext: 1 }, emptyState());
+        const said = (state: State, id: string) =>
+            startProcessing(submit(state, { id, text: `text of ${id}`, modeler: "Ada" }), id);
+        const titled = (title: string) => ({ ...emptyModel(), title });
+        const once = complete(said(emptyState(), "a"), "a", titled("Before"), "Added it");
+        const twice = complete(said(once, "b"), "b", titled("After"), "Renamed it");
+        const { version } = (await models.find(first)).unwrap().unwrap();
+        (await models.save(first, submit(twice, { id: "c", text: "waits", modeler: "Ben" }), version)).unwrap();
+        await models.saveHanging(second, { wall: 1, position: 2, takenOffAt: new Date() });
+
+        const statement = { modeler: "Ada", status: "done" };
+        const inRoom = (await models.inRoom(first.room)).unwrap();
+        expect((await models.withStatements(first.room, [1])).unwrap()).toEqual([
+            {
+                ...inRoom[0]!,
+                model: titled("After"),
+                statements: [
+                    { ...statement, text: "text of a", summary: "Added it", modelBefore: emptyModel() },
+                    { ...statement, text: "text of b", summary: "Renamed it", modelBefore: titled("Before") },
+                    { text: "waits", modeler: "Ben", status: "pending", summary: null, modelBefore: null },
+                ] as never,
+            },
+            { ...inRoom[1]!, statements: [] },
+        ]);
+        expect((await models.withCounts(first.room)).unwrap()).toEqual([
+            { number: 1, title: "After", wall: 1, takenOff: false, processed: 2, unprocessed: 1 },
+            { number: 2, title: null, wall: 1, takenOff: true, processed: 0, unprocessed: 0 },
+        ]);
+    });
+
     test("change one after the other for those who take turns, while a Statement can still be dictated", async () => {
         const ref = await aRoom();
         const transactions = postgresTransactions(sql, () => ({}) as EventBus);

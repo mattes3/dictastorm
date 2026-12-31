@@ -473,12 +473,6 @@ describe("the field asking for a name", () => {
 });
 
 describe("the button bar", () => {
-    test("downloads the .puml of the open View", () => {
-        expect(pageHtml(withComponent, "responsibility", SVG)).toMatch(
-            new RegExp(`<a href="${BASE}/download\\?view=responsibility" download[ =>]`),
-        );
-    });
-
     test("enables Undo when every Statement is processed", () => {
         expect(button(pageHtml(oneEvent, "time", SVG), "Undo")).not.toContain("disabled");
     });
@@ -498,26 +492,6 @@ describe("the button bar", () => {
         expect(button(html, "New")).not.toContain("hx-confirm");
     });
 
-    test("copies the .puml of the open View, from the route Download uses, served inline", () => {
-        const copy = button(pageHtml(withComponent, "responsibility", SVG), "Copy .puml");
-        expect(copy).toContain(`data-copy-puml="${BASE}/download?view=responsibility&amp;inline"`);
-        expect(button(pageHtml(withComponent, "time", SVG), "Copy .puml")).toContain(
-            `data-copy-puml="${BASE}/download?view=time&amp;inline"`,
-        );
-    });
-
-    test("opens the Export dialog with Export…, next to Download", () => {
-        const html = pageHtml(oneEvent, "time", SVG);
-        expect(html).toMatch(/Download\s*<kbd>[\s\S]*?<\/a>\s*<button [^>]*data-open-export[^>]*>\s*Export…/);
-        // Its body comes fresh each time, with the open Model ticked.
-        expect(html).toMatch(
-            new RegExp(`<button [^>]*data-open-export="[^"]*" hx-get="${BASE}/export" hx-target="#export-dialog-body"`),
-        );
-        expect(html).toMatch(
-            /<dialog id="export-dialog"[\s\S]*?<div id="export-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
-        );
-    });
-
     test("fits the diagram to the diagram area, returns it to 100%, and shows the zoom level", () => {
         const html = pageHtml(oneEvent, "time", SVG);
         expect(button(html, "Fit")).toContain('data-zoom="fit"');
@@ -525,9 +499,92 @@ describe("the button bar", () => {
         expect(html).toMatch(/<output id="zoom-level"[^>]*>100%<\/output>/);
     });
 
-    test("follows a fragment out of band, so that Undo and Download stay up to date", () => {
+    test("follows a fragment out of band, so that Undo and the menu under Export… stay up to date", () => {
         expect(tagWithId(mainHtml(oneEvent, "time", SVG, true), "toolbar")).toContain('hx-swap-oob="outerMorph"');
         expect(mainHtml(oneEvent, "time", SVG, false)).not.toContain('id="toolbar"');
+    });
+});
+
+describe("the menu under Export…", () => {
+    /** The menu's entry with this name, from its opening tag to its end. */
+    const entry = (html: string, name: string) =>
+        html.match(
+            new RegExp(`<button(?:(?!<button)[^>])*role="menuitem"[^>]*><strong>${name}</strong>.*?</button>`),
+        )?.[0] ?? "";
+    const isOff = (html: string, name: string) => / disabled[=" >]/.test(entry(html, name).split("<strong>")[0]!);
+
+    test("opens with Export…, and says of each export in one sentence what it is for", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(button(html, "Export…")).toContain('popovertarget="export-menu"');
+        expect(tagWithId(html, "export-menu")).toContain('role="menu"');
+        expect(entry(html, "Blueprint")).toContain("One JSON file from which a coding agent builds the application.");
+        expect(entry(html, "PlantUML")).toContain("The source of the open diagram, to draw or edit it elsewhere.");
+        expect(entry(html, "Script")).toContain(
+            "Every name and Statement of the Models you choose, to read or to help transcribe a video.",
+        );
+    });
+
+    test("opens the Script dialog with Script, which fetches its body fresh each time", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        const script = entry(html, "Script");
+        expect(script).toContain('data-open-dialog="script-dialog"');
+        expect(script).toContain(`hx-get="${BASE}/script-dialog" hx-target="#script-dialog-body"`);
+        expect(html).toMatch(
+            /<dialog id="script-dialog"[\s\S]*?<div id="script-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
+        );
+    });
+
+    test("opens the Blueprint dialog with Blueprint, which fetches its body fresh each time", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        const blueprint = entry(html, "Blueprint");
+        expect(blueprint).toContain('data-open-dialog="blueprint-dialog"');
+        expect(blueprint).toContain(`hx-get="${BASE}/export" hx-target="#blueprint-dialog-body"`);
+        expect(html).toMatch(
+            /<dialog id="blueprint-dialog"[\s\S]*?<div id="blueprint-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
+        );
+    });
+
+    test("opens a dialog with PlantUML, whose Download and Copy give the .puml of the open View", () => {
+        for (const view of ["time", "responsibility"] as const) {
+            const html = pageHtml(withComponent, view, SVG);
+            expect(entry(html, "PlantUML")).toContain('data-open-dialog="plantuml-dialog"');
+            const dialog = html.match(/<dialog id="plantuml-dialog".*?<\/dialog>/)?.[0] ?? "";
+            expect(dialog).toMatch(
+                new RegExp(`<a href="${BASE}/download\\?view=${view}" download="event-storming.puml" data-export-file`),
+            );
+            // Copy takes the link of Download.
+            expect(button(dialog, "Copy")).toContain("data-copy-export");
+        }
+    });
+
+    test("the PlantUML dialog follows the open diagram, with polling and when another one opens", () => {
+        for (const html of [
+            fragmentHtml(withComponent, "responsibility", null),
+            mainHtml(withComponent, "responsibility", SVG, true),
+        ]) {
+            expect(tagWithId(html, "plantuml-file")).toContain('hx-swap-oob="outerMorph"');
+            expect(html).toContain(`href="${BASE}/download?view=responsibility"`);
+        }
+        expect(mainHtml(withComponent, "responsibility", SVG, false)).not.toContain('id="plantuml-file"');
+    });
+
+    test("switches PlantUML off while the open diagram has nothing to draw, in its dialog too, but never another export", () => {
+        const nothing = [pageHtml(emptyState(), "time", None), pageHtml(oneEvent, "responsibility", None)];
+        for (const html of nothing) {
+            expect(isOff(html, "PlantUML")).toBe(true);
+            expect(isOff(html, "Blueprint")).toBe(false);
+            expect(isOff(html, "Script")).toBe(false);
+            expect(html).not.toContain(`${BASE}/download`);
+        }
+        expect(isOff(pageHtml(oneEvent, "time", SVG), "PlantUML")).toBe(false);
+    });
+
+    test("is the only way to the exports: no button of their own, and Ctrl+S is the browser's", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(html).not.toContain("Copy .puml");
+        expect(html).not.toContain('data-shortcut="download"');
+        expect(html).not.toContain("Control+S");
+        expect(PAGE_SCRIPT).not.toContain("KeyS");
     });
 });
 
@@ -685,10 +742,9 @@ describe("keyboard shortcuts", () => {
         expect(declared(PAGE_SCRIPT).filter((name) => declared(ROOM_SCRIPT).includes(name))).toEqual([]);
     });
 
-    test("find Undo, Download and both Views, each showing its shortcut for every platform", () => {
+    test("find Undo and both Views, each showing its shortcut for every platform", () => {
         const cases: [string, string, string, string][] = [
             ["undo", "Undo", "Ctrl+", "⌘"],
-            ["download", "Download", "Ctrl+", "⌘"],
             ["time", "Time-based", "Alt+", "⌥"],
             ["responsibility", "Responsibility-based", "Alt+", "⌥"],
         ];
@@ -849,9 +905,8 @@ const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label)
 
 describe("the menu", () => {
     const always = [
-        "Download",
-        "Export…",
-        "Copy .puml",
+        "Export Blueprint",
+        "Export Script",
         "New",
         "Time-based View",
         "Responsibility-based View",
@@ -859,6 +914,8 @@ describe("the menu", () => {
         "Fit",
         "100%",
     ];
+    /** With something to draw, there is PlantUML too. */
+    const drawn = ["Export Blueprint", "Export PlantUML", ...always.slice(1)];
 
     test("comes with the page, as a dialog with a filter field", () => {
         const html = pageHtml(emptyState(), "time", None);
@@ -867,8 +924,14 @@ describe("the menu", () => {
         expect(button(html, "Menu")).toContain('data-shortcut="palette"');
     });
 
-    test("for an empty Model lists every action except Undo", () => {
+    test("for an empty Model lists every action except Undo and PlantUML", () => {
         expect(paletteLabels(pageHtml(emptyState(), "time", None))).toEqual([...always, "Show or hide the side panel"]);
+    });
+
+    test("lists the exports so that typing “export” finds them, and PlantUML only while there is something to draw", () => {
+        const labels = paletteLabels(fragmentHtml(oneEvent, "time", null));
+        expect(labels.slice(0, 3)).toEqual(["Export Blueprint", "Export PlantUML", "Export Script"]);
+        expect(paletteLabels(fragmentHtml(oneEvent, "responsibility", null))).not.toContain("Export PlantUML");
     });
 
     test("lists Undo once a Statement is done", () => {
@@ -879,7 +942,7 @@ describe("the menu", () => {
 
     test("leaves out Undo while a Statement is queued", () => {
         const queued = submit(oneEvent, "the customer pays");
-        expect(paletteLabels(fragmentHtml(queued, "time", null))).toEqual([...always, "Show or hide the side panel"]);
+        expect(paletteLabels(fragmentHtml(queued, "time", null))).toEqual([...drawn, "Show or hide the side panel"]);
     });
 
     test("lists Retry and Remove for the failed Statement, and no Undo, while it has failed", () => {
@@ -889,7 +952,7 @@ describe("the menu", () => {
             reason: "Claude refused",
         });
         expect(paletteLabels(fragmentHtml(failed, "time", null))).toEqual([
-            ...always,
+            ...drawn,
             "Show or hide the side panel",
             "Retry “the customer cancels”",
             "Remove “the customer cancels”",
@@ -906,9 +969,9 @@ describe("the menu", () => {
         const id = failed.statements.at(-1)!.id;
         const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
         expect(runs).toMatchObject({
-            Download: '[data-shortcut="download"]',
-            "Export…": "[data-open-export]",
-            "Copy .puml": "[data-copy-puml]",
+            "Export Blueprint": '[data-open-dialog="blueprint-dialog"]',
+            "Export PlantUML": '[data-open-dialog="plantuml-dialog"]',
+            "Export Script": '[data-open-dialog="script-dialog"]',
             New: "[data-new-model]",
             "Time-based View": '[data-shortcut="time"]',
             "Responsibility-based View": '[data-shortcut="responsibility"]',
@@ -919,9 +982,9 @@ describe("the menu", () => {
             "Remove “the customer cancels”": `#status-line [hx-post="${BASE}/statements/${id}/remove"]`,
         });
         for (const attribute of [
-            'data-shortcut="download"',
-            "data-open-export",
-            "data-copy-puml",
+            'data-open-dialog="blueprint-dialog"',
+            'data-open-dialog="plantuml-dialog"',
+            'data-open-dialog="script-dialog"',
             "data-new-model",
             'data-zoom="fit"',
         ]) {
@@ -1176,7 +1239,7 @@ describe("the .puml file", () => {
         expect(file.headers["Content-Disposition"]).toBe('attachment; filename="event-storming-responsibility.puml"');
     });
 
-    test("is the same text, served inline, when Copy .puml asks for it", () => {
+    test("is the same text, served inline, when Copy asks for it", () => {
         const file = pumlFile(withComponent, "time", true);
         expect(file.text).toBe(diagramPuml(withComponent, "time"));
         expect(file.headers["Content-Disposition"]).toBe("inline");
