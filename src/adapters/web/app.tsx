@@ -6,7 +6,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import { type AsyncResult, None, type Option, Some } from "ts-results-es";
+import { type AsyncResult, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BlueprintService, ExportChoice } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
@@ -206,11 +206,24 @@ export function webApp({
     /** The start page. Browsers don't keep the one that shows who is logged in. */
     async function landing(c: Context, refused: { name?: string; reason?: RoomNameError["reason"] } = {}) {
         const modeler = login && (await loggedIn(c));
-        if (modeler?.isSome()) c.header("Cache-Control", "no-store");
+        const isLoggedIn = modeler?.isSome();
+        if (isLoggedIn) c.header("Cache-Control", "no-store");
+        const visited = isLoggedIn ? (await rooms.visited(modeler.value.id)).unwrap() : undefined;
         return c.html(
-            <Landing {...refused} loggedIn={modeler} plausibleScriptUrl={plausibleScriptUrl} />,
+            <Landing {...refused} loggedIn={modeler} visited={visited} plausibleScriptUrl={plausibleScriptUrl} />,
             refused.reason ? 400 : 200,
         );
+    }
+
+    /**
+     * Records that the logged-in Modeler entered the Room (#150). Every route that answers with a full page of a Room
+     * calls this, once nothing refuses the Modeler any more. What an open page fetches, such as its polls, is no visit.
+     * A Room that was closed at this moment lets nobody in: the error says so.
+     */
+    async function visit(c: Context, room: string): Promise<Result<void, NotOpen>> {
+        if (c.req.header("HX-Request")) return Ok.EMPTY;
+        const modeler = await loggedIn(c);
+        return modeler.isSome() ? rooms.visit(modeler.value.id, room) : Ok.EMPTY;
     }
 
     /**
@@ -435,6 +448,8 @@ export function webApp({
         .get("/", async (c) => {
             const shown = open(c);
             const { stored, at, ref } = c.var;
+            const entered = await visit(c, ref.room);
+            if (entered.isErr()) return notOpen(c, entered.error);
             const [drawing, walls, boundedContexts, modeler] = await Promise.all([
                 drawingOf(ref, diagramOf(shown)),
                 rooms.walls(ref.room),
@@ -622,14 +637,16 @@ export function webApp({
     const wall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
-        .get("/", async (c) =>
-            c.html(
+        .get("/", async (c) => {
+            const entered = await visit(c, c.var.room.id);
+            if (entered.isErr()) return notOpen(c, entered.error);
+            return c.html(
                 <WallPage
                     {...(await shownOn(c.var.room, c.var.wall, { withCounts: false }))}
                     plausibleScriptUrl={plausibleScriptUrl}
                 />,
-            ),
-        )
+            );
+        })
         // The Wall's poll: 204 while the fingerprint it sent is still that of what it shows, so
         // that htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
@@ -821,6 +838,8 @@ export function webApp({
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notOpen(c, found.error);
+                    const entered = await visit(c, id);
+                    if (entered.isErr()) return notOpen(c, entered.error);
                     const shown = await shownOn(found.value.room, found.value.wall, { withCounts: false });
                     return c.html(
                         <WallPage {...shown} addWall={{ name, reason }} plausibleScriptUrl={plausibleScriptUrl} />,
@@ -847,6 +866,14 @@ export function webApp({
                 }
             }
             return c.redirect(wallUrl(created.value), 303);
+        })
+        // Takes a Room off the Modeler's own list. It asks nothing of the Room, which may let them in no more.
+        .post("/visited-rooms/take-off", async (c) => {
+            if (!login) return notFound(c);
+            const room = textOf((await c.req.formData()).get("room"));
+            const modeler = await loggedIn(c);
+            if (modeler.isSome() && isRoomId(room)) (await rooms.forgetVisit(modeler.value.id, room)).unwrap();
+            return c.redirect(APP, 303);
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/wall.js", (c) => c.body(WALL_SCRIPT, 200, { "Content-Type": "text/javascript" }))

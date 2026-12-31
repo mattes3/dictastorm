@@ -17,6 +17,7 @@ import {
     type RoomOverviewRepository,
     type RoomRepository,
     type StoredModel,
+    type VisitRepository,
     type WallRef,
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
@@ -47,6 +48,8 @@ interface Data {
     drawings: Map<string, Drawing>;
     /** Each Room's API Key, kept apart from the Room, as in Postgres. */
     apiKeys: Map<string, StoredApiKey>;
+    /** The visits of each Login, by the Room's ID, the last one at the end. */
+    visits: Map<string, Map<string, { name: string }>>;
     /** The Room `state.json` was moved into, if it was: null once that is erased. */
     stateFileMovedTo: { room: string | null } | null;
     /** The number the next Room gets on the admin pages. An erased Room's number is never given again. */
@@ -71,6 +74,7 @@ const copy = (data: Data): Data => ({
     models: new Map(data.models),
     drawings: new Map(data.drawings),
     apiKeys: new Map(data.apiKeys),
+    visits: new Map([...data.visits].map(([login, visits]) => [login, new Map(visits)])),
     stateFileMovedTo: data.stateFileMovedTo,
     nextRoomNumber: data.nextRoomNumber,
 });
@@ -119,6 +123,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         models: new Map(),
         drawings: new Map(),
         apiKeys: new Map(),
+        visits: new Map(),
         stateFileMovedTo: null,
         nextRoomNumber: 1,
     };
@@ -267,6 +272,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             d.rooms.delete(id);
             d.created.delete(id);
             d.apiKeys.delete(id);
+            for (const visits of d.visits.values()) visits.delete(id);
             for (const kept of [d.walls, d.boundedContexts, d.models, d.drawings] as Map<string, unknown>[]) {
                 for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
             }
@@ -459,6 +465,23 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         };
     };
 
+    const visitsOf = (d: Data): VisitRepository => ({
+        async record(login, { id, name }) {
+            const visits = d.visits.get(login) ?? new Map();
+            visits.delete(id);
+            d.visits.set(login, visits.set(id, { name }));
+        },
+        async forget(login, room) {
+            d.visits.get(login)?.delete(room);
+        },
+        ofLogin: (login) =>
+            Ok(
+                [...(d.visits.get(login) ?? [])]
+                    .map(([room, { name }]) => ({ room, name, closed: d.rooms.get(room)!.closedAt !== null }))
+                    .reverse(),
+            ).toAsyncResult(),
+    });
+
     const transactions: Transactions = {
         run(work) {
             const draft = copy(data);
@@ -486,6 +509,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 rooms: roomsOf(draft),
                 drawings: drawingsOf(draft),
                 apiKeys: apiKeysOf(draft),
+                visits: visitsOf(draft),
                 eventBus,
             })
                 .map((value) => {
@@ -506,6 +530,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 rooms: roomsOf(data),
                 drawings: drawingsOf(data),
                 overviews: overviewsOf(data),
+                visits: visitsOf(data),
             }),
     };
 

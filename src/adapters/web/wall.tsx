@@ -6,7 +6,7 @@ import type { Option } from "ts-results-es";
 import type { LoggedInModeler } from "../../application/ports";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
+import type { DrawingOnWall, ModelTakenOff, VisitedRoom, WallInRoom } from "../../domain/repositories";
 import {
     dueAt,
     erasedAt,
@@ -42,8 +42,10 @@ import {
     modelsOnWallUrl,
     modelUrl,
     roomsUrl,
+    roomUrl,
     scriptUrl,
     takeOffUrl,
+    takeOffVisitedUrl,
     wallOrderUrl,
     wallsUrl,
     wallUrl,
@@ -104,15 +106,52 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
     );
 
 /**
+ * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
+ * link still says until when it can be reopened.
+ */
+const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
+    <section class="visited">
+        <h2>Rooms you visited</h2>
+        {rooms.length === 0 ? (
+            <p class="empty">None yet. A Room that you enter while you are logged in is listed here.</p>
+        ) : (
+            <ul>
+                {rooms.map(({ room, name, closed }) => (
+                    <li>
+                        <span class="name">
+                            <a href={roomUrl(room)}>{name}</a>
+                            {closed && " (closed)"}
+                        </span>
+                        <form method="post" action={takeOffVisitedUrl}>
+                            <input type="hidden" name="room" value={room} />
+                            <button type="submit" aria-label={`Take off the list: ${name}`}>
+                                Take off the list
+                            </button>
+                        </form>
+                    </li>
+                ))}
+            </ul>
+        )}
+    </section>
+);
+
+/**
  * Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. `loggedIn` says who is
- * logged in. It is undefined where login is switched off, and then nothing here speaks of a login.
+ * logged in. It is undefined where login is switched off, and then nothing here speaks of a login. `visited` are the
+ * Rooms that the logged-in Modeler visited, and undefined if nobody is logged in.
  */
 export const Landing = ({
     name = "",
     reason,
     loggedIn,
+    visited,
     plausibleScriptUrl,
-}: { name?: string; reason?: RoomNameError["reason"]; loggedIn?: Option<LoggedInModeler> } & Tracked) => (
+}: {
+    name?: string;
+    reason?: RoomNameError["reason"];
+    loggedIn?: Option<LoggedInModeler>;
+    visited?: VisitedRoom[];
+} & Tracked) => (
     <Shell title="Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>Dictastorm</h1>
@@ -137,6 +176,7 @@ export const Landing = ({
                     </p>
                 )}
             </form>
+            {visited && <VisitedRooms rooms={visited} />}
             {loggedIn && <Login modeler={loggedIn} />}
         </main>
     </Shell>
@@ -531,6 +571,12 @@ input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #ccc; border
 button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-radius: 4px; background: #5B8DB8; color: #fff; cursor: pointer; }
 :focus-visible { outline: 2px solid #5B8DB8; outline-offset: 2px; }
 .error { color: #b00020; flex-basis: 100%; }
+.visited { margin-top: 32px; }
+.visited h2 { font-size: 1.1rem; }
+.visited ul { margin: 0; padding: 0; list-style: none; }
+.visited li { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
+.visited .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.visited button { padding: 2px 8px; font-size: .8rem; border-color: #b0b0b0; background: #fff; color: #444; }
 .login { margin-top: 32px; padding-top: 8px; border-top: 1px solid #dcdcdc; }
 .login form { align-items: baseline; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }

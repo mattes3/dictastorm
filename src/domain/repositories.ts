@@ -194,6 +194,29 @@ export interface RoomRepository {
     markStateFileMoved(room: string): Promise<void>;
 }
 
+/** A Room on the list of a Modeler who visited it. That it is there says nothing about whether they may enter it. */
+export interface VisitedRoom {
+    room: string;
+    /** The Room's name at their last visit. It may have another one by now. */
+    name: string;
+    /** Whether the Admin closed the Room. */
+    closed: boolean;
+}
+
+/**
+ * Which Rooms the Modelers with a Login visited (#150). `login` is the ID of the Login. A visit records where a
+ * Modeler was and never gives access, so nothing that decides who may enter a Room asks here. The visits to a Room
+ * are erased with it, and those of a Login with the Login.
+ */
+export interface VisitRepository {
+    /** Records a visit to the Room, which is called `name` now, in place of an earlier one. A Login that is gone has none. */
+    record(login: string, room: Pick<Room, "id" | "name">, at: Date): Promise<void>;
+    /** Forgets that the Modeler visited the Room. */
+    forget(login: string, room: string): Promise<void>;
+    /** The Rooms that the Modeler visited, the one visited last coming first. */
+    ofLogin(login: string): AsyncResult<VisitedRoom[], never>;
+}
+
 /** What the Admin sees of the Rooms. It knows a Room by its number, and gives no ID (ADR 0020). */
 export interface RoomOverviewRepository {
     /** Every Room, in no particular order. */

@@ -143,6 +143,12 @@ export const logoutUrl = `${loginRoot}/logout`;
 /** Asks whether to delete the login; the answer is posted here too. */
 export const deleteLoginUrl = `${loginRoot}/delete`;
 
+/**
+ * Takes a Room off the list of the Rooms that the Modeler visited; its ID is posted here. It isn't below the Room's own
+ * URL, because it doesn't enter the Room: it also works for one that lets the Modeler in no more.
+ */
+export const takeOffVisitedUrl = `${APP}/visited-rooms/take-off`;
+
 /** Any address will do: it only tells our own paths from everything else. */
 const HERE = "http://dictastorm.invalid";
 

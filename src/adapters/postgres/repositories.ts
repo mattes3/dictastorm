@@ -22,6 +22,8 @@ import {
     type StoredDrawingOnWall,
     type StoredModel,
     type StoredModelOnWall,
+    type VisitedRoom,
+    type VisitRepository,
     type WallInRoom,
     type WallRef,
 } from "../../domain/repositories";
@@ -571,6 +573,31 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
                 FROM deleted WHERE rooms.id = deleted.room
                 RETURNING rooms.id AS room`;
             return rows.map((r) => r.room).sort();
+        },
+    };
+}
+
+export function visitRepository(sql: SQL): VisitRepository {
+    return {
+        async record(login, room, at) {
+            // The lock keeps the Login until the visit is stored. Without a Login, there is no row to insert.
+            await sql`
+                INSERT INTO visits (login, room, room_name, visited_at)
+                SELECT id, ${room.id}, ${room.name}, ${at} FROM logins WHERE id = ${login} FOR KEY SHARE
+                ON CONFLICT (login, room) DO UPDATE SET
+                    room_name = excluded.room_name, visited_at = excluded.visited_at`;
+        },
+
+        async forget(login, room) {
+            await sql`DELETE FROM visits WHERE login = ${login} AND room = ${room}`;
+        },
+
+        ofLogin(login) {
+            const rows: Promise<VisitedRoom[]> = sql`
+                SELECT v.room, v.room_name AS name, r.closed_at IS NOT NULL AS closed
+                FROM visits v JOIN rooms r ON r.id = v.room
+                WHERE v.login = ${login} ORDER BY v.visited_at DESC, v.room`;
+            return new AsyncResult(rows.then((found) => Ok([...found])));
         },
     };
 }

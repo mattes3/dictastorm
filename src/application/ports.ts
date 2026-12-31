@@ -13,6 +13,7 @@ import type {
     ModelRepository,
     RoomOverviewRepository,
     RoomRepository,
+    VisitRepository,
 } from "../domain/repositories";
 
 /** The repositories and the EventBus, bound to one open transaction. */
@@ -21,6 +22,7 @@ export interface InTransaction {
     rooms: RoomRepository;
     drawings: DrawingRepository;
     apiKeys: ApiKeyRepository;
+    visits: VisitRepository;
     eventBus: EventBus;
 }
 
@@ -30,6 +32,7 @@ export interface ForReading {
     rooms: Pick<RoomRepository, "find" | "findWall" | "walls" | "boundedContexts" | "idOf">;
     drawings: Pick<DrawingRepository, "find" | "onWall">;
     overviews: RoomOverviewRepository;
+    visits: Pick<VisitRepository, "ofLogin">;
 }
 
 export interface Transactions {
