@@ -172,6 +172,49 @@ test("what an operation creates and where a field comes from can be said in the 
     expect(back.ddd!.aggregates![0]).not.toHaveProperty("onlyOne");
 });
 
+test("a value that a Command returns and nobody stores can be said in the change schema, and taken back", () => {
+    const element = { role: "none", attachedTo: "", systemUnderDesign: false };
+    const description = {
+        allowedValues: [],
+        identifies: "",
+        refersTo: "",
+        refersToModel: 0,
+        list: false,
+        optional: false,
+    };
+    const changes = [
+        { op: "add_element", id: "agent", kind: "component", label: "Agent", ...element },
+        { op: "add_element", id: "register", kind: "command", label: "Register Agent", ...element },
+        { op: "add_link", from: "register", to: "agent", command: "" },
+        { op: "add_ddd_element", id: "key", belongsTo: "agent", kind: "value_object", name: "Key", creates: "" },
+        {
+            op: "add_field",
+            id: "register-key",
+            of: "register",
+            part: "result",
+            parent: "",
+            name: "key",
+            type: "ddd_element",
+            holds: "key",
+            ...description,
+        },
+    ];
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes, summary: "Register Agent returns the key, which is not stored" });
+    expect(validate.errors).toBeNull();
+    const model = applyChanges(emptyModel(), changes.map(fromAnswer));
+    // What the value holds stands at it, as in a change.
+    expect(modelAsAnswered(model)).toMatchObject({
+        ddd: {
+            returnsUnstored: [
+                { command: "register", fields: [{ id: "register-key", type: "ddd_element", holds: "key" }] },
+            ],
+        },
+    });
+    const back = applyChanges(model, [fromAnswer({ op: "remove_field", id: "register-key" })]);
+    expect(back.ddd).not.toHaveProperty("returnsUnstored");
+});
+
 test("what an Actor supplies can be said in the change schema, and taken back", () => {
     const element = { role: "none", attachedTo: "", systemUnderDesign: false };
     const customerId = {
