@@ -125,20 +125,29 @@ const BROKEN =
 const TRY_AGAIN = "Someone changed this Model at the same moment. Please try again.";
 
 /**
- * What is chosen for an export: the Bounded Contexts that the query names in `context`, and Models in `model`, which
- * only old links have. Each Model stands for its Bounded Context, and so do those in `otherwise` if the query names
- * nothing. A broken number is 0, which none of them has.
+ * Whether the form of an export's dialog sent the query, by its hidden `chosen`. Then what isn't named isn't ticked.
+ * Otherwise the dialog opens, or a link names only a part.
  */
-function chosenContexts(c: Context, otherwise: number[]): Pick<ExportChoice, "boundedContexts" | "models"> {
+const isChosen = (c: Context): boolean => c.req.query("chosen") !== undefined;
+
+/**
+ * What is chosen for a Blueprint: the Bounded Contexts that the query names in `context`, and Models in `model`, which
+ * only old links have. Each Model stands for its Bounded Context, and so does the open one if nothing is chosen yet. A
+ * broken number is 0, which none of them has.
+ */
+function chosenContexts(c: Context, open: number): Pick<ExportChoice, "boundedContexts" | "models"> {
     const numbers = (name: string) => c.req.queries(name)?.map((n) => number(n) ?? 0);
     const boundedContexts = numbers("context");
-    return { boundedContexts: boundedContexts ?? [], models: numbers("model") ?? (boundedContexts ? [] : otherwise) };
+    return {
+        boundedContexts: boundedContexts ?? [],
+        models: numbers("model") ?? (boundedContexts || isChosen(c) ? [] : [open]),
+    };
 }
 
-/** The archetypes chosen for an export, or `otherwise` if the query names none. With an unknown one, it is none of them. */
-function chosenArchetypes(c: Context, otherwise: Archetype[]): Archetype[] {
+/** The archetypes chosen for a Blueprint, or the web application if nothing is chosen yet. With an unknown one, it is none of them. */
+function chosenArchetypes(c: Context): Archetype[] {
     const named = c.req.queries("archetype");
-    if (!named) return otherwise;
+    if (!named) return isChosen(c) ? [] : ["web application"];
     const known = ARCHETYPES.filter((a) => named.includes(a));
     return named.every((n) => known.some((a) => a === n)) ? known : [];
 }
@@ -158,7 +167,12 @@ const moduleRef = (room: string, named: { boundedContext: string; module: string
 /** The numbers of the Models that the query names. A broken number is 0, which no Model has. */
 const modelsNamed = (c: Context): number[] => (c.req.queries("model") ?? []).map((n) => number(n) ?? 0);
 
-const isStrict = (c: Context): boolean => c.req.query("strict") !== undefined;
+/** What is chosen for a Blueprint, by the dialog's form or by a link. */
+const blueprintChoice = (c: Context<ModelEnv>): ExportChoice => ({
+    ...chosenContexts(c, c.var.ref.model),
+    archetypes: chosenArchetypes(c),
+    strict: c.req.query("strict") !== undefined,
+});
 
 /** Answers into the status line, in place of the Statements the request asked for. */
 const intoStatusLine = (c: Context, status: 409 | 500, text: string) =>
@@ -671,23 +685,14 @@ export function webApp({
         // The Blueprint dialog's body, for what is ticked in it; when the dialog opens, that is the Bounded Context of
         // the open Model and the web application.
         .get("/export", async (c) => {
-            const isOpening = c.req.query("chosen") === undefined;
-            const chosen = chosenContexts(c, isOpening ? [c.var.ref.model] : []);
-            const archetypes = chosenArchetypes(c, isOpening ? ["web application"] : []);
-            const options = await blueprints.options(c.var.ref, { ...chosen, archetypes, strict: isStrict(c) });
+            const options = await blueprints.options(c.var.ref, blueprintChoice(c));
             if (options.isErr()) return notOpen(c, options.error);
             return c.html(<BlueprintDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
         })
         // The chosen Bounded Contexts as one Blueprint; without a choice, that of the open Model for a web application.
         // `?inline` serves the same text for Copy.
         .get("/blueprint", async (c) => {
-            const chosen = chosenContexts(c, [c.var.ref.model]);
-            const archetypes = chosenArchetypes(c, ["web application"]);
-            const file = await blueprints.exportBoundedContexts(c.var.ref, {
-                ...chosen,
-                archetypes,
-                strict: isStrict(c),
-            });
+            const file = await blueprints.exportBoundedContexts(c.var.ref, blueprintChoice(c));
             if (file.isErr()) {
                 return file.error.kind === "notDecided"
                     ? c.text(notDecidedText(file.error.undecided), 409)
@@ -701,8 +706,7 @@ export function webApp({
         })
         // The Script dialog's body, for the Models ticked in it; when the dialog opens, that is the open one.
         .get("/script-dialog", async (c) => {
-            const isOpening = c.req.query("chosen") === undefined;
-            const choices = await scripts.choices(c.var.ref, isOpening ? [c.var.ref.model] : modelsNamed(c));
+            const choices = await scripts.choices(c.var.ref, isChosen(c) ? modelsNamed(c) : [c.var.ref.model]);
             if (choices.isErr()) return notOpen(c, choices.error);
             return c.html(<ScriptDialogBody base={modelUrl(c.var.ref)} choices={choices.value} />);
         })

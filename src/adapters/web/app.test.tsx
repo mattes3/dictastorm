@@ -1163,6 +1163,15 @@ describe("exporting a Model as a Blueprint", () => {
         expect((await app.request(`/app/rooms/${ROOM}/models/9/blueprint`)).status).toBe(404);
     });
 
+    test("of a choice in the dialog without a tick is a 404, not the Blueprint of the open Model", async () => {
+        const { app } = await withRoom();
+        const chosen = async (query: string) =>
+            (await app.request(`${MODEL_URL}/blueprint?chosen=yes&${query}`)).status;
+        expect(await chosen("archetype=CLI")).toBe(404);
+        expect(await chosen("context=1")).toBe(404);
+        expect(await chosen("context=1&archetype=CLI")).toBe(200);
+    });
+
     /** The Room with its Models 1 and 3 in the "Default context", and Model 2 in the Bounded Context 2. */
     async function withTwoContexts() {
         const set = await withRoom();

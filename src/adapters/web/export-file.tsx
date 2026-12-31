@@ -15,7 +15,10 @@ interface Props {
     oob?: boolean;
 }
 
-/** Download and Copy, which give the same text: Copy takes the link of Download. */
+/**
+ * Download and Copy, which give the same text: Copy takes the link of Download. In a form, the page script puts each
+ * change of the choice into that link at once, so it never gives an earlier choice.
+ */
 export const ExportFile = ({ url, name, children, id, oob = false }: Props) => (
     <p id={id} class="actions" hx-swap-oob={oob ? "outerMorph" : undefined}>
         {url === null ? (

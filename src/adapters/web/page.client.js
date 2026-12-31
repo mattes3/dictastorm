@@ -143,13 +143,20 @@ document.addEventListener("click", (event) => {
     done.catch(() => showChoiceAgain(dialog));
 });
 
+// The link follows the choice at once, before the server's answer brings the dialog's body for it, so that nobody gets a
+// file of an earlier choice. `chosen` is in the form, so a choice of nothing stays one.
 document.addEventListener("change", (event) => {
     if (event.isTrusted) sayFailed(dialogOf(event), false);
+    const link = dialogOf(event)?.querySelector("[data-export-file]");
+    if (link && event.target.form) link.search = new URLSearchParams(new FormData(event.target.form));
 });
 
+// The body of the last time goes away when the dialog opens again, because its choice does too.
 document.addEventListener("click", (event) => {
     const opens = event.target.closest?.("[data-open-dialog]");
-    if (opens) sayFailed(document.getElementById(opens.dataset.openDialog), false);
+    if (!opens) return;
+    sayFailed(document.getElementById(opens.dataset.openDialog), false);
+    document.getElementById(`${opens.dataset.openDialog}-body`)?.replaceChildren();
 });
 
 /** The dialog in which the event happened. */
