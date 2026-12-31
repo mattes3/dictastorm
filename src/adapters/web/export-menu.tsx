@@ -61,11 +61,14 @@ export const ExportMenu = ({ base, model, open }: { base: string; model: Model; 
     </>
 );
 
-/** The exports for the menu of Ctrl+K, by name, each with the control that opens its dialog; without those switched off. */
+/**
+ * The exports for the menu of Ctrl+K, each with the control that opens its dialog; without those switched off. That menu
+ * lists more than exports, so each says there that it is one, and typing "export" finds them all.
+ */
 export const exportEntries = (base: string, model: Model, open: Open): [label: string, runs: string][] =>
     exportsOf(base, model, open)
         .filter(({ isOff }) => !isOff)
-        .map(({ name, dialog }) => [name, `[data-open-dialog="${dialog}"]`]);
+        .map(({ name, dialog }) => [`Export ${name}`, `[data-open-dialog="${dialog}"]`]);
 
 export const EXPORT_MENU_STYLE = `
 #export-menu-button { anchor-name: --export-button; }

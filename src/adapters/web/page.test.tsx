@@ -902,8 +902,8 @@ const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label)
 
 describe("the menu", () => {
     const always = [
-        "Blueprint",
-        "Script",
+        "Export Blueprint",
+        "Export Script",
         "New",
         "Time-based View",
         "Responsibility-based View",
@@ -912,7 +912,7 @@ describe("the menu", () => {
         "100%",
     ];
     /** With something to draw, there is PlantUML too. */
-    const drawn = ["Blueprint", "PlantUML", ...always.slice(1)];
+    const drawn = ["Export Blueprint", "Export PlantUML", ...always.slice(1)];
 
     test("comes with the page, as a dialog with a filter field", () => {
         const html = pageHtml(emptyState(), "time", None);
@@ -925,10 +925,10 @@ describe("the menu", () => {
         expect(paletteLabels(pageHtml(emptyState(), "time", None))).toEqual([...always, "Show or hide the side panel"]);
     });
 
-    test("lists the exports by name, and PlantUML only while there is something to draw", () => {
+    test("lists the exports so that typing “export” finds them, and PlantUML only while there is something to draw", () => {
         const labels = paletteLabels(fragmentHtml(oneEvent, "time", null));
-        expect(labels.slice(0, 3)).toEqual(["Blueprint", "PlantUML", "Script"]);
-        expect(paletteLabels(fragmentHtml(oneEvent, "responsibility", null))).not.toContain("PlantUML");
+        expect(labels.slice(0, 3)).toEqual(["Export Blueprint", "Export PlantUML", "Export Script"]);
+        expect(paletteLabels(fragmentHtml(oneEvent, "responsibility", null))).not.toContain("Export PlantUML");
     });
 
     test("lists Undo once a Statement is done", () => {
@@ -966,9 +966,9 @@ describe("the menu", () => {
         const id = failed.statements.at(-1)!.id;
         const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
         expect(runs).toMatchObject({
-            Blueprint: '[data-open-dialog="export-dialog"]',
-            PlantUML: '[data-open-dialog="plantuml-dialog"]',
-            Script: '[data-open-dialog="script-dialog"]',
+            "Export Blueprint": '[data-open-dialog="export-dialog"]',
+            "Export PlantUML": '[data-open-dialog="plantuml-dialog"]',
+            "Export Script": '[data-open-dialog="script-dialog"]',
             New: "[data-new-model]",
             "Time-based View": '[data-shortcut="time"]',
             "Responsibility-based View": '[data-shortcut="responsibility"]',

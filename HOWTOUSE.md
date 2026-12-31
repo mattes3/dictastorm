@@ -600,7 +600,7 @@ You only get sentences that are allowed there, e.g. no Entity for a Policy. They
 - **PlantUML**: The source of the open diagram, to draw or edit it elsewhere.
 - **Script**: Every name and Statement of the Models you choose, to read or to help transcribe a video.
 
-Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K lists them by name too. When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
+Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K has them too, as "Export Blueprint", "Export PlantUML" and "Export Script". When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
 
 ### Exporting PlantUML
 
