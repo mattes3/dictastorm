@@ -2,6 +2,7 @@
 // processed Statements. Whoever transcribes a video of the modeling takes the spelling from it. The same Models give
 // the same text. Also what a Modeler can choose from. The choice is never stored.
 
+import { None, type Option, Some } from "ts-results-es";
 import { fileSlug } from "./file-name";
 import { oneLine } from "./generator";
 import type { Model } from "./model";
@@ -43,6 +44,12 @@ const ABOUT =
     "dictated to build them, in their order, each with what it changed. The names are all that occurred on the way, also " +
     "those that were changed or removed later. If you transcribe a recording of this work, spell the names as they are here.";
 
+/** A Script as a Modeler gets it: its file name and its text. */
+export interface ScriptFile {
+    name: string;
+    text: string;
+}
+
 const processed = (statements: StatementInScript[]) => statements.filter((s) => s.status === "done");
 
 /** The chosen Models that have a processed Statement, the oldest first. A Model's number tells how old it is. */
@@ -76,9 +83,19 @@ const namesOf = (own: ModelWithStatements, room: ModelWithStatements[]): ShownNa
     { kind: "bounded_context", name: own.boundedContext.name },
 ];
 
-/** The Script of the Models with these numbers. Without any processed Statement in them, there is nothing to read. */
-export function scriptOf(numbers: readonly number[], room: ModelWithStatements[]): string {
+/**
+ * One Script of the Models with these numbers, called after the oldest Model in it. There is none unless each of them
+ * hangs on a Wall of the Room and one has a processed Statement.
+ */
+export function scriptOf(numbers: readonly number[], room: ModelWithStatements[]): Option<ScriptFile> {
+    const allHang = numbers.every((n) => room.some((m) => m.number === n && !m.takenOff));
     const models = inScript(numbers, room);
+    const [oldest] = models;
+    if (!allHang || !oldest) return None;
+    return Some({ name: `${fileSlug(oldest.model.title)}.script.md`, text: textOf(models, room) });
+}
+
+function textOf(models: ModelWithStatements[], room: ModelWithStatements[]): string {
     const names = [
         ...models.flatMap((m) => namesOf(m, room)),
         ...models.flatMap((m) =>
@@ -100,10 +117,6 @@ export function scriptOf(numbers: readonly number[], room: ModelWithStatements[]
         .join("\n\n")
         .concat("\n");
 }
-
-/** What the file is called: after the oldest Model in it. */
-export const scriptFileName = (numbers: readonly number[], room: ModelWithStatements[]): string =>
-    `${fileSlug(inScript(numbers, room)[0]?.model.title ?? null)}.script.md`;
 
 const alphabetic = new Intl.Collator("en");
 
@@ -178,7 +191,3 @@ export function scriptChoices(wanted: readonly number[], walls: Wall[], room: Mo
         hasStatements: ticked.some((m) => m.processed > 0),
     };
 }
-
-/** Whether there is a Script of these Models: each hangs on a Wall of the Room, and one has a processed Statement. */
-export const hasScript = (numbers: readonly number[], room: ModelWithStatements[]): boolean =>
-    numbers.every((n) => room.some((m) => m.number === n && !m.takenOff)) && inScript(numbers, room).length > 0;

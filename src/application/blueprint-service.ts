@@ -15,7 +15,7 @@ import type { Archetype } from "../domain/platform";
 import { contextNumberOf, modelName } from "../domain/references";
 import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
 import { type UndecidedPlace, undecidedInExport, undecidedPlaces } from "../domain/undecided";
-import { type NotOpen, openRoom } from "./open-room";
+import { type NotOpen, openRoom, withOpenModel } from "./open-room";
 import type { Transactions } from "./ports";
 
 /** What a Modeler chose in the Export dialog. It is never stored. */
@@ -76,7 +76,7 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
     const roomOf = (open: ModelRef): AsyncResult<ModelInRoom[], NotOpen> =>
         transactions
             .read(({ rooms, models }) => openRoom(rooms, open.room).andThen(() => models.inRoom(open.room)))
-            .andThen((room) => (room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND)));
+            .andThen((room) => withOpenModel(open, room));
 
     const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] => {
         return undecidedInExport(choose(numbers, room))

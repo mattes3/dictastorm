@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { None } from "ts-results-es";
 import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change } from "./model";
 import type { ModelWithStatements } from "./repositories";
-import { scriptFileName, scriptOf } from "./script";
+import { scriptOf } from "./script";
 import { complete, emptyState, fail, type State, startProcessing, submit } from "./state";
 
 /** A Statement as dictated, and what Claude made of it. */
@@ -27,9 +28,11 @@ const inRoom = (
     more: Partial<ModelWithStatements> = {},
 ): ModelWithStatements => ({ number, boundedContext: DEFAULT_CONTEXT, takenOff: false, model, statements, ...more });
 
+const textOf = (numbers: number[], room: ModelWithStatements[]): string => scriptOf(numbers, room).unwrap().text;
+
 const script = (...states: State[]): string => {
     const room = states.map((state, i) => inRoom(i + 1, state));
-    return scriptOf(
+    return textOf(
         room.map((m) => m.number),
         room,
     );
@@ -107,9 +110,9 @@ describe("a Script", () => {
 
     test("goes from the oldest Model to the newest, whatever was ticked first, and is the same every time", () => {
         const room = [2, 1].map((n) => inRoom(n, after([{ changes: [title(`Model of ${n}`)] }])));
-        const text = scriptOf([2, 1], room);
+        const text = textOf([2, 1], room);
         expect(text).toStartWith("# Model of 1, Model of 2\n");
-        expect(scriptOf([1, 2, 2], room.toReversed())).toBe(text);
+        expect(textOf([1, 2, 2], room.toReversed())).toBe(text);
     });
 
     test("leaves out what isn't processed, and a Model without any processed Statement", () => {
@@ -159,7 +162,24 @@ describe("a Script", () => {
             inRoom(2, after([{ changes: [title("Kühle Küche")] }])),
             inRoom(3, after([{}])),
         ];
-        expect(scriptFileName([3, 2, 1], room)).toBe("kuhle-kuche.script.md");
+        expect(scriptOf([3, 2, 1], room).unwrap().name).toBe("kuhle-kuche.script.md");
+    });
+});
+
+describe("there is no Script", () => {
+    const said = after([{ changes: [title("Order")] }]);
+
+    test("without a processed Statement", () => {
+        const room = [inRoom(1, emptyState()), inRoom(2, said)];
+        expect(scriptOf([1], room)).toEqual(None);
+        expect(scriptOf([], room)).toEqual(None);
+        expect(scriptOf([1, 2], room).isSome()).toBe(true);
+    });
+
+    test("with a Model that is taken off or not in the Room, so that nobody gets less than they ticked", () => {
+        const room = [inRoom(1, said), inRoom(2, said, { takenOff: true })];
+        expect(scriptOf([1, 2], room)).toEqual(None);
+        expect(scriptOf([1, 3], room)).toEqual(None);
     });
 });
 
@@ -257,7 +277,7 @@ describe("the names in a Script", () => {
         // Only the earlier state has the Module.
         const state = after([{ changes: [rename("k", "Basket")] }], { ...model, model: before });
         const now = { ...state.model, elements: state.model.elements.map(({ module: _, ...e }) => e) };
-        const text = scriptOf([1], [inRoom(1, { ...state, model: now }, { boundedContext })]);
+        const text = textOf([1], [inRoom(1, { ...state, model: now }, { boundedContext })]);
         expect(names(text, "Modules")).toEqual(["Storage"]);
         expect(names(text, "Bounded Contexts")).toEqual(["Sales"]);
     });
@@ -272,7 +292,7 @@ describe("the names in a Script", () => {
         );
         const queued = submit(emptyState(), { id: "s1", text: "hold", modeler: "Ada" });
         const room = [inRoom(1, original), inRoom(2, complete(queued, "s1", model, "Did it"))];
-        expect(names(scriptOf([2], room), "Commands")).toEqual(["Hold"]);
-        expect(names(scriptOf([1, 2], room), "Commands")).toEqual(["Hold", "Reserve"]);
+        expect(names(textOf([2], room), "Commands")).toEqual(["Hold"]);
+        expect(names(textOf([1, 2], room), "Commands")).toEqual(["Hold", "Reserve"]);
     });
 });

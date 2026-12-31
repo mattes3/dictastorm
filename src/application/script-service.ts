@@ -1,20 +1,10 @@
 // The application service for exporting Models as a Script. It reads, and never writes, so a choice is never stored.
 
-import { type AsyncResult, Err, Ok } from "ts-results-es";
+import type { AsyncResult } from "ts-results-es";
 import { type ModelRef, NOT_FOUND } from "../domain/repositories";
-import { hasScript, type ScriptChoices, scriptChoices, scriptFileName, scriptOf } from "../domain/script";
-import { type NotOpen, openRoom } from "./open-room";
+import { type ScriptChoices, type ScriptFile, scriptChoices, scriptOf } from "../domain/script";
+import { type NotOpen, openRoom, withOpenModel } from "./open-room";
 import type { Transactions } from "./ports";
-
-/** A Script as a Modeler gets it: its file name and its text. */
-export interface ScriptFile {
-    name: string;
-    text: string;
-}
-
-/** The Room's Models, if the open one is among them. */
-const ifOpenIsThere = <M extends { number: number }>(open: ModelRef, room: M[]) =>
-    room.some((m) => m.number === open.model) ? Ok(room) : Err(NOT_FOUND);
 
 export type ScriptService = ReturnType<typeof scriptService>;
 
@@ -25,7 +15,7 @@ export function scriptService({ transactions }: { transactions: Pick<Transaction
             return transactions.read(({ rooms, models }) =>
                 openRoom(rooms, open.room)
                     .andThen(() => models.withCounts(open.room))
-                    .andThen((room) => ifOpenIsThere(open, room))
+                    .andThen((room) => withOpenModel(open, room))
                     .andThen((room) => rooms.walls(open.room).map((walls) => scriptChoices(wanted, walls, room))),
             );
         },
@@ -39,9 +29,8 @@ export function scriptService({ transactions }: { transactions: Pick<Transaction
                 .read(({ rooms, models }) =>
                     openRoom(rooms, open.room).andThen(() => models.withStatements(open.room, numbers)),
                 )
-                .andThen((room) => ifOpenIsThere(open, room))
-                .andThen((room) => (hasScript(numbers, room) ? Ok(room) : Err(NOT_FOUND)))
-                .map((room) => ({ name: scriptFileName(numbers, room), text: scriptOf(numbers, room) }));
+                .andThen((room) => withOpenModel(open, room))
+                .andThen((room) => scriptOf(numbers, room).toResult(NOT_FOUND));
         },
     };
 }
