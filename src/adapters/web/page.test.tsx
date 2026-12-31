@@ -549,8 +549,11 @@ describe("the menu under Export…", () => {
             const html = pageHtml(withComponent, view, SVG);
             expect(entry(html, "PlantUML")).toContain('data-open-dialog="plantuml-dialog"');
             const dialog = html.match(/<dialog id="plantuml-dialog".*?<\/dialog>/)?.[0] ?? "";
-            expect(dialog).toMatch(new RegExp(`<a href="${BASE}/download\\?view=${view}" download[ =>]`));
-            expect(button(dialog, "Copy")).toContain(`data-copy-puml="${BASE}/download?view=${view}&amp;inline"`);
+            expect(dialog).toMatch(
+                new RegExp(`<a href="${BASE}/download\\?view=${view}" download="event-storming.puml" data-export-file`),
+            );
+            // Copy takes the link of Download.
+            expect(button(dialog, "Copy")).toContain("data-copy-export");
         }
     });
 

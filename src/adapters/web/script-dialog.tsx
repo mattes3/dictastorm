@@ -5,6 +5,7 @@
 import type { ScriptChoices, WallToChooseFrom } from "../../domain/script";
 import { counted } from "./counted";
 import { Dialog } from "./dialog";
+import { ExportFile, NoFile } from "./export-file";
 
 /** The dialog, closed. Its body comes when it opens, with the open Model ticked. */
 export const ScriptDialog = () => (
@@ -14,9 +15,7 @@ export const ScriptDialog = () => (
             One text to read: every name that ever occurred in the Models you choose, and their Statements in order. It
             contains the names of the Modelers.
         </p>
-        <p class="stopped" role="alert" hidden>
-            There is no Script of this choice. Check what is ticked, and try again.
-        </p>
+        <NoFile>There is no Script of this choice. Check what is ticked, and try again.</NoFile>
         <div id="script-dialog-body" />
     </Dialog>
 );
@@ -30,7 +29,6 @@ export const ScriptDialogBody = ({ base, choices }: { base: string; choices: Scr
     const ticked = walls.flatMap(({ models }) => models.filter((m) => m.ticked).map((m) => m.number));
     // The order of ticking, or of a Wall, doesn't show in the URL.
     const query = ticked.toSorted((a, b) => a - b).map((n) => `model=${n}`);
-    const file = `${base}/script?${query.join("&")}`;
     return (
         <form
             id="script-dialog-body"
@@ -58,30 +56,9 @@ export const ScriptDialogBody = ({ base, choices }: { base: string; choices: Scr
                     .
                 </p>
             )}
-            <p class="actions">
-                {hasStatements ? (
-                    <>
-                        <a href={file} download data-script-file>
-                            Download
-                        </a>
-                        <button type="button" data-copy-script={`${file}&inline`}>
-                            Copy
-                        </button>
-                    </>
-                ) : (
-                    <>
-                        <button type="button" disabled>
-                            Download
-                        </button>
-                        <button type="button" disabled>
-                            Copy
-                        </button>{" "}
-                        {ticked.length === 0
-                            ? "Tick at least one Model."
-                            : "No ticked Model has a processed Statement."}
-                    </>
-                )}
-            </p>
+            <ExportFile url={hasStatements ? `${base}/script?${query.join("&")}` : null} name="script.md">
+                {ticked.length === 0 ? "Tick at least one Model." : "No ticked Model has a processed Statement."}
+            </ExportFile>
         </form>
     );
 };
@@ -122,6 +99,5 @@ export const SCRIPT_DIALOG_STYLE = `
 #script-dialog legend { margin: 0 0 4px; padding: 0; font-weight: bold; overflow-wrap: anywhere; }
 #script-dialog ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 #script-dialog li { padding: 2px 0; }
-#script-dialog .stopped { color: var(--danger); }
 #script-dialog .actions { margin: 0; }
 `;

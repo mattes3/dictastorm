@@ -129,47 +129,42 @@ async function fetchFromRoom(url) {
     return new Promise(() => {});
 }
 
-// Copy in the PlantUML dialog fetches the open diagram's .puml from the download route, Copy in the Blueprint dialog the
-// Blueprint and Copy in the Script dialog the Script, each from its own route. All are served inline and go on the clipboard.
+// Download and Copy in the dialog of an export fetch the file from the same link, Copy with `&inline`. A Model may have been
+// taken off, or a Gap may be new, since the dialog was drawn. Then there is no file, and the dialog says so, instead of a
+// download that fails.
 document.addEventListener("click", (event) => {
-    copyOnClick(event, "data-copy-puml", "Copy")?.catch(() => {});
+    const button = event.target.closest?.("[data-export-file], [data-copy-export]");
+    if (!button) return;
+    event.preventDefault();
     const dialog = dialogOf(event);
-    copyOnClick(event, "data-copy-blueprint", "Copy")?.catch(() => showChoiceAgain(dialog));
-    copyOnClick(event, "data-copy-script", "Copy")?.catch(() => showChoiceAgain(dialog));
+    const link = dialog.querySelector("[data-export-file]");
+    sayFailed(dialog, false);
+    const done = button === link ? download(link) : copy(`${link.href}&inline`, dialog);
+    done.catch(() => showChoiceAgain(dialog));
 });
 
-// Download in the Export and the Script dialog fetches the file first. A Model may have been taken off, or a Gap may be
-// new, since the dialog was drawn. Then there is no file, and the dialog says why, instead of a download that fails.
+document.addEventListener("change", (event) => {
+    if (event.isTrusted) sayFailed(dialogOf(event), false);
+});
+
 document.addEventListener("click", (event) => {
     const opens = event.target.closest?.("[data-open-dialog]");
     if (opens) sayFailed(document.getElementById(opens.dataset.openDialog), false);
-    const link = event.target.closest?.("[data-blueprint-file], [data-script-file]");
-    if (!link) return;
-    event.preventDefault();
-    const dialog = dialogOf(event);
-    sayFailed(dialog, false);
-    fetchFromRoom(link.href)
-        .then(async (r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            const name = /filename="([^"]*)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
-            saveAs(await r.blob(), name ?? (link.matches("[data-script-file]") ? "script.md" : "blueprint.json"));
-        })
-        .catch(() => showChoiceAgain(dialog));
-});
-document.addEventListener("change", (event) => {
-    if (event.isTrusted) sayFailed(dialogOf(event), false);
 });
 
 /** The dialog in which the event happened. */
 const dialogOf = (event) => event.target.closest?.(DIALOGS);
 
-/** Shows or hides the message of an export's dialog that there is no file; other dialogs have none. */
+/** Shows or hides the message of an export's dialog that there is no file; the Room dialog has none. */
 function sayFailed(dialog, failed) {
     const message = dialog?.querySelector(":scope > .stopped[role=alert]");
     if (message) message.hidden = !failed;
 }
 
-/** Fetches the dialog's body again for the same choice, which says what is no longer there and what is undecided. */
+/**
+ * Says that there is no file, and fetches the dialog's body again for the same choice, which says what is no longer there
+ * and what is undecided. The PlantUML dialog has nothing to choose, and polling brings its links.
+ */
 function showChoiceAgain(dialog) {
     sayFailed(dialog, true);
     document.getElementById(`${dialog?.id}-body`)?.dispatchEvent(new Event("change"));
@@ -183,17 +178,19 @@ function saveAs(blob, name) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
+/** Saves the file at the link, under the name that the answer gives, or else the link. */
+async function download(link) {
+    const response = await fetchFile(link.href);
+    const name = /filename="([^"]*)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    saveAs(await response.blob(), name ?? link.download);
+}
+
 /**
- * Copies the text at the URL in the clicked control's `attribute`. The ClipboardItem takes the
- * pending text, so that Safari still counts the click. The promise fails if there is no text at the URL.
+ * Copies the text at the URL, and says on the dialog's Copy whether that worked. The ClipboardItem takes the pending
+ * text, so that Safari still counts the click. The promise fails if there is no text at the URL.
  */
-function copyOnClick(event, attribute, label) {
-    const url = event.target.closest?.(`[${attribute}]`)?.getAttribute(attribute);
-    if (!url) return;
-    const text = fetchFromRoom(url).then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.text();
-    });
+function copy(url, dialog) {
+    const text = fetchFile(url).then((r) => r.text());
     const copied =
         typeof ClipboardItem === "function"
             ? navigator.clipboard.write([
@@ -201,24 +198,28 @@ function copyOnClick(event, attribute, label) {
               ])
             : text.then((t) => navigator.clipboard.writeText(t));
     copied.then(
-        () => showCopyResult(attribute, label, "Copied"),
-        () => showCopyResult(attribute, label, "Copy failed"),
+        () => showCopyResult(dialog, "Copied"),
+        () => showCopyResult(dialog, "Copy failed"),
     );
     return text;
 }
 
+async function fetchFile(url) {
+    const response = await fetchFromRoom(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+}
+
 /**
- * Shows the result on the control for a moment; polling may have swapped it meanwhile.
+ * Shows the result on Copy for a moment; a swap may have replaced it meanwhile.
  * room.client.js runs on this page too, so its function names must not be used here.
  */
-function showCopyResult(attribute, label, message) {
-    const button = document.querySelector(`[${attribute}]`);
+function showCopyResult(dialog, message) {
+    const button = dialog.querySelector("[data-copy-export]");
     if (!button) return;
     button.textContent = message;
-    button.classList.add("copied");
     setTimeout(() => {
-        button.textContent = label;
-        button.classList.remove("copied");
+        button.textContent = "Copy";
     }, 1500);
 }
 

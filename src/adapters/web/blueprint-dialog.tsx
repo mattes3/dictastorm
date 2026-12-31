@@ -9,6 +9,7 @@ import type { UndecidedPlace } from "../../domain/undecided";
 import { enumerated } from "../../domain/words";
 import { counted } from "./counted";
 import { Dialog } from "./dialog";
+import { ExportFile, NoFile } from "./export-file";
 
 /** The dialog, closed. Its body comes when it opens, with the Bounded Context of the open Model ticked. */
 export const BlueprintDialog = () => (
@@ -18,9 +19,7 @@ export const BlueprintDialog = () => (
             One JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the
             Statements. What is still undecided is marked as a Gap.
         </p>
-        <p class="stopped" role="alert" hidden>
-            There is no Blueprint of this choice. Check what is ticked, and try again.
-        </p>
+        <NoFile>There is no Blueprint of this choice. Check what is ticked, and try again.</NoFile>
         <div id="blueprint-dialog-body" />
     </Dialog>
 );
@@ -47,7 +46,6 @@ export const BlueprintDialogBody = ({ base, options }: { base: string; options: 
     const isEmpty = !boundedContexts.some((b) => b.ticked);
     const missing = [...(isEmpty ? ["Bounded Context"] : []), ...(archetypes.length === 0 ? ["archetype"] : [])];
     const isStopped = strict && undecided.length > 0;
-    const file = `${base}/blueprint?${blueprintQuery(options)}`;
     return (
         <form
             id="blueprint-dialog-body"
@@ -97,28 +95,12 @@ export const BlueprintDialogBody = ({ base, options }: { base: string; options: 
             </p>
             {isStopped && <p class="stopped">There is no strict Blueprint yet. These Gaps and Hot Spots stopped it:</p>}
             {!isEmpty && <Undecided models={undecided} />}
-            <p class="actions">
-                {missing.length > 0 || isStopped ? (
-                    <>
-                        <button type="button" disabled>
-                            Download
-                        </button>
-                        <button type="button" disabled>
-                            Copy
-                        </button>
-                        {missing.map((what) => ` Tick at least one ${what}.`)}
-                    </>
-                ) : (
-                    <>
-                        <a href={file} download data-blueprint-file>
-                            Download
-                        </a>
-                        <button type="button" data-copy-blueprint={`${file}&inline`}>
-                            Copy
-                        </button>
-                    </>
-                )}
-            </p>
+            <ExportFile
+                url={missing.length > 0 || isStopped ? null : `${base}/blueprint?${blueprintQuery(options)}`}
+                name="blueprint.json"
+            >
+                {missing.map((what) => `Tick at least one ${what}.`).join(" ")}
+            </ExportFile>
         </form>
     );
 };
@@ -209,6 +191,5 @@ export const BLUEPRINT_DIALOG_STYLE = `
 #blueprint-dialog small { color: var(--muted); }
 #blueprint-dialog .undecided { max-height: 25vh; overflow: auto; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; }
 #blueprint-dialog .undecided ul + h3 { margin-top: 8px; }
-#blueprint-dialog .stopped { color: var(--danger); }
 #blueprint-dialog .actions { margin: 0; }
 `;

@@ -69,9 +69,7 @@ describe("the Blueprint dialog", () => {
         expect(html).toContain(
             `<a href="${BASE}/blueprint?context=4&amp;context=7&amp;archetype=web%20application" download`,
         );
-        expect(html).toContain(
-            `data-copy-blueprint="${BASE}/blueprint?context=4&amp;context=7&amp;archetype=web%20application&amp;inline"`,
-        );
+        expect(html).toMatch(/<button [^>]*data-copy-export[^>]*>Copy</);
         expect(body({ strict: true, undecided: [] })).toContain("&amp;archetype=web%20application&amp;strict=on");
     });
 
@@ -86,7 +84,7 @@ describe("the Blueprint dialog", () => {
     });
 
     test("lets the page script fetch the file, so that a refusal is said in the dialog", () => {
-        expect(body()).toMatch(/<a href="[^"]*" download="" data-blueprint-file="true">/);
+        expect(body()).toMatch(/<a href="[^"]*" download="blueprint.json" data-export-file/);
         const dialog = (<BlueprintDialog />).toString();
         expect(dialog).toMatch(/<p class="stopped" role="alert" hidden="">[^<]+<\/p>/);
     });
@@ -103,7 +101,7 @@ describe("the Blueprint dialog", () => {
             ["web application", true],
             ["CLI", true],
         ]);
-        expect(both).toContain("context=7&amp;archetype=web%20application&amp;archetype=CLI&amp;inline");
+        expect(both).toContain("context=7&amp;archetype=web%20application&amp;archetype=CLI");
     });
 
     test("offers neither while something stops a strict Blueprint, or nothing is ticked", () => {

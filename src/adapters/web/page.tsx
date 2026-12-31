@@ -40,6 +40,7 @@ import {
 import { BLUEPRINT_DIALOG_STYLE, BlueprintDialog } from "./blueprint-dialog";
 import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
 import { DIALOG_STYLE } from "./dialog";
+import { EXPORT_FILE_STYLE } from "./export-file";
 import { EXPORT_MENU_STYLE, ExportMenu, exportEntries } from "./export-menu";
 import { FIELD_PANEL_STYLE, FieldPanel, Openers, OpenersElsewhere, OriginalInside } from "./field-panel";
 import { PLANTUML_DIALOG_STYLE, PlantUmlDialog, PlantUmlFile } from "./plantuml-dialog";
@@ -140,6 +141,7 @@ export const Page = ({
                             DIALOG_STYLE +
                             ROOM_DIALOG_STYLE +
                             EXPORT_MENU_STYLE +
+                            EXPORT_FILE_STYLE +
                             SCRIPT_DIALOG_STYLE +
                             BLUEPRINT_DIALOG_STYLE +
                             PLANTUML_DIALOG_STYLE,
@@ -1053,7 +1055,6 @@ form.new-model { display: contents; }
 .key .sticky svg { width: 12px; height: 12px; }
 #zoom { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
 #zoom-level { min-width: 3.5em; font-size: .8rem; color: var(--muted); }
-[data-copy-puml].copied, [data-copy-blueprint].copied { color: var(--accent); }
 #toolbar [popovertarget="key-all"] { anchor-name: --key-button; }
 #key-all { position-anchor: --key-button; margin: 0; inset: auto; top: 96px; right: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / .1); }
 @supports (top: anchor(bottom)) { #key-all { top: calc(anchor(bottom) + 4px); right: anchor(right); } }

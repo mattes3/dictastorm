@@ -45,8 +45,8 @@ describe("the Script dialog", () => {
 
     test("offers Download and Copy for what is ticked", () => {
         const html = body();
-        expect(html).toContain(`<a href="${BASE}/script?model=7&amp;model=9" download="" data-script-file="true">`);
-        expect(html).toContain(`data-copy-script="${BASE}/script?model=7&amp;model=9&amp;inline"`);
+        expect(html).toContain(`<a href="${BASE}/script?model=7&amp;model=9" download="script.md"`);
+        expect(html).toMatch(/<a [^>]*data-export-file[^>]*>Download<\/a><button [^>]*data-copy-export[^>]*>Copy</);
     });
 
     test("switches both off while there is nothing to read, and says why", () => {

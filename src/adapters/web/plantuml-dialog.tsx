@@ -5,6 +5,7 @@ import type { Model } from "../../domain/model";
 import { drawsNothing } from "../../domain/views";
 import { diagramOf, type Open, openQuery } from "./diagram-link";
 import { Dialog } from "./dialog";
+import { ExportFile, NoFile } from "./export-file";
 
 interface Props {
     base: string;
@@ -17,6 +18,7 @@ export const PlantUmlDialog = (props: Props) => (
     <Dialog id="plantuml-dialog">
         <h2 id="plantuml-dialog-title">Export as PlantUML</h2>
         <p>The source of the open diagram, to draw or edit it elsewhere. Your Statements are in it as comments.</p>
+        <NoFile>There is no file of the open diagram right now. Try again.</NoFile>
         <PlantUmlFile {...props} />
     </Dialog>
 );
@@ -26,30 +28,11 @@ export const PlantUmlDialog = (props: Props) => (
  * diagram, and neither is offered once it has nothing to draw, also while the dialog is open.
  */
 export const PlantUmlFile = ({ base, model, open, oob = false }: Props & { oob?: boolean }) => {
-    const file = `${base}/download?${openQuery(open)}`;
+    const url = drawsNothing(model, diagramOf(open)) ? null : `${base}/download?${openQuery(open)}`;
     return (
-        <p id="plantuml-file" class="actions" hx-swap-oob={oob ? "outerMorph" : undefined}>
-            {drawsNothing(model, diagramOf(open)) ? (
-                <>
-                    <button type="button" disabled>
-                        Download
-                    </button>
-                    <button type="button" disabled>
-                        Copy
-                    </button>{" "}
-                    The open diagram has nothing to draw.
-                </>
-            ) : (
-                <>
-                    <a href={file} download>
-                        Download
-                    </a>
-                    <button type="button" data-copy-puml={`${file}&inline`}>
-                        Copy
-                    </button>
-                </>
-            )}
-        </p>
+        <ExportFile id="plantuml-file" oob={oob} url={url} name="event-storming.puml">
+            The open diagram has nothing to draw.
+        </ExportFile>
     );
 };
 

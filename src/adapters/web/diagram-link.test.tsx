@@ -203,8 +203,8 @@ describe("the Model page inside an Element", () => {
     });
 
     test("Download and Copy in the PlantUML dialog give the open diagram, under the Component's name", () => {
-        expect(main(CART)).toContain(`href="${BASE}/download?${QUERY}"`);
-        expect(main(CART)).toContain(`data-copy-puml="${BASE}/download?${QUERY}&amp;inline"`);
+        expect(main(CART)).toMatch(/<a href="[^"]*" download="event-storming.puml" data-export-file/);
+        expect(main(CART)).toContain(`<a href="${BASE}/download?${QUERY}" download`);
         expect(pumlFile(pizza, insideDiagram(CART), false).headers["Content-Disposition"]).toBe(
             'attachment; filename="event-storming-cart.puml"',
         );

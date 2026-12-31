@@ -119,11 +119,9 @@ describe("every URL the server puts in a page", () => {
             }),
         );
         const urls = pages.flatMap((html) =>
-            [
-                ...html.matchAll(
-                    /\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite|data-copy-puml|data-copy-blueprint|data-copy-script)="([^"]*)"/g,
-                ),
-            ].map((m) => m[1]),
+            [...html.matchAll(/\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite)="([^"]*)"/g)].map(
+                (m) => m[1],
+            ),
         );
         expect(urls.length).toBeGreaterThan(20);
         for (const url of urls) expect(url).toStartWith("/app/");
