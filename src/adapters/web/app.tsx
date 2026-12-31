@@ -3,6 +3,7 @@
 
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
+import { HTTPException } from "hono/http-exception";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
 import { type AsyncResult, None, type Option, Some } from "ts-results-es";
@@ -16,7 +17,7 @@ import type { ModuleNameError, NoModule } from "../../domain/modules";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
 import type { BoundedContextRef, ModelRef, ModuleRef, StoredModel, WallRef } from "../../domain/repositories";
-import { FIRST_WALL, isRoomId, type Room, type Wall, wallOrder } from "../../domain/room";
+import { FIRST_WALL, isRoomId, type Room, type RoomNameError, type Wall, wallOrder } from "../../domain/room";
 import BLUEPRINT_SCHEMA_1 from "../../domain/schemas/blueprint/1.json";
 import BLUEPRINT_SCHEMA_2 from "../../domain/schemas/blueprint/2.json";
 import BLUEPRINT_SCHEMA_3 from "../../domain/schemas/blueprint/3.json";
@@ -30,6 +31,7 @@ import { type AdminDeps, adminRoutes } from "./admin-routes";
 import { diagramOf, type Open, openOf } from "./diagram-link";
 import { ExportDialogBody, notDecidedText } from "./export-dialog";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
+import { type LoginDeps, loginRoutes, whoIsLoggedIn } from "./login-routes";
 import {
     type Answered,
     type At,
@@ -54,7 +56,7 @@ import {
     RoomDialogBody,
 } from "./room-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
-import { APP, adminUrl, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
+import { APP, adminUrl, loginUrl, modelsOnWallUrl, modelUrl, wallUrl } from "./urls";
 import { ClosedRoomPage, ErrorPage, Landing, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
@@ -64,6 +66,8 @@ export interface WebDeps {
     blueprints: BlueprintService;
     /** The admin pages; without them, every URL under /app/admin is not found. */
     admin?: AdminDeps;
+    /** Logging in; without it, no page speaks of a login, and every URL under /app/login is not found. */
+    login?: LoginDeps;
     /** Plausible's script for every full page but the admin pages; without it, no page tracks anything. */
     plausibleScriptUrl?: string;
     /** The time at which a closed Room's page says when it will be erased. */
@@ -71,16 +75,16 @@ export interface WebDeps {
 }
 
 /**
- * The cookie that keeps the Modeler's name: one per browser, for every Room, kept as long as
- * browsers allow (400 days). The server keeps no list of Modelers (#19).
+ * The cookie that keeps the name of a Modeler who isn't logged in: one per browser, for every Room, kept as
+ * long as browsers allow (400 days). The server keeps no list of them (#19).
  */
 const MODELER_COOKIE = "modeler";
 const MODELER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 
-/** The name this browser dictates as; a missing cookie, or one that is no valid name, is none. */
-const modelerOf = (c: Context): Option<string> => modelerName(getCookie(c, MODELER_COOKIE) ?? "").toOption();
+/** The name in this browser's cookie; a missing cookie, or one that is no valid name, is none. */
+const browserName = (c: Context): Option<string> => modelerName(getCookie(c, MODELER_COOKIE) ?? "").toOption();
 
-const keepModeler = (c: Context, name: string) =>
+const keepInBrowser = (c: Context, name: string) =>
     setCookie(c, MODELER_COOKIE, name, { path: APP, maxAge: MODELER_COOKIE_MAX_AGE, sameSite: "Lax", httpOnly: true });
 
 /** Asks for the Modeler's name in place of the field, keeping the Statement and its place to send along. */
@@ -175,7 +179,40 @@ const SVG_FILES = new Map<string, View>([
     ["responsibility.svg", "responsibility"],
 ]);
 
-export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, now = () => new Date() }: WebDeps) {
+export function webApp({
+    models,
+    rooms,
+    blueprints,
+    admin,
+    login,
+    plausibleScriptUrl,
+    now = () => new Date(),
+}: WebDeps) {
+    const loggedIn = whoIsLoggedIn(login?.service);
+
+    /** The name the Modeler dictates as: that of their login, or without one the browser's. */
+    async function modelerOf(c: Context): Promise<Option<string>> {
+        const modeler = await loggedIn(c);
+        return modeler.isSome() ? modeler.value.name : browserName(c);
+    }
+
+    /** Keeps a name just given: with the login, for every device, or without one in the browser. */
+    async function keepModeler(c: Context, name: string): Promise<void> {
+        const modeler = await loggedIn(c);
+        if (login && modeler.isSome()) (await login.service.rename(modeler.value, name)).unwrap();
+        else keepInBrowser(c, name);
+    }
+
+    /** The start page. Browsers don't keep the one that shows who is logged in. */
+    async function landing(c: Context, refused: { name?: string; reason?: RoomNameError["reason"] } = {}) {
+        const modeler = login && (await loggedIn(c));
+        if (modeler?.isSome()) c.header("Cache-Control", "no-store");
+        return c.html(
+            <Landing {...refused} loggedIn={modeler} plausibleScriptUrl={plausibleScriptUrl} />,
+            refused.reason ? 400 : 200,
+        );
+    }
+
     /**
      * Answers a request that got into no Room, Wall or Model: the 404, or that the Admin closed the Room. A
      * request from an open page has that page load again, and then it says so. A switch, so that a new kind
@@ -398,10 +435,11 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
         .get("/", async (c) => {
             const shown = open(c);
             const { stored, at, ref } = c.var;
-            const [drawing, walls, boundedContexts] = await Promise.all([
+            const [drawing, walls, boundedContexts, modeler] = await Promise.all([
                 drawingOf(ref, diagramOf(shown)),
                 rooms.walls(ref.room),
                 rooms.boundedContexts(ref.room),
+                modelerOf(c),
             ]);
             return c.html(
                 <Page
@@ -413,7 +451,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
                     version={stored.version}
                     open={shown}
                     drawing={drawing}
-                    modeler={modelerOf(c)}
+                    modeler={modeler}
                     plausibleScriptUrl={plausibleScriptUrl}
                 />,
             );
@@ -476,7 +514,7 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             return c.html(<WhatCanBeSaid offered={offered} language={sentenceLanguage(model)} />);
         })
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
-        // A Statement, from the Modeler named in the cookie. Without a name, the field asks for
+        // A Statement, from the Modeler named by the login or the cookie. Without a name, the field asks for
         // one first; the answer brings the name and the Statement, if there is one, together.
         .post("/statements", async (c) => {
             const form = await c.req.formData();
@@ -488,16 +526,18 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             if (typeof given === "string") {
                 const named = modelerName(given);
                 if (named.isErr()) return askForName(c, { text, inside }, given, named.error.reason);
-                keepModeler(c, named.value);
+                await keepModeler(c, named.value);
                 return changed(c, models.dictate(c.var.ref, text, named.value, inside), "statement", Some(named.value));
             }
             if (!text.trim()) return fragment(c, c.var.stored, "statement", None);
-            const modeler = modelerOf(c);
+            const modeler = await modelerOf(c);
             if (modeler.isNone()) return askForName(c, { text, inside }, "", null);
             return changed(c, models.dictate(c.var.ref, text, modeler.value, inside), "statement");
         })
         // ✎ by “you are: <name>”: the field asking for the name, to change it.
-        .get("/modeler", (c) => askForName(c, { text: "", inside: null }, modelerOf(c).unwrapOr(""), null))
+        .get("/modeler", async (c) =>
+            askForName(c, { text: "", inside: null }, (await modelerOf(c)).unwrapOr(""), null),
+        )
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
@@ -794,21 +834,14 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
 
     // Everything Dictastorm answers lives under APP; the routes here are relative to it.
     const underApp = new Hono()
-        .get("/", (c) => c.html(<Landing plausibleScriptUrl={plausibleScriptUrl} />))
+        .get("/", (c) => landing(c))
         .post("/rooms", async (c) => {
             const name = textOf((await c.req.formData()).get("name"));
             const created = await rooms.create(name);
             if (created.isErr()) {
                 switch (created.error.kind) {
                     case "invalidRoomName":
-                        return c.html(
-                            <Landing
-                                name={name}
-                                reason={created.error.reason}
-                                plausibleScriptUrl={plausibleScriptUrl}
-                            />,
-                            400,
-                        );
+                        return landing(c, { name, reason: created.error.reason });
                     default:
                         return created.error.kind satisfies never;
                 }
@@ -834,9 +867,12 @@ export function webApp({ models, rooms, blueprints, admin, plausibleScriptUrl, n
             .get("/", (c) => c.redirect(APP, 302))
             .get(`${APP}/`, (c) => c.redirect(APP, 302))
             .route(APP, underApp)
+            .route(loginUrl(), login ? loginRoutes(login, loggedIn, browserName) : new Hono())
             .route(adminUrl, admin ? adminRoutes(admin, BROKEN) : new Hono())
             .notFound(notFound)
             .onError((err, c) => {
+                // A request that Hono itself refused, such as a form that another site posted.
+                if (err instanceof HTTPException) return err.getResponse();
                 // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
                 console.error(`${routeOf(c)} failed:`, forLog(err));
                 if (c.req.header("HX-Request")) return intoStatusLine(c, 500, BROKEN);

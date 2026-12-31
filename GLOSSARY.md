@@ -59,8 +59,16 @@ Said of a Statement that has been waiting or processing for more than 10 minutes
 _Avoid_: Hanging, blocked, stalled
 
 **Modeler**:
-A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
+A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose. A Modeler may have a Login, but doesn't need one.
 _Avoid_: User, participant, member (Actor is an Element kind)
+
+**Login**:
+What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address and the name are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
+_Avoid_: Account, user, profile, registration, sign-in, session
+
+**Login code**:
+Eight digits that Dictastorm mails to a Modeler who wants to log in. It works once, for a few minutes and for a few tries.
+_Avoid_: OTP, password, PIN, token, magic link
 
 **Admin**:
 The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, and remove API Keys. An Admin is not a Modeler, though one person may be both.

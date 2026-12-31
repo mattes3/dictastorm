@@ -4,7 +4,7 @@ This page explains how Dictastorm is organised and how to work with it: on your 
 
 If you are new, read the first four sections, up to [Working as a small group](#working-as-a-small-group-in-a-video-call). The rest is for looking things up:
 
-- **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call)
+- **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call) · [Logging in](#logging-in)
 - **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
 - **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
 - **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-a-blueprint)
@@ -13,7 +13,7 @@ If you are new, read the first four sections, up to [Working as a small group](#
 
 Think of a building with exhibition rooms.
 
-- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
+- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. You need not log in, but on some installations [you can](#logging-in).
 - A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day.
 - A **Model** is one event storming model of one process. It hangs on exactly one Wall.
 - A **Bounded Context** is a part of the application in which each word has one meaning, e.g. Warehouse. Each Model belongs to exactly one, and several Models can share one. A Room starts with one, the "Default context". It has nothing to do with the Walls: Models of one Bounded Context may hang on different Walls.
@@ -51,7 +51,7 @@ A Model grows from rough to fine, and you can stop at any point:
 2. Open **Room…**, paste an [Anthropic API key](https://console.anthropic.com/) and press **Save**.
 3. Press **New Model** on the Wall.
 4. Click into the field at the top and dictate your first Statement with your OS or keyboard dictation. Press Enter. You can also type it.
-5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements. To change it, click ✎ next to it.
+5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements. To change it, click ✎ next to it. Your browser remembers the name, or your [login](#logging-in) does.
 
 Bookmark the Room's link. It is the only way back in.
 
@@ -96,6 +96,20 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
 **After the call**, the Room stays as it is. Share the link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+
+## Logging in
+
+Dictastorm can recognise you on every device, if whoever runs the installation switched that on. Then the start page has a link **Log in**. You don't have to: without a login, you can do everything as before.
+
+1. Press **Log in**, type your email address and press **Mail me a code**.
+2. Type the code from the mail into the same page. It has eight digits and works once, for 5 minutes. After three wrong tries you need a new one. Dictastorm mails at most five codes an hour to one address.
+3. The first time, your login takes the name that your browser remembers, or asks for one. Then you are back on the page you came from.
+
+There is no password, and you need not register. The start page says who is logged in, and only you see your email address. A login lasts until you log out, or until you haven't used Dictastorm on that device for 30 days.
+
+- **Your name belongs to your login.** Change it with **Change your name** on the start page, or with ✎ on a Model page. It then counts for your new Statements on every device where you are logged in. Earlier Statements keep the name they have.
+- **Log out** ends the login on this device only. After that, the name that this browser remembers counts again.
+- **Delete my login** asks first. Then it erases your email address and the name kept with it, and logs you out on every device. Your Statements stay as they are, with your name. You can log in again at any time, with a new login.
 
 ## The Model page
 
