@@ -55,6 +55,7 @@ describe("the Rooms as the Admin sees them", () => {
                 hasApiKey: false,
                 createdAt: at(1),
                 closedAt: null,
+                restricted: false,
                 lastActivity: at(6),
                 wallCount: 1,
                 modelCount: 1,

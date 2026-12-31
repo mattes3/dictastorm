@@ -118,6 +118,33 @@ test("a login works in both processes until it is deleted, and only the Statemen
     }
 });
 
+test("who may enter a restricted Room counts at once in the other process", async () => {
+    const [one, two] = [newProcess(), newProcess()];
+    const [ann, ben] = [new Browser(one.app, codeInMail), new Browser(two.app, codeInMail)];
+    ann.cookies.set("modeler", "Ann");
+    ben.cookies.set("modeler", "Ben");
+    await ann.logIn(ANN);
+    const dialog = async (browser: Browser) => (await browser.get(`/app/rooms/${ROOM}/dialog`, { htmx: true })).text();
+    const link = (await dialog(ann)).match(/data-copy-invite="([^"]*)"/)?.[1] ?? "";
+    logged.length = 0;
+    await ann.post(`/app/rooms/${ROOM}/restrict`, {}, { htmx: true });
+
+    expect((await ben.get(MODEL_URL)).status).toBe(403);
+    expect((await ben.get(link)).status).toBe(401);
+    expect((await ben.logIn("ben@example.org", "/app/invite")).headers.get("Location")).toBe("/app/invite");
+    expect((await ben.get("/app/invite")).status).toBe(303);
+    expect((await ben.get(MODEL_URL)).status).toBe(200);
+
+    const remove = (await dialog(ann)).match(/hx-post="([^"]*)"[^>]*><span[^>]*>Ben/)?.[1] ?? "";
+    expect((await ann.post(remove, {}, { htmx: true })).status).toBe(200);
+    expect((await ben.get(MODEL_URL)).status).toBe(403);
+    expect((await ben.get(link)).status).toBe(404);
+
+    for (const device of [ann, ben]) await device.post("/app/login/delete", {});
+    expect([...(await database.sql`SELECT * FROM invitations`)]).toEqual([]);
+    expect(logged).toEqual([]);
+});
+
 test("when Postgres is gone, the log has neither the email address nor the code", async () => {
     const { app, store } = newProcess();
     const ann = new Browser(app, codeInMail);

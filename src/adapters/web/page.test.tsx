@@ -36,6 +36,7 @@ const ROOM: Room = {
     name: "Pizza <Shop>",
     nextWall: 3,
     closedAt: null,
+    restricted: false,
     nextModel: 4,
     nextBoundedContext: 3,
     nextModule: 1,

@@ -17,6 +17,7 @@ const PIZZA: RoomOverview = {
     name: "Pizza <Shop>",
     createdAt: new Date(Date.UTC(2026, 10, 2, 9)),
     closedAt: null,
+    restricted: false,
     lastActivity: new Date(Date.UTC(2026, 11, 8, 14, 5)),
     wallCount: 3,
     modelCount: 1,

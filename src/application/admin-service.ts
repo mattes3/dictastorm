@@ -1,5 +1,6 @@
 // The application service for the Admin (#113): the Rooms by name and numbers, one Room with its Models
 // by Title, the failed and stuck Statements, erasing a Model that is taken off, removing a Room's API Key,
+// lifting its restriction,
 // and closing, reopening and erasing a Room. It knows a Room by its number and never gives its ID away
 // (ADR 0020).
 
@@ -143,6 +144,16 @@ export function adminService({ transactions }: AdminServiceDeps) {
                 roomIdOf(rooms, number)
                     .andThen((id) => enterInTurn(rooms, id))
                     .map(({ id }) => apiKeys.remove(id)),
+            );
+        },
+
+        /** Lets everybody who has a link enter the Room again, in case no invited Modeler can. Also in a closed Room. */
+        liftRestriction(number: number): AsyncResult<void, NotFound> {
+            return transactions.run(({ rooms }) =>
+                roomIdOf(rooms, number).map(async (id) => {
+                    await rooms.takeTurn(id);
+                    await rooms.setRestricted(id, false);
+                }),
             );
         },
 

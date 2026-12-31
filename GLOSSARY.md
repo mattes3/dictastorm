@@ -15,7 +15,7 @@ The event storming model of one process, built up from all Statements so far. It
 _Avoid_: Diagram, board
 
 **Room**:
-A shared place where a group of Modelers keep several Models on its Walls and choose one to work on; whoever has its link may enter. It has a name, which any Modeler may change.
+A shared place where a group of Modelers keep several Models on its Walls and choose one to work on. Whoever has a link into it may enter, unless it is restricted. It has a name, which any Modeler may change.
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
@@ -33,6 +33,18 @@ _Avoid_: Deleted, removed, archived, hidden, trashed; fold (for the "Taken off" 
 **Hang back**:
 Puts a Model that was taken off back on its Wall, where it hung before. The "Taken off" list offers it for each Model, and Undo after Take off does the same.
 _Avoid_: Restore, undelete, unarchive, put back
+
+**Restricted**:
+Said of a Room that only invited Modelers may enter. Any logged-in Modeler may restrict an open Room, and any invited one may lift the restriction; so may the Admin. Has nothing to do with who may do what in the application that is modeled.
+_Avoid_: Private, locked, protected, members-only, closed (that is the Admin's)
+
+**Invited**:
+Said of a Modeler who may enter a Room also while it is restricted. They are invited by opening its invite link while logged in, by starting the Room while logged in, or by restricting it. In a restricted Room, any invited Modeler can remove another one. A visit alone invites nobody.
+_Avoid_: Member, participant, owner, authorized, joined
+
+**Invite link**:
+The link that invites a Modeler to a Room. It has a secret of its own, apart from the Room's other links, and a new one replaces it. In an open Room it also leads in without a login, but then nobody is invited.
+_Avoid_: Share link, join link, token, magic link
 
 **Closed**:
 Said of a Room that the Admin has shut. Nobody can enter it, and its API Key is gone. The Admin can reopen it for 30 days; after that, it is erased within a day. Its link says so.
@@ -63,7 +75,7 @@ A person who dictates Statements into a Model; several Modelers may work on the 
 _Avoid_: User, participant, member (Actor is an Element kind)
 
 **Login**:
-What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address, the name and the list of the Rooms they visited are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
+What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address, the name, the list of the Rooms they visited and their invitations are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
 _Avoid_: Account, user, profile, registration, sign-in, session
 
 **Visited**:

@@ -7,6 +7,7 @@ import type { EventBus, InTransaction, Transactions } from "../../application/po
 import {
     apiKeyRepository,
     drawingRepository,
+    invitationRepository,
     modelRepository,
     roomOverviewRepository,
     roomRepository,
@@ -31,6 +32,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                     drawings: drawingRepository(tx),
                     apiKeys: apiKeyRepository(tx),
                     visits: visitRepository(tx),
+                    invitations: invitationRepository(tx),
                     eventBus: eventBusFor(tx),
                 }).mapErr((error): never => {
                     throw new RollBack(error);
@@ -51,6 +53,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                 drawings: drawingRepository(sql),
                 overviews: roomOverviewRepository(sql),
                 visits: visitRepository(sql),
+                invitations: invitationRepository(sql),
             });
         },
     };

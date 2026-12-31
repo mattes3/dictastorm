@@ -14,7 +14,7 @@ document.addEventListener("click", (event) => {
     document.getElementById("room-dialog")?.showModal();
 });
 
-// Copy invite link puts the Room's link on the clipboard, as an absolute URL, and says so for a
+// Copy invite link puts the Room's invite link on the clipboard, as an absolute URL, and says so for a
 // moment on the button.
 document.addEventListener("click", (event) => {
     const button = event.target.closest?.("[data-copy-invite]");

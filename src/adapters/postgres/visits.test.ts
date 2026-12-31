@@ -37,8 +37,8 @@ describe("the Rooms a Modeler visited", () => {
         await roomRepository(sql).rename(shop.id, "Secret Plans");
         await roomRepository(sql).setClosedAt(bank.id, minute(4));
         expect(await visited(ann)).toEqual([
-            { room: bank.id, name: "Bank", closed: true },
-            { room: shop.id, name: "Pizza Shop", closed: false },
+            { room: bank.id, name: "Bank", closed: true, needsInvite: false },
+            { room: shop.id, name: "Pizza Shop", closed: false, needsInvite: false },
         ]);
         await visits.record(ann, { id: shop.id, name: "Secret Plans" }, minute(5));
         expect(await names(ann)).toEqual(["Secret Plans", "Bank"]);

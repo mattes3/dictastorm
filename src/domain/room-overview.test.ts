@@ -8,6 +8,7 @@ const overview = (number: number, more: Partial<RoomOverview> = {}): RoomOvervie
     name: `Room ${number}`,
     createdAt: day(1),
     closedAt: null,
+    restricted: false,
     lastActivity: null,
     wallCount: 1,
     modelCount: 1,

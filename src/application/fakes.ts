@@ -4,6 +4,7 @@
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
+import type { Invitation } from "../domain/invitations";
 import { CODES_PER_ADDRESS } from "../domain/login";
 import type { Module } from "../domain/modules";
 import {
@@ -11,6 +12,7 @@ import {
     type BoundedContextRef,
     type Drawing,
     type DrawingRepository,
+    type InvitationRepository,
     type ModelRef,
     type ModelRepository,
     NOT_FOUND,
@@ -50,6 +52,11 @@ interface Data {
     apiKeys: Map<string, StoredApiKey>;
     /** The visits of each Login, by the Room's ID, the last one at the end. */
     visits: Map<string, Map<string, { name: string }>>;
+    /** The secret of each Room's invite link, kept apart from the Room, as in Postgres. */
+    inviteSecrets: Map<string, string>;
+    /** Who is invited to each Room, by its ID, without their names. */
+    invitations: Map<string, Omit<Invitation, "name">[]>;
+    nextInvitation: number;
     /** The Room `state.json` was moved into, if it was: null once that is erased. */
     stateFileMovedTo: { room: string | null } | null;
     /** The number the next Room gets on the admin pages. An erased Room's number is never given again. */
@@ -75,6 +82,9 @@ const copy = (data: Data): Data => ({
     drawings: new Map(data.drawings),
     apiKeys: new Map(data.apiKeys),
     visits: new Map([...data.visits].map(([login, visits]) => [login, new Map(visits)])),
+    inviteSecrets: new Map(data.inviteSecrets),
+    invitations: new Map(data.invitations),
+    nextInvitation: data.nextInvitation,
     stateFileMovedTo: data.stateFileMovedTo,
     nextRoomNumber: data.nextRoomNumber,
 });
@@ -113,8 +123,14 @@ const changeModules = (d: Data, ref: BoundedContextRef, change: (modules: Module
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
 
-/** `now`: the time a Room is created, for which Postgres has its own clock. */
-export function fakeDatabase(now: () => Date = () => new Date()) {
+/**
+ * `now`: the time a Room is created, for which Postgres has its own clock. `modelers`: the logins, by their ID, such
+ * as those of `fakeLogins`; without them, every Login exists and has no name.
+ */
+export function fakeDatabase(
+    now: () => Date = () => new Date(),
+    modelers?: ReadonlyMap<string, Pick<LoggedInModeler, "name">>,
+) {
     let data: Data = {
         rooms: new Map(),
         created: new Map(),
@@ -124,6 +140,9 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         drawings: new Map(),
         apiKeys: new Map(),
         visits: new Map(),
+        inviteSecrets: new Map(),
+        invitations: new Map(),
+        nextInvitation: 1,
         stateFileMovedTo: null,
         nextRoomNumber: 1,
     };
@@ -261,6 +280,9 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         async setClosedAt(id, closedAt) {
             d.rooms.set(id, { ...d.rooms.get(id)!, closedAt });
         },
+        async setRestricted(id, restricted) {
+            d.rooms.set(id, { ...d.rooms.get(id)!, restricted });
+        },
         closedBy: (by) =>
             Ok(
                 [...d.rooms.values()]
@@ -272,6 +294,8 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             d.rooms.delete(id);
             d.created.delete(id);
             d.apiKeys.delete(id);
+            d.inviteSecrets.delete(id);
+            d.invitations.delete(id);
             for (const visits of d.visits.values()) visits.delete(id);
             for (const kept of [d.walls, d.boundedContexts, d.models, d.drawings] as Map<string, unknown>[]) {
                 for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
@@ -353,6 +377,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                     ...d.created.get(room.id)!,
                     name: room.name,
                     closedAt: room.closedAt,
+                    restricted: room.restricted,
                     wallCount: [...d.walls.keys()].filter((k) => k.startsWith(`${room.id}/`)).length,
                     lastActivity: times.length > 0 ? new Date(Math.max(...times)) : null,
                     modelCount: models.length,
@@ -477,8 +502,51 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         ofLogin: (login) =>
             Ok(
                 [...(d.visits.get(login) ?? [])]
-                    .map(([room, { name }]) => ({ room, name, closed: d.rooms.get(room)!.closedAt !== null }))
+                    .map(([id, { name }]) => {
+                        const room = d.rooms.get(id)!;
+                        const needsInvite = room.restricted && !isInvited(d, login, id);
+                        return { room: id, name, closed: room.closedAt !== null, needsInvite };
+                    })
                     .reverse(),
+            ).toAsyncResult(),
+    });
+
+    const isInvited = (d: Data, login: string, room: string) =>
+        exists(login) && (d.invitations.get(room) ?? []).some((i) => i.login === login);
+    const exists = (login: string) => !modelers || modelers.has(login);
+    const nameOf = (login: string) => modelers?.get(login)?.name.unwrapOr(null) ?? null;
+
+    const invitationsOf = (d: Data): InvitationRepository => ({
+        roomOf: (secret) => found([...d.inviteSecrets].find(([, s]) => s === secret)?.[0]),
+        secretOf: (room) => found(d.inviteSecrets.get(room)),
+        async setSecret(room, secret) {
+            d.inviteSecrets.set(room, secret);
+        },
+        isInvited: (login, room) => Ok(isInvited(d, login, room)).toAsyncResult(),
+        invite(login, room, at) {
+            if (exists(login) && !isInvited(d, login, room)) {
+                const before = d.invitations.get(room) ?? [];
+                d.invitations.set(room, [...before, { number: d.nextInvitation++, login, at }]);
+            }
+            return Ok(exists(login)).toAsyncResult();
+        },
+        async remove(room, number) {
+            d.invitations.set(
+                room,
+                (d.invitations.get(room) ?? []).filter((i) => i.number !== number),
+            );
+        },
+        invited: (room) =>
+            Ok(
+                (d.invitations.get(room) ?? [])
+                    .filter((i) => exists(i.login))
+                    .map((i) => ({ ...i, name: nameOf(i.login) })),
+            ).toAsyncResult(),
+        visitorsNotInvited: (room) =>
+            Ok(
+                [...d.visits]
+                    .filter(([login, visits]) => visits.has(room) && exists(login) && !isInvited(d, login, room))
+                    .map(([login]) => ({ login, name: nameOf(login) })),
             ).toAsyncResult(),
     });
 
@@ -510,6 +578,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 drawings: drawingsOf(draft),
                 apiKeys: apiKeysOf(draft),
                 visits: visitsOf(draft),
+                invitations: invitationsOf(draft),
                 eventBus,
             })
                 .map((value) => {
@@ -531,6 +600,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 drawings: drawingsOf(data),
                 overviews: overviewsOf(data),
                 visits: visitsOf(data),
+                invitations: invitationsOf(data),
             }),
     };
 
