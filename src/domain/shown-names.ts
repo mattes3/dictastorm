@@ -22,6 +22,10 @@ export type NameKind =
     | DddKind
     | "title"
     | "field"
+    /** What an ID identifies, in words: the "Courier" of "ID of Courier". */
+    | "identified"
+    /** An allowed value of a choice. */
+    | "choice_value"
     | "repository"
     | "operation"
     | "finder"
@@ -56,10 +60,12 @@ const ofElement = ({ kind, label, moduleName, original, alsoDescribedIn = [] }: 
     ...alsoDescribedIn.flatMap(({ title }) => named("title", title)),
 ];
 
-/** The fields at every depth, with what they hold and refer to, and where that is. */
+/** The fields at every depth, with what their types name, what they hold and refer to, and where that is. */
 const ofFields = (model: Model, fields: Field[] | undefined): ShownName[] =>
     allFields(fields ?? []).flatMap((field) => [
         ...named("field", field.name),
+        ...named("identified", field.identifies),
+        ...(field.allowedValues ?? []).flatMap((value) => named("choice_value", value)),
         ...named(entityHeld(model, field) ? "entity" : "value_object", field.held?.name),
         ...named("title", field.refersTo?.title),
         ...named("component", field.refersTo?.target?.component.name),

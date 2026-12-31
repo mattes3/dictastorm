@@ -702,6 +702,8 @@ test("the field panel shows no name that `shownNames` doesn't have, so a Script 
             ...all(/<li><span>([^<]*)</g),
             ...all(/<li><details[^>]*><summary><span>([^<]*)</g),
             ...all(/<a [^>]*>([^<]*)</g),
+            ...all(/<span class="(?:type|gap)">(?:list of )?ID of ([^<,]*)/g),
+            ...all(/<span class="(?:type|gap)">(?:list of )?choice: ([^<]*)</g).flatMap((list) => list!.split(", ")),
             ...all(/<p>Takes ([^<,]*?) from (?:([^<,]*?) of )?([^<,]*)</g),
             ...all(/<p>(?:Reads|Returns|From the Actor:|Entered:|Left out:) ([^<]*)</g).flatMap((list) =>
                 list!.replace(/\(their (.*?)\)/g, ", $1").split(/ ?, | and /),

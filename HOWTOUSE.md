@@ -639,7 +639,7 @@ A Script is a text to read. It helps whoever transcribes a video of your modelin
 
 To get one, press **Export…** in a Model, choose **Script**, tick the Models, then press **Download** or **Copy**. You get one Markdown file with all ticked Models. It has two parts:
 
-- **The names** come first, once for all ticked Models and grouped by kind. They are all the names that the diagrams and the field panel showed after any of the Statements, also those that you renamed or removed later, and the computed ones such as "Shopping Cart Service".
+- **The names** come first, once for all ticked Models and grouped by kind. They are all the names that the diagrams and the field panel showed after any of the Statements, also those that you renamed or removed later, and the computed ones such as "Shopping Cart Service". What an ID identifies and the values of a choice are there too.
 - **The Statements** of each Model follow, the oldest Model first. Each has its text, its Modeler and the summary from the side panel.
 
 Good to know:

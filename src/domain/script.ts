@@ -22,6 +22,8 @@ const HEADINGS: Record<NameKind | "modeler", string> = {
     system: "Systems",
     component: "Components",
     field: "Fields",
+    identified: "Identified by an ID",
+    choice_value: "Values of a choice",
     entity: "Entities",
     value_object: "Value Objects",
     application_service: "Application Services",

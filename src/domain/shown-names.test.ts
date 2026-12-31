@@ -68,6 +68,25 @@ describe("the names that the page shows of a Model", () => {
         expect(names(model, "field")).toEqual(["discount", "position", "price"]);
     });
 
+    test("have what an ID identifies and the allowed values of a choice, at every depth", () => {
+        const model = modelWith([
+            add("command", "c", "Order"),
+            { op: "add_field", id: "f1", of: "c", name: "courier ID", type: "id", identifies: "Courier" },
+            { op: "add_field", id: "g", of: "c", name: "lines", type: "group", list: true },
+            {
+                op: "add_field",
+                id: "g1",
+                of: "c",
+                parent: "g",
+                name: "size",
+                type: "choice",
+                allowedValues: ["Piccolo", "Grande"],
+            },
+        ]);
+        expect(names(model, "identified")).toEqual(["Courier"]);
+        expect(names(model, "choice_value")).toEqual(["Grande", "Piccolo"]);
+    });
+
     test("have what the inside of a Component shows from other Models", () => {
         const model = shownIn(threeModels(), AUDIT);
         expect(names(model, "command")).toEqual(["Add Stock", "Correct Stock", "Drop Stock", "Reserve Stock"]);
@@ -128,6 +147,7 @@ test("no diagram shows a name that is missing: boxes, operations, fields, Reject
                 /^<b>(.*)<\/b>$/.exec(text) ??
                 /^(?:rejects with|otherwise|reads) ([^,]*)$/.exec(text) ??
                 /^takes ([^,]*) from (?:([^,]*) of )?([^,]*)$/.exec(text) ??
+                /^([^§:".]+?)(?: \(optional\))?: (?:list of )?ID of ([^,↗]*?)(?: ↗.*|, .*)?$/.exec(text) ??
                 /^([^§:".]+?)(?: \(optional\))?: (?!origin unknown)\S/.exec(text) ??
                 [];
             const isName = !/^(point in time|\d|.* implies |.* to find )/.test(found[0] ?? "1");

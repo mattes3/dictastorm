@@ -221,6 +221,35 @@ describe("the names in a Script", () => {
         expect(names(text, "Fields")).toEqual(["amount", "customer ID", "customer number", "lines", "quantity"]);
     });
 
+    test("have what an ID identified and a choice offered before", () => {
+        const text = script(
+            after([
+                {
+                    changes: [
+                        add("command", "c", "Order"),
+                        { op: "add_field", id: "f1", of: "c", name: "who", type: "id", identifies: "Courier" },
+                        {
+                            op: "add_field",
+                            id: "f2",
+                            of: "c",
+                            name: "size",
+                            type: "choice",
+                            allowedValues: ["Piccolo"],
+                        },
+                    ],
+                },
+                {
+                    changes: [
+                        { op: "change_field", id: "f1", name: "who", type: "id", identifies: "Driver" },
+                        { op: "change_field", id: "f2", name: "size", type: "choice", allowedValues: ["Grande"] },
+                    ],
+                },
+            ]),
+        );
+        expect(names(text, "Identified by an ID")).toEqual(["Courier", "Driver"]);
+        expect(names(text, "Values of a choice")).toEqual(["Grande", "Piccolo"]);
+    });
+
     test("have the Modules and the Bounded Context as they are called now", () => {
         const boundedContext = { number: 1, name: "Sales", modules: [{ number: 4, name: "Storage" }] };
         const model = after([{ changes: [add("component", "k", "Cart")] }]);
