@@ -95,7 +95,8 @@ export const LoginCodePage = ({
                 )}
             </form>
             <p>
-                No mail? Look into your spam folder, or <a href={loginUrl(from)}>get a new code</a>.
+                No mail yet? The mail can take some minutes. Look into your spam folder too. If you{" "}
+                <a href={loginUrl(from)}>get a new code</a>, the earlier one stops working.
             </p>
         </main>
     </Shell>

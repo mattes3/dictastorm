@@ -142,6 +142,13 @@ describe("logging in", () => {
         expect(await textOf(ann.get(MODEL_URL))).toContain('you are: <span class="modeler">Ann</span>');
     });
 
+    test("says before a new code is asked for that slow mail takes a while and that the earlier code stops working", async () => {
+        const { browser } = await setUp();
+        const page = await textOf(browser().post("/app/login", { email: "ann@example.org", from: "/app" }));
+        expect(page).toContain("The mail can take some minutes.");
+        expect(page).toMatch(/If you <a href="[^"]*">get a new code<\/a>, the earlier one stops working\./);
+    });
+
     test("refuses a wrong code, and lets the Modeler try again", async () => {
         const { browser, mailer } = await setUp();
         const ann = browser();
