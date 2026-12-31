@@ -34,7 +34,7 @@ async function setUp(options: { proposer?: ChangeProposer; renderer?: DiagramRen
     await rooms.create("Pizza Shop");
     await rooms.newModel({ room: ROOM, wall: 1 });
     const apiKey = options.apiKey === undefined ? ROOM_KEY : options.apiKey;
-    if (apiKey) await rooms.setApiKey(ROOM, apiKey);
+    if (apiKey) await rooms.setApiKey(ROOM, None, apiKey);
     let ids = 0;
     const models = modelService({
         transactions: db.transactions,
@@ -367,7 +367,7 @@ describe("processing a Model", () => {
         const { models, rooms } = await setUp({ proposer });
         await models.dictate(REF, "a pizza gets ordered", "Ann");
         const newKey = `sk-ant-api03-New${"n".repeat(84)}nKey`;
-        await rooms.setApiKey(ROOM, newKey);
+        await rooms.setApiKey(ROOM, None, newKey);
         await models.processModel(REF);
         expect(calls.map((c) => c.apiKey)).toEqual([newKey]);
     });

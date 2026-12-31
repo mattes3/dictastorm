@@ -332,7 +332,7 @@ describe("the Models on a Wall", () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
         const ref = (await rooms.newModel(WALL)).unwrap();
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         const models = modelService({
             transactions: db.transactions,
             changeProposer: fakeChangeProposer([
@@ -659,7 +659,7 @@ describe("the Bounded Contexts of a Room", () => {
                     diagramRenderer: fakeDiagramRenderer(),
                     newStatementId: () => "s1",
                 });
-                await rooms.setApiKey(ROOM_ID, "sk-test");
+                await rooms.setApiKey(ROOM_ID, None, "sk-test");
                 const referring = { ...ref, model: 2 };
                 for (const model of [ref, referring]) {
                     await models.dictate(model, "reserve", "Ann");
@@ -717,7 +717,7 @@ describe("the Bounded Contexts of a Room", () => {
                 diagramRenderer: fakeDiagramRenderer(),
                 newStatementId: () => "s1",
             });
-            await rooms.setApiKey(ROOM_ID, "sk-test");
+            await rooms.setApiKey(ROOM_ID, None, "sk-test");
             await models.dictate(ref, "this is about the stock", "Ann");
             await models.processModel(ref);
             (await rooms.chooseBoundedContext(ref, 2)).unwrap();
@@ -821,7 +821,7 @@ describe("setting the API Key", () => {
     test("checks it with Claude, keeps it, and shows only its hint; pasting it is its first use", async () => {
         const { db, rooms, proposer } = setUp();
         await rooms.create("Pizza Shop");
-        const room = (await rooms.setApiKey(ROOM_ID, `  ${KEY}\n`)).unwrap();
+        const room = (await rooms.setApiKey(ROOM_ID, None, `  ${KEY}\n`)).unwrap();
         expect(proposer.checked).toEqual([KEY]);
         expect(room.apiKey.hint).toBe("sk-ant-api03-R2D…igAA");
         expect((await rooms.read(ROOM_ID)).unwrap().apiKey.hint).toBe("sk-ant-api03-R2D…igAA");
@@ -831,9 +831,9 @@ describe("setting the API Key", () => {
     test("a key Claude refuses is not kept, and the old key stays", async () => {
         const { db, rooms, proposer } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         proposer.answerChecks(Err(REFUSED));
-        expect((await rooms.setApiKey(ROOM_ID, OTHER_KEY)).unwrapErr()).toEqual(REFUSED);
+        expect((await rooms.setApiKey(ROOM_ID, None, OTHER_KEY)).unwrapErr()).toEqual(REFUSED);
         expect(db.apiKey(ROOM_ID)?.key).toBe(KEY);
         expect((await rooms.read(ROOM_ID)).unwrap().apiKey.hint).toBe("sk-ant-api03-R2D…igAA");
     });
@@ -841,27 +841,30 @@ describe("setting the API Key", () => {
     test("an empty paste is refused without asking Claude", async () => {
         const { rooms, proposer } = setUp();
         await rooms.create("Pizza Shop");
-        expect((await rooms.setApiKey(ROOM_ID, " \n")).unwrapErr()).toEqual({ kind: "invalidApiKey", reason: "empty" });
+        expect((await rooms.setApiKey(ROOM_ID, None, " \n")).unwrapErr()).toEqual({
+            kind: "invalidApiKey",
+            reason: "empty",
+        });
         expect(proposer.checked).toEqual([]);
     });
 
     test("of an unknown Room is not found, without asking Claude", async () => {
         const { rooms, proposer } = setUp();
-        expect((await rooms.setApiKey(ROOM_ID, KEY)).unwrapErr()).toEqual({ kind: "notFound" });
+        expect((await rooms.setApiKey(ROOM_ID, None, KEY)).unwrapErr()).toEqual({ kind: "notFound" });
         expect(proposer.checked).toEqual([]);
     });
 
     test("forgets that Claude refused the old key", async () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         await db.transactions.run(({ apiKeys }) =>
             Ok(null)
                 .toAsyncResult()
                 .map(() => apiKeys.markRefused(ROOM_ID, KEY)),
         );
         expect(db.room(ROOM_ID)?.apiKey.refused).toBe(true);
-        expect((await rooms.setApiKey(ROOM_ID, OTHER_KEY)).unwrap().apiKey.refused).toBe(false);
+        expect((await rooms.setApiKey(ROOM_ID, None, OTHER_KEY)).unwrap().apiKey.refused).toBe(false);
         expect(db.room(ROOM_ID)?.apiKey.refused).toBe(false);
     });
 
@@ -889,7 +892,7 @@ describe("setting the API Key", () => {
             db.writeBehindTheBack({ room: ROOM_ID, model: 4 }, failedOn({ kind: "claudeBusy" }));
             db.writeBehindTheBack({ room: ROOM_ID, model: 5 }, failedOn({ kind: "statement", reason: "no" }));
 
-            await rooms.setApiKey(ROOM_ID, KEY);
+            await rooms.setApiKey(ROOM_ID, None, KEY);
 
             expect([1, 2, 3, 4, 5].map((m) => statuses(db, m))).toEqual([
                 ["pending", "pending"],
@@ -912,7 +915,7 @@ describe("setting the API Key", () => {
             await rooms.newModel(WALL);
             db.writeBehindTheBack({ room: ROOM_ID, model: 1 }, failedOn({ kind: "noApiKey", deletedAt: null }));
             proposer.answerChecks(Err(REFUSED));
-            await rooms.setApiKey(ROOM_ID, KEY);
+            await rooms.setApiKey(ROOM_ID, None, KEY);
             expect(statuses(db, 1)).toEqual(["failed", "pending"]);
             expect(db.fired).toEqual([]);
         });
@@ -929,7 +932,7 @@ describe("setting the API Key", () => {
                 once = false;
                 db.writeBehindTheBack(ref, (s) => submit(s, { id: "c", text: "c", modeler: "Bea" }));
             });
-            await rooms.setApiKey(ROOM_ID, KEY);
+            await rooms.setApiKey(ROOM_ID, None, KEY);
             expect(statuses(db, 1)).toEqual(["pending", "pending", "pending"]);
             expect(db.apiKey(ROOM_ID)?.key).toBe(KEY);
         });
@@ -940,7 +943,7 @@ describe("removing the API Key", () => {
     test("forgets the key and its hint", async () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         expect((await rooms.removeApiKey(ROOM_ID)).unwrap().apiKey.hint).toBeNull();
         expect(db.apiKey(ROOM_ID)).toBeUndefined();
         expect((await rooms.read(ROOM_ID)).unwrap()).toMatchObject({ apiKey: { hint: null, deletedAt: null } });
@@ -960,7 +963,7 @@ describe("deleting API Keys unused for 30 days", () => {
     test("keeps a key used a moment less than 30 days ago", async () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         expect((await rooms.deleteUnusedApiKeys(new Date(pasted + days30 - 1000))).unwrap()).toEqual([]);
         expect(db.apiKey(ROOM_ID)?.key).toBe(KEY);
     });
@@ -968,7 +971,7 @@ describe("deleting API Keys unused for 30 days", () => {
     test("deletes a key unused for a moment more than 30 days, and records when", async () => {
         const { db, rooms } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         const now = new Date(pasted + days30 + 1000);
         expect((await rooms.deleteUnusedApiKeys(now)).unwrap()).toEqual([ROOM_ID]);
         expect(db.apiKey(ROOM_ID)).toBeUndefined();
@@ -978,9 +981,9 @@ describe("deleting API Keys unused for 30 days", () => {
     test("a new key pasted after that forgets that the old one was deleted", async () => {
         const { rooms } = setUp();
         await rooms.create("Pizza Shop");
-        await rooms.setApiKey(ROOM_ID, KEY);
+        await rooms.setApiKey(ROOM_ID, None, KEY);
         await rooms.deleteUnusedApiKeys(new Date(pasted + 2 * days30));
-        await rooms.setApiKey(ROOM_ID, OTHER_KEY);
+        await rooms.setApiKey(ROOM_ID, None, OTHER_KEY);
         expect((await rooms.read(ROOM_ID)).unwrap()).toMatchObject({
             apiKey: { hint: "sk-ant-api03-Zz9…k0Ok", deletedAt: null, refused: false },
         });

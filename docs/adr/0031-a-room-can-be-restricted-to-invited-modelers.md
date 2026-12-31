@@ -22,13 +22,13 @@ Any logged-in Modeler may restrict an open Room, and any invited Modeler may inv
 
 One middleware in the web adapter checks every URL that begins with a Room's ID. It is not in `openRoom`, because the jobs use that too and have no Modeler: Statements that wait when a Room is restricted are still processed. The middleware reads the whole request first and only then asks. So a Modeler who is removed while they are still sending gets nothing.
 
-Whatever changes who may enter takes the Room's turn ([ADR 0021](0021-row-locks-keep-a-closed-or-erased-room-from-changing.md)) and checks again after that. An invite link that is opened while it is replaced works before that or not at all. Of two Modelers who remove each other, only one succeeds.
+Whatever changes who may enter takes the Room's turn ([ADR 0021](0021-row-locks-keep-a-closed-or-erased-room-from-changing.md)) and checks again after that. An invite link that is opened while it is replaced works before that or not at all. Setting an API Key checks again in the same way, because Claude is asked between the first check and the write. Of two Modelers who remove each other, only one succeeds.
 
 ## Consequences
 
 - A Room that exists already is open, has an invite link, and nobody is invited to it.
 - Everyone in a Room sees the names of the invited Modelers and the dates of their invitations, never their email addresses.
-- Restricting keeps the invite link. A visitor who copied it before can still be invited with it, until a new one is made. Removing somebody makes a new one.
+- Restricting keeps the invite link. A visitor who copied it before can still be invited with it, until a new one is made. The Room dialog says so before restricting. Removing somebody makes a new one.
 - Browsers keep no page of a Room. In a restricted Room, they also ask again for each drawing, which costs a request but no new download while it is the same. A drawing that a browser fetched while the Room was open may stay in its cache.
 - Where login is switched off, a restricted Room stays shut, even for its invite link. Only the Admin can open it.
 - The admin pages show that a Room is restricted, but never its invite link ([ADR 0020](0020-the-admin-logs-in-with-one-secret-from-the-environment.md)).

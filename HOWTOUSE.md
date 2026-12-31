@@ -118,7 +118,7 @@ While you are logged in, the start page lists the **Rooms you visited**, on ever
 - A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls or Models, or when you start it. The Room you visited last comes first.
 - Each Room has the name that it had at your last visit. If somebody renames it, you see the new name once you enter it again.
 - A Room that the Admin closed stays on the list, marked "(closed)". A Room that was erased disappears.
-- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit.
+- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit. While the Admin has closed it too, it is marked "(closed)" and "Restricted", because an invite link wouldn't help then.
 - **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter it again.
 
 Only you see your list. It says where you were, not where you may go: a Room on it may let you in no more, because it is closed or restricted.
@@ -227,14 +227,14 @@ At first, whoever has a link into a Room may enter it. If you want only certain 
 Open the **Room dialog** and look under "Invite":
 
 - **Copy invite link** copies the link for the people you want in the Room. Whoever opens it while they are logged in is invited, also while the Room is still open. The dialog lists everyone who is invited, by name and with the date.
-- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in.
+- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. The invite link stays the same: whoever got it earlier can still be invited with it.
 - **New invite link** replaces the link, and the old one stops working. Whoever is invited stays invited. Do this after restricting if the old link got to people you don't want in the Room.
 - **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. You can't remove yourself.
 - **Lift the restriction** opens the Room for everyone who has a link again. The invitations stay, for the next time you restrict it.
 
 Nobody owns a Room: every invited Modeler can do all of this. Statements that were waiting when the Room was restricted are still processed.
 
-Whoever is not invited sees only that the Room is restricted and that they need an invite link, not even its name. If you are invited but not logged in, log in there. If you open the invite link of a restricted Room without being logged in, Dictastorm asks you to log in first and then takes you into the Room.
+Whoever is not invited sees only that the Room is restricted and that they need an invite link, not even its name. From there, a link leads to the start page. If you are invited but not logged in, log in there. If you open the invite link of a restricted Room without being logged in, Dictastorm asks you to log in first and then takes you into the Room.
 
 If nobody can get in any more, the Admin can lift the restriction. If login is switched off later, a restricted Room stays shut until the Admin does that.
 

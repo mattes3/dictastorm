@@ -14,7 +14,7 @@ import { postgresTransactions } from "../postgres/transactions";
 import { smtpMailer } from "../smtp/smtp";
 import { testMailService } from "../smtp/test-mail-service";
 import { webApp } from "../web/app";
-import { Browser } from "../web/test-browser";
+import { type TestBrowser, testBrowser } from "../web/test-browser";
 import { betterAuthLogins } from "./better-auth";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
@@ -75,20 +75,21 @@ function newProcess() {
                 logins: store.logins,
                 mailer: smtpMailer({ url: mail.url, from: "login@example.org" }),
             }),
-            publicUrl: "http://localhost",
         },
+        publicUrl: "http://localhost",
     });
     return { app, store };
 }
 
 const codeInMail = () => mail.mails.at(-1)?.data.match(/^\d{8}$/m)?.[0] ?? "";
-const dictate = (browser: Browser, text: string) => browser.post(`${MODEL_URL}/statements`, { text }, { htmx: true });
+const dictate = (browser: TestBrowser, text: string) =>
+    browser.post(`${MODEL_URL}/statements`, { text }, { htmx: true });
 const statements = () => database.sql`SELECT * FROM statements ORDER BY text`.then((rows) => [...rows]);
 
 test("a login works in both processes until it is deleted, and only the Statements stay", async () => {
     const [one, two] = [newProcess(), newProcess()];
-    const phone = new Browser(one.app, codeInMail);
-    const laptop = new Browser(two.app, codeInMail);
+    const phone = testBrowser(one.app, codeInMail);
+    const laptop = testBrowser(two.app, codeInMail);
     await phone.post("/app/rooms", { name: "Pizza Shop" });
     await phone.post(`/app/rooms/${ROOM}/walls/1/models`, {});
     phone.cookies.set("modeler", "Ann");
@@ -96,7 +97,7 @@ test("a login works in both processes until it is deleted, and only the Statemen
     expect((await phone.logIn(ANN, MODEL_URL)).headers.get("Location")).toBe(MODEL_URL);
     expect((await laptop.logIn(ANN, MODEL_URL)).headers.get("Location")).toBe(MODEL_URL);
     // The phone's next request goes to the other process.
-    const roaming = new Browser(two.app, codeInMail);
+    const roaming = testBrowser(two.app, codeInMail);
     for (const [name, value] of phone.cookies) roaming.cookies.set(name, value);
     expect((await dictate(roaming, "a pizza gets ordered")).status).toBe(200);
     await laptop.post("/app/login/name", { modeler: "Annie" });
@@ -120,11 +121,12 @@ test("a login works in both processes until it is deleted, and only the Statemen
 
 test("who may enter a restricted Room counts at once in the other process", async () => {
     const [one, two] = [newProcess(), newProcess()];
-    const [ann, ben] = [new Browser(one.app, codeInMail), new Browser(two.app, codeInMail)];
+    const [ann, ben] = [testBrowser(one.app, codeInMail), testBrowser(two.app, codeInMail)];
     ann.cookies.set("modeler", "Ann");
     ben.cookies.set("modeler", "Ben");
     await ann.logIn(ANN);
-    const dialog = async (browser: Browser) => (await browser.get(`/app/rooms/${ROOM}/dialog`, { htmx: true })).text();
+    const dialog = async (browser: TestBrowser) =>
+        (await browser.get(`/app/rooms/${ROOM}/dialog`, { htmx: true })).text();
     const link = (await dialog(ann)).match(/data-copy-invite="([^"]*)"/)?.[1] ?? "";
     logged.length = 0;
     await ann.post(`/app/rooms/${ROOM}/restrict`, {}, { htmx: true });
@@ -147,7 +149,7 @@ test("who may enter a restricted Room counts at once in the other process", asyn
 
 test("when Postgres is gone, the log has neither the email address nor the code", async () => {
     const { app, store } = newProcess();
-    const ann = new Browser(app, codeInMail);
+    const ann = testBrowser(app, codeInMail);
     await ann.post("/app/login", { email: ANN });
     const code = codeInMail();
     await store.close();
@@ -164,7 +166,7 @@ test("when Postgres is gone, the log has neither the email address nor the code"
 
 test("when Postgres refuses the new login, the log has neither the email address nor the code", async () => {
     const { app } = newProcess();
-    const eve = new Browser(app, codeInMail);
+    const eve = testBrowser(app, codeInMail);
     await database.sql`ALTER TABLE logins ADD CONSTRAINT nobody CHECK (email = '')`;
     logged.length = 0;
     expect((await eve.logIn("eve@example.org")).status).toBe(500);

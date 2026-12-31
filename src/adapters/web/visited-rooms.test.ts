@@ -8,7 +8,7 @@ import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
 import { webApp } from "./app";
-import { Browser } from "./test-browser";
+import { type TestBrowser, testBrowser } from "./test-browser";
 
 const SHOP = "shopshopshopshopshop01";
 const BANK = "bankbankbankbankbank02";
@@ -39,20 +39,20 @@ async function setUp({ login = true } = {}) {
         models,
         rooms: {
             ...rooms,
-            visit(login, room) {
+            visit(room, login) {
                 visits.push(room);
-                return rooms.visit(login, room);
+                return rooms.visit(room, login);
             },
         },
         blueprints: blueprintService({ transactions }),
         login: login
             ? {
                   service: loginService({ logins: fakeLogins().logins, mailer: mailer.mailer }),
-                  publicUrl: "http://localhost",
               }
             : undefined,
+        publicUrl: "http://localhost",
     });
-    const browser = () => new Browser(app, mailer.lastCode);
+    const browser = () => testBrowser(app, mailer.lastCode);
     const loggedIn = async (email = ANN) => {
         const device = browser();
         await device.logIn(email);
@@ -64,14 +64,14 @@ async function setUp({ login = true } = {}) {
 const listOf = (html: string) => html.match(/<section class="visited">.*?<\/section>/s)?.[0];
 
 /** The Rooms on the start page's list, as the Modeler reads them, or undefined without a list. */
-async function listed(browser: Browser): Promise<string[] | undefined> {
+async function listed(browser: TestBrowser): Promise<string[] | undefined> {
     const list = listOf(await (await browser.get("/app")).text());
     if (list === undefined) return undefined;
     return [...list.matchAll(/<li>(.*?)<form/gs)].map((m) => m[1]!.replaceAll(/<[^>]*>/g, "").trim());
 }
 
 /** Follows redirects, as a browser does. */
-async function open(browser: Browser, url: string): Promise<Response> {
+async function open(browser: TestBrowser, url: string): Promise<Response> {
     const res = await browser.get(url);
     const next = res.headers.get("Location");
     return next ? open(browser, next) : res;

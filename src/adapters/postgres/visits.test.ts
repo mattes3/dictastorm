@@ -31,16 +31,16 @@ describe("the Rooms a Modeler visited", () => {
     test("are only their own, the one visited last first, each once with the name it had then", async () => {
         const [ann, ben, shop, bank] = [await aLogin(), await aLogin(), await aRoom("Pizza Shop"), await aRoom("Bank")];
         const visits = visitRepository(sql);
-        await visits.record(ann, shop, minute(1));
-        await visits.record(ann, bank, minute(2));
-        await visits.record(ben, bank, minute(3));
+        await visits.record(shop, ann, minute(1));
+        await visits.record(bank, ann, minute(2));
+        await visits.record(bank, ben, minute(3));
         await roomRepository(sql).rename(shop.id, "Secret Plans");
         await roomRepository(sql).setClosedAt(bank.id, minute(4));
         expect(await visited(ann)).toEqual([
             { room: bank.id, name: "Bank", closed: true, needsInvite: false },
             { room: shop.id, name: "Pizza Shop", closed: false, needsInvite: false },
         ]);
-        await visits.record(ann, { id: shop.id, name: "Secret Plans" }, minute(5));
+        await visits.record({ id: shop.id, name: "Secret Plans" }, ann, minute(5));
         expect(await names(ann)).toEqual(["Secret Plans", "Bank"]);
         expect(await names(ben)).toEqual(["Bank"]);
     });
@@ -48,8 +48,8 @@ describe("the Rooms a Modeler visited", () => {
     test("can be forgotten one by one, for one Modeler", async () => {
         const [ann, ben, shop, bank] = [await aLogin(), await aLogin(), await aRoom("Pizza Shop"), await aRoom("Bank")];
         const visits = visitRepository(sql);
-        for (const login of [ann, ben]) for (const room of [shop, bank]) await visits.record(login, room, minute(1));
-        await visits.forget(ann, shop.id);
+        for (const login of [ann, ben]) for (const room of [shop, bank]) await visits.record(room, login, minute(1));
+        await visits.forget(shop.id, ann);
         expect(await names(ann)).toEqual(["Bank"]);
         expect((await names(ben)).sort()).toEqual(["Bank", "Pizza Shop"]);
     });
@@ -57,7 +57,7 @@ describe("the Rooms a Modeler visited", () => {
     test("go with an erased Room, and with a deleted Login", async () => {
         const [ann, ben, shop, bank] = [await aLogin(), await aLogin(), await aRoom("Pizza Shop"), await aRoom("Bank")];
         const visits = visitRepository(sql);
-        for (const login of [ann, ben]) for (const room of [shop, bank]) await visits.record(login, room, minute(1));
+        for (const login of [ann, ben]) for (const room of [shop, bank]) await visits.record(room, login, minute(1));
         await roomRepository(sql).erase(shop.id);
         expect([await names(ann), await names(ben)]).toEqual([["Bank"], ["Bank"]]);
         await sql`DELETE FROM logins WHERE id = ${ann}`;
@@ -74,7 +74,7 @@ describe("the Rooms a Modeler visited", () => {
             await go.promise;
         });
         await isDeleted.promise;
-        const recording = Ok.EMPTY.toAsyncResult().map(() => visitRepository(sql).record(ann, shop, minute(1))).promise;
+        const recording = Ok.EMPTY.toAsyncResult().map(() => visitRepository(sql).record(shop, ann, minute(1))).promise;
         await Bun.sleep(100);
         go.resolve();
         await deleting;

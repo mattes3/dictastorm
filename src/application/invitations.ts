@@ -1,5 +1,6 @@
 // Who may enter a Room (#151, ADR 0031): restricting it, its invite link, and the invited Modelers. RoomService has
-// these. `login` is the ID of a Modeler's Login, and `None` is somebody who isn't logged in.
+// these. `login` is the ID of a Modeler's Login, and `None` is somebody who isn't logged in. The Room comes first, then
+// the Login.
 //
 // Everything that changes who may enter takes the Room's turn and looks again after that. So of two Modelers who
 // remove each other, only one succeeds, and an invite link that is opened while it is replaced either works before
@@ -32,8 +33,8 @@ export interface RoomAccess {
     isRestricted: boolean;
     inviteSecret: string;
     invited: InvitedModeler[];
-    /** The names of the other visitors who are not invited; null for one without a name. */
-    wouldLoseAccess: (string | null)[];
+    /** The names of the other visitors who are not invited; none for one without a name. */
+    wouldLoseAccess: Option<string>[];
 }
 
 export interface InvitationsDeps {
@@ -50,14 +51,21 @@ export function admit(
     login: Option<string>,
 ): AsyncResult<Room, RoomRestricted> {
     if (!room.restricted || login.isNone()) return admitted(room, false).toAsyncResult();
-    return invitations.isInvited(login.value, room.id).andThen((isInvited) => admitted(room, isInvited));
+    return invitations.isInvited(room.id, login.value).andThen((isInvited) => admitted(room, isInvited));
 }
 
-export function invitations({ transactions, newInviteSecret, now }: InvitationsDeps) {
-    /** The Room, if the Modeler may enter it. No other transaction changes who may until this one ends. */
-    const admitInTurn = (tx: InTransaction, room: string, login: Option<string>) =>
-        enterInTurn(tx.rooms, room).andThen((found) => admit(tx.invitations, found, login));
+/**
+ * The Room, for a change by a Modeler who may enter it as it is now. No other transaction changes who may until this
+ * one ends.
+ */
+export const admitInTurn = (
+    tx: Pick<InTransaction, "rooms" | "invitations">,
+    room: string,
+    login: Option<string>,
+): AsyncResult<Room, NotOpen | RoomRestricted> =>
+    enterInTurn(tx.rooms, room).andThen((found) => admit(tx.invitations, found, login));
 
+export function invitations({ transactions, newInviteSecret, now }: InvitationsDeps) {
     const replaceSecret = (tx: InTransaction, room: string) => tx.invitations.setSecret(room, newInviteSecret());
 
     return {
@@ -106,37 +114,33 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
             secret: string,
             login: Option<string>,
         ): AsyncResult<string, NoInviteLink | RoomClosed | RoomRestricted> {
-            if (login.isNone()) {
-                return transactions
-                    .read(({ rooms, invitations }) =>
-                        invitations
-                            .roomOf(secret)
-                            .andThen((found) => found.toResult(NO_INVITE_LINK))
-                            .andThen((id) => openRoom(rooms, id))
-                            .andThen((room) => admitted(room, false)),
-                    )
-                    .map((room) => room.id)
-                    .mapErr((error) => (error.kind === "notFound" ? NO_INVITE_LINK : error));
-            }
-            return transactions
-                .run((tx) =>
-                    tx.invitations
-                        .roomOf(secret)
-                        .andThen((found) => found.toResult(NO_INVITE_LINK))
-                        .andThen((id) => enterInTurn(tx.rooms, id))
-                        // The link may have been replaced while this waited for its turn.
-                        .andThen((room) =>
-                            tx.invitations
-                                .secretOf(room.id)
-                                .andThen((now) => (now.unwrapOr(null) === secret ? Ok(room) : Err(NO_INVITE_LINK))),
-                        )
-                        .andThen((room) =>
-                            tx.invitations
-                                .invite(login.value, room.id, now())
-                                // A Login that was deleted meanwhile is none.
-                                .andThen((isInvited) => admitted(room, isInvited)),
-                        ),
-                )
+            const roomOf = (invitations: Pick<InvitationRepository, "roomOf">) =>
+                invitations.roomOf(secret).andThen((found) => found.toResult(NO_INVITE_LINK));
+            const entered: AsyncResult<Room, NoInviteLink | NotOpen | RoomRestricted> = login.isNone()
+                ? transactions.read(({ rooms, invitations }) =>
+                      roomOf(invitations)
+                          .andThen((id) => openRoom(rooms, id))
+                          .andThen((room) => admitted(room, false)),
+                  )
+                : transactions.run((tx) =>
+                      roomOf(tx.invitations)
+                          .andThen((id) => enterInTurn(tx.rooms, id))
+                          // The link may have been replaced while this waited for its turn.
+                          .andThen((room) =>
+                              tx.invitations
+                                  .secretOf(room.id)
+                                  .andThen((current) =>
+                                      current.unwrapOr(null) === secret ? Ok(room) : Err(NO_INVITE_LINK),
+                                  ),
+                          )
+                          .andThen((room) =>
+                              tx.invitations
+                                  .invite(room.id, login.value, now())
+                                  // A Login that was deleted meanwhile is none.
+                                  .andThen((isInvited) => admitted(room, isInvited)),
+                          ),
+                  );
+            return entered
                 .map((room) => room.id)
                 .mapErr((error) => (error.kind === "notFound" ? NO_INVITE_LINK : error));
         },
@@ -150,7 +154,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
         restrict(room: string, login: string): AsyncResult<void, NotOpen | RoomRestricted | NotLoggedIn> {
             return transactions.run((tx) =>
                 admitInTurn(tx, room, Some(login))
-                    .andThen(() => tx.invitations.invite(login, room, now()))
+                    .andThen(() => tx.invitations.invite(room, login, now()))
                     .andThen((isInvited) => (isInvited ? Ok.EMPTY : Err(NOT_LOGGED_IN)))
                     .map(() => tx.rooms.setRestricted(room, true)),
             );

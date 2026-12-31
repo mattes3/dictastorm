@@ -70,7 +70,7 @@ import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
 import { drawnAgain } from "./drawn-again";
-import { admit, invitations } from "./invitations";
+import { admit, admitInTurn, invitations } from "./invitations";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
 import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
 import { randomId } from "./random-id";
@@ -138,14 +138,19 @@ export function roomService({
     }
 
     /**
-     * Keeps the checked API Key and retries, in every Model of the Room, the failed Statement a new
+     * Keeps the checked API Key, if the Modeler may still enter the Room after the check, and retries, in every Model of the Room, the failed Statement a new
      * key may cure, firing statementRetried for each. When another write to one of the Models came
      * first, all of it is done again, up to 3 times.
      */
-    function keepApiKey(id: string, key: string, attempt = 1): AsyncResult<Room, NotOpen | VersionConflict> {
+    function keepApiKey(
+        id: string,
+        login: Option<string>,
+        key: string,
+        attempt = 1,
+    ): AsyncResult<Room, NotOpen | RoomRestricted | VersionConflict> {
         return transactions
-            .run(({ rooms, apiKeys, models, eventBus }) =>
-                enterInTurn(rooms, id)
+            .run(({ rooms, invitations, apiKeys, models, eventBus }) =>
+                admitInTurn({ rooms, invitations }, id, login)
                     .map(() => apiKeys.set(id, { key, hint: apiKeyHint(key) }, now()))
                     .andThen(() => openRoom(rooms, id))
                     .andThen((room) =>
@@ -156,7 +161,9 @@ export function roomService({
                     ),
             )
             .orElse((error) =>
-                error.kind === "versionConflict" && attempt < ATTEMPTS ? keepApiKey(id, key, attempt + 1) : Err(error),
+                error.kind === "versionConflict" && attempt < ATTEMPTS
+                    ? keepApiKey(id, login, key, attempt + 1)
+                    : Err(error),
             );
     }
 
@@ -201,7 +208,7 @@ export function roomService({
                                 await invitations.setSecret(room.id, newInviteSecret());
                             })
                             .andThen(() =>
-                                startedBy === undefined ? Ok(false) : invitations.invite(startedBy, room.id, now()),
+                                startedBy === undefined ? Ok(false) : invitations.invite(room.id, startedBy, now()),
                             )
                             .map(() => ({ room: room.id, wall: walls[0].number })),
                     );
@@ -227,14 +234,19 @@ export function roomService({
         /**
          * Sets the Room's API Key, once Claude has taken it. A key that is refused leaves the old
          * one. Pasting the key is its first use. Any Modeler may set it (ADR 0004). In the same
-         * transaction, every Model of the Room that a key failure stopped goes on by itself (#31).
+         * transaction, every Model of the Room that a key failure stopped goes on by itself (#31). Claude's check
+         * takes a while, so that transaction asks again whether the Modeler with this Login may enter (#151).
          */
-        setApiKey(id: string, raw: string): AsyncResult<Room, NotOpen | ApiKeyError | ProposeError | VersionConflict> {
+        setApiKey(
+            id: string,
+            login: Option<string>,
+            raw: string,
+        ): AsyncResult<Room, NotOpen | RoomRestricted | ApiKeyError | ProposeError | VersionConflict> {
             return pastedApiKey(raw)
                 .toAsyncResult()
                 .andThen((key) => read(id).map(() => key))
                 .andThen((key) => changeProposer.checkApiKey(key).map(() => key))
-                .andThen((key) => keepApiKey(id, key));
+                .andThen((key) => keepApiKey(id, login, key));
         },
 
         /** Removes the Room's API Key. Any Modeler may remove it (ADR 0004). */
@@ -274,11 +286,11 @@ export function roomService({
          * Records that the Modeler with this Login entered the Room, under the name it has now (#150). A Room that
          * doesn't let them in records nothing.
          */
-        visit(login: string, room: string): AsyncResult<void, NotOpen | RoomRestricted> {
+        visit(room: string, login: string): AsyncResult<void, NotOpen | RoomRestricted> {
             return transactions.run(({ rooms, visits, invitations }) =>
                 enter(rooms, room)
                     .andThen((entered) => admit(invitations, entered, Some(login)))
-                    .map((entered) => visits.record(login, entered, now())),
+                    .map((entered) => visits.record(entered, login, now())),
             );
         },
 
@@ -291,8 +303,8 @@ export function roomService({
          * Takes the Room off the list of the Modeler with this Login, until they enter it again. It doesn't enter the
          * Room, so it also works for one that lets them in no more.
          */
-        forgetVisit(login: string, room: string): AsyncResult<void, never> {
-            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(login, room)));
+        forgetVisit(room: string, login: string): AsyncResult<void, never> {
+            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(room, login)));
         },
 
         /** The Room's Walls, in the order they stand, each with how many Models hang on it. */

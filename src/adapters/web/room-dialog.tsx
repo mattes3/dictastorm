@@ -23,7 +23,9 @@ import {
     type WallNameError,
 } from "../../domain/room";
 import { counted } from "./counted";
+import { day } from "./dates";
 import { Dialog } from "./dialog";
+import type { LoginState } from "./login";
 import {
     apiKeyRemoveUrl,
     apiKeyUrl,
@@ -109,8 +111,8 @@ const ACCESS_NOT_CHANGED: Record<AccessNotChanged, string> = {
 
 /** Who may enter the Room, as the Modeler who opened the dialog may see and change it. */
 export interface ShownAccess extends RoomAccess {
-    /** Whether they are logged in, or that login is switched off: then nothing speaks of restricting. */
-    login: "loggedIn" | "loggedOut" | "switchedOff";
+    /** Where login is switched off, nothing speaks of restricting. */
+    login: LoginState;
 }
 
 /** A name the dialog refused: whose it was, what was typed, and why. */
@@ -289,8 +291,6 @@ export const RoomDialogBody = ({
     </div>
 );
 
-const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
-
 /** What stands for a Modeler who has given no name yet. */
 const NO_NAME = "Someone without a name";
 
@@ -358,11 +358,11 @@ const Invited = ({
     <li>
         <form hx-post={removeInvitedUrl(room, number)} {...SWAPS_BODY}>
             <span class="invited">
-                {name ?? NO_NAME}
-                {isYou && " (you)"} <span class="count">since {DAY.format(at)}</span>
+                {name.unwrapOr(NO_NAME)}
+                {isYou && " (you)"} <span class="count">since {day(at)}</span>
             </span>
             {isRestricted && !isYou && (
-                <button type="submit" aria-label={`Remove ${name ?? NO_NAME}`}>
+                <button type="submit" aria-label={`Remove ${name.unwrapOr(NO_NAME)}`}>
                     Remove
                 </button>
             )}
@@ -394,8 +394,12 @@ const Restriction = ({
             <p>
                 If you restrict this Room, only invited Modelers may enter, and you are one of them.
                 {wouldLoseAccess.length > 0 &&
-                    ` These visitors would lose access: ${wouldLoseAccess.map((name) => name ?? NO_NAME).join(", ")}.`}{" "}
+                    ` These visitors would lose access: ${wouldLoseAccess.map((name) => name.unwrapOr(NO_NAME)).join(", ")}.`}{" "}
                 So would whoever isn't logged in.
+            </p>
+            <p>
+                The invite link stays the same, so whoever has it can still be invited with it. If it got to people you
+                don't want in the Room, press “New invite link” after restricting.
             </p>
             <button type="submit">Restrict this Room</button>
         </form>

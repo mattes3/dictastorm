@@ -315,8 +315,8 @@ describe("deleting a login", () => {
         const visits = visitRepository(sql);
         const invitations = invitationRepository(sql);
         for (const { modeler } of [ann, ben]) {
-            await visits.record(modeler.id, room, new Date());
-            expect((await invitations.invite(modeler.id, room.id, new Date())).unwrap()).toBe(true);
+            await visits.record(room, modeler.id, new Date());
+            expect((await invitations.invite(room.id, modeler.id, new Date())).unwrap()).toBe(true);
         }
         await two.erase(ann.modeler);
         expect((await visits.ofLogin(ann.modeler.id)).unwrap()).toEqual([]);

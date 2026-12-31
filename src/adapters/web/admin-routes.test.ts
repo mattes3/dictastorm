@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { Err } from "ts-results-es";
+import { Err, None } from "ts-results-es";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
@@ -28,12 +28,13 @@ async function setUp({ time = { now: NOW }, admin = true, isHttps = false, dicta
         newStatementId: () => "s1",
     });
     const ref = (await rooms.newModel((await rooms.create("Pizza Shop")).unwrap())).unwrap();
-    (await rooms.setApiKey(ROOM, KEY)).unwrap();
+    (await rooms.setApiKey(ROOM, None, KEY)).unwrap();
     (await models.dictate(ref, "the customer orders a calzone", "Ann")).unwrap();
     const app = webApp({
         models,
         rooms,
         blueprints: blueprintService({ transactions }),
+        publicUrl: "http://localhost",
         plausibleScriptUrl: "https://plausible.example/js/x.js",
         admin: admin
             ? { service: adminService({ transactions }), secret: SECRET, isHttps, now: () => time.now }

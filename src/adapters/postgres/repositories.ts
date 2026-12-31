@@ -5,7 +5,7 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext, BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
-import type { Invitation } from "../../domain/invitations";
+import { admitted, type Invitation } from "../../domain/invitations";
 import type { Model } from "../../domain/model";
 import type { Module } from "../../domain/modules";
 import {
@@ -586,7 +586,7 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
 
 export function visitRepository(sql: SQL): VisitRepository {
     return {
-        async record(login, room, at) {
+        async record(room, login, at) {
             // The lock keeps the Login until the visit is stored. Without a Login, there is no row to insert.
             await sql`
                 INSERT INTO visits (login, room, room_name, visited_at)
@@ -595,21 +595,33 @@ export function visitRepository(sql: SQL): VisitRepository {
                     room_name = excluded.room_name, visited_at = excluded.visited_at`;
         },
 
-        async forget(login, room) {
+        async forget(room, login) {
             await sql`DELETE FROM visits WHERE login = ${login} AND room = ${room}`;
         },
 
         ofLogin(login) {
-            const rows: Promise<VisitedRoom[]> = sql`
-                SELECT v.room, v.room_name AS name, r.closed_at IS NOT NULL AS closed,
-                       r.restricted AND NOT EXISTS (SELECT 1 FROM invitations i
-                                                    WHERE i.room = v.room AND i.login = v.login) AS "needsInvite"
+            type Row = Omit<VisitedRoom, "needsInvite"> & { restricted: boolean; isInvited: boolean };
+            const rows: Promise<Row[]> = sql`
+                SELECT v.room, v.room_name AS name, r.closed_at IS NOT NULL AS closed, r.restricted,
+                       EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login) AS "isInvited"
                 FROM visits v JOIN rooms r ON r.id = v.room
                 WHERE v.login = ${login} ORDER BY v.visited_at DESC, v.room`;
-            return new AsyncResult(rows.then((found) => Ok([...found])));
+            return new AsyncResult(
+                rows.then((found) =>
+                    Ok(
+                        found.map(({ restricted, isInvited, ...visited }) => ({
+                            ...visited,
+                            needsInvite: admitted({ restricted }, isInvited).isErr(),
+                        })),
+                    ),
+                ),
+            );
         },
     };
 }
+
+/** The row with its name as an Option: a Login without a name has an empty one in Postgres. */
+const withName = <R extends { name: string }>(row: R) => ({ ...row, name: row.name ? Some(row.name) : None });
 
 export function invitationRepository(sql: SQL): InvitationRepository {
     return {
@@ -629,12 +641,12 @@ export function invitationRepository(sql: SQL): InvitationRepository {
                 ON CONFLICT (room) DO UPDATE SET secret = excluded.secret`;
         },
 
-        isInvited(login, room) {
+        isInvited(room, login) {
             const rows: Promise<unknown[]> = sql`SELECT 1 FROM invitations WHERE room = ${room} AND login = ${login}`;
             return new AsyncResult(rows.then((found) => Ok(found.length > 0)));
         },
 
-        invite(login, room, at) {
+        invite(room, login, at) {
             async function invite(): Promise<Result<boolean, never>> {
                 // The lock keeps the Login until the invitation is stored.
                 const [found] = await sql`SELECT 1 FROM logins WHERE id = ${login} FOR KEY SHARE`;
@@ -655,21 +667,21 @@ export function invitationRepository(sql: SQL): InvitationRepository {
 
         // Neither of the two lists reads the email address: no page of a Room shows it.
         invited(room) {
-            const rows: Promise<Invitation[]> = sql`
-                SELECT i.number, i.login, nullif(l.name, '') AS name, i.invited_at AS at
+            const rows: Promise<(Omit<Invitation, "name"> & { name: string })[]> = sql`
+                SELECT i.number, i.login, l.name, i.invited_at AS at
                 FROM invitations i JOIN logins l ON l.id = i.login
                 WHERE i.room = ${room} ORDER BY i.invited_at, i.number`;
-            return new AsyncResult(rows.then((found) => Ok([...found])));
+            return new AsyncResult(rows.then((found) => Ok(found.map(withName))));
         },
 
         visitorsNotInvited(room) {
-            const rows: Promise<Pick<Invitation, "login" | "name">[]> = sql`
-                SELECT v.login, nullif(l.name, '') AS name
+            const rows: Promise<{ login: string; name: string }[]> = sql`
+                SELECT v.login, l.name
                 FROM visits v JOIN logins l ON l.id = v.login
                 WHERE v.room = ${room}
                   AND NOT EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login)
                 ORDER BY v.visited_at, v.login`;
-            return new AsyncResult(rows.then((found) => Ok([...found])));
+            return new AsyncResult(rows.then((found) => Ok(found.map(withName))));
         },
     };
 }

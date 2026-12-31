@@ -47,7 +47,7 @@ async function restricted() {
     (await rooms.openInviteLink(link, Some(ben))).unwrap();
     (await rooms.restrict(room, ann)).unwrap();
     const numberOf = async (name: string) =>
-        (await invitationRepository(sql).invited(room)).unwrap().find((i) => i.name === name)?.number ?? 0;
+        (await invitationRepository(sql).invited(room)).unwrap().find((i) => i.name.unwrapOr("") === name)?.number ?? 0;
     const mayEnter = async (login: string) => (await rooms.admit(room, Some(login))).isOk();
     return { rooms, room, ann, ben, link, secret, numberOf, mayEnter };
 }
@@ -109,9 +109,9 @@ describe("who is invited", () => {
         const { invited } = (await rooms.access(room, Some(ann))).unwrap();
         expect(invited).toEqual(before);
         expect(invited.map((i) => [i.name, i.isYou])).toEqual([
-            ["Ann", true],
-            ["Ben", false],
-            [null, false],
+            [Some("Ann"), true],
+            [Some("Ben"), false],
+            [None, false],
         ]);
         const eve = await aLogin("Eve");
         expect([await mayEnter(ann), await mayEnter(nameless), await mayEnter(eve)]).toEqual([true, true, false]);
@@ -122,10 +122,10 @@ describe("who is invited", () => {
         const { rooms, room, ann } = await restricted();
         const eve = await aLogin("Eve");
         (await rooms.liftRestriction(room, ann)).unwrap();
-        for (const login of [ann, eve]) (await rooms.visit(login, room)).unwrap();
-        expect((await rooms.access(room, Some(ann))).unwrap().wouldLoseAccess).toEqual(["Eve"]);
+        for (const login of [ann, eve]) (await rooms.visit(room, login)).unwrap();
+        expect((await rooms.access(room, Some(ann))).unwrap().wouldLoseAccess).toEqual([Some("Eve")]);
         (await rooms.restrict(room, ann)).unwrap();
-        expect((await rooms.visit(eve, room)).unwrapErr()).toEqual(RESTRICTED);
+        expect((await rooms.visit(room, eve)).unwrapErr()).toEqual(RESTRICTED);
         const marks = async (login: string) => (await rooms.visited(login)).unwrap().map((r) => r.needsInvite);
         expect([await marks(ann), await marks(eve)]).toEqual([[false], [true]]);
     });
@@ -133,11 +133,11 @@ describe("who is invited", () => {
     test("goes with an erased Room and with a deleted Login", async () => {
         const { rooms, room, ann, ben, link, mayEnter } = await restricted();
         await sql`DELETE FROM logins WHERE id = ${ben}`;
-        expect((await rooms.access(room, Some(ann))).unwrap().invited.map((i) => i.name)).toEqual(["Ann"]);
+        expect((await rooms.access(room, Some(ann))).unwrap().invited.map((i) => i.name)).toEqual([Some("Ann")]);
         expect(await mayEnter(ben)).toBe(false);
         await roomRepository(sql).erase(room);
         expect((await invitationRepository(sql).roomOf(link)).unwrap()).toEqual(None);
-        expect((await invitationRepository(sql).isInvited(ann, room)).unwrap()).toBe(false);
+        expect((await invitationRepository(sql).isInvited(room, ann)).unwrap()).toBe(false);
     });
 });
 

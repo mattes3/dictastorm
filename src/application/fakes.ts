@@ -491,12 +491,12 @@ export function fakeDatabase(
     };
 
     const visitsOf = (d: Data): VisitRepository => ({
-        async record(login, { id, name }) {
+        async record({ id, name }, login) {
             const visits = d.visits.get(login) ?? new Map();
             visits.delete(id);
             d.visits.set(login, visits.set(id, { name }));
         },
-        async forget(login, room) {
+        async forget(room, login) {
             d.visits.get(login)?.delete(room);
         },
         ofLogin: (login) =>
@@ -504,17 +504,17 @@ export function fakeDatabase(
                 [...(d.visits.get(login) ?? [])]
                     .map(([id, { name }]) => {
                         const room = d.rooms.get(id)!;
-                        const needsInvite = room.restricted && !isInvited(d, login, id);
+                        const needsInvite = admitted(room, isInvited(d, id, login)).isErr();
                         return { room: id, name, closed: room.closedAt !== null, needsInvite };
                     })
                     .reverse(),
             ).toAsyncResult(),
     });
 
-    const isInvited = (d: Data, login: string, room: string) =>
+    const isInvited = (d: Data, room: string, login: string) =>
         exists(login) && (d.invitations.get(room) ?? []).some((i) => i.login === login);
     const exists = (login: string) => !modelers || modelers.has(login);
-    const nameOf = (login: string) => modelers?.get(login)?.name.unwrapOr(null) ?? null;
+    const nameOf = (login: string): Option<string> => modelers?.get(login)?.name ?? None;
 
     const invitationsOf = (d: Data): InvitationRepository => ({
         roomOf: (secret) => found([...d.inviteSecrets].find(([, s]) => s === secret)?.[0]),
@@ -522,9 +522,9 @@ export function fakeDatabase(
         async setSecret(room, secret) {
             d.inviteSecrets.set(room, secret);
         },
-        isInvited: (login, room) => Ok(isInvited(d, login, room)).toAsyncResult(),
-        invite(login, room, at) {
-            if (exists(login) && !isInvited(d, login, room)) {
+        isInvited: (room, login) => Ok(isInvited(d, room, login)).toAsyncResult(),
+        invite(room, login, at) {
+            if (exists(login) && !isInvited(d, room, login)) {
                 const before = d.invitations.get(room) ?? [];
                 d.invitations.set(room, [...before, { number: d.nextInvitation++, login, at }]);
             }
@@ -545,7 +545,7 @@ export function fakeDatabase(
         visitorsNotInvited: (room) =>
             Ok(
                 [...d.visits]
-                    .filter(([login, visits]) => visits.has(room) && exists(login) && !isInvited(d, login, room))
+                    .filter(([login, visits]) => visits.has(room) && exists(login) && !isInvited(d, room, login))
                     .map(([login]) => ({ login, name: nameOf(login) })),
             ).toAsyncResult(),
     });

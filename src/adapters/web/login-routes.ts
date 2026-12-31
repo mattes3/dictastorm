@@ -3,18 +3,15 @@
 // log line here says who logs in.
 
 import { type Context, Hono } from "hono";
-import { csrf } from "hono/csrf";
 import { None, type Option } from "ts-results-es";
 import type { LoginService } from "../../application/login-service";
 import type { LoggedInModeler, LoginCookies } from "../../application/ports";
 import { DeleteLoginPage, LoginCodePage, LoginNamePage, LoginPage, type NotMailed } from "./login";
-import { textOf } from "./requests";
+import { postedFromHere, textOf } from "./requests";
 import { APP, loginNameUrl, ownPage } from "./urls";
 
 export interface LoginDeps {
     service: LoginService;
-    /** Where a browser reaches Dictastorm: forms from there may be posted here. */
-    publicUrl: string;
 }
 
 const giveCookies = (c: Context, cookies: LoginCookies) => {
@@ -46,14 +43,16 @@ export function whoIsLoggedIn(service: LoginService | undefined): WhoIsLoggedIn 
     };
 }
 
-/** `browserName`: the name in the browser's cookie, which a new login takes. */
+/**
+ * `publicUrl`: where a browser reaches Dictastorm. `browserName`: the name in the browser's cookie, which a new login
+ * takes.
+ */
 export function loginRoutes(
-    { service, publicUrl }: LoginDeps,
+    { service }: LoginDeps,
+    publicUrl: string,
     loggedIn: WhoIsLoggedIn,
     browserName: (c: Context) => Option<string>,
 ) {
-    const ourOrigin = new URL(publicUrl).origin;
-
     const notMailed = (c: Context, from: string, email: string, why: NotMailed, status: 400 | 429 | 502) =>
         c.html(LoginPage({ from, email, notMailed: why }), status);
 
@@ -65,7 +64,7 @@ export function loginRoutes(
                 c.header("Cache-Control", "no-store");
             })
             // No other site can post a form here, e.g. to log a Modeler in as somebody else.
-            .use(csrf({ origin: (origin, c) => origin === ourOrigin || origin === new URL(c.req.url).origin }))
+            .use(postedFromHere(publicUrl))
             .get("/", async (c) => {
                 const from = ownPage(c.req.query("from"));
                 if ((await loggedIn(c)).isSome()) return c.redirect(from, 303);

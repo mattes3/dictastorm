@@ -22,7 +22,9 @@ import {
 } from "../../domain/room";
 import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
 import { counted } from "./counted";
+import { day } from "./dates";
 import { DIALOG_STYLE } from "./dialog";
+import type { LoginState } from "./login";
 import { diagramHint } from "./page";
 import { Plausible, type Tracked } from "./plausible";
 import {
@@ -110,7 +112,8 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
 
 /**
  * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
- * link still says until when it can be reopened. One that is restricted without the Modeler being invited has no link.
+ * link still says until when it can be reopened. One that is restricted without the Modeler being invited has no link,
+ * and while it is closed too, an invite link wouldn't help either.
  */
 const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
     <section class="visited">
@@ -122,14 +125,14 @@ const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
                 {rooms.map(({ room, name, closed, needsInvite }) => (
                     <li>
                         <span class="name">
-                            {needsInvite ? (
+                            {needsInvite ? name : <a href={roomUrl(room)}>{name}</a>}
+                            {closed && " (closed)"}
+                            {needsInvite && (
                                 <>
-                                    {name} <span class="needs-invite">Restricted: you need an invite link</span>
-                                </>
-                            ) : (
-                                <>
-                                    <a href={roomUrl(room)}>{name}</a>
-                                    {closed && " (closed)"}
+                                    {" "}
+                                    <span class="needs-invite">
+                                        {closed ? "Restricted" : "Restricted: you need an invite link"}
+                                    </span>
                                 </>
                             )}
                         </span>
@@ -203,8 +206,6 @@ export const ErrorPage = ({ message, plausibleScriptUrl }: { message: string } &
     </Shell>
 );
 
-const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
-
 const MINUTE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" });
 
 /** What every link of a closed Room shows at `now`, without the Room's name (#115). */
@@ -212,7 +213,7 @@ export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt
     <Shell title="Closed Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>This Room is closed</h1>
-            <p>{`The Admin closed this Room on ${DAY.format(closedAt)}. It will be erased on ${DAY.format(erasedAt(closedAt, now))}.`}</p>
+            <p>{`The Admin closed this Room on ${day(closedAt)}. It will be erased on ${day(erasedAt(closedAt, now))}.`}</p>
             <p>
                 {isDue(closedAt, now)
                     ? "It can't be reopened any more."
@@ -222,11 +223,22 @@ export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt
     </Shell>
 );
 
-/** Where a Modeler who is refused can log in, that they are logged in already, or that login is switched off. */
-export type LoginToEnter = { from: string } | "loggedIn" | "switchedOff";
+/** The way on from a page that leads into no Room. */
+const ToStartPage = () => (
+    <p>
+        <a href={APP}>Go to the start page</a>
+    </p>
+);
 
-/** What every link into a restricted Room shows to whoever may not enter, without the Room's name (#151). */
-export const RestrictedRoomPage = ({ login, plausibleScriptUrl }: { login: LoginToEnter } & Tracked) => (
+/**
+ * What every link into a restricted Room shows to whoever may not enter, without the Room's name (#151). `from` is the
+ * page that they come back to after logging in.
+ */
+export const RestrictedRoomPage = ({
+    login,
+    from,
+    plausibleScriptUrl,
+}: { login: LoginState; from?: string } & Tracked) => (
     <Shell title="Restricted Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>This Room is restricted</h1>
@@ -234,12 +246,13 @@ export const RestrictedRoomPage = ({ login, plausibleScriptUrl }: { login: Login
             {login === "switchedOff" ? (
                 <p>On this installation, invite links let nobody into a restricted Room. Ask the Admin to open it.</p>
             ) : (
-                login !== "loggedIn" && (
+                login === "loggedOut" && (
                     <p>
-                        Are you invited already? Then <a href={loginUrl(login.from)}>log in</a>.
+                        Are you invited already? Then <a href={loginUrl(from)}>log in</a>.
                     </p>
                 )
             )}
+            <ToStartPage />
         </main>
     </Shell>
 );
@@ -270,9 +283,7 @@ export const NoInviteLinkPage = () => (
                 It was replaced by a new one, or the Room is gone. Ask somebody who works in the Room for its invite
                 link as it is now. If you have just got one, open it once more.
             </p>
-            <p>
-                <a href={APP}>Go to the start page</a>
-            </p>
+            <ToStartPage />
         </main>
     </Shell>
 );

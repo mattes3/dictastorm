@@ -102,9 +102,9 @@ export async function main(): Promise<void> {
                         logins: betterAuthLogins({ databaseUrl, secret, publicUrl: url, path: APP }).logins,
                         mailer: smtpMailer({ url: smtpUrl, from: mailFrom }),
                     }),
-                    publicUrl: url,
                 }))
                 .unwrapOr(undefined),
+            publicUrl: url,
             plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined,
         }).fetch,
     });
