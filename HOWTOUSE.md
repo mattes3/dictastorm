@@ -7,7 +7,7 @@ If you are new, read the first four sections, up to [Working as a small group](#
 - **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call) · [Logging in](#logging-in)
 - **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
 - **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
-- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-a-blueprint)
+- **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting](#exporting)
 
 ## The mental model
 
@@ -68,7 +68,7 @@ Go from rough to fine, just like on a paper wall.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Describe the data and the inside.** "Place Order carries a delivery address." Then step inside a Component and say what it consists of and which rules hold.
 7. **Close the Gaps.** Everything red is still undecided. Click it to see what you can say.
-8. **Take it with you.** **Download** and **Copy .puml** give the PlantUML source of the open diagram. **Export…** gives a Blueprint for a coding agent.
+8. **Take it with you.** **Export…** opens a menu: a [Blueprint](#exporting-a-blueprint) for a coding agent, or the [PlantUML source](#exporting-plantuml) of the open diagram.
 
 Tips:
 
@@ -95,7 +95,7 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
-**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, export the diagrams as [PlantUML](#exporting-plantuml), or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
 
 ## Logging in
 
@@ -176,7 +176,6 @@ Dictastorm outlines it until the next Statement. In a View, it outlines a Compon
 | Enter                          | sends the Statement                                                              |
 | Ctrl+K                         | opens the menu                                                                   |
 | Ctrl+Z                         | Undo; while there is text in the field, it undoes your typing                    |
-| Ctrl+S                         | downloads the `.puml` of the open diagram                                        |
 | Alt+1, Alt+2                   | Time-based View, Responsibility-based View                                       |
 | Esc                            | closes what is open: example sentences, then the field panel, then the Component |
 | Ctrl + scroll over the diagram | zooms                                                                            |
@@ -593,11 +592,26 @@ Business Rules, Rejections, Finders and the like are optional, so nothing is red
 
 You only get sentences that are allowed there, e.g. no Entity for a Policy. They work like those for a Gap: click one, replace the selected part, and press Enter.
 
-## Exporting a Blueprint
+## Exporting
+
+**Export…** on the Model page opens a menu of what you can take with you:
+
+- **Blueprint**: One JSON file from which a coding agent builds the application.
+- **PlantUML**: The source of the open diagram, to draw or edit it elsewhere.
+
+Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K lists both by name too. When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
+
+### Exporting PlantUML
+
+Open the diagram you want: a View, or the inside of a Component, Policy or System. Then press **Export…** and choose **PlantUML**. **Download** gives a `.puml` file, and **Copy** puts the same text on the clipboard. Your finished Statements are in it as comments.
+
+While the open diagram has nothing to draw, or its Component, Policy or System is gone, **PlantUML** is switched off.
+
+### Exporting a Blueprint
 
 A Blueprint is for a coding agent that builds the application. It says what happens, which objects inside the Components and Policies do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
-To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
+To get one, press **Export…** in a Model, choose **Blueprint**, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
 The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/5.json).
 

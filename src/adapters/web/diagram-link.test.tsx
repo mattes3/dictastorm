@@ -201,7 +201,7 @@ describe("the Model page inside an Element", () => {
         expect(html).toMatch(/<a href="[^"]*&amp;inside=k%20%C3%BC&amp;kind=component"[^>]*data-opened-by="e1"/);
     });
 
-    test("Download and Copy .puml give the open diagram, under the Component's name", () => {
+    test("Download and Copy in the PlantUML dialog give the open diagram, under the Component's name", () => {
         expect(main(CART)).toContain(`href="${BASE}/download?${QUERY}"`);
         expect(main(CART)).toContain(`data-copy-puml="${BASE}/download?${QUERY}&amp;inline"`);
         expect(pumlFile(pizza, insideDiagram(CART), false).headers["Content-Disposition"]).toBe(
@@ -214,20 +214,21 @@ describe("the Model page inside an Element", () => {
         expect(html).toContain(`<p class="error">PlantUML server: HTTP 400</p>${DRAWN.svg}`);
     });
 
-    test("says so inside a System that no Command goes to", () => {
-        expect(main("bank", None)).toContain("No Command goes to this System yet.");
+    test("says so inside a System that no Command goes to, with PlantUML switched off", () => {
+        const html = main("bank", None);
+        expect(html).toContain("No Command goes to this System yet.");
+        expect(html).toMatch(/<button[^>]*data-open-dialog="plantuml-dialog"[^>]* disabled/);
     });
 
-    test("says that the Component is gone, with a link back to the View, Download and Copy .puml switched off", () => {
+    test("says that the Component is gone, with a link back to the View, PlantUML switched off", () => {
         const html = main("gone", Some(DRAWN));
         const picture = html.slice(html.indexOf('id="picture"'), html.indexOf('id="side-panel"'));
         expect(picture).toContain("This Component is no longer in the Model.");
         expect(picture).toMatch(/<a href="[^"]*\?view=responsibility"[^>]*>← Responsibility-based View</);
         expect(picture).not.toContain(DRAWN.svg!);
         expect(html).not.toContain(`href="${BASE}/download`);
-        expect(html).toMatch(/<button[^>]*disabled[^>]*data-shortcut="download"/);
-        expect(html).toMatch(/<button[^>]*data-copy-puml[^>]*disabled/);
-        expect(html).not.toMatch(/<li[^>]*>(Download|Copy .puml)</);
+        expect(html).toMatch(/<button[^>]*data-open-dialog="plantuml-dialog"[^>]* disabled/);
+        expect(html).not.toMatch(/<li[^>]*>PlantUML</);
     });
 
     test.each([

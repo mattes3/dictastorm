@@ -39,8 +39,10 @@ import {
 } from "../../domain/views";
 import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
 import { DIALOG_STYLE } from "./dialog";
-import { EXPORT_DIALOG_STYLE, ExportDialog, OpensExport } from "./export-dialog";
+import { EXPORT_DIALOG_STYLE, ExportDialog } from "./export-dialog";
+import { EXPORT_MENU_STYLE, ExportMenu, exportEntries } from "./export-menu";
 import { FIELD_PANEL_STYLE, FieldPanel, Openers, OpenersElsewhere, OriginalInside } from "./field-panel";
+import { PLANTUML_DIALOG_STYLE, PlantUmlDialog, PlantUmlFile } from "./plantuml-dialog";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
@@ -136,7 +138,9 @@ export const Page = ({
                             SENTENCES_STYLE +
                             DIALOG_STYLE +
                             ROOM_DIALOG_STYLE +
-                            EXPORT_DIALOG_STYLE,
+                            EXPORT_MENU_STYLE +
+                            EXPORT_DIALOG_STYLE +
+                            PLANTUML_DIALOG_STYLE,
                     )}
                 </style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
@@ -160,6 +164,7 @@ export const Page = ({
                     <SentencesBox gapsUrl={`${base}/gaps`} />
                     <Palette />
                     <ExportDialog />
+                    <PlantUmlDialog base={base} model={state.model} open={open} />
                 </header>
                 <Main
                     base={base}
@@ -224,7 +229,7 @@ export const BoundedContextForm = ({
 /**
  * The main area: tabs, diagram and Statements, as the page loads and as opening another diagram
  * replaces it (which starts the diagram at its top-left corner). Inside an Element, the bar stands
- * above the diagram. With `withToolbar`, the button bar follows out of band, so that Download gives
+ * above the diagram. With `withToolbar`, the button bar follows out of band, so that PlantUML gives
  * the open diagram. `openElement` is the Element whose field panel is open; it stays open. The last
  * Statement's changes are outlined in the diagram opened, unless a newer one was submitted since, or
  * with `outlineOver`.
@@ -253,7 +258,12 @@ export const Main = ({
             <DiagramOpeners base={base} state={state} open={open} drawing={drawing} />
             <Outline state={state} version={version} open={open} drawing={drawing} over={outlineOver} />
         </main>
-        {withToolbar && <Toolbar base={base} newModel={newModel} state={state} open={open} oob />}
+        {withToolbar && (
+            <>
+                <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
+                <PlantUmlFile base={base} model={state.model} open={open} oob />
+            </>
+        )}
     </>
 );
 
@@ -352,7 +362,7 @@ const ENDS_OUTLINE: ReadonlySet<Answered> = new Set(["statement", "undo"]);
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the line above the field with the Bounded Context, the status line, the button bar, the bar inside an Element, the field
+ * the line above the field with the Bounded Context, the status line, the button bar, Download and Copy in the PlantUML dialog, the bar inside an Element, the field
  * panel if it is open, what to outline and,
  * only if the page shows another diagram than `sentKey`, the diagram. The diagram area itself
  * stays, and with it its scroll position.
@@ -383,6 +393,7 @@ export const Fragment = ({
         <BoundedContextForm base={base} boundedContext={boundedContext} boundedContexts={boundedContexts} oob />
         <StatusLine base={base} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
+        <PlantUmlFile base={base} model={state.model} open={open} oob />
         <Tabs base={base} state={state} open={open} oob />
         {open.inside && <InsideBar base={base} model={state.model} open={open} oob />}
         {openElement !== null && <FieldPanel base={base} model={state.model} open={open} element={openElement} oob />}
@@ -462,8 +473,8 @@ const Outline = ({
 };
 
 /**
- * The `.puml` of the open diagram as the download route serves it: a file to save, or, for Copy .puml,
- * the same text inline, so that Download and Copy .puml share one source.
+ * The `.puml` of the open diagram as the download route serves it: a file to save, or, for Copy,
+ * the same text inline, so that Download and Copy share one source.
  */
 export function pumlFile(
     state: State,
@@ -701,31 +712,12 @@ const StatusIcon = ({ status }: { status: Statement["status"] }) => (
 );
 
 /**
- * The button bar, with the key of the kinds in the open diagram; Download gives the `.puml` of the
- * open diagram, and is switched off while its Element is gone. New stands apart: it opens a new, empty
+ * The button bar, with the menu of the exports and the key of the kinds in the open diagram. New stands apart: it opens a new, empty
  * Model on the same Wall.
  */
 const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: State; open: Open; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "outerMorph" : undefined}>
-        {hasDiagram(state.model, diagramOf(open)) ? (
-            <a href={`${base}/download?${openQuery(open)}`} download {...shortcut("download", "ctrl", "S")}>
-                Download
-                <Keys mod="ctrl" keyName="S" />
-            </a>
-        ) : (
-            <button type="button" disabled {...shortcut("download", "ctrl", "S")}>
-                Download
-                <Keys mod="ctrl" keyName="S" />
-            </button>
-        )}
-        <OpensExport base={base} />
-        <button
-            type="button"
-            data-copy-puml={`${base}/download?${openQuery(open)}&inline`}
-            disabled={!hasDiagram(state.model, diagramOf(open))}
-        >
-            Copy .puml
-        </button>
+        <ExportMenu base={base} model={state.model} open={open} />
         <button
             type="button"
             hx-post={`${base}/undo`}
@@ -826,13 +818,10 @@ const PaletteEntries = ({ base, state, open }: { base: string; state: State; ope
 );
 
 function paletteEntries(base: string, state: State, open: Open): [label: string, runs: string][] {
-    const drawable = hasDiagram(state.model, diagramOf(open));
     const failed = firstFailed(state);
     const statementAction = (action: string) => `#status-line [hx-post="${base}/statements/${failed?.id}/${action}"]`;
     return [
-        ...(drawable ? [["Download", '[data-shortcut="download"]'] as [string, string]] : []),
-        ["Export…", "[data-open-export]"],
-        ...(drawable ? [["Copy .puml", "[data-copy-puml]"] as [string, string]] : []),
+        ...exportEntries(base, state.model, open),
         ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
         ["New", "[data-new-model]"],
         [VIEW_NAMES.time, '[data-shortcut="time"]'],

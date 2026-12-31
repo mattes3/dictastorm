@@ -1,4 +1,4 @@
-// The frame that the Room dialog and the Export dialog share: a closed <dialog> with a Close button.
+// The frame that the Room dialog, the Export dialog and the PlantUML dialog share: a closed <dialog> with a Close button.
 // Pure, like page.tsx.
 
 import type { Child } from "hono/jsx";
@@ -21,4 +21,6 @@ export const DIALOG_STYLE = `
 .dialog .close { position: absolute; top: 8px; right: 12px; }
 .dialog .close button { padding: 0 6px; border: none; background: none; color: #6b6b6b; font-size: 1.25rem; }
 .dialog h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.dialog .actions a, .dialog .actions button { font-size: .875rem; padding: 4px 10px; border: 1px solid #5B8DB8; border-radius: 4px; color: #5B8DB8; text-decoration: none; }
+.dialog .actions button:disabled { border-color: #dcdcdc; color: #6b6b6b; }
 `;

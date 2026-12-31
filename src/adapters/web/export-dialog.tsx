@@ -10,20 +10,7 @@ import { enumerated } from "../../domain/words";
 import { counted } from "./counted";
 import { Dialog } from "./dialog";
 
-/** The button that opens the Export dialog, with the Bounded Context of the open Model ticked. */
-export const OpensExport = ({ base }: { base: string }) => (
-    <button
-        type="button"
-        data-open-export
-        hx-get={`${base}/export`}
-        hx-target="#export-dialog-body"
-        hx-swap="outerHTML"
-    >
-        Export…
-    </button>
-);
-
-/** The dialog, closed. Its body comes when it opens. */
+/** The dialog, closed. Its body comes when it opens, with the Bounded Context of the open Model ticked. */
 export const ExportDialog = () => (
     <Dialog id="export-dialog">
         <h2 id="export-dialog-title">Export as a Blueprint</h2>
@@ -218,6 +205,4 @@ export const EXPORT_DIALOG_STYLE = `
 #export-dialog .undecided ul + h3 { margin-top: 8px; }
 #export-dialog .stopped { color: var(--danger); }
 #export-dialog .actions { margin: 0; }
-#export-dialog .actions a, #export-dialog .actions button { font-size: .875rem; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); text-decoration: none; }
-#export-dialog .actions button:disabled { border-color: var(--line); color: var(--muted); }
 `;

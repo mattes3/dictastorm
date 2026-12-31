@@ -657,7 +657,7 @@ export function webApp({
             const diagram = diagramOf(open(c));
             const { state } = c.var.stored;
             if (!hasDiagram(state.model, diagram)) return notFound(c);
-            // `?inline` serves the same text for Copy .puml.
+            // `?inline` serves the same text for Copy.
             const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })

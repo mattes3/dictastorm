@@ -1071,7 +1071,7 @@ describe("a failed Statement, Undo and Download", () => {
         expect(db.model(REF)?.state.statements).toEqual([]);
     });
 
-    test("Download gives the open View's .puml as a file, and inline for Copy .puml", async () => {
+    test("Download gives the open View's .puml as a file, and inline for Copy", async () => {
         const { app } = await withRoom();
         const res = await app.request(`${MODEL_URL}/download?view=time`);
         expect(res.headers.get("Content-Disposition")).toStartWith("attachment;");
