@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { None, Some } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { Room, Wall } from "../../domain/room";
 import { RoomButton, RoomDialog, RoomDialogBody, RoomName, type ShownAccess } from "./room-dialog";
@@ -66,9 +67,9 @@ describe("the Room dialog", () => {
 
     test("tells two invited Modelers of the same name apart by the date, and removes only others", () => {
         const invited = [
-            { number: 4, name: "Ann <A>", at: new Date(Date.UTC(2026, 11, 8, 23, 30)), isYou: true },
-            { number: 7, name: "Ann <A>", at: new Date(Date.UTC(2026, 11, 9, 0, 30)), isYou: false },
-            { number: 9, name: null, at: new Date(Date.UTC(2026, 11, 9)), isYou: false },
+            { number: 4, name: Some("Ann <A>"), at: new Date(Date.UTC(2026, 11, 8, 23, 30)), isYou: true },
+            { number: 7, name: Some("Ann <A>"), at: new Date(Date.UTC(2026, 11, 9, 0, 30)), isYou: false },
+            { number: 9, name: None, at: new Date(Date.UTC(2026, 11, 9)), isYou: false },
         ];
         const html = body({ access: { ...ACCESS, invited, isRestricted: true } });
         expect(html).toContain("only invited Modelers may enter");
@@ -85,13 +86,19 @@ describe("the Room dialog", () => {
     });
 
     test("says who would lose access before the Room is restricted", () => {
-        const html = body({ access: { ...ACCESS, wouldLoseAccess: ["Ben", null] } });
+        const html = body({ access: { ...ACCESS, wouldLoseAccess: [Some("Ben"), None] } });
         const form = formFor(html, `/app/rooms/${ROOM.id}/restrict`);
         expect(form).toContain("These visitors would lose access: Ben, Someone without a name.");
         expect(formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`)).not.toContain("These visitors");
         for (const accessNotChanged of ["yourself", "roomIsOpen", "notLoggedIn"] as const) {
             expect(body({ access: ACCESS, accessNotChanged })).toContain('<p class="error">');
         }
+    });
+
+    test("says before the Room is restricted that the invite link goes on inviting, and what replaces it", () => {
+        const form = formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`);
+        expect(form).toContain("The invite link stays the same, so whoever has it can still be invited with it.");
+        expect(form).toContain("“New invite link”");
     });
 
     test("renames each Wall, default included, in the order they stand", () => {

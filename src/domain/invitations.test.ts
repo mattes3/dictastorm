@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { Some } from "ts-results-es";
 import { admitted, isInviteSecret, mayRemoveInvited } from "./invitations";
 import { newRoom } from "./room";
 
 const { room: OPEN } = newRoom("AbCdEfGhIjKlMnOpQr-_09", "Pizza Shop");
 const RESTRICTED = { ...OPEN, restricted: true };
-const BEN = { number: 2, login: "ben", name: "Ben", at: new Date(0) };
+const BEN = { number: 2, login: "ben", name: Some("Ben"), at: new Date(0) };
 
 describe("who may enter a Room", () => {
     test("is everybody while it is open, and only who is invited while it is restricted", () => {

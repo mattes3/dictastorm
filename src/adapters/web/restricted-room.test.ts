@@ -1,7 +1,7 @@
 // A Room restricted to invited Modelers, through the routes (#151).
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { Ok } from "ts-results-es";
+import { AsyncResult, None, Ok } from "ts-results-es";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fakeMailer } from "../../application/fakes";
@@ -10,7 +10,7 @@ import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
 import { newLogin } from "../../domain/admin-login";
 import { webApp } from "./app";
-import { Browser } from "./test-browser";
+import { type TestBrowser, testBrowser } from "./test-browser";
 
 const SHOP = "shopshopshopshopshop01";
 const SHOP_URL = `/app/rooms/${SHOP}`;
@@ -48,33 +48,34 @@ async function setUp() {
         newStatementId: () => `s${++statements}`,
     });
     const ref = (await rooms.newModel((await rooms.create("Pizza Shop")).unwrap())).unwrap();
-    (await rooms.setApiKey(SHOP, KEY)).unwrap();
+    (await rooms.setApiKey(SHOP, None, KEY)).unwrap();
     (await models.dictate(ref, "the customer orders a calzone", "Ann")).unwrap();
     (await models.processModel(ref)).unwrap();
     (await models.drawModel(ref, { lastAttempt: true })).unwrap();
+    const admin = adminService({ transactions });
     const deps = {
         models,
         rooms,
         blueprints: blueprintService({ transactions }),
-        admin: { service: adminService({ transactions }), secret: ADMIN_SECRET, isHttps: false },
+        admin: { service: admin, secret: ADMIN_SECRET, isHttps: false },
         plausibleScriptUrl: PLAUSIBLE,
     };
-    const login = { service: loginService({ logins, mailer: mailer.mailer }), publicUrl: "http://localhost" };
-    const app = webApp({ ...deps, login });
+    const login = { service: loginService({ logins, mailer: mailer.mailer }) };
+    const app = webApp({ ...deps, login, publicUrl: "https://dictastorm.example.org" });
     /** The same server after a restart without `LOGIN_SECRET`. */
-    const appWithoutLogin = webApp(deps);
-    const browser = (on = app) => new Browser(on, mailer.lastCode);
+    const appWithoutLogin = webApp({ ...deps, publicUrl: "http://localhost" });
+    const browser = (on = app) => testBrowser(on, mailer.lastCode);
     const loggedIn = async (email: string) => {
         const device = browser();
         device.cookies.set("modeler", email.slice(0, 1).toUpperCase() + email.slice(1, 3));
         await device.logIn(email);
         return device;
     };
-    return { app, appWithoutLogin, db, ref, rooms, modelers, browser, loggedIn };
+    return { app, appWithoutLogin, admin, changeProposer, db, ref, rooms, modelers, browser, loggedIn };
 }
 
 const linkIn = (html: string) => html.match(/data-copy-invite="([^"]*)"/)?.[1] ?? "";
-const linkFor = async (device: Browser) => linkIn(await (await device.get(DIALOG, { htmx: true })).text());
+const linkFor = async (device: TestBrowser) => linkIn(await (await device.get(DIALOG, { htmx: true })).text());
 
 /** The Room restricted by Ann. Ben is invited; Eve only visited it while it was open. */
 async function restricted() {
@@ -106,7 +107,7 @@ const inRoom = (app: App) =>
         }));
 
 const FORM = { text: "x", name: "Cinema", order: "newestFirst", apiKey: KEY, boundedContext: "1" };
-const send = (device: Browser, { method, path }: { method: string; path: string }, htmx = false) =>
+const send = (device: TestBrowser, { method, path }: { method: string; path: string }, htmx = false) =>
     method === "GET" ? device.get(path, { htmx }) : device.post(path, FORM, { htmx });
 
 /** Nothing about the Room is in this answer, not even in its headers. */
@@ -211,6 +212,13 @@ describe("the page that refuses", () => {
         expect(loggedIn).not.toContain("/app/login");
     });
 
+    test("leads to the start page, for everyone who is refused", async () => {
+        const { browser, eve, appWithoutLogin } = await restricted();
+        for (const device of [eve, browser(), browser(appWithoutLogin)]) {
+            expect(await (await device.get(WALL_URL)).text()).toContain('<a href="/app">Go to the start page</a>');
+        }
+    });
+
     test("lets an invited Modeler in who only had to log in", async () => {
         const { browser } = await restricted();
         const phone = browser();
@@ -259,6 +267,17 @@ describe("a Modeler who was removed", () => {
         expect((await ben.get(WALL_URL)).status).toBe(403);
     });
 
+    test("while Claude checked the API Key they pasted doesn't change the Room's", async () => {
+        const { ann, ben, db, changeProposer } = await restricted();
+        const before = db.apiKey(SHOP);
+        changeProposer.checkApiKey = () =>
+            new AsyncResult(ann.post(`${SHOP_URL}/invited/1/remove`, {}, { htmx: true }).then(() => Ok.EMPTY));
+        const res = await ben.post(`${SHOP_URL}/api-key`, { apiKey: `${KEY.slice(0, -4)}Bens` }, { htmx: true });
+        expect([res.status, res.headers.get("HX-Refresh")]).toEqual([403, "true"]);
+        await saysNothingAboutTheRoom(res);
+        expect(db.apiKey(SHOP)).toEqual(before);
+    });
+
     test("gets nothing from a request that they began while they were invited", async () => {
         const { app, ann, ben, db } = await restricted();
         const body = new TransformStream<Uint8Array, Uint8Array>();
@@ -278,6 +297,39 @@ describe("a Modeler who was removed", () => {
         expect(res.status).toBe(403);
         await saysNothingAboutTheRoom(res);
         expect(db.room(SHOP)?.name).toBe("Pizza Shop");
+    });
+});
+
+describe("a form that another site posts", () => {
+    const FOREIGN: Record<string, string>[] = [
+        { Origin: "https://evil.example" },
+        { Origin: "null", "Sec-Fetch-Site": "cross-site" },
+    ];
+
+    test("changes neither who may enter a Room nor the list of visited Rooms", async () => {
+        const { ann, eve, link, db } = await restricted();
+        const list = await (await eve.get("/app")).text();
+        for (const headers of FOREIGN) {
+            for (const url of ["invite-link", "restrict", "lift-restriction", "invited/1/remove"]) {
+                const res = await ann.post(`${SHOP_URL}/${url}`, {}, { headers });
+                expect([url, res.status, await res.text()]).toEqual([url, 403, "Forbidden"]);
+            }
+            expect((await eve.post("/app/visited-rooms/take-off", { room: SHOP }, { headers })).status).toBe(403);
+        }
+        expect(await (await eve.get("/app")).text()).toBe(list);
+        expect([db.room(SHOP)?.restricted, await linkFor(ann)]).toEqual([true, link]);
+        expect(await (await ann.get(DIALOG)).text()).toContain("Remove Ben");
+    });
+
+    test("is told from one of our own behind a reverse proxy, with PUBLIC_URL or by what the browser says", async () => {
+        const { ann } = await restricted();
+        const ours: Record<string, string>[] = [
+            { Origin: "https://dictastorm.example.org" },
+            { Origin: "https://unknown.example.org", "Sec-Fetch-Site": "same-origin" },
+        ];
+        for (const headers of ours) {
+            expect((await ann.post(`${SHOP_URL}/invite-link`, {}, { headers, htmx: true })).status).toBe(200);
+        }
     });
 });
 
@@ -424,6 +476,18 @@ describe("the start page", () => {
         expect(await (await eve.get("/app")).text()).not.toContain("Pizza Shop");
     });
 
+    test("marks one that is closed too as closed, and offers no way in, since an invite link can't help", async () => {
+        const { eve, admin } = await restricted();
+        (await admin.closeRoom(1, new Date())).unwrap();
+        const html = await (await eve.get("/app")).text();
+        const entry = html
+            .match(/<li>(.*?)<form/s)?.[1]
+            ?.replaceAll(/<[^>]*>/g, "")
+            .trim();
+        expect(entry).toBe("Pizza Shop (closed) Restricted");
+        expect(html).not.toContain(`href="${SHOP_URL}"`);
+    });
+
     test("invites whoever starts a Room while logged in", async () => {
         const { loggedIn } = await setUp();
         const ann = await loggedIn(ANN);
@@ -475,6 +539,7 @@ describe("when Postgres is gone", () => {
             },
             models: {} as Parameters<typeof webApp>[0]["models"],
             blueprints: {} as Parameters<typeof webApp>[0]["blueprints"],
+            publicUrl: "http://localhost",
             plausibleScriptUrl: PLAUSIBLE,
         });
         const res = await broken.request(link);

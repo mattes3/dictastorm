@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { None } from "ts-results-es";
-import { emailAddress, loginCode, loginSettings } from "./login";
+import {
+    CODES_PER_ADDRESS,
+    CODES_PER_INSTALLATION,
+    emailAddress,
+    loginCode,
+    loginSettings,
+    mayMailCode,
+} from "./login";
 
 describe("an email address", () => {
     test("is trimmed and in lower case, so that a Modeler has one login however they type it", () => {
@@ -34,6 +41,14 @@ describe("a login code", () => {
     test.each(["", "1234567", "123456789", "1234567a", "１２３４５６７８"])("has eight digits, unlike %j", (given) => {
         expect(loginCode(given).unwrapErr()).toEqual({ kind: "codeRefused" });
     });
+});
+
+test("one more code is mailed until the address or the installation has had its share", () => {
+    const may = (toAddress: number, inAll: number) => mayMailCode({ toAddress, inAll }).isOk();
+    const [address, installation] = [CODES_PER_ADDRESS, CODES_PER_INSTALLATION];
+    expect([may(0, 0), may(address - 1, installation - 1)]).toEqual([true, true]);
+    expect([may(address, address), may(0, installation)]).toEqual([false, false]);
+    expect(mayMailCode({ toAddress: address, inAll: address }).unwrapErr()).toEqual({ kind: "tooManyCodes" });
 });
 
 describe("the settings of the login", () => {

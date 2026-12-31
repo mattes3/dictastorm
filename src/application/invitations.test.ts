@@ -55,6 +55,7 @@ async function setUp() {
         modelers,
         rooms: service,
         models,
+        changeProposer,
         admin: adminService({ transactions: db.transactions }),
         secret,
         mayEnter,
@@ -68,7 +69,8 @@ async function restricted() {
     const old = await set.secret();
     (await set.rooms.openInviteLink(old, Some(BEN))).unwrap();
     const numberOf = async (name: string, by = ANN) =>
-        (await set.rooms.access(SHOP, Some(by))).unwrap().invited.find((i) => i.name === name)?.number ?? 0;
+        (await set.rooms.access(SHOP, Some(by))).unwrap().invited.find((i) => i.name.unwrapOr("") === name)?.number ??
+        0;
     return { ...set, old, numberOf };
 }
 
@@ -84,16 +86,16 @@ describe("a restricted Room", () => {
 
     test("doesn't let in a Modeler who only visited it, and records no visit of who is refused", async () => {
         const { rooms, mayEnter } = await setUp();
-        (await rooms.visit(BEN, SHOP)).unwrap();
+        (await rooms.visit(SHOP, BEN)).unwrap();
         (await rooms.restrict(SHOP, ANN)).unwrap();
         (await rooms.rename(SHOP, "Secret Plans")).unwrap();
         expect(await mayEnter()).toEqual([ANN]);
-        for (const login of [BEN, EVE]) expect((await rooms.visit(login, SHOP)).unwrapErr()).toEqual(RESTRICTED);
+        for (const login of [BEN, EVE]) expect((await rooms.visit(SHOP, login)).unwrapErr()).toEqual(RESTRICTED);
         expect((await rooms.visited(BEN)).unwrap()).toEqual([
             { room: SHOP, name: "Pizza Shop", closed: false, needsInvite: true },
         ]);
         expect((await rooms.visited(EVE)).unwrap()).toEqual([]);
-        (await rooms.visit(ANN, SHOP)).unwrap();
+        (await rooms.visit(SHOP, ANN)).unwrap();
         expect((await rooms.visited(ANN)).unwrap()[0]).toMatchObject({ name: "Secret Plans", needsInvite: false });
     });
 
@@ -108,13 +110,27 @@ describe("a restricted Room", () => {
     test("still has the Statements processed that were waiting", async () => {
         const { db, rooms, models } = await setUp();
         const ref = (await rooms.newModel({ room: SHOP, wall: 1 })).unwrap();
-        (await rooms.setApiKey(SHOP, "sk-ant-api03-key")).unwrap();
+        (await rooms.setApiKey(SHOP, None, "sk-ant-api03-key")).unwrap();
         (await models.dictate(ref, "the customer orders", "Eve")).unwrap();
         (await rooms.restrict(SHOP, ANN)).unwrap();
         (await models.processModel(ref)).unwrap();
         (await models.drawModel(ref, { lastAttempt: true })).unwrap();
         expect(db.model(ref)?.state.statements.map((s) => s.status)).toEqual(["done"]);
         expect(db.model(ref)?.state.model.title).toBe("Order");
+    });
+
+    test("keeps no API Key of a Modeler who was removed while Claude checked it, and its Statements go on", async () => {
+        const { db, rooms, models, changeProposer, numberOf } = await restricted();
+        const ref = (await rooms.newModel({ room: SHOP, wall: 1 })).unwrap();
+        (await rooms.setApiKey(SHOP, Some(ANN), "sk-ant-api03-key")).unwrap();
+        (await models.dictate(ref, "the customer orders", "Ben")).unwrap();
+        const ben = await numberOf("Ben");
+        changeProposer.checkApiKey = () =>
+            rooms.removeInvited(SHOP, ANN, ben).mapErr((): never => expect.unreachable());
+        expect((await rooms.setApiKey(SHOP, Some(BEN), "sk-ant-api03-bens")).unwrapErr()).toEqual(RESTRICTED);
+        expect(db.apiKey(SHOP)?.key).toBe("sk-ant-api03-key");
+        (await models.processModel(ref)).unwrap();
+        expect(db.model(ref)?.state.statements.map((s) => s.status)).toEqual(["done"]);
     });
 
     test("is open again once an invited Modeler lifts the restriction, and the invitations stay", async () => {
@@ -160,7 +176,7 @@ describe("the invite link", () => {
             expect((await rooms.openInviteLink(link, Some(login))).unwrap()).toBe(SHOP);
         }
         const { invited } = (await rooms.access(SHOP, Some(BEN))).unwrap();
-        expect(invited).toEqual([{ number: 1, name: "Ben", at: minute(1), isYou: true }]);
+        expect(invited).toEqual([{ number: 1, name: Some("Ben"), at: minute(1), isYou: true }]);
     });
 
     test("leads into an open Room without a login too, and invites nobody", async () => {
@@ -208,12 +224,12 @@ describe("the invite link", () => {
 describe("what the Room dialog shows of who may enter", () => {
     test("is who is invited, and which other visitors would lose access", async () => {
         const { rooms, secret } = await setUp();
-        for (const login of [ANN, BEN, EVE]) (await rooms.visit(login, SHOP)).unwrap();
+        for (const login of [ANN, BEN, EVE]) (await rooms.visit(SHOP, login)).unwrap();
         (await rooms.openInviteLink(await secret(), Some(BEN))).unwrap();
         const { invited, wouldLoseAccess } = (await rooms.access(SHOP, Some(ANN))).unwrap();
-        expect(invited.map((i) => [i.name, i.isYou])).toEqual([["Ben", false]]);
+        expect(invited.map((i) => [i.name, i.isYou])).toEqual([[Some("Ben"), false]]);
         // Ann isn't invited yet, but would be by restricting the Room.
-        expect(wouldLoseAccess).toEqual([null]);
+        expect(wouldLoseAccess).toEqual([None]);
     });
 
     test("goes to nobody who may not enter", async () => {

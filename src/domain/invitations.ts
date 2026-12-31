@@ -1,7 +1,7 @@
 // Who may enter a Room (#151, ADR 0031): everybody who has a link into it, or only invited Modelers while it is
 // restricted. Pure.
 
-import { Err, Ok, type Result } from "ts-results-es";
+import { Err, Ok, type Option, type Result } from "ts-results-es";
 import { isRoomId, type Room } from "./room";
 
 /** The Room is restricted, and whoever asks is not invited, or not logged in. */
@@ -27,14 +27,14 @@ export interface Invitation {
     number: number;
     /** The ID of their Login. */
     login: string;
-    /** The name kept with their Login, or null while they have given none. */
-    name: string | null;
+    /** The name kept with their Login, or none until they give one. */
+    name: Option<string>;
     /** When they were invited. */
     at: Date;
 }
 
 /** The Room, if a Modeler may enter it who is invited to it or not. A visit never counts. */
-export const admitted = (room: Room, isInvited: boolean): Result<Room, RoomRestricted> =>
+export const admitted = <R extends Pick<Room, "restricted">>(room: R, isInvited: boolean): Result<R, RoomRestricted> =>
     room.restricted && !isInvited ? Err(ROOM_RESTRICTED) : Ok(room);
 
 /**

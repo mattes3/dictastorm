@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Ok } from "ts-results-es";
+import { None, Ok } from "ts-results-es";
 import type { Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { emptyState } from "../domain/state";
@@ -22,7 +22,7 @@ async function setUp(answers: { [model: number]: Change[] } = {}) {
     const { transactions } = db;
     const rooms = roomService({ transactions, newRoomId: () => ROOM, changeProposer: proposer });
     await rooms.create("Shop");
-    (await rooms.setApiKey(ROOM, "sk-ant-api03-key")).unwrap();
+    (await rooms.setApiKey(ROOM, None, "sk-ant-api03-key")).unwrap();
     const models = threeModels();
     for (const { number, model } of models) {
         await transactions.run(({ models }) =>

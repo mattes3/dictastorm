@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Ok } from "ts-results-es";
+import { None, Ok } from "ts-results-es";
 import { knownFields, type SuppliedOrigin, suppliedByActors } from "../domain/actors";
 import type { Change } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
@@ -50,7 +50,7 @@ async function setUp(...later: Change[][]) {
     );
     const rooms = roomService({ transactions, newRoomId: () => ROOM, changeProposer: proposer });
     await rooms.create("Pizza Shop");
-    await rooms.setApiKey(ROOM, `sk-ant-api03-Roo${"m".repeat(84)}mKey`);
+    await rooms.setApiKey(ROOM, None, `sk-ant-api03-Roo${"m".repeat(84)}mKey`);
     for (const _ of [ORDER, DELIVERY, CRM]) (await rooms.newModel({ room: ROOM, wall: 1 })).unwrap();
     (await rooms.addBoundedContext(ROOM, "Shipping")).unwrap();
     (await rooms.chooseBoundedContext(DELIVERY, 2)).unwrap();

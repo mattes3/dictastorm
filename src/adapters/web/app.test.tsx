@@ -52,6 +52,7 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
         models: { ...models, ...override.models },
         rooms: { ...rooms, ...override.rooms },
         blueprints: blueprintService({ transactions: db.transactions }),
+        publicUrl: "http://localhost",
     });
     const post = (path: string, form: Record<string, string> = {}, headers: Record<string, string> = HTMX) =>
         app.request(path, { method: "POST", body: new URLSearchParams(form), headers });

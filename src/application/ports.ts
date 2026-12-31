@@ -133,7 +133,10 @@ export type LoginCookies = string[];
 export interface Logins {
     /** Makes a code for this email address, in place of an earlier one, and counts it. */
     issueCode(email: string): AsyncResult<IssuedCode, TooManyCodes>;
-    /** Takes back a code that could not be mailed: it is no longer valid, and doesn't count. */
+    /**
+     * Takes back a code that could not be mailed: it is no longer valid, and doesn't count. A newer code for the same
+     * address stays valid.
+     */
     withdrawCode(issued: IssuedCode): AsyncResult<void, never>;
     /** Uses up the code and logs the Modeler in. The first time, this creates the login. */
     logIn(email: string, code: string): AsyncResult<{ modeler: LoggedInModeler; cookies: LoginCookies }, CodeRefused>;

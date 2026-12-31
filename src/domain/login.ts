@@ -32,6 +32,12 @@ export type CodeRefused = { kind: "codeRefused" };
 /** Too many codes were mailed within the last hour. */
 export type TooManyCodes = { kind: "tooManyCodes" };
 
+/** Whether one more code may be mailed, after so many within the last hour: to the same address, and in all. */
+export const mayMailCode = (mailed: { toAddress: number; inAll: number }): Result<void, TooManyCodes> =>
+    mailed.toAddress < CODES_PER_ADDRESS && mailed.inAll < CODES_PER_INSTALLATION
+        ? Ok.EMPTY
+        : Err({ kind: "tooManyCodes" });
+
 /** One plain address, with a domain that has a dot. Nothing that separates addresses or headers in a mail can be in it. */
 const EMAIL_ADDRESS =
     /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;

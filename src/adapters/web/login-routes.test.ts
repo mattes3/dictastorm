@@ -7,7 +7,7 @@ import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
 import { CODES_PER_ADDRESS } from "../../domain/login";
 import { webApp } from "./app";
-import { Browser } from "./test-browser";
+import { testBrowser } from "./test-browser";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
 const MODEL_URL = `/app/rooms/${ROOM}/models/1`;
@@ -33,16 +33,16 @@ async function setUp({ login = true, override = {} as Partial<LoginService> } = 
         models,
         rooms,
         blueprints: blueprintService({ transactions: db.transactions }),
+        publicUrl: "https://dictastorm.example.org/",
         plausibleScriptUrl: "https://plausible.example/js/x.js",
         login: login
             ? {
                   service: { ...loginService({ logins, mailer: mailer.mailer }), ...override },
-                  publicUrl: "https://dictastorm.example.org/",
               }
             : undefined,
     });
     const statements = () => db.model(ref)?.state.statements.map((s) => [s.text, s.modeler]);
-    return { app, mailer, modelers, statements, browser: () => new Browser(app, mailer.lastCode) };
+    return { app, mailer, modelers, statements, browser: () => testBrowser(app, mailer.lastCode) };
 }
 
 const textOf = async (res: Response | Promise<Response>) => (await res).text();

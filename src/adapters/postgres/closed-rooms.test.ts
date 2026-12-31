@@ -60,9 +60,9 @@ async function aRoom(): Promise<ModelRef & { number: number }> {
         submit(emptyState(), { id: "a", text: "a", modeler: "Ann" }),
     );
     await drawingRepository(sql).save(ref, "time", 1, { svg: "<svg/>", hash: "h" });
-    await visitRepository(sql).record("ann", room, CLOSED_AT);
+    await visitRepository(sql).record(room, "ann", CLOSED_AT);
     await invitationRepository(sql).setSecret(id, `secret-${id}`);
-    (await invitationRepository(sql).invite("ann", id, CLOSED_AT)).unwrap();
+    (await invitationRepository(sql).invite(id, "ann", CLOSED_AT)).unwrap();
     const [row] = await sql`SELECT admin_number AS number FROM rooms WHERE id = ${id}`;
     return { ...ref, number: row.number };
 }

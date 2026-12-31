@@ -209,15 +209,16 @@ export interface VisitedRoom {
 }
 
 /**
- * Which Rooms the Modelers with a Login visited (#150). `login` is the ID of the Login. A visit records where a
+ * Which Rooms the Modelers with a Login visited (#150). `login` is the ID of the Login, and always comes after the
+ * Room. A visit records where a
  * Modeler was and never gives access, so nothing that decides who may enter a Room asks here. The visits to a Room
  * are erased with it, and those of a Login with the Login.
  */
 export interface VisitRepository {
     /** Records a visit to the Room, which is called `name` now, in place of an earlier one. A Login that is gone has none. */
-    record(login: string, room: Pick<Room, "id" | "name">, at: Date): Promise<void>;
+    record(room: Pick<Room, "id" | "name">, login: string, at: Date): Promise<void>;
     /** Forgets that the Modeler visited the Room. */
-    forget(login: string, room: string): Promise<void>;
+    forget(room: string, login: string): Promise<void>;
     /** The Rooms that the Modeler visited, the one visited last coming first. */
     ofLogin(login: string): AsyncResult<VisitedRoom[], never>;
 }
@@ -225,6 +226,7 @@ export interface VisitRepository {
 /**
  * Who is invited to a Room, and the secret of its invite link (#151). The secret is kept apart from the Room, as its
  * API Key is, so that reading a Room never reads it. Whoever changes anything here has a turn in the Room (`takeTurn`).
+ * `login` is the ID of a Login, and always comes after the Room.
  * The invitations and the secret of a Room are erased with it, and the invitations of a Login with the Login.
  */
 export interface InvitationRepository {
@@ -234,9 +236,9 @@ export interface InvitationRepository {
     secretOf(room: string): AsyncResult<Option<string>, never>;
     /** Gives the Room an invite link with this secret, in place of the one it has. */
     setSecret(room: string, secret: string): Promise<void>;
-    isInvited(login: string, room: string): AsyncResult<boolean, never>;
+    isInvited(room: string, login: string): AsyncResult<boolean, never>;
     /** Invites the Modeler. One who is invited already keeps the date. False if the Login is gone. */
-    invite(login: string, room: string, at: Date): AsyncResult<boolean, never>;
+    invite(room: string, login: string, at: Date): AsyncResult<boolean, never>;
     /** Takes back the invitation with this number. */
     remove(room: string, number: number): Promise<void>;
     /** Who is invited to the Room, the one invited first coming first. */

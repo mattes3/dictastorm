@@ -7,6 +7,9 @@ import { NAME_REFUSED } from "./page";
 import { APP, deleteLoginUrl, loginCodeUrl, loginNameUrl, loginUrl } from "./urls";
 import { Shell } from "./wall";
 
+/** Whether a Modeler is logged in, or that login is switched off: then no page speaks of one. */
+export type LoginState = "loggedIn" | "loggedOut" | "switchedOff";
+
 /** Why no code was mailed. */
 export type NotMailed = "invalidEmailAddress" | "tooManyCodes" | "mailNotSent";
 

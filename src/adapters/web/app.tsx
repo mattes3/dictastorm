@@ -2,24 +2,17 @@
 // the markup comes from `page.tsx` and `wall.tsx`.
 
 import { type Context, Hono } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
 import type { BlueprintService, ExportChoice } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
 import type { BoundedContextNameError, NameProblem, NoBoundedContext } from "../../domain/bounded-contexts";
 import { findGap } from "../../domain/gaps";
-import {
-    isInviteSecret,
-    NOT_LOGGED_IN,
-    type NotLoggedIn,
-    type NotRemoved,
-    type RoomRestricted,
-} from "../../domain/invitations";
 import type { ModuleNameError, NoModule } from "../../domain/modules";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
@@ -34,10 +27,12 @@ import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
 import { forLog } from "../for-log";
+import { accessRoutes, inviteRoutes, type Refused, type RoomEnv } from "./access-routes";
 import { type AdminDeps, adminRoutes } from "./admin-routes";
 import { diagramOf, type Open, openOf } from "./diagram-link";
 import { ExportDialogBody, notDecidedText } from "./export-dialog";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
+import type { LoginState } from "./login";
 import { type LoginDeps, loginRoutes, whoIsLoggedIn } from "./login-routes";
 import {
     type Answered,
@@ -53,7 +48,7 @@ import {
     type Where,
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
-import { notFound, number, routeOf, textOf } from "./requests";
+import { notFound, number, postedFromHere, routeOf, textOf } from "./requests";
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import {
     type AccessNotChanged,
@@ -65,18 +60,7 @@ import {
 } from "./room-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import { APP, adminUrl, loginUrl, modelsOnWallUrl, modelUrl, openInviteUrl, ownPage, roomUrl, wallUrl } from "./urls";
-import {
-    ClosedRoomPage,
-    ErrorPage,
-    Landing,
-    LogInToEnterPage,
-    type LoginToEnter,
-    NoInviteLinkPage,
-    RestrictedRoomPage,
-    WallPage,
-    WallUpdate,
-    wallFingerprint,
-} from "./wall";
+import { ClosedRoomPage, ErrorPage, Landing, RestrictedRoomPage, WallPage, WallUpdate, wallFingerprint } from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
 export interface WebDeps {
@@ -87,6 +71,8 @@ export interface WebDeps {
     admin?: AdminDeps;
     /** Logging in; without it, no page speaks of a login, and every URL under /app/login is not found. */
     login?: LoginDeps;
+    /** Where a browser reaches Dictastorm: forms from there may be posted here. */
+    publicUrl: string;
     /** Plausible's script for every full page but the admin pages; without it, no page tracks anything. */
     plausibleScriptUrl?: string;
     /** The time at which a closed Room's page says when it will be erased. */
@@ -99,13 +85,6 @@ export interface WebDeps {
  */
 const MODELER_COOKIE = "modeler";
 const MODELER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
-
-/**
- * The cookie that keeps the secret of an invite link while a Modeler logs in: no other URL than the link itself has it,
- * and browsers send the cookie nowhere else (#151).
- */
-const INVITE_COOKIE = "invite";
-const INVITE_COOKIE_MAX_AGE = 60 * 60;
 
 /** The name in this browser's cookie; a missing cookie, or one that is no valid name, is none. */
 const browserName = (c: Context): Option<string> => modelerName(getCookie(c, MODELER_COOKIE) ?? "").toOption();
@@ -194,11 +173,6 @@ type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Wher
 
 type WallEnv = { Variables: { room: Room; wall: Wall } };
 
-/** Why somebody doesn't get into a Room. */
-type Refused = NotOpen | RoomRestricted;
-
-type RoomEnv = { Variables: { id: string } };
-
 /** A name the Room dialog refused, for any of its names. */
 type NameRefused<R> = { kind: "invalidRoomName" | "invalidWallName"; reason: R };
 
@@ -214,10 +188,18 @@ export function webApp({
     blueprints,
     admin,
     login,
+    publicUrl,
     plausibleScriptUrl,
     now = () => new Date(),
 }: WebDeps) {
+    const isLoginOn = login !== undefined;
     const loggedIn = whoIsLoggedIn(login?.service);
+
+    /** The ID of the Login that this request comes with. */
+    const loginOf = async (c: Context): Promise<Option<string>> => (await loggedIn(c)).map((modeler) => modeler.id);
+
+    const loginState = async (c: Context): Promise<LoginState> =>
+        login ? ((await loginOf(c)).isSome() ? "loggedIn" : "loggedOut") : "switchedOff";
 
     /** The name the Modeler dictates as: that of their login, or without one the browser's. */
     async function modelerOf(c: Context): Promise<Option<string>> {
@@ -249,10 +231,14 @@ export function webApp({
      * calls this, once nothing refuses the Modeler any more. What an open page fetches, such as its polls, is no visit.
      * A Room that was closed or restricted at this moment may not let them in: the error says so.
      */
-    async function visit(c: Context, room: string): Promise<Result<void, Refused>> {
-        if (c.req.header("HX-Request")) return Ok.EMPTY;
-        const modeler = await loggedIn(c);
-        return modeler.isSome() ? rooms.visit(modeler.value.id, room) : Ok.EMPTY;
+    function visit(c: Context, room: string): AsyncResult<void, Refused> {
+        if (c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
+        return Ok.EMPTY.toAsyncResult()
+            .map(() => loginOf(c))
+            .andThen(
+                (login): AsyncResult<void, Refused> =>
+                    login.isSome() ? rooms.visit(room, login.value) : Ok.EMPTY.toAsyncResult(),
+            );
     }
 
     /**
@@ -261,6 +247,7 @@ export function webApp({
      * of error must be answered here too.
      */
     async function notOpen(c: Context, error: Refused) {
+        const loadAgain: Record<string, string> = c.req.header("HX-Request") ? { "HX-Refresh": "true" } : {};
         switch (error.kind) {
             case "notFound":
                 return notFound(c);
@@ -268,26 +255,28 @@ export function webApp({
                 return c.html(
                     <ClosedRoomPage closedAt={error.closedAt} now={now()} plausibleScriptUrl={plausibleScriptUrl} />,
                     403,
-                    c.req.header("HX-Request") ? { "HX-Refresh": "true" } : {},
+                    loadAgain,
                 );
             case "roomRestricted":
                 return c.html(
-                    <RestrictedRoomPage login={await loginToEnter(c)} plausibleScriptUrl={plausibleScriptUrl} />,
+                    <RestrictedRoomPage
+                        login={await loginState(c)}
+                        from={backAfterLogin(c)}
+                        plausibleScriptUrl={plausibleScriptUrl}
+                    />,
                     403,
-                    c.req.header("HX-Request") ? { "HX-Refresh": "true" } : {},
+                    loadAgain,
                 );
             default:
                 return error satisfies never;
         }
     }
 
-    /** How whoever is refused by a restricted Room may still get in. After the login, a page they asked for comes back. */
-    async function loginToEnter(c: Context): Promise<LoginToEnter> {
-        if (!login) return "switchedOff";
-        if ((await loggedIn(c)).isSome()) return "loggedIn";
+    /** Where whoever a restricted Room refuses comes back after logging in: the page they asked for, or the Room. */
+    function backAfterLogin(c: Context): string {
         const { pathname, search } = new URL(c.req.url);
         const isPage = c.req.method === "GET" && !c.req.header("HX-Request");
-        return { from: ownPage(isPage ? pathname + search : roomUrl(c.req.param("room") ?? "")) };
+        return ownPage(isPage ? pathname + search : roomUrl(c.req.param("room") ?? ""));
     }
 
     /**
@@ -308,36 +297,6 @@ export function webApp({
             if (admitted.isErr()) return notOpen(c, admitted.error);
         }
         await next();
-    }
-
-    /** The ID of the Login that this request comes with. */
-    const loginOf = async (c: Context): Promise<Option<string>> => (await loggedIn(c)).map((modeler) => modeler.id);
-
-    /**
-     * Opens an invite link: into the Room, or first to the login if the Room is restricted. The secret then waits in a
-     * cookie, and the way back leads to `openInviteUrl`.
-     */
-    async function openInviteLink(c: Context, secret: string) {
-        if (!isInviteSecret(secret)) return c.html(<NoInviteLinkPage />, 404);
-        const cookie = { path: openInviteUrl, httpOnly: true, sameSite: "Lax" } as const;
-        const opened = await rooms.openInviteLink(secret, await loginOf(c));
-        if (opened.isErr() && opened.error.kind === "roomRestricted" && login) {
-            const secure = login.publicUrl.startsWith("https:");
-            setCookie(c, INVITE_COOKIE, secret, { ...cookie, secure, maxAge: INVITE_COOKIE_MAX_AGE });
-            return c.html(<LogInToEnterPage />, 401);
-        }
-        if (getCookie(c, INVITE_COOKIE) !== undefined) deleteCookie(c, INVITE_COOKIE, cookie);
-        if (opened.isOk()) return c.redirect(wallUrl({ room: opened.value, wall: FIRST_WALL }), 303);
-        switch (opened.error.kind) {
-            case "noInviteLink":
-                return c.html(<NoInviteLinkPage />, 404);
-            case "roomClosed":
-                return c.html(<ClosedRoomPage closedAt={opened.error.closedAt} now={now()} />, 403);
-            case "roomRestricted":
-                return c.html(<RestrictedRoomPage login="switchedOff" />, 403);
-            default:
-                return opened.error satisfies never;
-        }
     }
 
     /**
@@ -364,16 +323,15 @@ export function webApp({
         const found = await rooms.read(id);
         if (found.isErr()) return notOpen(c, found.error);
         const [walls, boundedContexts] = await Promise.all([rooms.walls(id), rooms.boundedContexts(id)]);
-        const modeler = await loginOf(c);
         // Last, because it asks again whether they may enter: some answers take a while, such as that to an API Key.
-        const access = await rooms.access(id, modeler);
+        const access = await rooms.access(id, await loginOf(c));
         if (access.isErr()) return notOpen(c, access.error);
         return c.html(
             <RoomDialogBody
                 room={found.value}
                 access={{
                     ...access.value,
-                    login: login ? (modeler.isSome() ? "loggedIn" : "loggedOut") : "switchedOff",
+                    login: await loginState(c),
                 }}
                 accessNotChanged={accessNotChanged}
                 walls={walls.unwrap()}
@@ -434,42 +392,6 @@ export function webApp({
             default:
                 return result.error satisfies never;
         }
-    }
-
-    /** Answers changing who may enter the Room from the Room dialog: its body, saying why if nothing was changed. */
-    async function answerAccessChanged(
-        c: Context,
-        id: string,
-        change: AsyncResult<unknown, Refused | NotLoggedIn | NotRemoved>,
-    ) {
-        const result = await change;
-        if (result.isOk()) return answerFromRoomDialog(c, id);
-        switch (result.error.kind) {
-            case "notFound":
-            case "roomClosed":
-            case "roomRestricted":
-                return notOpen(c, result.error);
-            case "notLoggedIn":
-                return answerFromRoomDialog(c, id, { accessNotChanged: "notLoggedIn" });
-            case "notRemoved":
-                return answerFromRoomDialog(c, id, { accessNotChanged: result.error.reason });
-            default:
-                return result.error satisfies never;
-        }
-    }
-
-    /** Changes who may enter as a logged-in Modeler. Where login is switched off, there is nothing to change. */
-    async function asLoggedIn(
-        c: Context<RoomEnv>,
-        change: (login: string) => AsyncResult<unknown, Refused | NotLoggedIn | NotRemoved>,
-    ) {
-        if (!login) return notFound(c);
-        const modeler = await loginOf(c);
-        return answerAccessChanged(
-            c,
-            c.var.id,
-            modeler.isSome() ? change(modeler.value) : Err(NOT_LOGGED_IN).toAsyncResult(),
-        );
     }
 
     /**
@@ -857,24 +779,18 @@ export function webApp({
                 reason,
             }));
         })
-        // Who may enter the Room (#151), from the Room dialog too, which answers with its body.
-        .post("/invite-link", async (c) =>
-            answerAccessChanged(c, c.var.id, rooms.newInviteLink(c.var.id, await loginOf(c))),
-        )
-        .post("/restrict", (c) => asLoggedIn(c, (modeler) => rooms.restrict(c.var.id, modeler)))
-        .post("/lift-restriction", (c) => asLoggedIn(c, (modeler) => rooms.liftRestriction(c.var.id, modeler)))
-        .post("/invited/:invited/remove", (c) =>
-            asLoggedIn(c, (modeler) => rooms.removeInvited(c.var.id, modeler, number(c.req.param("invited")) ?? 0)),
-        )
+        // Who may enter the Room (#151), from the Room dialog too.
+        .route("/", accessRoutes({ rooms, isLoginOn, loginOf, publicUrl, answer: answerFromRoomDialog, notOpen }))
         // Sets the Room's API Key from the Room dialog, once Claude has taken it, and answers with
         // the dialog's body. Neither the answer nor a log line ever holds the key (ADR 0004).
         .post("/api-key", async (c) => {
             const { id } = c.var;
-            const set = await rooms.setApiKey(id, textOf((await c.req.formData()).get("apiKey")));
+            const set = await rooms.setApiKey(id, await loginOf(c), textOf((await c.req.formData()).get("apiKey")));
             if (set.isOk()) return answerFromRoomDialog(c, id, { changed: true });
             switch (set.error.kind) {
                 case "notFound":
                 case "roomClosed":
+                case "roomRestricted":
                     return notOpen(c, set.error);
                 case "invalidApiKey":
                     return answerFromRoomDialog(c, id, { notKept: set.error.reason });
@@ -1025,11 +941,12 @@ export function webApp({
             return c.redirect(wallUrl(created.value), 303);
         })
         // Takes a Room off the Modeler's own list. It asks nothing of the Room, which may let them in no more.
+        .use("/visited-rooms/*", postedFromHere(publicUrl))
         .post("/visited-rooms/take-off", async (c) => {
             if (!login) return notFound(c);
             const room = textOf((await c.req.formData()).get("room"));
-            const modeler = await loggedIn(c);
-            if (modeler.isSome() && isRoomId(room)) (await rooms.forgetVisit(modeler.value.id, room)).unwrap();
+            const modeler = await loginOf(c);
+            if (modeler.isSome() && isRoomId(room)) (await rooms.forgetVisit(room, modeler.value)).unwrap();
             return c.redirect(APP, 303);
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
@@ -1040,14 +957,7 @@ export function webApp({
         .get("/schemas/blueprint/:file{[12345]\\.json}", (c) =>
             c.body(BLUEPRINT_SCHEMAS[c.req.param("file")]!, 200, { "Content-Type": "application/json; charset=utf-8" }),
         )
-        // An invite link gets into no Referer, no cache and no analytics.
-        .use("/invite/*", async (c, next) => {
-            await next();
-            c.header("Referrer-Policy", "no-referrer");
-            c.header("Cache-Control", "no-store");
-        })
-        .get("/invite", (c) => openInviteLink(c, getCookie(c, INVITE_COOKIE) ?? ""))
-        .get("/invite/:secret", (c) => openInviteLink(c, c.req.param("secret")))
+        .route("/invite", inviteRoutes({ rooms, isLoginOn, loginOf, publicUrl, now }))
         // Before every route of a Room. Keep new ones below a Room's URL, so that this covers them.
         .use("/rooms/:room/*", onlyWhoMayEnter)
         .route("/rooms/:room/models/:model", model)
@@ -1061,7 +971,7 @@ export function webApp({
             .get("/", (c) => c.redirect(APP, 302))
             .get(`${APP}/`, (c) => c.redirect(APP, 302))
             .route(APP, underApp)
-            .route(loginUrl(), login ? loginRoutes(login, loggedIn, browserName) : new Hono())
+            .route(loginUrl(), login ? loginRoutes(login, publicUrl, loggedIn, browserName) : new Hono())
             .route(adminUrl, admin ? adminRoutes(admin, BROKEN) : new Hono())
             .notFound(notFound)
             .onError((err, c) => {
