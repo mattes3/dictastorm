@@ -27,7 +27,7 @@ A part of the application in which each word has one meaning, e.g. Warehouse. It
 _Avoid_: Subdomain, area, namespace, Module
 
 **Taken off**:
-A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase anything; only the Admin can.
+A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase a Model; only the Admin can.
 _Avoid_: Deleted, removed, archived, hidden, trashed; fold (for the "Taken off" list)
 
 **Hang back**:
@@ -51,7 +51,7 @@ Said of a Room that the Admin has shut. Nobody can enter it, and its API Key is 
 _Avoid_: Deleted, archived, locked, suspended
 
 **Erase**:
-Removes a Room, or a Model that was taken off, for good. Only the Admin can do it.
+Removes a Room, or a Model that was taken off, for good. Only the Admin can do it. A Modeler can erase only what belongs to their own Login, by deleting it.
 _Avoid_: Delete, purge, destroy
 
 **Reopen**:
@@ -87,7 +87,7 @@ Eight digits that Dictastorm mails to a Modeler who wants to log in. It works on
 _Avoid_: OTP, password, PIN, token, magic link
 
 **Admin**:
-The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, and remove API Keys. An Admin is not a Modeler, though one person may be both.
+The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, lift restrictions, and remove API Keys. An Admin is not a Modeler, though one person may be both.
 _Avoid_: Host, operator, owner, superuser
 
 **Title**:
