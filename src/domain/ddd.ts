@@ -197,6 +197,10 @@ export function shownLookup(model: Model, readModel: Element): ShownLookup | und
 export const neededFrom = (model: Model, e: Element): Field[] | undefined =>
     e.kind === "read_model" ? shownLookup(model, e)?.inputs : shownFields(model, e);
 
+/** The values that the Command returns and nobody stores, as the Model has them; undefined if there are none. */
+export const unstoredBy = (model: Model, command: string): Field[] | undefined =>
+    model.ddd?.returnsUnstored?.find((r) => r.command === command)?.fields;
+
 /** Whether a Link leads from the one Element to the other. */
 export const isLinked = (model: Model, from: string, to: string): boolean =>
     model.links.some((l) => l.from === from && l.to === to);
@@ -277,14 +281,15 @@ export type FieldPart = (typeof FIELD_PARTS)[number];
 
 /**
  * Something that has fields: an Element that carries data, an Actor, the aggregate of a Component, a DDD Element, or a
- * dictated operation, once for its inputs and once for its result. The lookup of a Read Model has inputs too.
+ * dictated operation, once for its inputs and once for its result. The lookup of a Read Model has inputs too, and a Command
+ * a result: the values that it returns and nobody stores.
  */
 export interface FieldOwner {
     /** For an aggregate, the ID of its Component. */
     id: string;
     name: string;
     fields?: Field[];
-    is: "element" | "aggregate" | DddKind | "operation" | "lookup";
+    is: "element" | "aggregate" | DddKind | "operation" | "lookup" | "returned";
     part: FieldPart;
 }
 
@@ -310,6 +315,7 @@ export const fieldOwners = (model: Model): FieldOwner[] =>
                 : [],
         ),
         ...(model.ddd?.lookups ?? []).map(({ readModel }) => lookupFieldOwner(model, readModel)),
+        ...(model.ddd?.returnsUnstored ?? []).map(({ command }) => returnedFieldOwner(model, command)),
         ...[...dddElements(model), ...dictatedOperations(model)].flatMap(({ id }) => dddFieldOwners(model, id)),
     ].filter((owner) => owner.fields);
 
@@ -320,6 +326,15 @@ export const lookupFieldOwner = (model: Model, id: string): FieldOwner => ({
     fields: lookupOf(model, id)?.inputs,
     is: "lookup",
     part: "inputs",
+});
+
+/** The values that a Command returns and nobody stores. They have the ID of the Command. */
+export const returnedFieldOwner = (model: Model, id: string): FieldOwner => ({
+    id,
+    name: labelOf(model, id),
+    fields: unstoredBy(model, id),
+    is: "returned",
+    part: "result",
 });
 
 /** The DDD Element or dictated operation with this ID, for each part of it that can have fields; a service has none. */
@@ -512,6 +527,7 @@ export const removeDddElementsOf = (model: Model, owner: string): DddLayer => {
         lookups: left.lookups?.filter((l) => l.readModel !== owner),
         eventOrigins: left.eventOrigins?.filter((o) => o.domainEvent !== owner),
         impliedFields: left.impliedFields?.filter((i) => i.domainEvent !== owner),
+        returnsUnstored: left.returnsUnstored?.filter((r) => r.command !== owner),
     };
 };
 
@@ -690,7 +706,7 @@ export const withFieldDetails = (model: Model, { field, holds, refersTo }: Field
     ],
 });
 
-/** The layer with these fields in the aggregate of a Component, in the lookup of a Read Model, in a DDD Element or in a dictated operation. */
+/** The layer with these fields in the aggregate of a Component, in the lookup of a Read Model, among what a Command returns, in a DDD Element or in a dictated operation. */
 export function withFieldsOf(model: Model, { id, is, part }: FieldOwner, fields: Field[] | undefined): DddLayer {
     const described = fields?.length ? { fields } : {};
     // No inputs differ from inputs that nobody has described.
@@ -701,6 +717,10 @@ export function withFieldsOf(model: Model, { id, is, part }: FieldOwner, fields:
     }
     // What a Read Model is found by takes the place of "there is only one".
     if (is === "lookup") return withLookup(model, { readModel: id, ...(fields?.length && inputs) });
+    if (is === "returned") {
+        const others = (model.ddd?.returnsUnstored ?? []).filter((r) => r.command !== id);
+        return { ...model.ddd, returnsUnstored: fields?.length ? [...others, { command: id, fields }] : others };
+    }
     if (is !== "operation") {
         return replaced(model, id, ({ fields: _, inputs: __, ...d }) => ({
             ...d,
@@ -908,7 +928,7 @@ function holdingProblem(model: Model, owner: FieldOwner, field: Field): string |
     }
     if (!holdsData(held.kind)) return `${where} can't hold the ${inWords(held)}, only an Entity or a Value Object`;
     const isOfComponent = kindOf(model, held.belongsTo) === "component";
-    if (owner.is === "element" || owner.is === "lookup") {
+    if (owner.is === "element" || owner.is === "lookup" || owner.is === "returned") {
         if (held.kind === "entity") {
             return `${where} can't hold the ${inWords(held)}, which never leaves its aggregate; ${byId}, or use a Value Object`;
         }

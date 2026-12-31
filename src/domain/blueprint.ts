@@ -1,12 +1,21 @@
 // The Blueprint (ADR 0017): the Models of one or more Bounded Contexts as one JSON file from which a coding agent builds one
-// application. It is a format of its own, described by `schemas/blueprint/4.json`. A property added
+// application. It is a format of its own, described by `schemas/blueprint/5.json`. A property added
 // here is added and explained there too. The Models are in the order of their numbers, and every
 // other list has a fixed order too, so the same Models and archetypes give a byte-identical file.
 
 import { knownFields } from "./actors";
 import type { BusinessRule, Dictated } from "./business-rules";
 import { type Application, applicationOf, type ChosenModels, idIn, type Referrer } from "./chosen-models";
-import { aggregateDetails, aggregateId, isLinked, lookupId, type StorageStyle, shownLookup, withHeld } from "./ddd";
+import {
+    aggregateDetails,
+    aggregateId,
+    commandOperationId,
+    isLinked,
+    lookupId,
+    type StorageStyle,
+    shownLookup,
+    withHeld,
+} from "./ddd";
 import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
 import { type Field, type IdReference, modelFrom, modelId, TYPE_NAMES } from "./fields";
@@ -34,10 +43,10 @@ import { undecidedIn } from "./undecided";
 import { wholeOf } from "./whole-components";
 
 /**
- * Version 4 is stable, as the versions before it were: a name that is in it never changes. The version rises only when existing readers
+ * Version 5 is stable, as the versions before it were: a name that is in it never changes. The version rises only when existing readers
  * would break; an addition keeps it (ADR 0017).
  */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /** Always the address at dictastorm.de, whichever server made the Blueprint. */
 const SCHEMA_ADDRESS = `https://dictastorm.de/app/schemas/blueprint/${SCHEMA_VERSION}.json`;
@@ -66,7 +75,7 @@ const ABOUT = [
     "Something without 'from' was dictated, not computed. Its operations say in 'inputs' what they are called with and in 'result' what they return. An operation of a Value Object never changes it but returns a new one. An operation of an Entity is called only from inside its Component. A factory creates what 'creates' names. A finder of a repository returns the aggregates that its name and its Business Rules describe.",
     "Business Rules on an aggregate, an Entity or a Value Object are Invariants and always hold. Those on an operation apply to that operation only. 'steps' say in order how an operation works. If an operation of an Application Service calls the one of the aggregate that was computed from the same Command, the Business Rules, steps and Rejections stand only at the one it calls. If it calls dictated ones, each has its own.",
     "Rejections: a broken Business Rule leads to the Rejection that is named at the rule. If a rule says 'cannotBeBroken', breaking it is a technical error. If parsing would break an Invariant of a Value Object, that is 'invalid data'. An operation lists only Rejections that stand at no rule. Without such a list, none were dictated. After a Rejection nothing is stored or published. If a Policy issued the Command, a Rejection or 'not found' is only logged.",
-    "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, 'creates if missing', or 'ends' an existing one. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. 'alsoReturns' lists what the operation returns besides: fields of the aggregate, with the values that this very operation has just generated, such as an API key. A Command never returns data that was there already. Read Models are for that. If an operation changes or ends an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is never more than one such aggregate. The application gives it a fixed ID, and nothing outside the Component needs it. If it has ended, the next operation that 'creates if missing' starts afresh, with the same fixed ID.",
+    "Creation: 'onAggregate' says whether an operation 'creates' the aggregate, 'changes' an existing one, 'creates if missing', or 'ends' an existing one. An operation that creates one gives it a new ID made by the application, unless the Command has that ID. If it creates an Entity and the Command doesn't have its ID, the application makes that ID too. The operation of the aggregate makes these IDs itself, so its 'inputs' don't list them. 'creates if missing' starts with an aggregate that has only its ID and empty lists, and the Invariants are checked after the operation. 'result' is the ID of the aggregate, for a caller that can't know it before. 'alsoReturns' lists what the operation returns besides: values that this very operation has just generated or calculated, such as an API key or a price. One with the name of a field of the aggregate is that field. One that is no field of the aggregate, or whose Component keeps no data, exists only in this answer: never store or log it, and put it into no Domain Event and no Read Model. If the aggregate keeps something made from it, such as a hash, the steps say so. A Command never returns data that was there already. Read Models are for that. If an operation changes or ends an aggregate that doesn't exist, that is 'not found'. 'onlyOne' means that there is never more than one such aggregate. The application gives it a fixed ID, and nothing outside the Component needs it. If it has ended, the next operation that 'creates if missing' starts afresh, with the same fixed ID.",
     "Origins: 'inputs' of a computed operation of the aggregate name the place each one comes 'from'. An input that no field takes is there for the steps. 'reads' lists the Read Models that an operation of an Application Service takes data from, also those of another Component or of none. The aggregate and the Domain Events take the fields with the same name and type from the inputs, and a Domain Event also from the aggregate. A field that is a group or holds an Entity or a Value Object is put together in the same way from the fields inside it. A Value Object never leaves its Component or Policy as an object: another Component or a Policy that needs such data gets its fields as a group, and makes its own objects of them. 'origins' lists what these names don't tell. If 'from' there is the operation itself, that operation works the value out: it belongs to a Policy, or to a Component that keeps no data, so it has no aggregate. The gap 'origin unknown' means that nobody has said where a field comes from.",
     "Read Models: 'lookup' says how one is found, by its inputs or because there is 'onlyOne'. Whatever reads or updates a Read Model takes these inputs from its Command or Domain Event, by the same name and type, also from inside a group. One that isn't there is listed in its 'origins', with the Read Model in 'of' and the gap 'origin unknown': ask. The inputs are stored with the Read Model, also those that aren't among its fields. One that doesn't exist, or an entry that isn't in it, such as a pizza that isn't on the menu, is 'not found'. If the operation or a Projection in its transaction reads it, nothing is stored. With 'onlyOne' it exists from the start, with empty lists and without other values.",
     "Projections: there is one for each Read Model that a Domain Event updates. It makes the Read Model if there is none for these inputs yet. If the Read Model belongs to the Component that produces the Domain Event, it runs in the same transaction that stores the aggregate. If it fails, the Command fails too. Only for an event-sourced Component it may run right after that transaction. Every other Projection is run by the adapter that names it in 'runs', in a transaction of its own and before that adapter calls anything. If the Domain Event comes from the event bus, the Command has already succeeded then, and the Read Model is up to date only a little later, maybe after a Policy has reacted to the same Domain Event. A Projection uses only its Domain Event, the Read Model's own fields and the Read Models in its 'reads'. Fields with the same name and type come from there; 'origins' lists what these names don't tell. A field that neither these nor the steps mention stays as it is. If a step needs anything else, that is a gap: ask, and store nothing extra. A Read Model that belongs to no Component stands in 'readModels' of 'ddd'.",
@@ -318,7 +327,7 @@ interface BlueprintInside extends Omit<Computed, "id"> {
                           reads?: string[];
                           /** The ID of the aggregate it may have created. */
                           result?: BlueprintField;
-                          /** What it returns besides, as the aggregate has it; left out while there is nothing. */
+                          /** What it returns besides: fields as the aggregate has them, then values that nobody stores. Left out while there is nothing. */
                           alsoReturns?: BlueprintField[];
                           /** What Modelers said and the names don't tell; left out while there is none. */
                           origins?: BlueprintOrigin[];
@@ -747,7 +756,11 @@ function insidesIn(roomModel: RoomModel, application: Application, published: Re
         isComputed: (id: string) => boolean,
     ) => {
         if (!known) return {};
-        const { creation, reads, result, alsoReturns, dictated, inputs, unknown } = known;
+        const { creation, reads, result, dictated, inputs, unknown } = known;
+        const alsoReturns = [
+            ...withHeld(model, known.alsoReturns).map(fieldIn({ id: aggregateId(input.handledBy!) })),
+            ...known.returnsUnstored.map(fieldIn({ id: commandOperationId(input.id) })),
+        ];
         const hasInputs = inputs !== undefined && !!calls?.some(isComputed);
         const aggregate = idOf(aggregateId(input.handledBy!));
         const listed: BlueprintOrigin[] = [
@@ -768,9 +781,7 @@ function insidesIn(roomModel: RoomModel, application: Application, published: Re
             // Without the fields of the Command, nobody knows yet whether it reads nothing.
             ...((inputs || reads.length > 0) && { reads: reads.map(sourceId) }),
             ...(result && { result: fieldIn({ id: result.id })(result) }),
-            ...(alsoReturns.length > 0 && {
-                alsoReturns: withHeld(model, alsoReturns).map(fieldIn({ id: aggregateId(input.handledBy!) })),
-            }),
+            ...(alsoReturns.length > 0 && { alsoReturns }),
             ...(listed.length > 0 && { origins: listed }),
         };
     };

@@ -156,6 +156,17 @@ describe("the field panel", () => {
         }
     });
 
+    test("shows what a Command returns and nobody stores, with its type", () => {
+        const model = pizza([field("size", { type: "text" }), field("token", { part: "result", type: "text" })]);
+        for (const html of [panel(model, "add"), panelInView(model, "add")]) {
+            expect(words(html)).toMatch(/Returns ID\s+Returns, not stored\s+token\s+text/);
+        }
+        const undecided = pizza([field("size", { type: "text" }), field("token", { part: "result" })]);
+        expect(gaps(panel(undecided, "add"))).toEqual(["undecided"]);
+        // In a View, it is one of the questions for the design.
+        expect(words(panelInView(undecided, "add"))).toContain("1 more question for the design");
+    });
+
     test("shows red that a Command isn't assigned to a Component", () => {
         expect(gaps(panel(pizza(), "pay"))).toEqual(["Not assigned to a Component", "No fields described"]);
     });

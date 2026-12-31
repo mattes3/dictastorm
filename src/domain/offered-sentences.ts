@@ -6,7 +6,7 @@
 // means, and the tests apply them.
 
 import { type BusinessRule, type Dictated, dictatedOn, eventsAt } from "./business-rules";
-import { aggregateDetails, dddElementsOf, isEventSourced } from "./ddd";
+import { aggregateDetails, dddElementsOf, isEventSourced, unstoredBy } from "./ddd";
 import { eventOriginOf } from "./event-origins";
 import type { Field } from "./fields";
 import { oneLine } from "./generator";
@@ -526,6 +526,7 @@ function aboutCommand(model: Model, command: Element): Offer[] {
     return [
         ...aboutOperations([{ words: naming(thingOf(command)), dictated: dictatedOn(model, place) }]),
         ...alsoReturns(model, command),
+        ...alsoReturnsUnstored(model, command),
         ...alsoUses(model, command, read),
     ];
 }
@@ -538,13 +539,41 @@ function alsoReturns(model: Model, command: Element): Offer[] {
     const code = unused(
         "confirmation code",
         "Bestätigungscode",
-        (fields ?? []).map((f) => f.name),
+        namesAt(command, fields, unstoredBy(model, command.id)),
     );
     const its = thingOf(command);
     return [
         offer("Returned Value", {
             en: say`${en(its)} also returns ${replace(`a newly generated ${code.en} (text)`)}.`,
             de: say`${de(its)} liefert auch ${replace(`einen neu erzeugten ${code.de} (Text)`)} zurück.`,
+        }),
+    ];
+}
+
+/** The names that a value which the Command returns can't have. */
+const namesAt = (command: Element, stored: Field[] = [], unstored: Field[] = []): string[] =>
+    [...stored, ...(command.fields ?? []), ...unstored].map((f) => f.name);
+
+/** A value that nobody stores. A Component that keeps no data has no other ones, so nobody has to say it there. */
+function alsoReturnsUnstored(model: Model, command: Element): Offer[] {
+    const { keepsNoData, fields } = aggregateDetails(model, command.handledBy!) ?? {};
+    const names = namesAt(command, fields, unstoredBy(model, command.id));
+    const its = thingOf(command);
+    const what = "Returned Value, not stored";
+    if (keepsNoData) {
+        const total = unused("total", "Gesamtbetrag", names);
+        return [
+            offer(what, {
+                en: say`${en(its)} also returns ${replace(`a newly calculated ${total.en} (amount of money)`)}.`,
+                de: say`${de(its)} liefert auch ${replace(`einen neu berechneten ${total.de} (Geldbetrag)`)} zurück.`,
+            }),
+        ];
+    }
+    const code = unused("access code", "Zugangscode", names);
+    return [
+        offer(what, {
+            en: say`${en(its)} also returns ${replace(`a newly generated ${code.en} (text)`)}, which is not stored.`,
+            de: say`${de(its)} liefert auch ${replace(`einen neu erzeugten ${code.de} (Text)`)} zurück, der nicht gespeichert wird.`,
         }),
     ];
 }

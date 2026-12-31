@@ -310,8 +310,24 @@ export const OFFER_EXAMPLES: OfferExample[] = [
             { op: "set_field_origin", of: "c2", field: "new-field", from: "k2" },
             { op: "set_returns", command: "c2", field: "new-field", returns: true },
         ],
+        "Returned Value, not stored": text("c2", "access code", { part: "result" }),
         "Read Model": [{ op: "add_read", of: "c2", readModel: "r1" }],
     }),
+    alone(
+        "a Command of a Component that keeps no data",
+        [
+            ...CALCULATOR,
+            { op: "add_element", id: "calculate", kind: "command", label: "Calculate Price" },
+            link("calculate", "calculator"),
+        ],
+        null,
+        panel("calculate"),
+        {
+            "Optional field": text("calculate", "comment", { optional: true }),
+            ...operationMeans("calculate"),
+            "Returned Value, not stored": text("calculate", "total", { part: "result", type: "amount_of_money" }),
+        },
+    ),
     inPizzaRoom("a Command that another System handles", ORDER, null, panel("c3"), {
         "Optional field": text("c3", "comment", { optional: true }),
     }),
@@ -479,6 +495,7 @@ function tracesOf(model: Model, before: Model): Map<string, number> {
         ...(ddd.steps ?? []).map((s) => `step ${place(s)}`),
         ...(ddd.rejections ?? []).map((r) => `rejection ${place(r)}`),
         ...(ddd.returns ?? []).map((r) => `returned by ${at(r.command)}`),
+        ...(ddd.returnsUnstored ?? []).flatMap((r) => counted(`not stored, returned by ${at(r.command)}`, r.fields)),
         ...(ddd.reads ?? []).map((r) => `read ${place(r)} from ${at(r.readModel)}`),
     ];
     const counts = new Map<string, number>();

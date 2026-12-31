@@ -83,6 +83,7 @@ const CHANGE_VARIANTS = [
     variant("set_title", { title: str }),
     // The number of a Module of the Model's Bounded Context; 0 for none.
     variant("set_module", { id: str, module: { type: "integer" } }),
+    // With a Command in `of`, the part "result" is a value that it returns and nobody stores.
     variant("add_field", { id: str, of: str, part: oneOf(...FIELD_PARTS), parent: str, ...field }),
     variant("change_field", { id: str, ...field }),
     variant("remove_field", { id: str }),
@@ -240,7 +241,7 @@ export function modelAsAnswered({ dictationLanguage: _language, ...model }: Mode
         ...(owner.inputs && { inputs: shown(owner.inputs) }),
         ...(owner.result && { result: shown([owner.result])[0] }),
     });
-    const { elements, aggregates, lookups, operations, fields: _, ...others } = model.ddd;
+    const { elements, aggregates, lookups, operations, returnsUnstored, fields: _, ...others } = model.ddd;
     return {
         ...model,
         elements: model.elements.map(described),
@@ -250,6 +251,7 @@ export function modelAsAnswered({ dictationLanguage: _language, ...model }: Mode
             ...(aggregates && { aggregates: aggregates.map(described) }),
             ...(lookups && { lookups: lookups.map(described) }),
             ...(operations && { operations: operations.map(described) }),
+            ...(returnsUnstored && { returnsUnstored: returnsUnstored.map(described) }),
         },
     };
 }

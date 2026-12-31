@@ -19,6 +19,7 @@ import {
     gapsInLookup,
     gapsInMissing,
     gapsInPanel,
+    gapsInUnstored,
     gapsShown,
     isOfEventStorming,
 } from "../../domain/gaps";
@@ -104,7 +105,7 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                             <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
                         )}
                         {shown.kind === "command" && <Supplied {...where} of={shown} />}
-                        <Returned model={model} of={shown} />
+                        <Returned {...where} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
                         <AlsoSay model={model} of={shown} />
@@ -343,10 +344,32 @@ const Supplied = ({ of, ...where }: Where & { of: Element }) => {
 const suppliedInWords = ({ field, fromField }: SuppliedField): string =>
     fromField && !sameWord(fromField.name, field.name) ? `${field.name} (their ${fromField.name})` : field.name;
 
-/** What a Command returns, once a Modeler said that it returns more than the ID. */
-const Returned = ({ model, of }: { model: Model; of: Element }) => {
+/**
+ * What a Command returns, once a Modeler said that it returns more than the ID. The values that nobody stores have their
+ * types here, because no aggregate shows them.
+ */
+const Returned = ({ of, ...where }: Where & { of: Element }) => {
+    const { model, isRed } = where;
     const origins = originsOf(model, of);
-    return origins && origins.alsoReturns.length > 0 ? <p>Returns {enumerated(returnedNames(origins))}</p> : null;
+    if (!origins) return null;
+    const { alsoReturns, returnsUnstored } = origins;
+    if (alsoReturns.length + returnsUnstored.length === 0) return null;
+    const names = returnedNames(origins);
+    return (
+        <>
+            {names.length > 0 && <p>Returns {enumerated(names)}</p>}
+            {returnsUnstored.length > 0 && (
+                <>
+                    <p>Returns, not stored</p>
+                    <FieldList
+                        {...where}
+                        fields={shownFields(model, { fields: returnsUnstored }) ?? []}
+                        gaps={gapsInUnstored(model, of).filter(isRed)}
+                    />
+                </>
+            )}
+        </>
+    );
 };
 
 /** `saidIn`: the other Models that say an outermost field of an Actor, by its ID. */
