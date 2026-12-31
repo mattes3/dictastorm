@@ -20,7 +20,7 @@ test("mails the code, and says how long it works, for one Modeler only", async (
     const { from, to, data } = service.mails[0]!;
     expect({ from, to }).toEqual({ from: "login@example.org", to: ["ann@example.org"] });
     expect(data).toContain("12345678");
-    expect(data).toContain("5 minutes");
+    expect(data).toContain("20 minutes");
     expect(data).toMatch(/^Subject: Your Dictastorm login code$/m);
     expect(data).not.toContain("http");
 });

@@ -6,8 +6,8 @@ import { Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 /** Digits of a login code: so many that guessing is hopeless with the limits below. */
 export const CODE_DIGITS = 8;
 
-/** How long a login code is valid. */
-export const CODE_MINUTES = 5;
+/** How long a login code is valid: long enough for mail that a slow scanner holds back. */
+export const CODE_MINUTES = 20;
 
 /** How many wrong tries end a login code. */
 export const CODE_TRIES = 3;

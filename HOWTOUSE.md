@@ -102,7 +102,7 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 Dictastorm can recognise you on every device, if whoever runs the installation switched that on. Then the start page has a link **Log in**. You don't have to: without a login, you can do everything except [restrict a Room](#restrict-a-room) or enter a restricted one.
 
 1. Press **Log in**, type your email address and press **Mail me a code**.
-2. Type the code from the mail into the same page. It has eight digits and works once, for 5 minutes. After three wrong tries you need a new one. Dictastorm mails at most five codes an hour to one address.
+2. Type the code from the mail into the same page. It has eight digits and works once, for 20 minutes. If the mail is slow, wait for it: a new code makes the earlier one worthless. After three wrong tries you need a new one. Dictastorm mails at most five codes an hour to one address.
 3. The first time, your login takes the name that your browser remembers, or asks for one. Then you are back on the page you came from.
 
 There is no password, and you need not register. The start page says who is logged in, and only you see your email address. A login lasts until you log out, or until you haven't used Dictastorm on that device for 30 days.

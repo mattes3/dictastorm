@@ -83,7 +83,7 @@ Said of a Room that a Modeler entered while they were logged in. The start page 
 _Avoid_: Your Rooms, my Rooms, recent Rooms, history, favorites, joined, member of
 
 **Login code**:
-Eight digits that Dictastorm mails to a Modeler who wants to log in. It works once, for a few minutes and for a few tries.
+Eight digits that Dictastorm mails to a Modeler who wants to log in. It works once, for a short time and for a few tries.
 _Avoid_: OTP, password, PIN, token, magic link
 
 **Admin**:

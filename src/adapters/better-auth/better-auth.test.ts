@@ -160,7 +160,7 @@ describe("a login code", () => {
         expect((await one.logIn(other, code)).unwrapErr()).toEqual(REFUSED);
     });
 
-    test("works only for a few minutes", async () => {
+    test("works only for a limited time", async () => {
         const email = newAddress();
         const code = await codeFor(email);
         setSystemTime(new Date(Date.now() + CODE_MINUTES * 60 * 1000 + 1000));

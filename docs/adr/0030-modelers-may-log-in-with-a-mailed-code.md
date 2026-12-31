@@ -24,7 +24,7 @@ Better Auth's Postgres setup expects a pool of `pg`, and the rest of Dictastorm 
 
 ## The limits
 
-- A code has 8 digits and works once, for 5 minutes and for 3 wrong tries.
+- A code has 8 digits and works once, for 20 minutes and for 3 wrong tries. The time is that long because some mail scanners hold a mail back for many minutes. It makes guessing no easier: the tries and the number of codes limit that.
 - At most 5 codes an hour are mailed to one address, and 300 an hour by the whole installation. So somebody who keeps guessing has 15 tries an hour for one address, among 100 million codes.
 - Postgres counts all of this, so the limits hold across processes.
 - The price: a stranger can use up the codes of an address for an hour, or those of the installation. Then nobody new gets in there, but who is logged in stays logged in, and everybody can go on without a login.
