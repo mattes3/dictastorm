@@ -43,9 +43,11 @@ async function restricted() {
     const [ann, ben] = [await aLogin("Ann"), await aLogin("Ben")];
     const { room } = (await rooms.create("Pizza Shop", ann)).unwrap();
     const secret = async () => (await invitationRepository(sql).secretOf(room)).unwrap().unwrap();
-    const link = await secret();
-    (await rooms.openInviteLink(link, Some(ben))).unwrap();
+    const first = await secret();
+    (await rooms.openInviteLink(first, Some(ben))).unwrap();
     (await rooms.restrict(room, ann)).unwrap();
+    const link = await secret();
+    expect(link).not.toBe(first);
     const numberOf = async (name: string) =>
         (await invitationRepository(sql).invited(room)).unwrap().find((i) => i.name.unwrapOr("") === name)?.number ?? 0;
     const mayEnter = async (login: string) => (await rooms.admit(room, Some(login))).isOk();

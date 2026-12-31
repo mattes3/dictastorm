@@ -81,11 +81,10 @@ const linkFor = async (device: TestBrowser) => linkIn(await (await device.get(DI
 async function restricted() {
     const set = await setUp();
     const [ann, ben, eve] = [await set.loggedIn(ANN), await set.loggedIn(BEN), await set.loggedIn(EVE)];
-    const link = await linkFor(ann);
-    await ben.get(link);
+    await ben.get(await linkFor(ann));
     await eve.get(WALL_URL);
     expect((await ann.post(`${SHOP_URL}/restrict`, {}, { htmx: true })).status).toBe(200);
-    return { ...set, ann, ben, eve, link };
+    return { ...set, ann, ben, eve, link: await linkFor(ann) };
 }
 
 type App = Awaited<ReturnType<typeof setUp>>["app"];
@@ -336,11 +335,12 @@ describe("a form that another site posts", () => {
 describe("the invite link", () => {
     test("is what Copy invite link copies, in an open Room too, and it has nothing of the Room's ID", async () => {
         const { ann, link, browser } = await restricted();
-        expect(link).toBe(`/app/invite/${secretNumber(1)}`);
+        expect(link).toBe(`/app/invite/${secretNumber(2)}`);
         expect(await linkFor(ann)).toBe(link);
         const open = await setUp();
-        expect(await linkFor(open.browser())).toBe(link);
-        expect(await linkFor(browser(open.appWithoutLogin))).toBe(link);
+        for (const device of [open.browser(), browser(open.appWithoutLogin)]) {
+            expect(await linkFor(device)).toBe(`/app/invite/${secretNumber(1)}`);
+        }
     });
 
     test("invites a logged-in Modeler and takes them into the Room", async () => {
@@ -363,7 +363,7 @@ describe("the invite link", () => {
 
     test("of a restricted Room asks for a login first, and its secret is in no other URL", async () => {
         const { browser, link } = await restricted();
-        const secret = secretNumber(1);
+        const secret = secretNumber(2);
         const phone = browser();
         phone.cookies.set("modeler", "Flo");
         const asked = await phone.get(link);
@@ -423,6 +423,12 @@ describe("the Room dialog", () => {
         expect(open).toContain("so would these visitors: Eve.");
         expect(open).toContain(`hx-post="${SHOP_URL}/restrict"`);
         const after = await (await ann.post(`${SHOP_URL}/restrict`, {}, { htmx: true })).text();
+        expect(linkIn(after)).not.toBe(linkIn(open));
+        expect(after).toContain("This is a new invite link.");
+        expect((await eve.get(linkIn(open))).status).toBe(404);
+        const again = await (await ann.post(`${SHOP_URL}/restrict`, {}, { htmx: true })).text();
+        expect(linkIn(again)).toBe(linkIn(after));
+        expect(again).not.toContain("This is a new invite link.");
         expect(after).toMatch(/Ann[\s\S]*\(you\)[\s\S]*December 8, 2026/);
         expect(after).not.toContain("Eve");
         expect(after).not.toContain("Remove Ann");

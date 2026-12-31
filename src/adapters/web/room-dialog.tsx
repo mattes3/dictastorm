@@ -414,8 +414,8 @@ const Restriction = ({
                 .
             </p>
             <p>
-                The invite link stays the same, so whoever has it can still be invited with it. If it got to people you
-                don't want in the Room, press “New invite link” after restricting.
+                The invite link will be replaced, and the old one will stop working. Send the new one to whoever should
+                still get in.
             </p>
             <button type="submit">Restrict this Room</button>
         </form>

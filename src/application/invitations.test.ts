@@ -192,6 +192,19 @@ describe("the invite link", () => {
         expect((await rooms.openInviteLink(old, Some(EVE))).unwrapErr()).toEqual(RESTRICTED);
     });
 
+    test("is replaced when the Room is restricted, but not again while it is restricted", async () => {
+        const { rooms, secret } = await setUp();
+        const old = await secret();
+        (await rooms.openInviteLink(old, Some(BEN))).unwrap();
+        expect((await rooms.restrict(SHOP, ANN)).unwrap()).toEqual({ isInviteLinkNew: true });
+        expect((await rooms.openInviteLink(old, Some(EVE))).unwrapErr()).toEqual(NO_LINK);
+        expect((await rooms.admit(SHOP, Some(BEN))).isOk()).toBe(true);
+        const current = await secret();
+        // Someone pressed it in a dialog that still showed the Room open. The new link may be on its way to others.
+        expect((await rooms.restrict(SHOP, BEN)).unwrap()).toEqual({ isInviteLinkNew: false });
+        expect(await secret()).toBe(current);
+    });
+
     test("stops working when it is replaced, and whoever is invited stays so", async () => {
         const { rooms, old, secret, mayEnter } = await restricted();
         expect((await rooms.newInviteLink(SHOP, Some(EVE))).unwrapErr()).toEqual(RESTRICTED);

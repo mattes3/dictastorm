@@ -105,10 +105,9 @@ describe("the Room dialog", () => {
         }
     });
 
-    test("says before the Room is restricted that the invite link goes on inviting, and what replaces it", () => {
+    test("says before the Room is restricted that the invite link will be replaced", () => {
         const form = formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`);
-        expect(form).toContain("The invite link stays the same, so whoever has it can still be invited with it.");
-        expect(form).toContain("“New invite link”");
+        expect(form).toContain("The invite link will be replaced, and the old one will stop working.");
     });
 
     test("renames each Wall, default included, in the order they stand", () => {

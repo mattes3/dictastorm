@@ -43,7 +43,7 @@ Said of a Modeler who may enter a Room also while it is restricted. They are inv
 _Avoid_: Member, participant, owner, authorized, joined
 
 **Invite link**:
-The link that invites a Modeler to a Room. It has a secret of its own, apart from the Room's other links, and a new one replaces it. In an open Room it also leads in without a login, but then nobody is invited.
+The link that invites a Modeler to a Room. It has a secret of its own, apart from the Room's other links, and a new one replaces it, also when the Room is restricted. In an open Room it also leads in without a login, but then nobody is invited.
 _Avoid_: Share link, join link, token, magic link
 
 **Closed**:

@@ -115,12 +115,12 @@ export function accessRoutes({
     answer: (c: Context, id: string, saying?: Saying) => Promise<Response>;
     notOpen: (c: Context, error: Refused) => Promise<Response>;
 }) {
-    type Change = AsyncResult<unknown, Refused | NotLoggedIn | NotRemoved>;
+    type Change = AsyncResult<Saying, Refused | NotLoggedIn | NotRemoved>;
 
-    async function answerChanged(c: Context<RoomEnv>, change: Change, saying?: Saying) {
+    async function answerChanged(c: Context<RoomEnv>, change: Change) {
         const { id } = c.var;
         const result = await change;
-        if (result.isOk()) return answer(c, id, saying);
+        if (result.isOk()) return answer(c, id, result.value);
         switch (result.error.kind) {
             case "notFound":
             case "roomClosed":
@@ -147,11 +147,18 @@ export function accessRoutes({
 
     return new Hono<RoomEnv>()
         .post("/invite-link", fromHere, async (c) =>
-            answerChanged(c, rooms.newInviteLink(c.var.id, await loginOf(c)), { isInviteLinkNew: true }),
+            answerChanged(
+                c,
+                rooms.newInviteLink(c.var.id, await loginOf(c)).map(() => ({ isInviteLinkNew: true })),
+            ),
         )
         .post("/restrict", fromHere, (c) => asLoggedIn(c, (login) => rooms.restrict(c.var.id, login)))
-        .post("/lift-restriction", fromHere, (c) => asLoggedIn(c, (login) => rooms.liftRestriction(c.var.id, login)))
+        .post("/lift-restriction", fromHere, (c) =>
+            asLoggedIn(c, (login) => rooms.liftRestriction(c.var.id, login).map(() => ({}))),
+        )
         .post("/invited/:invited/remove", fromHere, (c) =>
-            asLoggedIn(c, (login) => rooms.removeInvited(c.var.id, login, number(c.req.param("invited")) ?? 0)),
+            asLoggedIn(c, (login) =>
+                rooms.removeInvited(c.var.id, login, number(c.req.param("invited")) ?? 0).map(() => ({})),
+            ),
         );
 }

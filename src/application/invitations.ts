@@ -150,13 +150,28 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
             return transactions.run((tx) => admitInTurn(tx, room, login).map(() => replaceSecret(tx, room)));
         },
 
-        /** Restricts the Room to invited Modelers, whoever does it being one of them. */
-        restrict(room: string, login: string): AsyncResult<void, NotOpen | RoomRestricted | NotLoggedIn> {
+        /**
+         * Restricts the Room to invited Modelers, whoever does it being one of them, and replaces the invite link,
+         * which anybody in the open Room could copy. In a Room that is restricted already, the link stays: others may
+         * just have got it.
+         */
+        restrict(
+            room: string,
+            login: string,
+        ): AsyncResult<{ isInviteLinkNew: boolean }, NotOpen | RoomRestricted | NotLoggedIn> {
             return transactions.run((tx) =>
                 admitInTurn(tx, room, Some(login))
-                    .andThen(() => tx.invitations.invite(room, login, now()))
-                    .andThen((isInvited) => (isInvited ? Ok.EMPTY : Err(NOT_LOGGED_IN)))
-                    .map(() => tx.rooms.setRestricted(room, true)),
+                    .andThen((found) =>
+                        tx.invitations
+                            .invite(room, login, now())
+                            .andThen((isInvited) => (isInvited ? Ok(found.restricted) : Err(NOT_LOGGED_IN))),
+                    )
+                    .map(async (wasRestricted) => {
+                        if (wasRestricted) return { isInviteLinkNew: false };
+                        await tx.rooms.setRestricted(room, true);
+                        await replaceSecret(tx, room);
+                        return { isInviteLinkNew: true };
+                    }),
             );
         },
 
