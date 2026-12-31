@@ -58,8 +58,8 @@ export const ExplainedGap = ({ base, model, gap }: GapProps) => {
     return (
         <p class="elsewhere">
             Dictate it in{" "}
-            <a href={otherModelUrl(base, elsewhere.model)}>{modelName(elsewhere.model, elsewhere.title)}</a>, where the
-            original is.
+            <a href={otherModelUrl(base, elsewhere.model)}>{modelName(elsewhere.model, elsewhere.title)}</a>, where{" "}
+            {elsewhere.isActor ? "it was said" : "the original is"}.
         </p>
     );
 };

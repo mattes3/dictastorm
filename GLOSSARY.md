@@ -119,7 +119,7 @@ The tab that shows each Component once, with the Commands it handles on the left
 _Avoid_: Design view, component view, aggregate view
 
 **Field**:
-One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
+One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. An Actor can have fields too: what the application knows about whoever uses it as this Actor, e.g. the customer ID of a Customer. They are never optional, and an Actor without fields is normal. What one Model says about an Actor holds in every Model of the Room that has an Actor of the same name, and it is changed where it was said. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
 **Original**:
@@ -215,7 +215,7 @@ What the operation of a Command does with its Aggregate: make a new one, change 
 _Avoid_: Constructor, insert
 
 **Origin**:
-Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time.
+Where a field gets its value from, e.g. from the Command, or where a Domain Event comes from that no Command produces: from outside, or it is a point in time. A field of a Command can come from the Actor who issues it, and an input of a Lookup from the Actor who sees the Read Model: then the application knows the value, and nobody enters it. What an Actor supplies for a Command or Read Model is the Origin of each of these fields: it comes from the Actor, the Actor enters it, or the Actor leaves it out. The Origin is unknown while names and types don't decide whether it comes from the Actor and no Modeler has said it, while two Models say two different types for that field of the Actor, or in an export while two Models contradict each other about it.
 _Avoid_: Original (that is an Element in another Model), mapping
 
 **Returned Value**:
@@ -223,7 +223,7 @@ A field of the Aggregate that a Command returns besides the ID of a new Aggregat
 _Avoid_: Result (that is what a dictated operation returns), response, output
 
 **Lookup**:
-How a Read Model is found: by its inputs, such as a customer ID, or there is only one.
+How a Read Model is found: by its inputs, such as a customer ID, or there is only one. If an Actor sees the Read Model, an input can come from this Actor.
 _Avoid_: Key, index, filter, Finder (that returns Aggregates)
 
 **Finder**:

@@ -4,6 +4,7 @@
 //
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
+import { type AskedSupply, askedSupplyWith, knownFields } from "./actors";
 import { eventsAt } from "./business-rules";
 import {
     aggregateDetails,
@@ -42,9 +43,12 @@ export interface Explained {
     what: string;
     /** One or two, each of which closes the Gap; none if it is a Gap of another Model. */
     sentences: Sentence[];
-    /** Where to say it instead, when the original in another Model describes it. */
-    elsewhere?: Original;
+    /** Where to say it instead, when another Model describes it. */
+    elsewhere?: DescribedElsewhere;
 }
+
+/** The other Model that describes something: the original of an Element, or a field of an Actor. */
+export type DescribedElsewhere = Pick<Original, "model" | "title"> & { isActor?: true };
 
 /** The language of the example sentences: that of the last Statement, or English for any other and for an empty Model. */
 export const sentenceLanguage = ({ elements, dictationLanguage }: Model): SentenceLanguage =>
@@ -55,13 +59,17 @@ export const sentenceText = (sentence: Sentence): string =>
     sentence.map((part) => (typeof part === "string" ? part : part.replace)).join("");
 
 export function explainGap(model: Model, gap: Gap): Explained {
+    const language = sentenceLanguage(model);
+    const asked = askedSupplyWith(model, gap.element, gap.field);
+    if (asked) {
+        return { what: questionAbout(asked), sentences: decisionsOn(asked).map((both) => both[language]) };
+    }
     const elsewhere = describedElsewhere(model, gap);
     if (elsewhere) return { what: inWords(model, gap), sentences: [], elsewhere };
     // What an Element shows of a Value Object is a Gap of the Value Object.
     const isSame = (g: Gap) => gap.field && g.field === gap.field && g.reason === gap.reason;
     const same = gapsOf(model).filter(isSame);
     const own = same.find((g) => g.element === gap.element) ?? same[0] ?? gap;
-    const language = sentenceLanguage(model);
     return {
         what: inWords(model, own),
         sentences: CLOSING[gap.reason](model, gap, findPlace(model, gap)).map((both) => both[language]),
@@ -71,8 +79,10 @@ export function explainGap(model: Model, gap: Gap): Explained {
 /** As the Export dialog lists it. */
 const inWords = (model: Model, gap: Gap) => `${placeOfGap(model, gap)}: ${gap.reason}`;
 
-/** The original that describes what is undecided: it can be said in its own Model only. */
-function describedElsewhere(model: Model, { element, field, reason }: Gap): Original | undefined {
+/** The other Model that describes what is undecided: it can be said there only. */
+function describedElsewhere(model: Model, { element, field, reason }: Gap): DescribedElsewhere | undefined {
+    const known = elementWith(model, element)?.knownElsewhere?.find((k) => field && wayTo(k.fields, field));
+    if (known) return { model: known.model, title: known.title, isActor: true };
     const isAboutOriginal =
         reason === "original is private" ||
         reason === "original in another Bounded Context" ||
@@ -404,6 +414,24 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
         ];
     },
 
+    "two different types": (model, gap, place) => {
+        const field = fieldWords(place);
+        const other = knownFields(model, elementWith(model, gap.element)!).find(
+            ({ saidIn, field: { name } }) => saidIn && sameWord(name, place.field?.name ?? ""),
+        )!.saidIn!;
+        const there = oneLine(modelName(other.model, other.title));
+        return [
+            {
+                en: say`${field.en} has the same type as in the Model “${there}”.`,
+                de: say`${field.de} hat denselben Typ wie im Model „${there}“.`,
+            },
+            { en: say`remove ${field.en}.`, de: say`entferne ${field.de}.` },
+        ];
+    },
+
+    // `explainGap` has the sentences for what an Actor supplies.
+    "required, but left out": () => [],
+
     "original not named": (_model, _gap, { thing }) => [
         {
             en: say`${en(thing)} is the one from the ${replace("Stocktaking")} Model.`,
@@ -411,6 +439,70 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
         },
     ],
 };
+
+/** What Dictastorm asks about a field of a Command that an Actor issues, or an input of a Read Model that they see. */
+function questionAbout({ actor, of, supplied: { field, question } }: AskedSupply): string {
+    const [by, name] = [`the ${oneLine(actor.label)}`, `the ${oneLine(field.name)}`];
+    const { theirs, why } = question;
+    const isTheirs =
+        theirs && !sameWord(theirs.name, field.name) ? `the ${oneLine(theirs.name)} of ${by}` : `that of ${by}`;
+    const asked = {
+        own_id: `is ${name} ${isTheirs}, or does ${by} enter it?`,
+        other_id: `is ${name} ${isTheirs}, or does ${by} enter it?`,
+        other_name: `is ${name} ${isTheirs}, or does ${by} enter it?`,
+        not_known: `does ${by} enter ${name}, or leave it out?`,
+        said_nowhere: `${name} comes from ${by}, but no Model on a Wall says any more that ${by} is known by it. Does ${by} enter it, or leave it out?`,
+        required: `${by} leaves out ${name}, but the ${of.kind === "read_model" ? "Lookup" : "Command"} requires it. Is it optional, or does ${by} enter it?`,
+    }[why];
+    return `${oneLine(of.label)}: ${asked}`;
+}
+
+/** The two answers to that question. What the original of the Element says can't be changed here. */
+function decisionsOn({ actor, of: element, supplied: { field, question } }: AskedSupply): Both[] {
+    const [by, of] = [thingOf(actor), thingOf(element)];
+    // The Read Model itself may show a field of the same name.
+    const isInLookup = element.kind === "read_model";
+    const inIt = isInLookup
+        ? { en: `in the lookup of ${en(of)}`, de: `im Lookup ${de(of, "genitive")}` }
+        : { en: `in ${en(of)}`, de: `im ${of.noun.de} ${of.name}` };
+    const name = oneLine(field.name);
+    const enters: Both = {
+        en: say`${inIt.en}, ${en(by)} enters the field “${name}”.`,
+        de: say`${inIt.de} gibt ${de(by)} das Feld „${name}“ ein.`,
+    };
+    const { theirs, why } = question;
+    if (theirs) {
+        const other = sameWord(theirs.name, name) ? undefined : oneLine(theirs.name);
+        const isTheirs: Both = {
+            en: say`${inIt.en}, the field “${name}” is ${other ? `the field “${other}”` : "that"} of ${en(by)}.`,
+            de: say`${inIt.de} ist das Feld „${name}“ das ${other ? `Feld „${other}“ ` : ""}${de(by, "genitive")}.`,
+        };
+        return [isTheirs, enters];
+    }
+    const mayBecomeOptional = !field.optional && !element.original;
+    if (why === "required") {
+        const isOptional: Both = isInLookup
+            ? {
+                  en: say`${inIt.en}, the field “${name}” is optional.`,
+                  de: say`${inIt.de} ist das Feld „${name}“ optional.`,
+              }
+            : {
+                  en: say`the field “${name}” of ${en(of)} is optional.`,
+                  de: say`das Feld „${name}“ ${de(of, "genitive")} ist optional.`,
+              };
+        return [...(mayBecomeOptional ? [isOptional] : []), enters];
+    }
+    const leavesOut: Both = mayBecomeOptional
+        ? {
+              en: say`${inIt.en}, the field “${name}” is optional, and ${en(by)} leaves it out.`,
+              de: say`${inIt.de} ist das Feld „${name}“ optional, und ${de(by)} lässt es weg.`,
+          }
+        : {
+              en: say`${inIt.en}, ${en(by)} leaves out the field “${name}”.`,
+              de: say`${inIt.de} lässt ${de(by)} das Feld „${name}“ weg.`,
+          };
+    return [enters, leavesOut];
+}
 
 /** For an Element that can't use its original. */
 function withoutOriginal(model: Model, { element }: Gap): Both[] {

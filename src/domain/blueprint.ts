@@ -3,6 +3,7 @@
 // here is added and explained there too. The Models are in the order of their numbers, and every
 // other list has a fixed order too, so the same Models and archetypes give a byte-identical file.
 
+import { knownFields } from "./actors";
 import type { BusinessRule, Dictated } from "./business-rules";
 import { type Application, applicationOf, type ChosenModels, idIn, type Referrer } from "./chosen-models";
 import { aggregateDetails, aggregateId, isLinked, lookupId, type StorageStyle, shownLookup, withHeld } from "./ddd";
@@ -10,7 +11,7 @@ import { type EventOrigin, eventOriginOf } from "./event-origins";
 import type { KnownImpliedField } from "./event-sourcing";
 import { type Field, type IdReference, modelFrom, modelId, TYPE_NAMES } from "./fields";
 import { fileSlug } from "./file-name";
-import type { GapReason } from "./gaps";
+import { gapId, gapsInEachType, gapsOfActorElsewhere, type Mark } from "./gaps";
 import {
     type AggregateOperation,
     type DictatedElement,
@@ -52,6 +53,7 @@ const ABOUT = [
     "A Hot Spot is an open question of the people who made the Model. Ask, don't invent. The code goes on there and is marked.",
     "An empty list means 'deliberately nothing'. A list that is missing without a mark means that nobody has said anything about it. That is no gap: add nothing.",
     "'fields' is the data that a Command, Domain Event or Read Model carries. A field is required unless it says 'optional', and holds several values if it says 'list'. A field with 'fields' of its own is a group. A field with 'holds' holds the Entity or Value Object with that ID.",
+    "An Actor may have 'fields': what the application knows about whoever uses it as this Actor, e.g. their customer ID. They are never optional: somebody who isn't logged in is another Actor. Without 'fields', nobody has said that the application knows anything, and that is no gap. Actors with the same name are one Actor, also in several Bounded Contexts, and what one Model says about them holds in all. So each of them has all fields here, also those that a Model outside this Blueprint says. The gap 'two different types' means that the Models say two different types for one field, which then stands once for each type: ask which one is right, and until then take no value from it.",
     "A Component may take part in several processes, so several Models of one Bounded Context may show it. It is one Component. One of them has its original, and in the others it has 'refersTo' and stands only in 'eventStorming'. So 'components' of 'ddd' has it once, in the Model of its original, with its data and with the operations for the Commands of all these Models. The ID of each operation names the Model of its Command. The gap 'Command described twice' means that two of these Models have a Command of the same name for it, and nobody has said whether they are the same: ask.",
     "'refersTo' names the original of an Element: the same Element in another Model of these people. Its name is that of the original. Its fields, and how it is produced or handled, are described there only. The Links to an Element stand in the Model where they were made. So the original doesn't list who issues, sees or reacts to it in another Model: look at the Elements there that refer to it. If the original's Model isn't in this Blueprint, 'outsideThisExport' stands beside 'refersTo', 'model' names the Model, 'boundedContextName' names its Bounded Context, and the fields of the original stand here, and the 'lookup' of a Read Model. Treat such a Model like another System. 'referredToBy' lists the Models outside this Blueprint that use a Domain Event or a Command of it.",
     "At a field of type 'ID', 'refersTo' names the aggregate or Entity whose ID it is, in this Model or in another. Only the ID crosses over. If that is outside this Blueprint, 'refersToName' has its name.",
@@ -71,7 +73,8 @@ const ABOUT = [
     "A Domain Event without 'resultsFrom' says in 'origin' where it comes from: from outside, or it is a point in time, and 'when' says which one. The application then makes the Domain Event itself when that time is reached. One with 'refersTo' says it at its original.",
     "A Domain Event with 'private' never leaves the Component that produces it. It triggers no Policy, updates only Read Models of that Component, and is never published or handed to the outside. It still stands in 'handsOver' and 'resultsFrom'. While the Command it results from has the gap 'not assigned to a Component', nobody knows yet which Component that is, so no adapter runs its Projections. 'private' protects the Domain Event, not its data: a Read Model that it updates can be read by other Components and by Policies, and shown to Actors. If an Element of another Model refers to such a Domain Event, it has the gap 'original is private' and no fields: ask, and don't take the Domain Event from there.",
     "Platform Layer: 'platforms' has one entry per archetype, the sort of application to build. If there are several, all of them call the same Components and Policies. The 'adapters' of an entry refer to everything else by ID. One that receives something takes the raw data, parses it into a validated Value Object, calls the operations in 'calls' with it, and answers. Parsing checks what the fields say (type, required, allowed values) and the Invariants of the Value Objects it creates, but no other Business Rule. 'actor' names who uses the adapter. 'errors' has the code for each kind of error, and the mapping rules may choose others.",
-    "The answer to a Command contains the 'result' of its operation, if it has one, the values in its 'alsoReturns', and the Read Models in 'answersWith' as they are once the Projections of the Component are done. Only Read Models of the Component that handles the Command are there, because others may not be up to date yet. The Actor sees those on request. The Command or the 'result' has the inputs of their 'lookup'. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup'.",
+    "What the Actor supplies: an adapter for a Command that an Actor issues, or with 'shows' for a Read Model that an Actor sees, may have 'origins'. It lists the fields of the Command, or the inputs of the 'lookup' of the Read Model, whose value is that of a field of this Actor: 'from' is the Actor, and 'fromField' is the name of their field. The application knows this value. Never take such a value from the request, and refuse the call if the Actor isn't logged in: otherwise somebody could act as somebody else, or see their data. 'leavesOut' lists the fields or inputs that this Actor doesn't give at all: the request has no place for them, and the Command is made, or the Read Model found, without them. This Actor enters every other one, so it comes from the request, or on a CLI from stdin, even if a field of the Actor has the same name. The only exceptions are the fields in 'origins' that have a gap and no 'from'. With 'origin unknown', nobody knows yet whether the field comes from the Actor, or two Models contradict each other about it, so ask, and don't take it from the request. With 'required, but left out', the Command or the 'lookup' requires a field that this Actor leaves out: ask whether it is optional or this Actor enters it. It stands in 'leavesOut' too, unless it also has 'origin unknown', because another Model says something else. Two adapters for the same Command or Read Model may differ: go by the one for the Actor, and never by the other. How the application knows the Actor, e.g. from a session or a token, is up to the mapping rules.",
+    "The answer to a Command contains the 'result' of its operation, if it has one, the values in its 'alsoReturns', and the Read Models in 'answersWith' as they are once the Projections of the Component are done. Only Read Models of the Component that handles the Command are there, because others may not be up to date yet. The Actor sees those on request. To find one of them, go by the adapter with 'shows' for the same Actor and Read Model: an input of the 'lookup' that comes from the Actor there comes from the Actor here too, never from the Command or the request. One in its 'leavesOut' is left out here too, and one with a gap is a question here too. The Command or the 'result' has all other inputs. Without any of these, it only says that the Command is done. What a Policy triggers later is never in the answer. The answer to a Domain Event from outside only says that it has arrived. An adapter with 'shows' gives one Read Model on request. The request has the inputs of its 'lookup', apart from those that the Actor supplies or leaves out.",
     "On the archetype 'CLI', everything that something outside starts is a call of its own: a Command, a Read Model on request, a Domain Event from outside, a point in time. A 'stdin adapter' reads the data of a Command from stdin and writes the answer to stdout. An adapter of the kind 'stdout' reads the inputs of the 'lookup' from stdin in the same way, or nothing with 'onlyOne', and writes its Read Model to stdout. Errors go to stderr, with the exit code in 'errors'. Domain Events never appear on stdout.",
     "The whole application has one event bus. 'eventBus' lists what is published on it: only the Domain Events that a Read Model of another Component or of none, a Policy or something outside the application needs. An 'event subscription adapter' takes a Domain Event from there and either calls the operation of a Policy or runs the Projection of a Read Model of another Component or of none. If its Domain Event isn't in 'eventBus', nobody has decided yet which Component handles the Command that leads to it. Once its change is stored, a published Domain Event must not be lost, and a Projection must apply it only once, also if it arrives twice. An 'Inbound Event Adapter' receives a Domain Event from outside the application. A 'Scheduler' makes one when its point in time is reached. On a CLI, a 'call of its own' does that: something outside the program starts it at that time, e.g. cron. 'finishedBeforeProgramEnds' means that the program waits until the operation or the Projection is done. An 'Outbound Event Adapter' hands a Domain Event to the outside after its change is stored. If that Domain Event isn't on the event bus, the adapter that received or made it passes it on.",
     "A 'Gateway' is an interface to another System, or to a Model outside this Blueprint, with one operation per Command that a Policy sends there. A Command that an Actor sends straight to another System passes the application by, so nothing stands here for it. Nothing stands here either for what is still undecided or whose original was removed or is private.",
@@ -84,9 +87,6 @@ const ABOUT = [
     "An aggregate and an Entity have an ID, made by the application, also if none of their fields is that ID. A Value Object has none and never changes: a new value replaces the old one.",
     "The fields of an aggregate or Entity say what it contains. Entities and aggregates never leave their Component. Others know only their ID.",
 ].join("\n");
-
-/** The third mark, "mapping rule needed", stands only on the Platform Layer. */
-export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not described" };
 
 interface Named {
     id: string;
@@ -133,7 +133,8 @@ interface Handler extends Named {
 }
 
 export interface EventStormingSection {
-    actors: (Named & { issues: string[]; sees: string[] })[];
+    /** `fields`: what the application knows about them; left out, without a mark, while nobody has said it. */
+    actors: (Named & { issues: string[]; sees: string[]; fields?: BlueprintField[] })[];
     commands: (Named & {
         issuedBy: string[];
         handledBy?: string;
@@ -450,10 +451,15 @@ type Owner = Pick<Element, "id" | "fields" | "original"> & { rules?: BusinessRul
 /** How the fields and the marks of the Model are written, on every Layer. */
 function dataIn({ number, model }: RoomModel, application: Application) {
     const { gaps } = undecidedIn(model, application.has, application.designLevel);
+    // What another Model of the Blueprint says about an Actor counts there, but it is marked here too.
+    const shownToo = model.elements
+        .filter((e) => e.kind === "actor")
+        .flatMap((e) => [...gapsOfActorElsewhere(model, e).flatMap((its) => its.gaps), ...gapsInEachType(model, e)]);
+    const toMark = [...new Map([...gaps, ...shownToo].map((gap) => [gapId(gap), gap])).values()];
 
     /** The marks of an owner, or of one of its fields or rules. */
     const marks = (owner: Owner, { field, rule }: { field?: Field; rule?: BusinessRule } = {}): { marks?: Mark[] } => {
-        const found = gaps
+        const found = toMark
             .filter((g) => g.element === owner.id && g.field === field?.id && g.rule === rule?.id)
             .map(({ reason }): Mark => ({ mark: "gap", reason }));
         return found.length > 0 ? { marks: found } : {};
@@ -596,6 +602,11 @@ function eventStorming(roomModel: RoomModel, application: Application): EventSto
             ...named(e),
             issues: to(e, "command"),
             sees: from(e, "read_model"),
+            // With what the Room's other Models say about them, also those outside: the coding agent would miss it.
+            ...data({
+                ...e,
+                fields: e.fields || e.knownElsewhere ? knownFields(model, e).map((k) => k.field) : undefined,
+            }),
         })),
         commands: ofKind("command").map((e) => ({
             ...named(e),

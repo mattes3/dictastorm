@@ -77,6 +77,42 @@ test("Claude is told when to put something into a Module, and never to guess one
     }
 });
 
+test("Claude is told when to say what an Actor supplies, and when to leave it to the backend", () => {
+    for (const rule of [
+        "leave set_actor_origin out for it",
+        '"In Promote Employee, the Manager enters the employee ID" is origin "entered"',
+        '"A manager promotes another employee" makes it clear',
+        '"The sender ID is the customer ID of the Customer" is origin "from_actor"',
+        '"The Visitor orders without a customer ID" is origin "left_out"',
+        "record the answer at once, so that nobody is asked",
+        '"A customer changes their own address"',
+        '"A customer sends points to another customer"',
+        '"An agent orders for a customer on the phone"',
+        "Never guess the answer, and add no Hot Spot for it",
+        "is one add_field for each Command",
+        "If an Actor sees a Read Model, the inputs of its lookup follow the same rules",
+        '"In the Employee File, the manager enters the employee ID"',
+        '"Each customer sees their own orders"',
+        '"A manager looks up the file of any employee"',
+        "or the ID of a Read Model that this Actor sees",
+        "set_actor_origin {actor, of, field, origin, fromField}",
+    ]) {
+        expect(INSTRUCTIONS).toContain(rule);
+    }
+});
+
+test("Claude is told that what another Model says about an Actor holds here, and is changed there", () => {
+    for (const rule of [
+        '"actors" has the Actors with the fields that hold here too',
+        "return change_field or remove_field with its ID exactly as",
+        "The backend then changes nothing",
+        'It may be one from "actors" of another Model',
+        "Add no Hot Spot for it",
+    ]) {
+        expect(INSTRUCTIONS).toContain(rule);
+    }
+});
+
 test("Claude is told to change nothing about Bounded Contexts, and to say where a Modeler does that", () => {
     const rule = INSTRUCTIONS.split("\n").find((l) => l.startsWith("- Bounded Contexts are not dictated"));
     for (const said of [

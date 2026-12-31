@@ -1,8 +1,15 @@
-// The field panel: the fields of one Command, Domain Event or Read Model, how a Read Model is found and updated, and
+// The field panel: the fields of one Command, Domain Event, Read Model or Actor, how a Read Model is found and updated, and
 // where a Domain Event comes from, next to the diagram and in place of the Statements. Pure, like page.tsx. The page script opens it from any diagram that
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
+import {
+    askedSupplies,
+    type KnownElsewhere,
+    knownFields,
+    type SuppliedField,
+    suppliedByActors,
+} from "../../domain/actors";
 import { producerOf, shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
@@ -16,7 +23,7 @@ import {
     isOfEventStorming,
 } from "../../domain/gaps";
 import { missingInputs } from "../../domain/lookup-inputs";
-import { carriesData, type Element, type Model } from "../../domain/model";
+import { type Element, type Model, mayHaveFields } from "../../domain/model";
 import { offeredInPanel } from "../../domain/offered-sentences";
 import { originInWords, originsOf, otherReads, returnedNames } from "../../domain/origins";
 import { type Projection, projectionsOf } from "../../domain/read-models";
@@ -24,7 +31,7 @@ import { isWithheld, modelName, type Original, placeOfId, type Reference, whyWit
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { idInWhole, otherPlace } from "../../domain/whole-components";
-import { capitalized, enumerated, kindName } from "../../domain/words";
+import { capitalized, enumerated, kindName, sameWord } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
 import { otherModelUrl } from "./urls";
@@ -74,7 +81,7 @@ export const FieldPanel = ({
 );
 
 const Content = ({ base, model, open, element }: { base: string; model: Model; open: Open; element: string }) => {
-    const shown = model.elements.find((e) => e.id === element && carriesData(e.kind));
+    const shown = model.elements.find((e) => e.id === element && mayHaveFields(e.kind));
     const isRed = open.inside ? () => true : isOfEventStorming;
     const where: Where = { base, model, view: open.view, isRed };
     return (
@@ -91,7 +98,12 @@ const Content = ({ base, model, open, element }: { base: string; model: Model; o
                         {shown.original && <OriginalLine {...where} of={shown} original={shown.original} />}
                         <Handler {...where} of={shown} />
                         {shown.private && <p>Private: it never leaves its Component</p>}
-                        <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        {shown.kind === "actor" ? (
+                            <KnownBy {...where} of={shown} />
+                        ) : (
+                            <Fields {...where} fields={shownFields(model, shown)} gaps={gapsShown(model, shown)} />
+                        )}
+                        {shown.kind === "command" && <Supplied {...where} of={shown} />}
                         <Returned model={model} of={shown} />
                         {shown.kind === "read_model" && !shown.original?.removed && <ReadModel {...where} of={shown} />}
                         <DesignGaps {...where} gaps={gapsInPanel(model, shown).filter((gap) => !isRed(gap))} />
@@ -245,6 +257,24 @@ const Handler = ({ of, ...where }: Where & { of: Element }) => {
     );
 };
 
+/** The fields of an Actor, also those that other Models say. Nobody has to describe them, so nothing is red without them. */
+const KnownBy = ({ of, ...where }: Where & { of: Element }) => {
+    const known = knownFields(where.model, of);
+    if (known.length === 0) return <p class="undescribed">Nobody has said what this Actor is known by</p>;
+    const saidIn = new Map(known.flatMap((k) => (k.saidIn ? [[k.field.id, k.saidIn] as const] : [])));
+    return (
+        <>
+            <p>Known by</p>
+            <FieldList
+                {...where}
+                fields={known.map((k) => k.field)}
+                gaps={gapsShown(where.model, of).filter(where.isRed)}
+                saidIn={saidIn}
+            />
+        </>
+    );
+};
+
 const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefined; gaps: Gap[] }) => (
     <>
         {gaps
@@ -259,16 +289,77 @@ const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefine
     </>
 );
 
+/**
+ * For each Actor who issues the Command, which fields come from the Actor, which are entered and which are left out. The
+ * same for the inputs by which an Actor finds a Read Model. What Dictastorm asks about is red with its question, unless `isRed` leaves it to the gray line for the design.
+ */
+const Supplied = ({ of, ...where }: Where & { of: Element }) => {
+    const { model, isRed } = where;
+    const gaps = gapsInPanel(model, of).filter(isRed);
+    const asked = askedSupplies(model, of).flatMap(({ id, actor, supplied: { field } }) => {
+        const gap = gaps.find((g) => g.element === id && g.field === field.id);
+        return gap ? [{ gap, actor, field }] : [];
+    });
+    return suppliedByActors(model, of).map(({ actor, fields }) => {
+        const red = asked.filter((a) => a.actor.id === actor.id);
+        const named = (isIt: (f: SuppliedField) => boolean) =>
+            fields.filter((f) => isIt(f) && !red.some((a) => a.field.id === f.field.id)).map(suppliedInWords);
+        const lines = [
+            { what: "From the Actor", names: named((f) => f.origin === "from_actor") },
+            { what: "Entered", names: named((f) => f.origin === "entered") },
+            { what: "Left out", names: fields.filter((f) => f.origin === "left_out").map(suppliedInWords) },
+            { what: "Origin unknown", names: named((f) => f.origin === "unknown" && !f.disputed) },
+            // The Gap is at the Actor, and red in a View too.
+            { what: "Origin unknown", names: named((f) => !!f.disputed), isRed: true },
+        ];
+        return (
+            <>
+                <h3>
+                    When {actor.label} {of.kind === "read_model" ? "sees" : "issues"} it
+                </h3>
+                {lines
+                    .filter(({ names }) => names.length > 0)
+                    .map(({ what, names, isRed }) => (
+                        <p class={isRed ? "gap" : undefined}>
+                            {what}: {names.join(", ")}
+                        </p>
+                    ))}
+                {red.map(({ gap, field }) => (
+                    <details id={gapId(gap)}>
+                        <summary>
+                            <span class="gap">
+                                {capitalized(gap.reason)}: {field.name}
+                            </span>
+                        </summary>
+                        <Explained base={where.base} model={model} gap={gap} />
+                    </details>
+                ))}
+            </>
+        );
+    });
+};
+
+/** "sender ID (their customer ID)", or only its name if the field of the Actor has the same one. */
+const suppliedInWords = ({ field, fromField }: SuppliedField): string =>
+    fromField && !sameWord(fromField.name, field.name) ? `${field.name} (their ${fromField.name})` : field.name;
+
 /** What a Command returns, once a Modeler said that it returns more than the ID. */
 const Returned = ({ model, of }: { model: Model; of: Element }) => {
     const origins = originsOf(model, of);
     return origins && origins.alsoReturns.length > 0 ? <p>Returns {enumerated(returnedNames(origins))}</p> : null;
 };
 
-const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: Gap[] }) => (
+/** `saidIn`: the other Models that say an outermost field of an Actor, by its ID. */
+const FieldList = ({
+    fields,
+    gaps,
+    saidIn,
+    ...where
+}: Where & { fields: Field[]; gaps: Gap[]; saidIn?: Map<string, KnownElsewhere> }) => (
     <ul class="fields">
         {fields.map((field) => {
             const gap = gaps.find((g) => g.field === field.id);
+            const other = saidIn?.get(field.id);
             const described = (
                 <>
                     <span>
@@ -288,6 +379,11 @@ const FieldList = ({ fields, gaps, ...where }: Where & { fields: Field[]; gaps: 
                         described
                     )}
                     {field.refersTo && <Referred {...where} to={field.refersTo} isRed={gap !== undefined} />}
+                    {other && (
+                        <span class="refers">
+                            ↗ <a href={otherModelUrl(where.base, other.model)}>{modelName(other.model, other.title)}</a>
+                        </span>
+                    )}
                     {field.fields && <FieldList {...where} fields={field.fields} gaps={gaps} />}
                 </li>
             );
@@ -331,6 +427,7 @@ const ReadModel = ({ of, ...where }: Where & { of: Element }) => {
             {lookup?.onlyOne && <p>There is only one</p>}
             {lookup?.inputs && <p>Found by</p>}
             <Fields {...where} fields={lookup?.inputs} gaps={gaps} />
+            <Supplied {...where} of={of} />
             {projectionsOf(model, of).map((projection) => (
                 <ProjectionSteps {...where} of={of} projection={projection} />
             ))}
@@ -374,9 +471,9 @@ const ProjectionSteps = ({ of, projection, ...where }: Where & { of: Element; pr
     );
 };
 
-/** The Element each alias in a diagram opens: every copy of those that carry data, and no other. */
+/** The Element each alias in a diagram opens: every copy of those that may have fields, and no other. */
 export function openedBy(model: Model, aliases: Record<string, string[]>): Record<string, string> {
-    const open = model.elements.filter((e) => carriesData(e.kind));
+    const open = model.elements.filter((e) => mayHaveFields(e.kind));
     return Object.fromEntries(open.flatMap((e) => (aliases[e.id] ?? []).map((alias) => [alias, e.id])));
 }
 

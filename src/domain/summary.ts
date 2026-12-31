@@ -74,6 +74,8 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `“${note.element}” is private now, so it is no longer an Outcome.`;
             case "privateButReferredTo":
                 return `“${note.element}” is private now, but still referred to in ${quoted(note.models)}.`;
+            case "saidElsewhere":
+                return `“${note.field}” of “${note.actor}” still holds, because it was said in ${quoted(note.models)}: dictate changes to it there.`;
         }
     },
     de: (note) => {
@@ -115,6 +117,8 @@ const NOTE_TEXTS: Record<string, (note: Note) => string> = {
                 return `„${note.element}“ ist jetzt privat und damit kein Outcome mehr.`;
             case "privateButReferredTo":
                 return `„${note.element}“ ist jetzt privat, aber darauf verweisen noch: ${german(note.models.map(germanQuoted))}.`;
+            case "saidElsewhere":
+                return `„${note.field}“ von „${note.actor}“ gilt weiter, denn es wurde hier gesagt: ${german(note.models.map(germanQuoted))}. Änderungen bitte dort diktieren.`;
         }
     },
 };

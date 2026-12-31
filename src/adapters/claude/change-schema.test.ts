@@ -172,6 +172,45 @@ test("what an operation creates and where a field comes from can be said in the 
     expect(back.ddd!.aggregates![0]).not.toHaveProperty("onlyOne");
 });
 
+test("what an Actor supplies can be said in the change schema, and taken back", () => {
+    const element = { role: "none", attachedTo: "", systemUnderDesign: false };
+    const customerId = {
+        type: "id",
+        identifies: "Customer",
+        part: "fields",
+        parent: "",
+        holds: "",
+        allowedValues: [],
+        refersTo: "",
+        refersToModel: 0,
+        list: false,
+        optional: false,
+    };
+    const sender = { op: "set_actor_origin", actor: "customer", of: "transfer", field: "sender" };
+    const said = [
+        { op: "add_element", id: "customer", kind: "actor", label: "Customer", ...element },
+        { op: "add_element", id: "transfer", kind: "command", label: "Transfer Points", ...element },
+        { op: "add_link", from: "customer", to: "transfer", command: "" },
+        { op: "add_field", id: "known", of: "customer", name: "customer ID", ...customerId },
+        { op: "add_field", id: "sender", of: "transfer", name: "sender ID", ...customerId },
+        { ...sender, origin: "from_actor", fromField: "customer ID" },
+    ];
+    const entered = { ...sender, origin: "entered", fromField: "" };
+    const takenBack = { ...sender, origin: "computed", fromField: "" };
+    const validate = new Ajv2020().compile(ANSWER_SCHEMA);
+    validate({ language: "en", changes: [...said, entered, takenBack], summary: "The sender is the Customer" });
+    expect(validate.errors).toBeNull();
+
+    const model = applyChanges(emptyModel(), said.map(fromAnswer));
+    const { op: _, ...place } = sender;
+    expect(modelAsAnswered(model)).toMatchObject({
+        ddd: { actorOrigins: [{ ...place, origin: "from_actor", fromField: "known" }] },
+    });
+    const replaced = applyChanges(model, [fromAnswer(entered)]);
+    expect(replaced.ddd?.actorOrigins).toEqual([{ ...place, origin: "entered" }]);
+    expect(applyChanges(replaced, [fromAnswer(takenBack)]).ddd ?? {}).not.toHaveProperty("actorOrigins");
+});
+
 test("no change ends with a plain sentence, after which Claude may stop the list", () => {
     const last = ANSWER_SCHEMA.properties.changes.items.anyOf.map((v) => (v as { required: string[] }).required.at(-1));
     expect(last).not.toContain("text");
@@ -422,6 +461,31 @@ describe("what a field holds or refers to", () => {
         });
         expect(modelAsAnswered({ ...emptyModel(), dictationLanguage: "de" })).toEqual(emptyModel());
     });
+});
+
+test("the fields of the other Models' Actors are written as in a change", () => {
+    const other = { number: 4, title: "Order", boundedContext: "Default context", elements: [], identifiables: [] };
+    const fields: Field[] = [
+        { id: "m4/a", name: "address", type: null, fields: [{ id: "m4/s", name: "street", type: "text" }] },
+    ];
+    expect(otherModelsAsAnswered([{ ...other, actors: [{ name: "Customer", fields }] }])).toEqual([
+        {
+            ...other,
+            actors: [
+                {
+                    name: "Customer",
+                    fields: [
+                        {
+                            id: "m4/a",
+                            name: "address",
+                            type: null,
+                            fields: [{ id: "m4/s", name: "street", type: "text" }],
+                        },
+                    ],
+                },
+            ],
+        },
+    ]);
 });
 
 test("the fields of the other Models' Components are written as in a change", () => {

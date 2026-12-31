@@ -3,6 +3,16 @@
 
 import type { Result } from "ts-results-es";
 import {
+    type ActorOriginDescription,
+    actorFieldProblems,
+    type InvalidActorOrigin,
+    type KnownElsewhere,
+    setActorOrigin,
+    settleActorOrigins,
+    withActorOriginsMoved,
+    withoutActorOriginsOf,
+} from "./actors";
+import {
     addRejection,
     addRule,
     addStep,
@@ -43,8 +53,10 @@ import {
     identifiableIn,
     identifiables,
     isDictated,
+    isLinked,
     lookupFieldOwner,
     moveDddElement,
+    neededFrom,
     removeDddElement,
     removeDddElementsOf,
     removeOperation,
@@ -76,7 +88,16 @@ import {
     setImpliedField,
     withOwnIdsKept,
 } from "./event-sourcing";
-import { addField, allFields, changeField, type Field, type InvalidField, idThere, removeField } from "./fields";
+import {
+    addField,
+    allFields,
+    changeField,
+    type Field,
+    type InvalidField,
+    idThere,
+    isFromOtherModel,
+    removeField,
+} from "./fields";
 import type { Module } from "./modules";
 import {
     addOperation,
@@ -125,6 +146,7 @@ import {
     type Reference,
     type RoomModel,
     seenFrom,
+    withActorsElsewhere,
     withOriginalComponents,
 } from "./references";
 import type { WholeComponent } from "./whole-components";
@@ -168,7 +190,8 @@ export interface Element {
     /** Hot Spot only: the question asking what the System under Design is called. */
     asksSystemUnderDesignName?: boolean;
     /**
-     * Command, Domain Event and Read Model only: the data it carries (ADR 0013). Empty when a Modeler
+     * Actor: what the application knows about them (ADR 0028); left out while nobody has said it.
+     * Command, Domain Event and Read Model: the data it carries (ADR 0013). Empty when a Modeler
      * said that it carries no data; left out while no fields are described.
      */
     fields?: Field[];
@@ -184,6 +207,13 @@ export interface Element {
      * those that have one of the same name for the same Component.
      */
     alsoDescribedIn?: { model: number; title: string | null }[];
+    /** Actor only, never stored: what the Room's other Models say about an Actor of the same name (ADR 0028). */
+    knownElsewhere?: KnownElsewhere[];
+    /**
+     * Actor only, never stored: the names of the fields that a dictated origin takes from Models that don't count now.
+     * Another Model may say the same field.
+     */
+    formerlyKnownBy?: Pick<Field, "id" | "name">[];
     /** Component only, never stored: all of it, if other Models of its Bounded Context describe a part of it. */
     whole?: WholeComponent;
 }
@@ -238,7 +268,7 @@ export type Change =
     /** `module`: the number of a Module of this Model's Bounded Context, or 0 for none. */
     | { op: "set_module"; id: string; module: number }
     /**
-     * `of`: an Element that carries data, a DDD Element, a dictated operation, or a Component, for its aggregate.
+     * `of`: an Element that carries data, an Actor, a DDD Element, a dictated operation, or a Component, for its aggregate.
      * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
      * The inputs of a Read Model are what it is found by.
      */
@@ -273,6 +303,8 @@ export type Change =
     | ({ op: "set_returns"; returns: boolean } & ReturnedValue)
     /** Where a Domain Event comes from that no Command produces; null: nobody knows it any more. */
     | ({ op: "set_event_origin" } & EventOriginDescription)
+    /** Where a field of a Command comes from when this Actor issues it; null: what is computed counts again. */
+    | ({ op: "set_actor_origin" } & ActorOriginDescription)
     /** What a field of the aggregate becomes when the Domain Event is replayed; without a text, that is taken back. */
     | ({ op: "set_implied_field" } & ImpliedField)
     /** `of`: a service, an Entity, a Value Object, or a Component, for its aggregate or, for a finder, its repository. */
@@ -331,7 +363,9 @@ export type Note =
     /** An Outcome was made private, so it lost that role. */
     | { kind: "noLongerOutcome"; element: string }
     /** A Domain Event was made private that these other Models refer to. */
-    | { kind: "privateButReferredTo"; element: string; models: string[] };
+    | { kind: "privateButReferredTo"; element: string; models: string[] }
+    /** A Statement changed or removed a field of an Actor, but these other Models say it, so it still holds. */
+    | { kind: "saidElsewhere"; actor: string; field: string; models: string[] };
 
 /** What Modelers said about the state of a Component as a whole. */
 export type StateSetting = "keepsNoData" | "onlyOne" | StorageStyle;
@@ -373,6 +407,10 @@ export const isHandler = (kind: ElementKind) => HANDLER_KINDS.includes(kind);
 /** The kinds that carry data, described by fields. */
 const DATA_KINDS: ReadonlyArray<ElementKind> = ["command", "domain_event", "read_model"];
 export const carriesData = (kind: ElementKind) => DATA_KINDS.includes(kind);
+
+/** The kinds whose fields can be described. Those of an Actor say what the application knows about them. */
+const FIELD_KINDS: ReadonlyArray<ElementKind> = [...DATA_KINDS, "actor"];
+export const mayHaveFields = (kind: ElementKind) => FIELD_KINDS.includes(kind);
 
 /** Whether the Model has a Component. Until then, it says nothing about how the application is built. */
 export const isDesignLevel = (model: Model): boolean => model.elements.some((e) => e.kind === "component");
@@ -418,6 +456,8 @@ interface Applying {
     skipped: Set<Change>;
     /** The IDs of what would have been added to such an Element, by the Element it was for. */
     skippedIds: Map<string, Element>;
+    /** The IDs of fields that would have been added to a group which another Model said about an Actor. */
+    skippedAtActors: Set<string>;
     /** The IDs of the fields that a change described: what they refer to is checked after all changes. */
     described: Set<string>;
     /** What was dictated about where fields come from, and leads nowhere since a reference was given or ended. */
@@ -451,6 +491,7 @@ export function applyWithNotes(
         notes: [],
         skipped: new Set(),
         skippedIds: new Map(),
+        skippedAtActors: new Set(),
         described: new Set(),
         lostOrigins: [],
         saidOrigins: [],
@@ -498,13 +539,19 @@ export function applyWithNotes(
     m.ddd = origins.layer;
     const eventOrigins = settleEventOrigins(model, m);
     m.ddd = eventOrigins.layer;
+    const actorOrigins = settleActorOrigins(model, withActorsElsewhere(m, applying.models, applying.number), (e) =>
+        neededAnywhere(m, e, applying),
+    );
+    m.ddd = actorOrigins.layer;
     m.ddd = withOwnIdsKept(model, m);
     tidyDddLayer(m);
     checkDddLayer(m, [
         ...origins.problems,
         ...eventOrigins.problems,
+        ...actorOrigins.problems,
         ...impliedFieldProblems(model, withComponents(m, applying)),
         ...settleIdReferences(model, m, applying),
+        ...actorFieldProblems(m),
     ]);
     checkPrivateDomainEvents(m);
     const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
@@ -524,6 +571,7 @@ export function applyWithNotes(
             ...undecidedAgain(model, m).map((note): Note => ({ kind: "undecidedAgain", ...note })),
             ...stillReferredTo(model, m, room),
             ...privateButReferredTo(model, m, room),
+            ...stillSaidElsewhere(model, withActorsElsewhere(m, applying.models, applying.number)),
             ...createEachTimeNow(withComponents(model, applying), withComponents(m, applying)).map(
                 ({ command, component }): Note => ({
                     kind: "createsEachTime",
@@ -617,6 +665,45 @@ const privateButReferredTo = (before: Model, after: Model, room: ApplyOptions["r
         return [{ kind: "privateButReferredTo", element: label, models }];
     });
 
+type SaidElsewhere = Extract<Note, { kind: "saidElsewhere" }>;
+
+/** For each field that this Model no longer says about an Actor, but other Models do: which ones. */
+const stillSaidElsewhere = (before: Model, after: Model): Note[] =>
+    before.elements
+        .filter((e) => e.kind === "actor")
+        .flatMap(({ id, fields = [] }) => {
+            const actor = after.elements.find((e) => e.id === id);
+            const isGone = (f: Field) => !actor?.fields?.some((now) => sameWord(now.name, f.name));
+            return actor ? fields.filter(isGone).flatMap((f) => saidElsewhere(actor, f.name) ?? []) : [];
+        });
+
+/** That other Models say this field about the Actor; undefined if none does. */
+function saidElsewhere({ label, knownElsewhere = [] }: Element, field: string): SaidElsewhere | undefined {
+    const models = knownElsewhere.filter((m) => m.fields.some((f) => sameWord(f.name, field)));
+    if (models.length === 0) return undefined;
+    return { kind: "saidElsewhere", actor: label, field, models: models.map((m) => modelName(m.model, m.title)) };
+}
+
+/**
+ * The outermost field of an Actor that the change is about, if another Model says it. Such a change does nothing here
+ * (ADR 0028).
+ */
+function changedAtOtherActor(m: Model, change: Change, applying: Applying): SaidElsewhere | undefined {
+    const id =
+        change.op === "change_field" || change.op === "remove_field"
+            ? change.id
+            : change.op === "add_field"
+              ? change.parent
+              : undefined;
+    if (!id || !isFromOtherModel(id)) return undefined;
+    for (const actor of withActorsElsewhere(m, applying.models, applying.number).elements) {
+        const fields = actor.knownElsewhere?.flatMap((known) => known.fields) ?? [];
+        const field = fields.find((f) => allFields([f]).some((inside) => inside.id === id));
+        if (field) return saidElsewhere(actor, field.name);
+    }
+    return undefined;
+}
+
 const nameOf = (number: number, models: RoomModel[]): string =>
     modelName(number, modelOf(number, models)?.title ?? null);
 
@@ -670,6 +757,7 @@ function statePartsIn(change: Change): string[] {
         case "remove_read":
         case "set_returns":
         case "set_event_origin":
+        case "set_actor_origin":
         case "set_implied_field":
         case "assign_command":
             return [];
@@ -744,6 +832,14 @@ function originalFields(e: Element, others: RoomModel[]): Field[] | undefined {
 const fieldsAnywhere = (m: Model, e: Element, { others }: Applying): Field[] | undefined =>
     e.reference ? originalFields(e, others) : shownFields(m, e);
 
+/** What an Actor has to give for the Command or Read Model (`neededFrom`), also if its original is in another Model. */
+function neededAnywhere(m: Model, e: Element, applying: Applying): Field[] | undefined {
+    if (e.kind !== "read_model") return fieldsAnywhere(m, e, applying);
+    const original = e.reference && originalOf(e.reference, e.kind, applying.others);
+    if (e.reference && !original) return undefined;
+    return original ? neededFrom(original.model.model, original.element) : neededFrom(m, e);
+}
+
 /**
  * The fields that the Element shows of its original, as this Model can have them for its own. What a field holds
  * there isn't here, and an ID refers to the same thing as before.
@@ -764,7 +860,18 @@ const labelOf = (e: Element, others: RoomModel[]): string =>
     (e.reference && originalOf(e.reference, e.kind, others)?.element.label) || e.label;
 
 function applyChange(m: Model, change: Change, applying: Applying): void {
-    const { others } = applying;
+    const { others, skippedAtActors } = applying;
+    const said = changedAtOtherActor(m, change, applying);
+    if (said || ("id" in change && skippedAtActors.has(change.id))) {
+        applying.skipped.add(change);
+        if (change.op === "add_field") skippedAtActors.add(change.id);
+        if (
+            said &&
+            !applying.notes.some((n) => n.kind === said.kind && n.actor === said.actor && n.field === said.field)
+        )
+            applying.notes.push(said);
+        return;
+    }
     const elsewhere = changedAtOriginal(m, change, applying);
     if (elsewhere) {
         applying.skipped.add(change);
@@ -907,6 +1014,9 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
             return;
         case "set_event_origin":
             m.ddd = checked(setEventOrigin(m, change));
+            return;
+        case "set_actor_origin":
+            m.ddd = checked(setActorOrigin(m, change, (e) => neededAnywhere(m, e, applying)));
             return;
         case "set_implied_field":
             m.ddd = checked(setImpliedField(withComponents(m, applying), change));
@@ -1055,6 +1165,17 @@ function sentencesInState(m: Model, component: string): string[] {
     return [...owners, ...operations.map((o) => o.id)].flatMap((of) => sentencesOf(m, of));
 }
 
+/** Gives, for the ID of a field in `before`, the ID of the first one in `there` with the same name. */
+const withSameName =
+    (before: Field[], there: Field[]) =>
+    (id: string): string | undefined => {
+        const name = before.find((f) => f.id === id)?.name;
+        return name === undefined ? undefined : there.find((f) => sameWord(f.name, name))?.id;
+    };
+
+/** The fields at any depth, but an outermost one first, as when an origin names a field. */
+const outermostFirst = (fields: Field[]): Field[] => [...fields, ...allFields(fields)];
+
 /**
  * The Component keeps its Commands, and only its state is that of the original from now on. What is dictated at them about
  * its fields, and what an ID refers to, follows by name. Returns the sentences that are lost.
@@ -1067,11 +1188,7 @@ function giveStateOfOriginal(
 ) {
     const { aggregate } = withComponents(m, applying).elements.find((x) => x.id === e.id)!.original!;
     const there = aggregate?.fields ?? [];
-    const sameField = (id: string) => {
-        const name = allFields(before.fields).find((f) => f.id === id)?.name;
-        // An outermost field first, as when an origin names a field.
-        return name === undefined ? undefined : [...there, ...allFields(there)].find((f) => sameWord(f.name, name))?.id;
-    };
+    const sameField = withSameName(allFields(before.fields), outermostFirst(there));
     const { layer, lost, lostSentences } = withOtherAggregate(m, e.id, before.fields, sameField);
     applying.lostOrigins.push(...lost);
     const sameEntity = (id: string) => {
@@ -1142,6 +1259,7 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
     if (e.kind === "component") return setReferenceOfComponent(m, e, reference, original, applying);
 
     const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
+    const neededBefore = neededAnywhere(m, e, applying) ?? [];
     const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
     const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
@@ -1149,12 +1267,10 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
     const sentences = [...sentencesOf(m, e.id), ...[eventOriginOf(m, e.id)?.when ?? []].flat(), ...implied];
     delete e.fields;
     const there = shownFields(original.model.model, original.element) ?? [];
-    const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, (id) => {
-        const name = shownBefore.find((f) => f.id === id)?.name.toLowerCase();
-        // An outermost field first, as when an origin names a field.
-        return [...there, ...allFields(there)].find((f) => f.name.toLowerCase() === name)?.id;
-    });
-    m.ddd = followed.layer;
+    const sameField = withSameName(shownBefore, outermostFirst(there));
+    const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, sameField);
+    const neededThere = neededFrom(original.model.model, original.element) ?? [];
+    m.ddd = withActorOriginsMoved(followed.layer, e.id, withSameName(neededBefore, neededThere));
     lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;
@@ -1301,8 +1417,9 @@ function endReference(m: Model, id: string, applying: Applying): void {
     delete e.reference;
     e.label = label;
     const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
-    const followed = withOtherFields(m, id, (field) => copies?.get(field));
-    m.ddd = followed.layer;
+    const copyOf = (field: string) => copies?.get(field);
+    const followed = withOtherFields(m, id, copyOf);
+    m.ddd = withActorOriginsMoved(followed.layer, id, copyOf);
     tidyDddLayer(m);
     applying.lostOrigins.push(...followed.lost);
 }
@@ -1480,9 +1597,15 @@ function removeLink(m: Model, fromId: string, toId: string, commandId: string | 
         m.ddd = withoutPlaces(m.ddd, ({ of, on }) => of === toId && on === fromId);
         tidyDddLayer(m);
     }
-    // An Actor who no longer issues a Command decides nothing on it any more.
+    // What was said about an Actor who no longer issues the Command, or sees the Read Model, doesn't count any more.
+    if (from.kind === "read_model" && to.kind === "actor" && !isLinked(m, fromId, toId)) {
+        m.ddd = withoutActorOriginsOf(m.ddd ?? {}, toId, fromId);
+        tidyDddLayer(m);
+    }
     if (from.kind === "actor" && to.kind === "command") {
         m.links = m.links.filter((l) => !(l.to === fromId && l.command === toId));
+        m.ddd = withoutActorOriginsOf(m.ddd ?? {}, fromId, toId);
+        tidyDddLayer(m);
     }
 }
 
@@ -1683,6 +1806,12 @@ function find(m: Model, id: string): Element {
 /** The Element with this ID, if it is of a kind that carries data. */
 function findDataElement(m: Model, id: string): Element {
     const e = find(m, id);
+    if (e.kind === "actor") {
+        throw new ValidationError(
+            "an Actor without fields is normal, so nobody has to say that there are none; leave set_carries_no_data " +
+                "out, and take away fields with remove_field",
+        );
+    }
     if (!carriesData(e.kind)) {
         const allowed = DATA_KINDS.map(kindName).join(", ");
         const instead = e.kind === "component" ? "; for a Component, use set_keeps_data" : "";
@@ -1692,7 +1821,7 @@ function findDataElement(m: Model, id: string): Element {
 }
 
 /**
- * What has fields and this ID: an Element that carries data, a DDD Element, a dictated operation, or the aggregate of
+ * What has fields and this ID: an Element that carries data, an Actor, a DDD Element, a dictated operation, or the aggregate of
  * a Component. `part` says which fields of it are meant; the inputs of a Read Model are those of its lookup.
  */
 function findFieldOwnerByItsId(m: Model, id: string, part?: FieldPart): FieldOwner {
@@ -1714,8 +1843,8 @@ function eventStormingFieldOwner(m: Model, id: string): FieldOwner {
     const e = find(m, id);
     const owner = { id, name: e.label, part: "fields" as const };
     if (e.kind === "component") return { ...owner, fields: aggregateDetails(m, id)?.fields, is: "aggregate" };
-    if (carriesData(e.kind)) return { ...owner, fields: e.fields, is: "element" };
-    const allowed = DATA_KINDS.map(kindName).join(", ");
+    if (mayHaveFields(e.kind)) return { ...owner, fields: e.fields, is: "element" };
+    const allowed = FIELD_KINDS.map(kindName).join(", ");
     throw new ValidationError(
         `a ${kindName(e.kind)} cannot have fields; allowed: ${allowed}, Component (for its aggregate), Entity, Value ` +
             "Object, dictated operation, factory",
@@ -1743,6 +1872,7 @@ function checked<T>(
         | InvalidRule
         | InvalidOrigin
         | InvalidEventOrigin
+        | InvalidActorOrigin
         | InvalidImpliedField
     >,
 ): T {

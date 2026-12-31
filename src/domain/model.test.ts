@@ -661,12 +661,63 @@ describe("fields", () => {
         expect(el(apply(m, [{ op: "set_carries_no_data", id: "x", carriesNoData: true }]), "x")!.fields).toEqual([]);
     });
 
-    test("are for Commands, Domain Events and Read Models only", () => {
-        const m = apply(CART, [{ op: "add_element", id: "a", kind: "actor", label: "Customer" }]);
-        const message = /an? Actor cannot have fields; allowed: Command, Domain Event, Read Model/;
-        expect(() => apply(m, [{ op: "add_field", id: "x", of: "a", name: "x" }])).toThrow(message);
-        expect(() => apply(m, [{ op: "set_carries_no_data", id: "a", carriesNoData: true }])).toThrow(message);
-        expect(() => apply(m, [{ op: "copy_fields", from: "add", to: "a" }])).toThrow(message);
+    test("are for Commands, Domain Events, Read Models and Actors only", () => {
+        const m = apply(CART, [{ op: "add_element", id: "p", kind: "policy", label: "Bake Every Pizza" }]);
+        const message = /a Policy cannot have fields; allowed: Command, Domain Event, Read Model/;
+        expect(() => apply(m, [{ op: "add_field", id: "x", of: "p", name: "x" }])).toThrow(message);
+        expect(() => apply(m, [{ op: "set_carries_no_data", id: "p", carriesNoData: true }])).toThrow(message);
+        expect(() => apply(m, [{ op: "copy_fields", from: "add", to: "p" }])).toThrow(message);
+    });
+
+    describe("of an Actor", () => {
+        const KNOWN = apply(CART, [
+            { op: "add_element", id: "a", kind: "actor", label: "Customer" },
+            { op: "add_field", id: "cid", of: "a", name: "customer ID", type: "id", identifies: "Customer" },
+        ]);
+        const customerId = { id: "cid", name: "customer ID", type: "id" as const, identifies: "Customer" };
+
+        test("can be described, changed and removed", () => {
+            expect(el(KNOWN, "a")!.fields).toEqual([customerId]);
+            const renamed = apply(KNOWN, [{ op: "change_field", id: "cid", name: "customer number", type: "text" }]);
+            expect(el(renamed, "a")!.fields).toEqual([{ id: "cid", name: "customer number", type: "text" }]);
+            expect(el(apply(KNOWN, [{ op: "remove_field", id: "cid" }]), "a")).not.toHaveProperty("fields");
+        });
+
+        test("can be groups and lists", () => {
+            const m = apply(KNOWN, [
+                { op: "add_field", id: "n", of: "a", name: "name", type: "group" },
+                { op: "add_field", id: "first", of: "a", parent: "n", name: "first name", type: "text" },
+                { op: "add_field", id: "shops", of: "a", name: "shop IDs", type: "id", identifies: "Shop", list: true },
+            ]);
+            expect(el(m, "a")!.fields!.slice(1)).toEqual([
+                { id: "n", name: "name", type: "group", fields: [{ id: "first", name: "first name", type: "text" }] },
+                { id: "shops", name: "shop IDs", type: "id", identifies: "Shop", list: true },
+            ]);
+        });
+
+        test("are never optional, also inside a group, however they got so", () => {
+            const message = /of the Actor "Customer" can't be optional.*isn't logged in is an Actor of their own/;
+            const optional = { name: "email", type: "text", optional: true } as const;
+            expect(() => apply(KNOWN, [{ op: "add_field", id: "x", of: "a", ...optional }])).toThrow(message);
+            expect(() => apply(KNOWN, [{ op: "change_field", id: "cid", ...optional }])).toThrow(message);
+            expect(() =>
+                apply(KNOWN, [
+                    { op: "add_field", id: "g", of: "a", name: "contact", type: "group" },
+                    { op: "add_field", id: "x", of: "a", parent: "g", ...optional },
+                ]),
+            ).toThrow(message);
+            expect(() =>
+                apply(KNOWN, [
+                    { op: "add_field", id: "x", of: "add", ...optional },
+                    { op: "copy_fields", from: "add", to: "a" },
+                ]),
+            ).toThrow(message);
+        });
+
+        test("needn't be there, so nobody has to say that there are none", () => {
+            const message = /an Actor without fields is normal/;
+            expect(() => apply(KNOWN, [{ op: "set_carries_no_data", id: "a", carriesNoData: true }])).toThrow(message);
+        });
     });
 
     test("may be groups, each field inside naming its group", () => {

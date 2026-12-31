@@ -91,6 +91,23 @@ describe("the Blueprint of a Model", () => {
         expect(blueprint.about).toContain("a Projection must apply it only once");
     });
 
+    test("explains what the fields of an Actor are", () => {
+        const { about } = alone(7, ORDERING);
+        expect(about).toContain("An Actor may have 'fields': what the application knows about whoever uses it");
+        expect(about).toContain(
+            "Without 'fields', nobody has said that the application knows anything, and that is no gap.",
+        );
+    });
+
+    test("tells the coding agent never to take from the request what comes from the Actor", () => {
+        const { about } = alone(7, ORDERING);
+        expect(about).toContain("Never take such a value from the request");
+        expect(about).toContain("refuse the call if the Actor isn't logged in");
+        expect(about).toContain(
+            "How the application knows the Actor, e.g. from a session or a token, is up to the mapping rules",
+        );
+    });
+
     test("names every choice without a mark in one place, and says what to do without a mapping rule", () => {
         const left = alone(7, ORDERING)
             .about.split("\n")
@@ -365,6 +382,27 @@ describe("the fields in a Blueprint", () => {
         expect(command.marks).toBeUndefined();
     });
 
+    test("say what the application knows about an Actor, who has none and no mark while nobody has said it", () => {
+        const actorOf = (...changes: Change[]) =>
+            alone(1, build({ op: "add_element", id: "a", kind: "actor", label: "Customer" }, ...changes)).models[0]!
+                .eventStorming.actors[0]!;
+        expect(actorOf()).toEqual({ id: "m1/a", name: "Customer", issues: [], sees: [] });
+        const known = actorOf(
+            { op: "add_field", id: "cid", of: "a", name: "customer ID", type: "id", identifies: "Customer" },
+            { op: "add_field", id: "tier", of: "a", name: "tier" },
+        );
+        expect(known).toEqual({
+            id: "m1/a",
+            name: "Customer",
+            issues: [],
+            sees: [],
+            fields: [
+                { name: "customer ID", type: "ID", identifies: "Customer" },
+                { name: "tier", marks: [{ mark: "gap", reason: "type undecided" }] },
+            ],
+        });
+    });
+
     test("name every type as the schema lists it", () => {
         const plain = FIELD_TYPES.filter((type) => type !== "choice" && type !== "id" && type !== "group");
         const command = commandOf(
@@ -511,6 +549,15 @@ describe("the Blueprint's schema", () => {
             refersTo: ORDERING.elements.find((e) => e.kind === "component")!.id,
         };
         expect(problems(alone(7, applyChanges(ORDERING, [toAggregate])))).toEqual([]);
+        const known: Change = { op: "add_field", id: "known", of: "a1", name: "customer ID", type: "text" };
+        expect(problems(alone(7, applyChanges(ORDERING, [known])))).toEqual([]);
+        const supplied = applyChanges(ORDERING, [
+            known,
+            { op: "set_actor_origin", actor: "a1", of: "c1", field: "f1", origin: "from_actor", fromField: "known" },
+            { op: "set_actor_origin", actor: "a1", of: "c1", field: "f2", origin: "left_out" },
+        ]);
+        expect(JSON.stringify(alone(7, supplied).platforms)).toContain('"leavesOut":["size"]');
+        expect(problems(alone(7, supplied))).toEqual([]);
         expect(problems(referring(emptyModel()))).toEqual([]);
         const boundedContext = { ...DEFAULT_CONTEXT, modules: [{ number: 1, name: "Orders" }] };
         const inModule = (id: string): Change => ({ op: "set_module", id, module: 1 });

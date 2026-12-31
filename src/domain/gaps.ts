@@ -2,6 +2,7 @@
 // takes it from here, so that all places agree. Gaps are computed, never stored (ADR 0012).
 
 import { createHash } from "node:crypto";
+import { askedSupplies, type KnownField, knownFields, type SuppliedField } from "./actors";
 import { type BusinessRule, dictatedOn, rulesWithoutRejection } from "./business-rules";
 import {
     aggregateDetails,
@@ -22,13 +23,14 @@ import { eventOriginOf, needsOrigin } from "./event-origins";
 import { fieldsInNoEvent, leadsToNoEvent } from "./event-sourcing";
 import { allFields, type Field, isUndecided, lacksFields } from "./fields";
 import { type MissingInputs, missingInputs } from "./lookup-inputs";
-import { carriesData, type Element, isDesignLevel, type Model } from "./model";
+import { carriesData, type Element, isDesignLevel, type Model, mayHaveFields } from "./model";
 import { type DictatedOperation, dictatedOperations } from "./operations";
 import { originsOf } from "./origins";
 import { reactionsOf } from "./policies";
 import { fieldsFromNowhere } from "./read-models";
 import { isWithheld, whyWithheld } from "./references";
 import { wholeOf } from "./whole-components";
+import { sameWord } from "./words";
 
 /** Why a place is a Gap. The Blueprint's schema lists and explains the same reasons. */
 export const GAP_REASONS = [
@@ -49,14 +51,19 @@ export const GAP_REASONS = [
     "original in another Bounded Context",
     "Component described twice",
     "Command described twice",
+    "two different types",
+    "required, but left out",
 ] as const;
 export type GapReason = (typeof GAP_REASONS)[number];
+
+/** What the Blueprint says is open at a place. The third mark, "mapping rule needed", stands only on the Platform Layer. */
+export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not described" };
 
 export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
      * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
-     * for a field of a Command it issues, or the lookup of a Read Model (`lookupId`), also where something has to find
+     * for a field of a Command it issues, what an Actor supplies for a Command or Read Model (`AskedSupply`), or the lookup of a Read Model (`lookupId`), also where something has to find
      * that Read Model (`MissingInputs`).
      */
     element: string;
@@ -71,7 +78,8 @@ export interface Gap {
  * Every Gap of the Model, in the order of its Elements, then those of the Policies, of the aggregates, of the dictated DDD Elements
  * and of the dictated operations; those of fields and then of rules follow the owner's own. The Model's references
  * are resolved, or an original that was removed isn't found. A field that holds a Value Object is decided: what is undecided inside is a Gap of that one.
- * Policies have operations, and so Gaps in them, only if the application is `designLevel`.
+ * Policies have operations, and so Gaps in them, only if the application is `designLevel`. The same goes for what an
+ * Actor supplies.
  */
 export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] {
     const aggregates = model.elements.filter(
@@ -86,14 +94,16 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
     };
     return [
         ...model.elements
-            .filter((e) => carriesData(e.kind))
+            .filter((e) => mayHaveFields(e.kind))
             .flatMap((e) => [
                 ...ownGaps(model, e),
-                ...(e.reference ? [] : inFields(e.id, e.fields)),
+                ...(e.reference ? [] : inFields(e.id, fieldsToCheck(e, e.fields))),
+                ...ownGapsInTypes(model, e),
                 ...gapsInOrigins(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
             ]),
+        ...(designLevel ? model.elements : []).flatMap((e) => gapsInSupply(model, e)),
         ...model.elements.filter((e) => e.kind === "component").flatMap(gapsOfComponent),
         ...(designLevel ? model.elements : []).flatMap((policy) =>
             reactionsOf(model, policy).flatMap(({ id, unknown }) =>
@@ -139,6 +149,18 @@ export const gapsInLookup = (readModel: string, lookup: ShownLookup | undefined)
 /** One for each input that is missing where something has to find a Read Model. */
 export const gapsInMissing = ({ id, inputs }: MissingInputs): Gap[] =>
     inputs.map((f) => ({ element: id, field: f.id, reason: "origin unknown" }));
+
+/** One for each field of the Command, or input of the Read Model's Lookup, of which nobody knows whether it comes from an Actor, or that one must not leave out. */
+const gapsInSupply = (model: Model, of: Element): Gap[] =>
+    askedSupplies(model, of).flatMap(({ id, supplied }) =>
+        reasonsInSupply(supplied).map((reason) => ({ element: id, field: supplied.field.id, reason })),
+    );
+
+/** Why it is undecided what an Actor supplies. Both reasons hold only if two Models of an export contradict each other. */
+export const reasonsInSupply = ({ origin, question }: SuppliedField): GapReason[] => [
+    ...(origin === "unknown" ? ["origin unknown" as const] : []),
+    ...(question?.why === "required" ? ["required, but left out" as const] : []),
+];
 
 /** That the original of the Element can't be used here, because it was removed or is private. */
 function gapInOriginal({ id: element, original }: Element): Gap[] {
@@ -193,6 +215,45 @@ export function gapsInFields(element: string, fields: Field[] | undefined): Gap[
         .filter((f) => isUndecided(f) || f.refersTo?.removed)
         .map((f) => ({ element, field: f.id, reason: reasonOf(f) }));
 }
+
+/** Every field of an Actor for which the Room's Models say two different types, once for each type. */
+export const gapsInEachType = (model: Model, actor: Element): Gap[] => inEachType(actor, knownFields(model, actor));
+
+const inEachType = ({ id: element }: Element, known: KnownField[]): Gap[] =>
+    known.filter((k) => k.disputed).map(({ field }) => ({ element, field: field.id, reason: "two different types" }));
+
+/** The same, but each field once: where this Model says it, if it does. */
+const gapsInTypes = (actor: Element, known: KnownField[]): Gap[] =>
+    inEachType(
+        actor,
+        known.filter((k, i) => known.findIndex((other) => sameWord(other.field.name, k.field.name)) === i),
+    );
+
+/** Those of them that this Model says; none for any other Element than an Actor. */
+const ownGapsInTypes = (model: Model, e: Element): Gap[] =>
+    e.kind === "actor"
+        ? gapsInTypes(e, knownFields(model, e)).filter((gap) => e.fields?.some((f) => f.id === gap.field))
+        : [];
+
+/** What is undecided about the fields that other Models say about the Actor, for each of these Models. */
+export function gapsOfActorElsewhere(model: Model, actor: Element): { saidIn: number; gaps: Gap[] }[] {
+    const known = knownFields(model, actor);
+    const inTypes = gapsInTypes(actor, known);
+    return known.flatMap(({ field, saidIn }) =>
+        saidIn
+            ? [
+                  {
+                      saidIn: saidIn.model,
+                      gaps: [...gapsInFields(actor.id, [field]), ...inTypes.filter((gap) => gap.field === field.id)],
+                  },
+              ]
+            : [],
+    );
+}
+
+/** The fields of an Element in which something may be undecided. An Actor without any is normal, and no Gap. */
+const fieldsToCheck = (e: Element, fields: Field[] | undefined): Field[] | undefined =>
+    fields ?? (carriesData(e.kind) ? undefined : []);
 
 /**
  * What is undecided about the inputs and the result of a dictated operation. A finder may need no input, because its
@@ -254,7 +315,9 @@ export function gapsShown(model: Model, e: Element, fields = shownFields(model, 
     if (isWithheld(e.original)) return [];
     return [
         ...(e.reference ? [] : ownGaps(model, e)),
-        ...gapsInFields(e.id, fields),
+        ...gapsInFields(e.id, fieldsToCheck(e, fields)),
+        ...ownGapsInTypes(model, e),
+        ...(e.kind === "actor" ? gapsOfActorElsewhere(model, e).flatMap(({ gaps }) => gaps) : []),
         ...(e.kind === "command" ? [] : gapsInOrigins(model, e)),
         ...(e.original?.fromNowhere ?? []).map((field) => ({
             element: e.id,
@@ -280,8 +343,14 @@ export function gapsInState(model: Model, { id, original }: Element): Gap[] {
     return gapsInFields(aggregateId(id), aggregateDetails(model, id)?.fields);
 }
 
-/** What is undecided about an Element and, for a Read Model, about how it is found and updated: all that its field panel shows. */
+/** All that the field panel of an Element shows as undecided: also what its Actors supply, in a Model with Components. */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
+    ...gapsOfElement(model, e),
+    ...(isDesignLevel(model) ? gapsInSupply(model, e) : []),
+];
+
+/** What is undecided about an Element and, for a Read Model, about how it is found and updated. */
+export const gapsOfElement = (model: Model, e: Element): Gap[] => [
     ...(isWithheld(e.original) ? gapInOriginal(e) : gapsShown(model, e)),
     ...(e.kind === "read_model" && !e.original?.removed ? gapsInLookup(e.id, shownLookup(model, e)) : []),
     ...(e.kind === "read_model" ? missingInputs(model, e).flatMap(gapsInMissing) : []),
@@ -290,7 +359,7 @@ export const gapsInPanel = (model: Model, e: Element): Gap[] => [
 /** Every Gap that can be explained in this Model, as `gapsOf` lists it or as an Element shows it. */
 export const gapsHere = (model: Model): Gap[] => [
     ...gapsOf(model),
-    ...model.elements.flatMap((e) => (carriesData(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
+    ...model.elements.flatMap((e) => (mayHaveFields(e.kind) ? gapsInPanel(model, e) : gapsInState(model, e))),
 ];
 
 /** The Gap with this ID, or undefined once it is closed. */
@@ -306,6 +375,7 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
     "original in another Bounded Context",
     "Component described twice",
     "Command described twice",
+    "two different types",
 ];
 
 /**

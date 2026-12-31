@@ -6,9 +6,11 @@
 // Nothing is computed for what is undecided or whose original was removed or is private: that is a Gap, and it
 // stands at the Element.
 
+import { actorsAt, suppliedBy, suppliedInExport } from "./actors";
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
+import { type Mark, reasonsInSupply } from "./gaps";
 import { insidesOf } from "./insides";
 import type { Element, ElementKind } from "./model";
 import { projectionsOf } from "./read-models";
@@ -21,10 +23,16 @@ import { isWithheld, modelName, type RoomModel, resolveReferences } from "./refe
  */
 export type Crossing =
     /** Once for each Actor. Actors with the same name in several Models are one. */
-    | { crossing: "Actor issues Command"; actor: string; parses: string; calls: string[]; answersWith: string[] }
+    | ({
+          crossing: "Actor issues Command";
+          actor: string;
+          parses: string;
+          calls: string[];
+          answersWith: string[];
+      } & Supplied)
     /** Policies in Models outside the export issue it. */
     | { crossing: "outside Model issues Command"; comesFrom: Referrer[]; parses: string; calls: string[] }
-    | { crossing: "Actor sees Read Model"; actor: string; shows: string }
+    | ({ crossing: "Actor sees Read Model"; actor: string; shows: string } & Supplied)
     | { crossing: "Domain Event triggers Policy"; domainEvent: string; calls: string[] }
     /** One for each Projection, wherever it runs. */
     | { crossing: "Domain Event updates Read Model"; runs: string }
@@ -58,6 +66,19 @@ interface Reactions {
     calls: string[];
     /** The Projections it runs; left out while there are none. */
     runs?: string[];
+}
+
+type SuppliedOrigins = NonNullable<Supplied["origins"]>;
+
+/** Which fields the person who uses an adapter doesn't enter. */
+interface Supplied {
+    /**
+     * The fields that come from a field of the Actor. Those with a mark don't: nobody knows it yet, or two Models
+     * contradict each other, or the Actor leaves out what the Command requires. Left out while there are none.
+     */
+    origins?: { field: string; from?: string; fromField?: string; marks?: Mark[] }[];
+    /** The names of the fields that this Actor doesn't give at all; left out while there are none. */
+    leavesOut?: string[];
 }
 
 /** The sorts of application, in the order in which the Blueprint and the Export dialog have them. */
@@ -358,6 +379,31 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             )
             .map(referrer);
 
+    /** What the Actor supplies when they issue the Command or see the Read Model, taken together from every chosen Model where they do. */
+    const suppliedIn = (of: Shown, actor: Element): Supplied => {
+        const fields = suppliedInExport(
+            of.places.flatMap((place) =>
+                actorsAt(place.in.model, place.element)
+                    .filter((a) => isSame(a, actor))
+                    .map((a) => ({
+                        actor: idOf({ in: place.in, element: a }),
+                        fields: suppliedBy(place.in.model, a, place.element),
+                    })),
+            ),
+        );
+        const origins = fields.flatMap((supplied): SuppliedOrigins => {
+            const { actor, origin, fromField } = supplied;
+            const field = supplied.field.name;
+            const reasons = reasonsInSupply(supplied);
+            if (reasons.length > 0) return [{ field, marks: reasons.map((reason) => ({ mark: "gap", reason })) }];
+            return origin === "from_actor"
+                ? [{ field, from: actor, ...(fromField && { fromField: fromField.name }) }]
+                : [];
+        });
+        const leavesOut = fields.flatMap((f) => (f.origin === "left_out" ? [f.field.name] : []));
+        return { ...(origins.length > 0 && { origins }), ...(leavesOut.length > 0 && { leavesOut }) };
+    };
+
     const events = domainEvents.flatMap((event) => {
         const source = sourceOf(event);
         if (!source) return [];
@@ -398,6 +444,7 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
                     parses: c.id,
                     calls: [operationOf(c, handlerOf(c)!)],
                     answersWith: answersFor(c, actor.element),
+                    ...suppliedIn(c, actor.element),
                 }),
             ),
         ),
@@ -411,7 +458,12 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             .filter((r) => !r.outside)
             .flatMap((r) =>
                 distinct(linkedTo(r, "actor")).map(
-                    (actor): Crossing => ({ crossing: "Actor sees Read Model", actor: idOf(actor), shows: r.id }),
+                    (actor): Crossing => ({
+                        crossing: "Actor sees Read Model",
+                        actor: idOf(actor),
+                        shows: r.id,
+                        ...suppliedIn(r, actor.element),
+                    }),
                 ),
             ),
         ...events

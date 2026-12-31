@@ -58,6 +58,73 @@ const MENU: Change[] = [
     { op: "set_only_one", id: "menu", onlyOne: true },
 ];
 
+const CUSTOMER_ID = { type: "id", identifies: "Customer" } as const;
+/** What the application knows about the customer. */
+const KNOWN: Change[] = [field("customer", "customer ID", CUSTOMER_ID)];
+/** Somebody who isn't logged in places orders too. */
+const VISITOR: Change[] = [
+    { op: "add_element", id: "visitor", kind: "actor", label: "Visitor" },
+    { op: "add_link", from: "visitor", to: "place" },
+];
+const EMPLOYEE_ID = { type: "id", identifies: "Employee" } as const;
+/** A manager promotes an employee, and both are known by the same sort of ID. */
+const PROMOTE: Change[] = [
+    { op: "add_element", id: "manager", kind: "actor", label: "Manager" },
+    { op: "add_element", id: "promote", kind: "command", label: "Promote Employee" },
+    { op: "add_element", id: "employee", kind: "component", label: "Employee" },
+    { op: "add_link", from: "manager", to: "promote" },
+    { op: "add_link", from: "promote", to: "employee" },
+    field("manager", "employee ID", EMPLOYEE_ID),
+    field("promote", "employee ID", EMPLOYEE_ID),
+    field("employee", "level", { type: "whole_number" }),
+];
+const supplies = (actor: string, name: string, origin: "from_actor" | "left_out"): Change => ({
+    op: "set_actor_origin",
+    actor,
+    of: "place",
+    field: `place-${name}`,
+    origin,
+    ...(origin === "from_actor" && { fromField: `m${OTHER}/customer-customer ID` }),
+});
+/** The customer and a visitor see the Order Status, which is found by the customer ID. */
+const SEEN: Change[] = [
+    ...ORDER,
+    ...KNOWN,
+    ...STATUS,
+    field("place", "customer ID", CUSTOMER_ID),
+    field("placed", "customer ID", CUSTOMER_ID),
+    field("status", "customer ID", { ...CUSTOMER_ID, part: "inputs" }),
+    { op: "add_element", id: "visitor", kind: "actor", label: "Visitor" },
+    { op: "add_link", from: "status", to: "customer" },
+    { op: "add_link", from: "status", to: "visitor" },
+];
+/** A manager sees the file of an employee, who may be the manager or somebody else. */
+const EMPLOYEE_FILE: Change[] = [
+    ...PROMOTE,
+    { op: "set_actor_origin", actor: "manager", of: "promote", field: "promote-employee ID", origin: "entered" },
+    field("promote", "level", { type: "whole_number" }),
+    { op: "add_element", id: "promoted", kind: "domain_event", label: "Employee Promoted" },
+    { op: "add_link", from: "employee", to: "promoted", command: "promote" },
+    field("promoted", "employee ID", EMPLOYEE_ID),
+    field("promoted", "level", { type: "whole_number" }),
+    { op: "add_element", id: "file", kind: "read_model", label: "Employee File" },
+    { op: "add_link", from: "promoted", to: "file" },
+    { op: "add_link", from: "file", to: "manager" },
+    field("file", "level", { type: "whole_number" }),
+    field("file", "employee ID", { ...EMPLOYEE_ID, part: "inputs" }),
+];
+/** A Model that says what the Customer is known by, and that is taken off now. */
+const CRM: RoomModel = {
+    number: OTHER,
+    boundedContext: { number: 2, name: "CRM" },
+    model: applyChanges(emptyModel(), [
+        { op: "set_title", title: "Registration" },
+        { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+        ...KNOWN,
+    ]),
+    takenOff: true,
+};
+
 const example = (about: string, reason: GapReason, ...changes: Change[]): GapExample => ({
     about,
     reason,
@@ -349,6 +416,88 @@ export const GAP_EXAMPLES: GapExample[] = [
                 quantity("pick"),
             ]),
         })),
+    },
+    example("a Command that may be about the Actor or somebody else", "origin unknown", ...PROMOTE),
+    example(
+        "an ID that refers to the same thing as a field of the Actor",
+        "origin unknown",
+        ...ORDER,
+        ...KNOWN,
+        field("place", "buyer ID", CUSTOMER_ID),
+    ),
+    example(
+        "an ID that has the name of a field of the Actor but identifies something else",
+        "origin unknown",
+        ...ORDER,
+        field("customer", "customer ID", { type: "id", identifies: "User" }),
+        field("place", "customer ID", CUSTOMER_ID),
+    ),
+    example(
+        "a field that only another Actor of the Command has",
+        "origin unknown",
+        ...ORDER,
+        ...KNOWN,
+        ...VISITOR,
+        field("place", "customer ID", CUSTOMER_ID),
+    ),
+    {
+        about: "a dictated field of the Actor that no Model on a Wall says any more",
+        reason: "origin unknown",
+        number: NUMBER,
+        models: [
+            {
+                number: NUMBER,
+                boundedContext: DEFAULT_CONTEXT,
+                model: applyChanges(
+                    emptyModel(),
+                    [...ORDER, field("place", "buyer ID", CUSTOMER_ID), supplies("customer", "buyer ID", "from_actor")],
+                    { room: { number: NUMBER, models: [{ ...CRM, takenOff: false }] } },
+                ),
+            },
+            CRM,
+        ],
+    },
+    example(
+        "a required field that an Actor leaves out",
+        "required, but left out",
+        ...ORDER,
+        ...KNOWN,
+        ...VISITOR,
+        field("place", "customer ID", CUSTOMER_ID),
+        supplies("visitor", "customer ID", "left_out"),
+    ),
+    example("a Read Model that may show the Actor or somebody else", "origin unknown", ...EMPLOYEE_FILE),
+    example("an input of a Lookup that only another Actor of the Read Model has", "origin unknown", ...SEEN),
+    example("a required input of a Lookup that an Actor leaves out", "required, but left out", ...SEEN, {
+        op: "set_actor_origin",
+        actor: "visitor",
+        of: "status",
+        field: "status-customer ID",
+        origin: "left_out",
+    }),
+    {
+        about: "a field of an Actor that another Model says with another type",
+        reason: "two different types",
+        number: NUMBER,
+        models: [
+            {
+                number: NUMBER,
+                boundedContext: DEFAULT_CONTEXT,
+                model: applyChanges(emptyModel(), [
+                    ...ORDER,
+                    field("customer", "customer ID", { type: "id", identifies: "Customer" }),
+                ]),
+            },
+            {
+                number: OTHER,
+                boundedContext: { number: 2, name: "Logistics" },
+                model: applyChanges(emptyModel(), [
+                    { op: "set_title", title: "Delivery" },
+                    { op: "add_element", id: "recipient", kind: "actor", label: "Customer" },
+                    field("recipient", "customer ID", { type: "text" }),
+                ]),
+            },
+        ],
     },
 ];
 

@@ -260,8 +260,8 @@ export const isUndecided = (field: Field): boolean => (field.type === null && !f
 /** The field's type in words, with what is still undecided about it, as its Gap says. */
 export function typeInWords(field: Field, gap: { reason: string } | undefined): string {
     const { type, list, held } = field;
-    // Its type is known, only not where it comes from, or whether anything is stored that has it.
-    if (gap?.reason === "origin unknown" || gap?.reason === "in no Domain Event")
+    // Its type is known, only not where it comes from, whether anything is stored that has it, or which other one is right.
+    if (gap && ["origin unknown", "in no Domain Event", "two different types"].includes(gap.reason))
         return `${typeInWords(field, undefined)}, ${gap.reason}`;
     if (held) return `${list ? "list of " : ""}${held.name}${gap ? `, ${gap.reason}` : ""}`;
     if (type === null) return list ? "list, undecided" : "undecided";

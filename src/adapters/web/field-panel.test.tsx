@@ -429,6 +429,189 @@ describe("an ID in the field panel", () => {
     });
 });
 
+describe("the field panel of an Actor", () => {
+    const known = [
+        field("customer ID", { of: "customer", type: "id", identifies: "Customer" }),
+        field("tier", { of: "customer" }),
+    ];
+
+    test("says what the application knows about them, and what is undecided, in a View too", () => {
+        for (const html of [panel(pizza(known), "customer"), panelInView(pizza(known), "customer")]) {
+            expect(words(html)).toBe("Customer Actor ✕ Known by customer ID ID of Customer tier undecided");
+            expect(gaps(html)).toEqual(["undecided"]);
+        }
+    });
+
+    test("has nothing red while nobody has said it", () => {
+        const html = panel(pizza(), "customer");
+        expect(words(html)).toBe("Customer Actor ✕ Nobody has said what this Actor is known by");
+        expect(gaps(html)).toEqual([]);
+        expect(html).toContain("The actor Customer is known by");
+    });
+});
+
+describe("the field panel of an Actor whom other Models of the Room describe too", () => {
+    const customerId = { name: "customer ID", type: "id", identifies: "Customer" } as const;
+    const other = (number: number, title: string, more: Partial<Extract<Change, { op: "add_field" }>>) => ({
+        number,
+        boundedContext: { number, name: `Context ${number}` },
+        model: applyChanges(emptyModel(), [
+            { op: "set_title", title },
+            { op: "add_element", id: "c", kind: "actor", label: "customer" },
+            field("known", { of: "c", ...more }),
+        ]),
+    });
+    const inRoom = (others: ReturnType<typeof other>[], ...changes: Change[]) => {
+        const model = pizza([field("customer ID", customerId), ...changes]);
+        return resolveReferences(model, [{ number: 3, boundedContext: DEFAULT_CONTEXT, model }, ...others], 3);
+    };
+    const ORDER = other(1, "Order", customerId);
+    const CRM = other(2, "CRM", { name: "customer ID", type: "text" });
+
+    test("has their fields, each with a link to its Model, and says what comes from the Actor", () => {
+        const model = inRoom([ORDER], field("tier", { of: "customer", type: "text" }));
+        const html = panel(model, "customer");
+        expect(words(html)).toBe("Customer Actor ✕ Known by tier text customer ID ID of Customer ↗ Order");
+        expect(html).toContain('↗ <a href="/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/1">Order</a>');
+        expect(words(panel(model, "add"))).toContain("When Customer issues it From the Actor: customer ID");
+    });
+
+    test("shows two different types red, in a View too, and that the origin is unknown", () => {
+        const model = inRoom([CRM], field("own", { of: "customer", ...customerId }));
+        for (const html of [panel(model, "customer"), panelInView(model, "customer")]) {
+            expect(gaps(html)).toEqual(["ID of Customer, two different types"]);
+            expect(words(html)).toEndWith("customer ID text ↗ CRM");
+            expect(html).toContain(
+                "The field “customer ID” of the actor Customer has the same type as in the Model “CRM”.",
+            );
+        }
+        const command = panel(model, "add");
+        expect(gaps(command)).toContain("Origin unknown: customer ID");
+        expect(words(command)).not.toContain("Entered");
+    });
+
+    test("leads to one of the other Models if only they say the two types", () => {
+        const html = panel(inRoom([ORDER, CRM]), "customer");
+        expect(gaps(html)).toEqual(["ID of Customer, two different types"]);
+        expect(html).toMatch(/Dictate it in <a href="[^"]*models\/1">Order<\/a>, where it was said\./);
+    });
+});
+
+describe("what each Actor of a Command supplies, in the field panel", () => {
+    const customerId = { type: "id", identifies: "Customer" } as const;
+    const carried = [field("customer ID", customerId), field("size", { type: "text" })];
+    const visitor: Change[] = [
+        { op: "add_element", id: "visitor", kind: "actor", label: "Visitor" },
+        { op: "add_link", from: "visitor", to: "add" },
+    ];
+    const known = field("known", { ...customerId, of: "customer", name: "customer ID" });
+    const leftOut: Change = {
+        op: "set_actor_origin",
+        actor: "visitor",
+        of: "add",
+        field: "customer ID",
+        origin: "left_out",
+    };
+
+    test("stands below the fields, for each Actor on their own, in a View too", () => {
+        const model = pizza([...carried, ...visitor, known, leftOut]);
+        for (const html of [panel(model, "add"), panelInView(model, "add")]) {
+            expect(words(html)).toContain(
+                "customer ID ID of Customer size text " +
+                    "When Customer issues it From the Actor: customer ID Entered: size " +
+                    "When Visitor issues it Entered: size Left out: customer ID",
+            );
+        }
+    });
+
+    test("names the field of the Actor if it has another name", () => {
+        const from: Change = { ...leftOut, actor: "customer", field: "size", origin: "from_actor", fromField: "tier" };
+        const model = pizza([...carried, field("tier", { of: "customer", type: "text" }), from]);
+        expect(words(panel(model, "add"))).toContain(
+            "When Customer issues it From the Actor: size (their tier) Entered: customer ID",
+        );
+    });
+
+    test("has a red question for each field that nobody has decided, and in a View one gray line for them", () => {
+        const model = pizza([...carried, ...visitor, known]);
+        const question = "Add Pizza: does the Visitor enter the customer ID, or leave it out?";
+        const html = panel(model, "add");
+        expect(gaps(html)).toContain("Origin unknown: customer ID");
+        expect(words(html)).toContain(question);
+        expect(html).toContain("the actor Visitor enters the field “customer ID”.");
+        const inView = panelInView(model, "add");
+        expect(gaps(inView)).toEqual([]);
+        expect(words(inView)).toContain(
+            "When Visitor issues it Entered: size Origin unknown: customer ID 1 more question",
+        );
+        expect(words(inView)).toContain(question);
+    });
+
+    test("shows red that an Actor leaves out what the Command requires", () => {
+        const html = panel(pizza([...carried, ...visitor, known, leftOut]), "add");
+        expect(gaps(html)).toContain("Required, but left out: customer ID");
+        expect(words(html)).toContain(
+            "Add Pizza: the Visitor leaves out the customer ID, but the Command requires it.",
+        );
+    });
+
+    test("is left out while no Actor of the Command has fields and nothing is dictated", () => {
+        expect(words(panel(pizza([...carried, ...visitor]), "add"))).not.toContain("issues it");
+        expect(words(panel(pizza([...visitor, known]), "add"))).not.toContain("issues it");
+        expect(words(panel(pizza([...carried, ...visitor, leftOut]), "add"))).toContain("When Visitor issues it");
+    });
+});
+
+describe("what each Actor of a Read Model supplies, in the field panel", () => {
+    const customerId = { type: "id", identifies: "Customer" } as const;
+    const MY_ORDERS: Change[] = [
+        { op: "add_element", id: "mine", kind: "read_model", label: "My Orders" },
+        { op: "add_element", id: "agent", kind: "actor", label: "Support Agent" },
+        { op: "add_link", from: "mine", to: "customer" },
+        { op: "add_link", from: "mine", to: "agent" },
+        field("known", { ...customerId, of: "customer", name: "customer ID" }),
+        field("whose", { ...customerId, of: "mine", part: "inputs", name: "customer ID" }),
+        field("year", { of: "mine", part: "inputs", type: "whole_number", optional: true }),
+    ];
+    const says = (field: string, origin: "entered" | "left_out"): Change => ({
+        op: "set_actor_origin",
+        actor: "agent",
+        of: "mine",
+        field,
+        origin,
+    });
+
+    test("stands below what it is found by, for each Actor on their own, in a View too", () => {
+        const model = pizza([...MY_ORDERS, says("whose", "entered"), says("year", "left_out")]);
+        for (const html of [panel(model, "mine"), panelInView(model, "mine")]) {
+            expect(words(html)).toContain(
+                "Found by customer ID ID of Customer year optional whole number " +
+                    "When Customer sees it From the Actor: customer ID Entered: year " +
+                    "When Support Agent sees it Entered: customer ID Left out: year",
+            );
+        }
+    });
+
+    test("has a red question for each input that nobody has decided, and in a View one in the gray line", () => {
+        const model = pizza(MY_ORDERS);
+        const question = "My Orders: does the Support Agent enter the customer ID, or leave it out?";
+        const html = panel(model, "mine");
+        expect(gaps(html)).toContain("Origin unknown: customer ID");
+        expect(words(html)).toContain(question);
+        const inView = panelInView(model, "mine");
+        expect(gaps(inView)).not.toContain("Origin unknown: customer ID");
+        expect(words(inView)).toContain("When Support Agent sees it Entered: year Origin unknown: customer ID");
+        expect(words(inView)).toContain(question);
+    });
+
+    test("is left out without a Lookup, and if there is only one", () => {
+        const without = MY_ORDERS.filter((c) => c.op !== "add_field" || c.of !== "mine");
+        for (const changes of [without, [...without, { op: "set_only_one", id: "mine", onlyOne: true } as Change]]) {
+            expect(words(panel(pizza(changes), "mine"))).not.toContain("sees it");
+        }
+    });
+});
+
 describe("what opens the field panel", () => {
     const booked = pizza([
         { op: "add_element", id: "added", kind: "domain_event", label: "Pizza Added" },
@@ -438,11 +621,13 @@ describe("what opens the field panel", () => {
     ]);
 
     test.each<View>(["time", "responsibility"])(
-        "is every copy of a Command, Domain Event or Read Model, in the %s View",
+        "is every copy of a Command, Domain Event, Read Model or Actor, in the %s View",
         (view) => {
             const aliases = diagramAliases(booked, view);
             const opens = openedBy(booked, aliases);
-            const drawn = ["add", "pay", "view", "added"].flatMap((id) => (aliases[id] ?? []).map((a) => [a, id]));
+            const drawn = ["customer", "add", "pay", "view", "added"].flatMap((id) =>
+                (aliases[id] ?? []).map((a) => [a, id]),
+            );
             expect(Object.entries(opens).sort()).toEqual(drawn.sort() as [string, string][]);
             expect(Object.values(opens)).toContain("add");
             expect(Object.values(opens)).toContain("added");
@@ -453,6 +638,7 @@ describe("what opens the field panel", () => {
         expect(openedBy(booked, { add: ["left", "right"], customer: ["c"], why: ["w"], gone: ["g"] })).toEqual({
             left: "add",
             right: "add",
+            c: "customer",
         });
     });
 
