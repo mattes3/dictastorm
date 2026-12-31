@@ -236,7 +236,14 @@ function fieldWords({ thing, owner, field, groups }: Place): Record<SentenceLang
             de: `das Feld „${name}“${inside.de.join("")}, über das ${de(thing)} gefunden wird,`,
         };
     }
-    const isResult = owner?.part === "result" && groups.length === 0;
+    const isOutermost = groups.length === 0;
+    if (owner?.is === "returned" && isOutermost) {
+        return {
+            en: `the returned value “${name}” of ${en(thing)}`,
+            de: `der zurückgegebene Wert „${name}“ ${de(thing, "genitive")}`,
+        };
+    }
+    const isResult = owner?.part === "result" && isOutermost;
     return {
         en: `the ${isResult ? "result" : "field"} “${name}”${inside.en.join("")} of ${en(thing)}`,
         de: `das ${isResult ? "Ergebnis" : "Feld"} „${name}“${inside.de.join("")} ${de(thing, "genitive")}`,

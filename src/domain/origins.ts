@@ -739,6 +739,13 @@ export const unstoredProblems = (model: Model): string[] =>
             const why = `the Command "${id}" can't return "${value.name}" (ID "${value.id}") without storing it`;
             const isSame = (f: Field) => sameWord(f.name, value.name);
             const inAggregate = stored.find(isSame);
+            if (inAggregate && component.reference) {
+                return [
+                    `${why}, because the Aggregate of "${component.id}" has the field "${inAggregate.name}", which can be ` +
+                        `taken away only in Model ${component.reference.model}. ${ask}If the Statement says that the ` +
+                        "value is no longer stored, say in the summary that this has to be dictated there first",
+                ];
+            }
             if (inAggregate) {
                 return [
                     `${why}, because the Aggregate of "${component.id}" has the field "${inAggregate.name}" (ID ` +
@@ -789,6 +796,27 @@ function resolvedReturn(
             "field to it first; what was there already is shown by a Read Model",
     );
 }
+
+/**
+ * The same clash seen from the Model of the original: the aggregate has a field with the name of a value that a Command of
+ * the other Model `number` returns. Only the field can be changed here.
+ */
+export const unstoredProblemsAtOriginal = (model: Model, number: number): string[] =>
+    (model.ddd?.returnsUnstored ?? []).flatMap(({ command: id, fields }) => {
+        const command = model.elements.find((e) => e.id === id);
+        const component = model.elements.find((e) => e.id === command?.handledBy);
+        if (!command || !component?.original) return [];
+        const { element } = component.original;
+        const { fields: stored = [] } = aggregateDetails(model, component.id) ?? {};
+        return fields
+            .filter((value) => stored.some((f) => sameWord(f.name, value.name)))
+            .map(
+                ({ name }) =>
+                    `the Aggregate of "${element}" can't have the field "${name}", because the Command "${command.label}" in ` +
+                    `Model ${number} returns a value of that name without storing it, and that can be changed only there. ` +
+                    `Leave the field out, and add a Hot Spot attached to "${element}" that asks which is right`,
+            );
+    });
 
 /** Why the Command can't return the field: it returns only what its operation has just generated (ADR 0023). */
 function returnProblem(

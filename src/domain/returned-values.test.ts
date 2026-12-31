@@ -342,7 +342,7 @@ describe("a Returned Value that is not stored", () => {
         ]);
         expect(placeOfGap(model, gap)).toBe("Operation of Command “Register Agent”, field “token”");
         expect(sentenceText(explainGap(model, gap).sentences[0]!)).toBe(
-            "The result “token” of the command Register Agent is a text.",
+            "The returned value “token” of the command Register Agent is a text.",
         );
         expect(inside(model)).toContain("token: <color:#B00020>undecided");
         expect(isOfEventStorming(gap)).toBe(false);
@@ -508,6 +508,25 @@ describe("a Returned Value that is not stored", () => {
             const options = { room: { number: 1, models } };
             expect(() => applyChanges(models[0]!.model, [field("agent", "token")], options)).toThrow("in Model 2");
             expect(() => applyChanges(models[0]!.model, [field("agent", "hint")], options)).not.toThrow();
+        });
+
+        test("says only what can be done in the open Model about a clash with the other one", () => {
+            const refusal = (step: () => unknown): string => {
+                try {
+                    step();
+                } catch (e) {
+                    return (e as Error).message;
+                }
+                return "";
+            };
+            const models = room(agent(), review(unstored("review")));
+            const atOriginal = refusal(() =>
+                applyChanges(models[0]!.model, [field("agent", "token")], { room: { number: 1, models } }),
+            );
+            expect(atOriginal).toContain('Hot Spot attached to "agent"');
+            const atCommand = refusal(() => review(unstored("review", "key")));
+            expect(atCommand).toContain("only in Model 1");
+            for (const message of [atOriginal, atCommand]) expect(message).not.toContain("remove_field");
         });
 
         test("doesn't refuse a later Statement for a clash that is there already", () => {

@@ -128,6 +128,7 @@ import {
     setReturns,
     settleOrigins,
     unstoredProblems,
+    unstoredProblemsAtOriginal,
     withOtherAggregate,
     withOtherFields,
 } from "./origins";
@@ -603,7 +604,7 @@ function newUnstoredProblems(before: Model, m: Model, applying: Applying): strin
         others
             .filter((other) => !other.takenOff)
             .flatMap(({ number, model }) =>
-                unstoredProblems(withOriginalComponents(model, room, number)).map((p) => `in Model ${number}, ${p}`),
+                unstoredProblemsAtOriginal(withOriginalComponents(model, room, number), number),
             );
     const old = new Set([...unstoredProblems(withComponents(before, applying)), ...elsewhere(models)]);
     return [...unstoredProblems(withComponents(m, applying)), ...elsewhere(now)].filter((p) => !old.has(p));
