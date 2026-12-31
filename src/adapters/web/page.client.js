@@ -639,8 +639,8 @@ document.addEventListener("click", (event) => {
     else if (event.target.closest?.(`${DIALOGS}, [data-open-room], #export-menu, #export-menu-button`)) return;
     else if (event.target.closest?.("button, a, summary")) setTimeout(() => field()?.focus());
 });
-// On the document, because the browser's Back button replaces the dialogs.
-document.addEventListener("close", (event) => event.target.matches?.(DIALOGS) && field()?.focus(), true);
+// On the document, because the browser's Back button replaces the dialogs and the palette.
+document.addEventListener("close", (event) => event.target.matches?.(`${DIALOGS}, #palette`) && field()?.focus(), true);
 
 // The menu under Export… opens with the focus on its first entry. The arrow keys, Home and End choose, Enter runs, and
 // Esc closes it, as does moving the focus elsewhere. While a dialog is open, the field can't take the focus, so an
@@ -735,11 +735,14 @@ function runEntry(runs) {
     field()?.focus();
 }
 
-paletteFilter()?.addEventListener("input", () => {
+// On the document too, because Back replaces the palette.
+document.addEventListener("input", (event) => {
+    if (event.target !== paletteFilter()) return;
     chosen = 0;
     showEntries();
 });
-paletteFilter()?.addEventListener("keydown", (event) => {
+document.addEventListener("keydown", (event) => {
+    if (event.target !== paletteFilter()) return;
     const count = document.getElementById("palette-list")?.children.length ?? 0;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -750,15 +753,12 @@ paletteFilter()?.addEventListener("keydown", (event) => {
         runEntry(document.getElementById("palette-list")?.children[chosen]?.dataset.runs);
     }
 });
-document.getElementById("palette-list")?.addEventListener("click", (event) => {
-    const entry = event.target.closest?.('[role="option"]');
+document.addEventListener("click", (event) => {
+    const entry = event.target.closest?.('#palette-list [role="option"]');
     if (entry) runEntry(entry.dataset.runs);
+    // A click on the backdrop closes it.
+    else if (palette() && event.target === palette()) palette().close();
 });
-// A click on the backdrop closes it.
-palette()?.addEventListener("click", (event) => {
-    if (event.target === palette()) palette().close();
-});
-palette()?.addEventListener("close", () => field()?.focus());
 // Polling may change the actions while the palette is open, e.g. Undo becomes possible.
 document.addEventListener("htmx:after:swap", () => palette()?.open && showEntries());
 // Polling morphs the button bar and the tabs, so a control keeps the focus. Switching Views replaces
