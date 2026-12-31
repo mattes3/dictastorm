@@ -407,10 +407,11 @@ const Restriction = ({
     return (
         <form hx-post={restrictUrl(room)} {...SWAPS_BODY}>
             <p>
-                If you restrict this Room, only invited Modelers may enter, and you are one of them.
+                If you restrict this Room, only invited Modelers may enter, and you are one of them. Whoever isn't
+                logged in would lose access
                 {wouldLoseAccess.length > 0 &&
-                    ` These visitors would lose access: ${wouldLoseAccess.map((name) => name.unwrapOr(NO_NAME)).join(", ")}.`}{" "}
-                So would whoever isn't logged in.
+                    `, and so would these visitors: ${wouldLoseAccess.map((name) => name.unwrapOr(NO_NAME)).join(", ")}`}
+                .
             </p>
             <p>
                 The invite link stays the same, so whoever has it can still be invited with it. If it got to people you

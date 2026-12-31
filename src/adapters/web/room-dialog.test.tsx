@@ -95,8 +95,11 @@ describe("the Room dialog", () => {
     test("says who would lose access before the Room is restricted", () => {
         const html = body({ access: { ...ACCESS, wouldLoseAccess: [Some("Ben"), None] } });
         const form = formFor(html, `/app/rooms/${ROOM.id}/restrict`);
-        expect(form).toContain("These visitors would lose access: Ben, Someone without a name.");
-        expect(formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`)).not.toContain("These visitors");
+        expect(form).toContain(
+            "logged in would lose access, and so would these visitors: Ben, Someone without a name.",
+        );
+        const nobodyKnown = formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`);
+        expect(nobodyKnown).toContain("logged in would lose access.");
         for (const accessNotChanged of ["yourself", "roomIsOpen", "notLoggedIn"] as const) {
             expect(body({ access: ACCESS, accessNotChanged })).toContain('<p class="error">');
         }

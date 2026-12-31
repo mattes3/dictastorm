@@ -420,7 +420,7 @@ describe("the Room dialog", () => {
         const [ann, eve] = [await loggedIn(ANN), await loggedIn(EVE)];
         for (const device of [ann, eve]) await device.get(WALL_URL);
         const open = await (await ann.get(DIALOG, { htmx: true })).text();
-        expect(open).toContain("would lose access: Eve.");
+        expect(open).toContain("so would these visitors: Eve.");
         expect(open).toContain(`hx-post="${SHOP_URL}/restrict"`);
         const after = await (await ann.post(`${SHOP_URL}/restrict`, {}, { htmx: true })).text();
         expect(after).toMatch(/Ann[\s\S]*\(you\)[\s\S]*December 8, 2026/);
@@ -428,7 +428,7 @@ describe("the Room dialog", () => {
         expect(after).not.toContain("Remove Ann");
         expect((await eve.get(WALL_URL)).status).toBe(403);
         const lifted = await ann.post(`${SHOP_URL}/lift-restriction`, {}, { htmx: true });
-        expect(await lifted.text()).toContain("lose access: Eve.");
+        expect(await lifted.text()).toContain("so would these visitors: Eve.");
         expect((await eve.get(WALL_URL)).status).toBe(200);
     });
 
