@@ -534,13 +534,13 @@ describe("the menu under Export…", () => {
         );
     });
 
-    test("opens the Export dialog with Blueprint, which fetches its body fresh each time", () => {
+    test("opens the Blueprint dialog with Blueprint, which fetches its body fresh each time", () => {
         const html = pageHtml(oneEvent, "time", SVG);
         const blueprint = entry(html, "Blueprint");
-        expect(blueprint).toContain('data-open-dialog="export-dialog"');
-        expect(blueprint).toContain(`hx-get="${BASE}/export" hx-target="#export-dialog-body"`);
+        expect(blueprint).toContain('data-open-dialog="blueprint-dialog"');
+        expect(blueprint).toContain(`hx-get="${BASE}/export" hx-target="#blueprint-dialog-body"`);
         expect(html).toMatch(
-            /<dialog id="export-dialog"[\s\S]*?<div id="export-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
+            /<dialog id="blueprint-dialog"[\s\S]*?<div id="blueprint-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
         );
     });
 
@@ -966,7 +966,7 @@ describe("the menu", () => {
         const id = failed.statements.at(-1)!.id;
         const runs = Object.fromEntries(paletteEntries(html).map((e) => [e.label, e.runs]));
         expect(runs).toMatchObject({
-            "Export Blueprint": '[data-open-dialog="export-dialog"]',
+            "Export Blueprint": '[data-open-dialog="blueprint-dialog"]',
             "Export PlantUML": '[data-open-dialog="plantuml-dialog"]',
             "Export Script": '[data-open-dialog="script-dialog"]',
             New: "[data-new-model]",
@@ -979,7 +979,7 @@ describe("the menu", () => {
             "Remove “the customer cancels”": `#status-line [hx-post="${BASE}/statements/${id}/remove"]`,
         });
         for (const attribute of [
-            'data-open-dialog="export-dialog"',
+            'data-open-dialog="blueprint-dialog"',
             'data-open-dialog="plantuml-dialog"',
             'data-open-dialog="script-dialog"',
             "data-new-model",

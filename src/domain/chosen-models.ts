@@ -88,7 +88,7 @@ export function applicationOf({ chosen, outside }: ChosenModels): Application {
 /** An ID in the Blueprint: IDs are unique only within one Model. In a whole Component, one of another Model has its number already. */
 export const idIn = (model: number) => (id: string) => (isFromOtherModel(id) ? id : idFrom(model, id));
 
-/** A Bounded Context as the Export dialog lists it. It is ticked only as a whole. */
+/** A Bounded Context as the Blueprint dialog lists it. It is ticked only as a whole. */
 export interface Choice {
     number: number;
     name: string;

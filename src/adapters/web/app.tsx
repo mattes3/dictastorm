@@ -30,8 +30,8 @@ import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../d
 import { forLog } from "../for-log";
 import { accessRoutes, inviteRoutes, type Refused, type RoomEnv } from "./access-routes";
 import { type AdminDeps, adminRoutes } from "./admin-routes";
+import { BlueprintDialogBody, notDecidedText } from "./blueprint-dialog";
 import { diagramOf, type Open, openOf } from "./diagram-link";
-import { ExportDialogBody, notDecidedText } from "./export-dialog";
 import { FieldPanel, OPEN_ELEMENT, openElementOf } from "./field-panel";
 import type { LoginState } from "./login";
 import { type LoginDeps, loginRoutes, whoIsLoggedIn } from "./login-routes";
@@ -668,7 +668,7 @@ export function webApp({
             const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
             return c.text(text, 200, headers);
         })
-        // The Export dialog's body, for what is ticked in it; when the dialog opens, that is the Bounded Context of
+        // The Blueprint dialog's body, for what is ticked in it; when the dialog opens, that is the Bounded Context of
         // the open Model and the web application.
         .get("/export", async (c) => {
             const isOpening = c.req.query("chosen") === undefined;
@@ -676,7 +676,7 @@ export function webApp({
             const archetypes = chosenArchetypes(c, isOpening ? ["web application"] : []);
             const options = await blueprints.options(c.var.ref, { ...chosen, archetypes, strict: isStrict(c) });
             if (options.isErr()) return notOpen(c, options.error);
-            return c.html(<ExportDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
+            return c.html(<BlueprintDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
         })
         // The chosen Bounded Contexts as one Blueprint; without a choice, that of the open Model for a web application.
         // `?inline` serves the same text for Copy.

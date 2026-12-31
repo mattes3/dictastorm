@@ -129,7 +129,7 @@ async function fetchFromRoom(url) {
     return new Promise(() => {});
 }
 
-// Copy in the PlantUML dialog fetches the open diagram's .puml from the download route, Copy in the Export dialog the
+// Copy in the PlantUML dialog fetches the open diagram's .puml from the download route, Copy in the Blueprint dialog the
 // Blueprint and Copy in the Script dialog the Script, each from its own route. All are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
     copyOnClick(event, "data-copy-puml", "Copy")?.catch(() => {});

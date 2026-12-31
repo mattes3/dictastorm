@@ -37,9 +37,9 @@ import {
     VIEW_NAMES,
     type View,
 } from "../../domain/views";
+import { BLUEPRINT_DIALOG_STYLE, BlueprintDialog } from "./blueprint-dialog";
 import { DiagramLink, diagramOf, type Open, openQuery, stepInside } from "./diagram-link";
 import { DIALOG_STYLE } from "./dialog";
-import { EXPORT_DIALOG_STYLE, ExportDialog } from "./export-dialog";
 import { EXPORT_MENU_STYLE, ExportMenu, exportEntries } from "./export-menu";
 import { FIELD_PANEL_STYLE, FieldPanel, Openers, OpenersElsewhere, OriginalInside } from "./field-panel";
 import { PLANTUML_DIALOG_STYLE, PlantUmlDialog, PlantUmlFile } from "./plantuml-dialog";
@@ -141,7 +141,7 @@ export const Page = ({
                             ROOM_DIALOG_STYLE +
                             EXPORT_MENU_STYLE +
                             SCRIPT_DIALOG_STYLE +
-                            EXPORT_DIALOG_STYLE +
+                            BLUEPRINT_DIALOG_STYLE +
                             PLANTUML_DIALOG_STYLE,
                     )}
                 </style>
@@ -165,7 +165,7 @@ export const Page = ({
                     <KeyPopover />
                     <SentencesBox gapsUrl={`${base}/gaps`} />
                     <Palette />
-                    <ExportDialog />
+                    <BlueprintDialog />
                     <PlantUmlDialog base={base} model={state.model} open={open} />
                     <ScriptDialog />
                 </header>

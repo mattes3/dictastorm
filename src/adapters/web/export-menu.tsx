@@ -21,7 +21,7 @@ const exportsOf = (base: string, model: Model, open: Open): Export[] => [
     {
         name: "Blueprint",
         sentence: "One JSON file from which a coding agent builds the application.",
-        dialog: "export-dialog",
+        dialog: "blueprint-dialog",
         body: `${base}/export`,
     },
     {

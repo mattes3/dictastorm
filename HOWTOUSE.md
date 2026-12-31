@@ -374,7 +374,7 @@ You answer with a sentence as above, for each Actor. Until then, the origin is u
 - The questions are in Models with Components only. Click the Command or Read Model inside a Component to see them in red. In a View, they are in the gray line, e.g. "2 more questions for the design". A Model without Components only shows "Origin unknown".
 - If your Statement already gives the answer, e.g. "a customer changes their own address", the AI records it at once and nothing is asked.
 - Dictastorm compares the Actors who issue the Command or see the Read Model in the same Model. If it is the one from another Model, answer in each Model where an Actor uses it.
-- If you export Models that contradict each other, e.g. the Visitor enters the customer ID in one and leaves it out in the other, the Blueprint says "origin unknown". The Export dialog names each of these Models. Say the same in all of them.
+- If you export Models that contradict each other, e.g. the Visitor enters the customer ID in one and leaves it out in the other, the Blueprint says "origin unknown". The Blueprint dialog names each of these Models. Say the same in all of them.
 
 ### What is inside a Component
 

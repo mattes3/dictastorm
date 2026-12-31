@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExportOptions } from "../../application/blueprint-service";
-import { ExportDialog, ExportDialogBody } from "./export-dialog";
+import { BlueprintDialog, BlueprintDialogBody } from "./blueprint-dialog";
 
 const BASE = "/app/rooms/AbCdEfGhIjKlMnOpQr-_09/models/7";
 const context = { ticked: false, refersTo: [], referredToBy: [] };
@@ -27,10 +27,10 @@ const OPTIONS: ExportOptions = {
     ],
 };
 const body = (options: Partial<ExportOptions> = {}) =>
-    (<ExportDialogBody base={BASE} options={{ ...OPTIONS, ...options }} />).toString();
+    (<BlueprintDialogBody base={BASE} options={{ ...OPTIONS, ...options }} />).toString();
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
-describe("the Export dialog", () => {
+describe("the Blueprint dialog", () => {
     test("lists the Bounded Contexts with their Models, ticks the chosen ones, and says how the others are related to them", () => {
         const html = body();
         expect(text(html)).toContain(
@@ -38,7 +38,7 @@ describe("the Export dialog", () => {
         );
         expect(html.match(/name="context" value="\d+" checked/g)).toHaveLength(2);
         // Only a whole Bounded Context can be ticked.
-        expect(html.match(/type="checkbox" id="export-context-/g)).toHaveLength(3);
+        expect(html.match(/type="checkbox" id="blueprint-context-/g)).toHaveLength(3);
         expect(html).not.toContain('name="model"');
         // A change fetches the dialog's body for the new choice.
         expect(html).toContain(`hx-get="${BASE}/export" hx-trigger="change"`);
@@ -87,7 +87,7 @@ describe("the Export dialog", () => {
 
     test("lets the page script fetch the file, so that a refusal is said in the dialog", () => {
         expect(body()).toMatch(/<a href="[^"]*" download="" data-blueprint-file="true">/);
-        const dialog = (<ExportDialog />).toString();
+        const dialog = (<BlueprintDialog />).toString();
         expect(dialog).toMatch(/<p class="stopped" role="alert" hidden="">[^<]+<\/p>/);
     });
 
