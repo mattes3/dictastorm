@@ -7,16 +7,16 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { Pool, type PoolClient } from "pg";
-import { AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
+import { AsyncResult, Err, None, Ok, type Result, Some } from "ts-results-es";
 import type { LoggedInModeler, Logins } from "../../application/ports";
 import {
     CODE_DIGITS,
     CODE_MINUTES,
     CODE_TRIES,
-    CODES_PER_ADDRESS,
-    CODES_PER_INSTALLATION,
     type CodeRefused,
     LOGIN_DAYS,
+    mayMailCode,
+    type TooManyCodes,
 } from "../../domain/login";
 
 const DAY = 24 * 60 * 60;
@@ -116,25 +116,26 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
         }
     }
 
-    /** Counts a code for this address, or gives none when the limit is reached. */
+    /** Counts a code for this address and gives its number, unless the limit is reached. */
     const count = (email: string) =>
-        inTransaction(async (client): Promise<Option<string>> => {
+        inTransaction(async (client): Promise<Result<string, TooManyCodes>> => {
             const now = new Date();
             await client.query("SELECT pg_advisory_xact_lock($1)", [COUNTING]);
             await client.query("DELETE FROM login_code_mails WHERE mailed_at <= $1", [
                 new Date(now.getTime() - HOUR * 1000),
             ]);
-            const counted = await client.query<{ all: number; here: number }>(
-                `SELECT count(*)::int AS "all", (count(*) FILTER (WHERE address = $1))::int AS here FROM login_code_mails`,
+            const counted = await client.query<{ inAll: number; toAddress: number }>(
+                `SELECT count(*)::int AS "inAll", (count(*) FILTER (WHERE address = $1))::int AS "toAddress"
+                 FROM login_code_mails`,
                 [address(email)],
             );
-            const { all, here } = counted.rows[0]!;
-            if (all >= CODES_PER_INSTALLATION || here >= CODES_PER_ADDRESS) return None;
+            const mayMail = mayMailCode(counted.rows[0]!);
+            if (mayMail.isErr()) return mayMail;
             const added = await client.query<{ number: string }>(
                 "INSERT INTO login_code_mails (address, mailed_at) VALUES ($1, $2) RETURNING number",
                 [address(email), now],
             );
-            return Some(added.rows[0]!.number);
+            return Ok(added.rows[0]!.number);
         });
 
     /**
@@ -151,9 +152,12 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
         }
     };
 
+    /** What Better Auth finds the code for this address by. The database has it only hidden. */
+    const keyOf = (email: string) => `sign-in-otp-${email}`;
+
     /** Makes the code for this address worth nothing, if there is one. */
     const forgetCode = async (email: string) =>
-        (await better.$context).internalAdapter.deleteVerificationByIdentifier(`sign-in-otp-${email}`);
+        (await better.$context).internalAdapter.deleteVerificationByIdentifier(keyOf(email));
 
     const session = async (cookies: string) => {
         try {
@@ -171,16 +175,16 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
 
     const logins: Logins = {
         issueCode: (email) =>
-            new AsyncResult(
-                count(email).then(async (number) => {
-                    if (number.isNone()) return Err({ kind: "tooManyCodes" as const });
-                    return Ok({ email, code: await newCode(email), number: number.value });
-                }),
-            ),
+            new AsyncResult(count(email)).map(async (number) => ({ email, code: await newCode(email), number })),
 
-        withdrawCode: ({ email, number }) =>
+        // Another request may have made a newer code for this address meanwhile, and that one stays. Better Auth can
+        // only delete whichever there is. It keeps a code's hash, a colon and the number of wrong tries.
+        withdrawCode: ({ email, code, number }) =>
             done(async () => {
-                await forgetCode(email);
+                await pool.query("DELETE FROM login_codes WHERE identifier = $1 AND split_part(value, ':', 1) = $2", [
+                    hide(options.secret, keyOf(email)),
+                    hide(options.secret, code),
+                ]);
                 await pool.query("DELETE FROM login_code_mails WHERE number = $1", [number]);
             }),
 

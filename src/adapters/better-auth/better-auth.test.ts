@@ -209,6 +209,16 @@ describe("a login code", () => {
         }
     });
 
+    test("stays valid when another one for the same address, made just before, is withdrawn", async () => {
+        const email = newAddress();
+        const notMailed = (await one.issueCode(email)).unwrap();
+        const mailed = (await two.issueCode(email)).unwrap();
+        // A wrong try is noted with the code, and it stays the same code.
+        await one.logIn(email, otherThan(mailed.code));
+        await one.withdrawCode(notMailed);
+        expect((await one.logIn(email, mailed.code)).isOk()).toBe(true);
+    });
+
     test("and the address are not readable in the database", async () => {
         const email = newAddress();
         const code = await codeFor(email);

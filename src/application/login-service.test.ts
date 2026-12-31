@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { None, Some } from "ts-results-es";
+import { AsyncResult, Err, None, Some } from "ts-results-es";
 import { CODES_PER_ADDRESS } from "../domain/login";
 import { fakeLogins, fakeMailer } from "./fakes";
 import { loginService } from "./login-service";
@@ -37,6 +37,25 @@ describe("mailing a login code", () => {
         }
         const refused = await service.logIn("ann@example.org", mailer.lastCode(), None);
         expect(refused.unwrapErr()).toEqual({ kind: "codeRefused" });
+    });
+
+    test("leaves the code of another request valid when only its own mail can't be sent", async () => {
+        const { logins, mailer } = setUp();
+
+        const later = loginService({ logins: logins.logins, mailer: mailer.mailer });
+        const first = loginService({
+            logins: logins.logins,
+            mailer: {
+                mailLoginCode: () =>
+                    new AsyncResult(
+                        later.mailCode("ann@example.org").promise.then(() => {
+                            return Err({ kind: "mailNotSent" as const });
+                        }),
+                    ),
+            },
+        });
+        expect((await first.mailCode("ann@example.org")).isErr()).toBe(true);
+        expect((await later.logIn("ann@example.org", mailer.lastCode(), None)).isOk()).toBe(true);
     });
 
     test("mails no more than the limit", async () => {

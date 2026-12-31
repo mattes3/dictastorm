@@ -4,8 +4,8 @@
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
-import type { Invitation } from "../domain/invitations";
-import { CODES_PER_ADDRESS } from "../domain/login";
+import { admitted, type Invitation } from "../domain/invitations";
+import { mayMailCode } from "../domain/login";
 import type { Module } from "../domain/modules";
 import {
     type ApiKeyRepository,
@@ -688,16 +688,18 @@ export function fakeLogins() {
             ?.slice(FAKE_LOGIN_COOKIE.length + 1) ?? "";
     const logins: Logins = {
         issueCode(email) {
-            if (issued.filter((i) => i.email === email).length >= CODES_PER_ADDRESS) {
-                return Err({ kind: "tooManyCodes" as const }).toAsyncResult();
-            }
-            const code = String(10_000_000 + ++count);
-            codes.set(email, code);
-            issued.push({ email, number: String(count) });
-            return Ok({ email, code, number: String(count) }).toAsyncResult();
+            const toAddress = issued.filter((i) => i.email === email).length;
+            return mayMailCode({ toAddress, inAll: issued.length })
+                .map(() => {
+                    const code = String(10_000_000 + ++count);
+                    codes.set(email, code);
+                    issued.push({ email, number: String(count) });
+                    return { email, code, number: String(count) };
+                })
+                .toAsyncResult();
         },
-        withdrawCode({ email, number }) {
-            codes.delete(email);
+        withdrawCode({ email, code, number }) {
+            if (codes.get(email) === code) codes.delete(email);
             issued.splice(
                 issued.findIndex((i) => i.number === number),
                 1,
