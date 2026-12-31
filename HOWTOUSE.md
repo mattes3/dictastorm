@@ -68,7 +68,7 @@ Go from rough to fine, just like on a paper wall.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Describe the data and the inside.** "Place Order carries a delivery address." Then step inside a Component and say what it consists of and which rules hold.
 7. **Close the Gaps.** Everything red is still undecided. Click it to see what you can say.
-8. **Take it with you.** **Export…** opens a menu: a [Blueprint](#exporting-a-blueprint) for a coding agent, or the [PlantUML source](#exporting-plantuml) of the open diagram.
+8. **Take it with you.** **Export…** opens a menu: a [Blueprint](#exporting-a-blueprint) for a coding agent, the [PlantUML source](#exporting-plantuml) of the open diagram, or a [Script](#exporting-a-script) to read.
 
 Tips:
 
@@ -95,7 +95,7 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
-**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, export the diagrams as [PlantUML](#exporting-plantuml), or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, export the diagrams as [PlantUML](#exporting-plantuml), export a [Script](#exporting-a-script) if you recorded the call and want to transcribe it, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
 
 ## Logging in
 
@@ -598,8 +598,9 @@ You only get sentences that are allowed there, e.g. no Entity for a Policy. They
 
 - **Blueprint**: One JSON file from which a coding agent builds the application.
 - **PlantUML**: The source of the open diagram, to draw or edit it elsewhere.
+- **Script**: Every name and Statement of the Models you choose, to read or to help transcribe a video.
 
-Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K lists both by name too. When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
+Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K lists them by name too. When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
 
 ### Exporting PlantUML
 
@@ -631,3 +632,21 @@ The Blueprint has each Model as it is after the last finished Statement. It cont
 - The dialog counts and lists the Gaps and Hot Spots of the Models in the ticked Bounded Contexts. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't exported counts too.
 - Tick **Strict** if the coding agent should have nothing to ask about your Models. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
 - If a ticked Bounded Context lost its last Model on a Wall, or a new Gap stops a strict Blueprint, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now. If only one of several Models was taken off or got another Bounded Context, you get the file without it.
+
+### Exporting a Script
+
+A Script is a text to read. It helps whoever transcribes a video of your modeling to spell the names, and it tells others how the Models came about.
+
+To get one, press **Export…** in a Model, choose **Script**, tick the Models, then press **Download** or **Copy**. You get one Markdown file with all ticked Models. It has two parts:
+
+- **The names** come first, once for all ticked Models and grouped by kind. They are all the names that the diagrams and the field panel showed after any of the Statements, also those that you renamed or removed later, and the computed ones such as "Shopping Cart Service".
+- **The Statements** of each Model follow, the oldest Model first. Each has its text, its Modeler and the summary from the side panel.
+
+Good to know:
+
+- The dialog lists the Models of the Room by Wall, from all Bounded Contexts. The open one is ticked at first. It doesn't remember your choice. A Model that is taken off isn't listed; hang it back to export it.
+- **The file contains the names of the Modelers.** Think of that before you pass it on.
+- Only processed Statements are in it. The dialog says how many Statements of which ticked Model are left out because they are still waiting, are being processed or failed. A Model without any processed Statement is left out too. While no ticked Model has one, Download and Copy are switched off.
+- Hot Spots, Business Rules and steps aren't listed as names, because they are sentences. What a Statement said about them is in its text.
+- Names from a Statement that you took back with Undo are missing. Of Modules, Bounded Contexts and Elements described in another Model, you get only the present name. If you also tick that other Model, the earlier names of such an Element are there too.
+- If a ticked Model was taken off after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.

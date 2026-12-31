@@ -16,7 +16,7 @@ You speak a Statement into a text field ("the customer books a ticket") with you
 
 You start at process level and can go on to design level by bringing in Components. Step inside a Component to see its service, aggregate and repository, and dictate its data, its Business Rules and how its operations work. Models in the same Room can refer to each other. Whatever is still undecided is red, and one click shows what you can say about it.
 
-When you're done, export the PlantUML source of a diagram, or one or more Bounded Contexts as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent.
+When you're done, export the PlantUML source of a diagram, or one or more Bounded Contexts as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent. Or export a Script: every name and Statement of the Models you choose, to read or to help transcribe a video.
 
 ![Dictastorm with the Model “Order a Pizza” in the Time-based View: the Statement field and the button bar on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 

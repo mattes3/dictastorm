@@ -11,6 +11,7 @@ import type { BlueprintService, ExportChoice } from "../../application/blueprint
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
+import type { ScriptService } from "../../application/script-service";
 import type { BoundedContextNameError, NameProblem, NoBoundedContext } from "../../domain/bounded-contexts";
 import { findGap } from "../../domain/gaps";
 import type { ModuleNameError, NoModule } from "../../domain/modules";
@@ -58,6 +59,7 @@ import {
     type RefusedName,
     RoomDialogBody,
 } from "./room-dialog";
+import { ScriptDialogBody } from "./script-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import { APP, adminUrl, loginUrl, modelsOnWallUrl, modelUrl, openInviteUrl, ownPage, roomUrl, wallUrl } from "./urls";
 import { ClosedRoomPage, ErrorPage, Landing, RestrictedRoomPage, WallPage, WallUpdate, wallFingerprint } from "./wall";
@@ -67,6 +69,7 @@ export interface WebDeps {
     models: ModelService;
     rooms: RoomService;
     blueprints: BlueprintService;
+    scripts: ScriptService;
     /** The admin pages; without them, every URL under /app/admin is not found. */
     admin?: AdminDeps;
     /** Logging in; without it, no page speaks of a login, and every URL under /app/login is not found. */
@@ -152,6 +155,9 @@ const moduleRef = (room: string, named: { boundedContext: string; module: string
     module: number(named.module) ?? 0,
 });
 
+/** The numbers of the Models that the query names. A broken number is 0, which no Model has. */
+const modelsNamed = (c: Context): number[] => (c.req.queries("model") ?? []).map((n) => number(n) ?? 0);
+
 const isStrict = (c: Context): boolean => c.req.query("strict") !== undefined;
 
 /** Answers into the status line, in place of the Statements the request asked for. */
@@ -186,6 +192,7 @@ export function webApp({
     models,
     rooms,
     blueprints,
+    scripts,
     admin,
     login,
     publicUrl,
@@ -689,6 +696,23 @@ export function webApp({
             const { name, text } = file.value;
             return c.body(text, 200, {
                 "Content-Type": "application/json; charset=utf-8",
+                ...contentDisposition(name, c.req.query("inline") !== undefined),
+            });
+        })
+        // The Script dialog's body, for the Models ticked in it; when the dialog opens, that is the open one.
+        .get("/script-dialog", async (c) => {
+            const isOpening = c.req.query("chosen") === undefined;
+            const choices = await scripts.choices(c.var.ref, isOpening ? [c.var.ref.model] : modelsNamed(c));
+            if (choices.isErr()) return notOpen(c, choices.error);
+            return c.html(<ScriptDialogBody base={modelUrl(c.var.ref)} choices={choices.value} />);
+        })
+        // The chosen Models as one Script. `?inline` serves the same text for Copy.
+        .get("/script", async (c) => {
+            const file = await scripts.exportModels(c.var.ref, modelsNamed(c));
+            if (file.isErr()) return notOpen(c, file.error);
+            const { name, text } = file.value;
+            return c.body(text, 200, {
+                "Content-Type": "text/markdown; charset=utf-8",
                 ...contentDisposition(name, c.req.query("inline") !== undefined),
             });
         });

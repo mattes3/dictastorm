@@ -30,7 +30,7 @@ export interface InTransaction {
 
 /** Repositories for reading only, with no transaction. */
 export interface ForReading {
-    models: Pick<ModelRepository, "find" | "onWall" | "takenOff" | "inRoom">;
+    models: Pick<ModelRepository, "find" | "onWall" | "takenOff" | "inRoom" | "withStatements" | "withCounts">;
     rooms: Pick<RoomRepository, "find" | "findWall" | "walls" | "boundedContexts" | "idOf">;
     drawings: Pick<DrawingRepository, "find" | "onWall">;
     overviews: RoomOverviewRepository;

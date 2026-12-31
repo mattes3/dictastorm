@@ -88,7 +88,7 @@ describe("the Export dialog", () => {
     test("lets the page script fetch the file, so that a refusal is said in the dialog", () => {
         expect(body()).toMatch(/<a href="[^"]*" download="" data-blueprint-file="true">/);
         const dialog = (<ExportDialog />).toString();
-        expect(dialog).toMatch(/<p id="export-failed" class="stopped" role="alert" hidden="">[^<]+<\/p>/);
+        expect(dialog).toMatch(/<p class="stopped" role="alert" hidden="">[^<]+<\/p>/);
     });
 
     test("has a checkbox per archetype, and both can be ticked", () => {

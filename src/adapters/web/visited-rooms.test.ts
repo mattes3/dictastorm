@@ -7,6 +7,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fake
 import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { webApp } from "./app";
 import { type TestBrowser, testBrowser } from "./test-browser";
 
@@ -45,6 +46,7 @@ async function setUp({ login = true } = {}) {
             },
         },
         blueprints: blueprintService({ transactions }),
+        scripts: scriptService({ transactions }),
         login: login
             ? {
                   service: loginService({ logins: fakeLogins().logins, mailer: mailer.mailer }),

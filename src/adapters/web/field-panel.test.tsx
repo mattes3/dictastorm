@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
 import { GAP_EXAMPLES, gapIn } from "../../domain/gap-examples";
 import { applyChanges, type Change, emptyModel, type Model } from "../../domain/model";
-import { resolveReferences } from "../../domain/references";
+import { OFFER_EXAMPLES } from "../../domain/offer-examples";
+import { pizzaRoomWithDelivery } from "../../domain/pizza-models";
+import { type RoomModel, resolveReferences } from "../../domain/references";
+import { shownNames } from "../../domain/shown-names";
+import { threeModels } from "../../domain/stock-item-models";
 import { diagramAliases, type View } from "../../domain/views";
 import { FieldPanel, Openers, openedBy } from "./field-panel";
 
@@ -659,4 +663,66 @@ describe("what opens the field panel", () => {
             '<div id="openers" hidden="" data-hash="h7" data-elements="{&quot;e4&quot;:&quot;add&quot;}" data-boxes="{}"></div>',
         );
     });
+});
+
+test("the field panel shows no name that `shownNames` doesn't have, so a Script has it too", () => {
+    const rooms: RoomModel[][] = [
+        pizzaRoomWithDelivery(),
+        threeModels(),
+        ...GAP_EXAMPLES.map((e) => e.models),
+        ...OFFER_EXAMPLES.flatMap(({ models, number, means }) => [
+            models,
+            ...Object.values(means).map((changes) =>
+                models.map((m) =>
+                    m.number === number
+                        ? { ...m, model: applyChanges(m.model, changes, { room: { number, models } }) }
+                        : m,
+                ),
+            ),
+        ]),
+    ];
+    const plain = (text: string) =>
+        text
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .replace(/&amp;/g, "&");
+    /** Titles, headings, fields, links, and the names after "Reads", "Returns" and the like. */
+    const namesIn = (html: string): string[] => {
+        const said = html
+            .replace(/<details id="(?:also-say|design-gaps)">.*?<\/details>/g, "")
+            .replace(/<ul class="sentences">.*?<\/ul>/g, "")
+            .replace(/<p class="elsewhere">.*?<\/p>/g, "");
+        const all = (pattern: RegExp) => [...said.matchAll(pattern)].flatMap(([, ...found]) => found);
+        return [
+            ...all(/<h2>([^<]*?) </g),
+            ...all(/<h3>(On [^<]*)</g),
+            ...all(/<h3>\s*When ([^<]*?) (?:sees|issues) it/g),
+            ...all(/<li><span>([^<]*)</g),
+            ...all(/<li><details[^>]*><summary><span>([^<]*)</g),
+            ...all(/<a [^>]*>([^<]*)</g),
+            ...all(/<p>Takes ([^<,]*?) from (?:([^<,]*?) of )?([^<,]*)</g),
+            ...all(/<p>(?:Reads|Returns|From the Actor:|Entered:|Left out:) ([^<]*)</g).flatMap((list) =>
+                list!.replace(/\(their (.*?)\)/g, ", $1").split(/ ?, | and /),
+            ),
+        ].flatMap((name) => (name ? [plain(name)] : []));
+    };
+    const missing = new Set<string>();
+    let count = 0;
+    for (const room of rooms) {
+        for (const { number, model } of room) {
+            const resolved = resolveReferences(model, room, number);
+            const listed = new Set(shownNames(resolved).map((n) => n.name));
+            for (const { id } of resolved.elements) {
+                // A Model without a Title has only a number, and that is no name.
+                for (const name of namesIn(panel(resolved, id)).filter((n) => !/^Model \d+$/.test(n))) {
+                    count++;
+                    if (!listed.has(name)) missing.add(name);
+                }
+            }
+        }
+    }
+    expect([...missing]).toEqual([]);
+    expect(count).toBeGreaterThan(1000);
 });

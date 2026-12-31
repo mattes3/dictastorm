@@ -8,6 +8,7 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fake
 import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { newLogin } from "../../domain/admin-login";
 import { webApp } from "./app";
 import { type TestBrowser, testBrowser } from "./test-browser";
@@ -57,6 +58,7 @@ async function setUp() {
         models,
         rooms,
         blueprints: blueprintService({ transactions }),
+        scripts: scriptService({ transactions }),
         admin: { service: admin, secret: ADMIN_SECRET, isHttps: false },
         plausibleScriptUrl: PLAUSIBLE,
     };
@@ -548,6 +550,7 @@ describe("when Postgres is gone", () => {
             },
             models: {} as Parameters<typeof webApp>[0]["models"],
             blueprints: {} as Parameters<typeof webApp>[0]["blueprints"],
+            scripts: {} as Parameters<typeof webApp>[0]["scripts"],
             publicUrl: "http://localhost",
             plausibleScriptUrl: PLAUSIBLE,
         });

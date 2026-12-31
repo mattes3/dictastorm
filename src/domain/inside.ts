@@ -37,7 +37,7 @@ import { dictatedCreation, type KnownOrigin, type Origins, originInWords, otherR
 import { projectionsOf } from "./read-models";
 import { isWithheld, modelName, placeOfId, placeOfOriginal, whyWithheld } from "./references";
 import { idInWhole, idWhereShown, otherPlace, type WholeComponent, wholeOf } from "./whole-components";
-import { enumerated, kindName } from "./words";
+import { enumerated, kindName, reactionName } from "./words";
 
 /** The kinds that a Modeler can step inside. */
 export const KINDS_WITH_INSIDE: readonly ElementKind[] = ["component", "policy", "system"];
@@ -102,13 +102,28 @@ function drawnOfSystem(model: Model, system: Element): Drawn {
 /** How many a field holds, beside the arrow to it. */
 const howMany = ({ list, optional }: Field) => (list ? "*" : optional ? "0..1" : "1");
 
+/** What the inside of an Element shows, and the Model to look it up in. */
+export interface ShownInside {
+    /** The Model itself or, for a Component that several Models describe, the one put together from them. */
+    model: Model;
+    /** The Commands, Domain Events and Read Models around the inside, with their IDs in that Model. */
+    around: Element[];
+    /** A System has none. */
+    inside?: Inside;
+}
+
+export function shownInside(model: Model, element: Element): ShownInside {
+    const { model: its, component } = wholeOf(model, element);
+    const { around, inside } = drawnOf(its, component);
+    return { model: its, around, ...(inside && { inside }) };
+}
+
 /**
  * The Commands, Domain Events and Read Models that the inside of the Element shows. Those of another Model have the number
  * of that Model in front of their ID.
  */
 export function insideElements(model: Model, element: Element): Element[] {
-    const { model: its, component } = wholeOf(model, element);
-    return drawnOf(its, component).around.map((e) =>
+    return shownInside(model, element).around.map((e) =>
         element.whole ? { ...e, id: idWhereShown(element.whole, e.id) } : e,
     );
 }
@@ -309,7 +324,7 @@ function detailLines(model: Model, e: Element, whole: WholeComponent | undefined
                 : []),
         ],
         ...projectionsOf(model, e).map(({ event, reads, origins, steps }) => [
-            ...nameLines(`On ${event.label}`),
+            ...nameLines(reactionName(event)),
             ...sourceLines(origins, reads, e),
             ...missingInputs(model, e)
                 .filter((m) => m.carrier.id === event.id)

@@ -9,7 +9,7 @@ import type { Module } from "./modules";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { ModelOverview, RoomOverview } from "./room-overview";
-import type { State } from "./state";
+import type { State, Statement } from "./state";
 import type { Diagram, View } from "./views";
 
 /** Where a Model is: its Room and its number in that Room. */
@@ -21,6 +21,27 @@ export interface ModelRef {
 /** A Model of a Room, and whether it is taken off its Wall. */
 export interface ModelInRoom extends RoomModel {
     takenOff: boolean;
+}
+
+/** What a Script has of a Statement, and the Model as it was before it. */
+export type StatementInScript = Pick<Statement, "text" | "modeler" | "status" | "summary" | "modelBefore">;
+
+/** A Model of a Room with its Statements, in their order. */
+export interface ModelWithStatements extends ModelInRoom {
+    statements: StatementInScript[];
+}
+
+/** A Model of a Room as a list to choose from has it, without the Model itself. */
+export interface ModelWithCounts {
+    number: number;
+    title: string | null;
+    /** The number of the Wall it hangs on, or hung on before it was taken off. */
+    wall: number;
+    takenOff: boolean;
+    /** How many of its Statements are processed. */
+    processed: number;
+    /** How many are not: they are queued, being processed or failed. */
+    unprocessed: number;
 }
 
 /** Where a Wall is: its Room and its number in that Room. */
@@ -95,6 +116,13 @@ export interface ModelRepository {
     takenOff(ref: WallRef): AsyncResult<ModelTakenOff[], never>;
     /** Every Model of the Room, on a Wall or taken off, in the order of their numbers: what a Model can refer to, or be exported with. */
     inRoom(room: string): AsyncResult<ModelInRoom[], never>;
+    /**
+     * The same, and those with one of these numbers come with their Statements; the others have none here. All of it is
+     * read at one moment, so each Model is the one after its last processed Statement.
+     */
+    withStatements(room: string, numbers: readonly number[]): AsyncResult<ModelWithStatements[], never>;
+    /** Every Model of the Room, on a Wall or taken off, in the order of their numbers, with how many Statements it has. */
+    withCounts(room: string): AsyncResult<ModelWithCounts[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */

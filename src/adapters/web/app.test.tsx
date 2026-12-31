@@ -5,10 +5,11 @@ import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../app
 import { type ModelService, modelService } from "../../application/model-service";
 import type { DiagramRenderer } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
 import { gapId } from "../../domain/gaps";
 import { applyChanges, type Change } from "../../domain/model";
-import { fail, type State, startProcessing, submit } from "../../domain/state";
+import { complete, fail, type State, startProcessing, submit } from "../../domain/state";
 import { webApp } from "./app";
 
 const ROOM = "AbCdEfGhIjKlMnOpQr-_09";
@@ -52,6 +53,7 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
         models: { ...models, ...override.models },
         rooms: { ...rooms, ...override.rooms },
         blueprints: blueprintService({ transactions: db.transactions }),
+        scripts: scriptService({ transactions: db.transactions }),
         publicUrl: "http://localhost",
     });
     const post = (path: string, form: Record<string, string> = {}, headers: Record<string, string> = HTMX) =>
@@ -102,18 +104,24 @@ describe("every URL the server puts in a page", () => {
         const { app, post } = await withRoom();
         await post(`${MODEL_URL}/statements`, { text: "Pizza ordered" }, AS("Ann"));
         const pages = await Promise.all(
-            ["/app", WALL_URL, MODEL_URL, `${MODEL_URL}/main`, `${MODEL_URL}/export`, `/app/rooms/${ROOM}/dialog`].map(
-                async (url) => {
-                    const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
-                    expect(res.status).toBe(200);
-                    return res.text();
-                },
-            ),
+            [
+                "/app",
+                WALL_URL,
+                MODEL_URL,
+                `${MODEL_URL}/main`,
+                `${MODEL_URL}/export`,
+                `${MODEL_URL}/script-dialog`,
+                `/app/rooms/${ROOM}/dialog`,
+            ].map(async (url) => {
+                const res = await app.request(url, { headers: url.endsWith("dialog") ? HTMX : {} });
+                expect(res.status).toBe(200);
+                return res.text();
+            }),
         );
         const urls = pages.flatMap((html) =>
             [
                 ...html.matchAll(
-                    /\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite|data-copy-puml|data-copy-blueprint)="([^"]*)"/g,
+                    /\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite|data-copy-puml|data-copy-blueprint|data-copy-script)="([^"]*)"/g,
                 ),
             ].map((m) => m[1]),
         );
@@ -1078,6 +1086,59 @@ describe("a failed Statement, Undo and Download", () => {
         expect(await res.text()).toContain("@startuml");
         const inline = await app.request(`${MODEL_URL}/download?view=time&inline`);
         expect(inline.headers.get("Content-Disposition")).toBe("inline");
+    });
+});
+
+describe("exporting Models as a Script", () => {
+    /** The Room with Model 1 after one Statement, and a second Model with nothing in it. */
+    async function withScript() {
+        const { app, db, post } = await withRoom();
+        await post(`${WALL_URL}/models`, {}, {});
+        db.writeBehindTheBack({ room: ROOM, model: 1 }, (state) => {
+            const queued = submit(state, { id: "s1", text: "a pizza is ordered", modeler: "Ann" });
+            const model = applyChanges(state.model, [{ op: "set_title", title: "Order" }]);
+            return complete(queued, "s1", model, "Added it");
+        });
+        const takeOff = (model: number) => post(`/app/rooms/${ROOM}/models/${model}/take-off`);
+        return { app, takeOff };
+    }
+
+    test("downloads one Markdown file, and gives the same text inline for Copy", async () => {
+        const { app } = await withScript();
+        const res = await app.request(`${MODEL_URL}/script?model=1`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8");
+        expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="order.script.md"');
+        const text = await res.text();
+        expect(text).toContain("1. a pizza is ordered (Ann)\n   → Added it\n");
+        const inline = await app.request(`${MODEL_URL}/script?model=1&inline`);
+        expect(inline.headers.get("Content-Disposition")).toBe("inline");
+        expect(await inline.text()).toBe(text);
+    });
+
+    test("is not found for a Model that isn't in the Room or is taken off, or without a choice", async () => {
+        const { app, takeOff } = await withScript();
+        const status = async (query: string) => (await app.request(`${MODEL_URL}/script${query}`)).status;
+        for (const query of ["", "?model=2", "?model=1&model=9", "?model=1&model=x"]) {
+            expect(await status(query)).toBe(404);
+        }
+        await takeOff(2);
+        expect(await status("?model=1&model=2")).toBe(404);
+        expect(await status("?model=1")).toBe(200);
+    });
+
+    test("its dialog ticks the open Model at first, and then only what is chosen", async () => {
+        const { app, takeOff } = await withScript();
+        const dialog = async (query = "") => (await app.request(`${MODEL_URL}/script-dialog${query}`)).text();
+        const ticked = (html: string) => [...html.matchAll(/name="model" value="(\d+)" checked/g)].map((m) => m[1]);
+        expect(ticked(await dialog())).toEqual(["1"]);
+        expect(ticked(await dialog("?chosen=yes"))).toEqual([]);
+        expect(ticked(await dialog("?chosen=yes&model=1&model=2"))).toEqual(["1", "2"]);
+        await takeOff(1);
+        const now = await dialog("?chosen=yes&model=1&model=2");
+        expect(ticked(now)).toEqual(["2"]);
+        expect(now).toContain("“Order” is taken off its Wall");
+        expect((await app.request(`/app/rooms/${ROOM}/models/9/script-dialog`)).status).toBe(404);
     });
 });
 

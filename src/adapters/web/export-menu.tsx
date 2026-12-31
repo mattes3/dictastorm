@@ -30,6 +30,12 @@ const exportsOf = (base: string, model: Model, open: Open): Export[] => [
         dialog: "plantuml-dialog",
         isOff: drawsNothing(model, diagramOf(open)),
     },
+    {
+        name: "Script",
+        sentence: "Every name and Statement of the Models you choose, to read or to help transcribe a video.",
+        dialog: "script-dialog",
+        body: `${base}/script-dialog`,
+    },
 ];
 
 /** The button Export… with its menu. Both come with the button bar, so an entry is switched on and off by polling too. */

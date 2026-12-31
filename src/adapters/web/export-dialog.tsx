@@ -18,7 +18,7 @@ export const ExportDialog = () => (
             One JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the
             Statements. What is still undecided is marked as a Gap.
         </p>
-        <p id="export-failed" class="stopped" role="alert" hidden>
+        <p class="stopped" role="alert" hidden>
             There is no Blueprint of this choice. Check what is ticked, and try again.
         </p>
         <div id="export-dialog-body" />

@@ -32,7 +32,7 @@ import { isWithheld, modelName, type Original, placeOfId, type Reference, whyWit
 import { sentenceLanguage } from "../../domain/sentences";
 import type { View } from "../../domain/views";
 import { idInWhole, otherPlace } from "../../domain/whole-components";
-import { capitalized, enumerated, kindName, sameWord } from "../../domain/words";
+import { capitalized, enumerated, kindName, reactionName, sameWord } from "../../domain/words";
 import { DiagramLink, type Open, openQuery, stepInside } from "./diagram-link";
 import { Explained, ExplainedGap, OfferedSentences } from "./sentences";
 import { otherModelUrl } from "./urls";
@@ -469,7 +469,7 @@ const ProjectionSteps = ({ of, projection, ...where }: Where & { of: Element; pr
         .filter(({ gap }) => where.isRed(gap));
     return (
         <>
-            <h3>On {event.label}</h3>
+            <h3>{reactionName(event)}</h3>
             {origins.map((o) => (
                 <p>{capitalized(originInWords(o, of))}</p>
             ))}

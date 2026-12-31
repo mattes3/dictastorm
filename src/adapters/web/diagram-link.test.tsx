@@ -6,6 +6,7 @@ import { blueprintService } from "../../application/blueprint-service";
 import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
 import { modelService } from "../../application/model-service";
 import { roomService } from "../../application/room-service";
+import { scriptService } from "../../application/script-service";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import { resolveReferences } from "../../domain/references";
 import type { Drawing } from "../../domain/repositories";
@@ -338,6 +339,7 @@ describe("the inside of a Component, served", () => {
                 models,
                 rooms,
                 blueprints: blueprintService({ transactions }),
+                scripts: scriptService({ transactions }),
                 publicUrl: "http://localhost",
             }),
         };

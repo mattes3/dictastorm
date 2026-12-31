@@ -45,6 +45,7 @@ import { FIELD_PANEL_STYLE, FieldPanel, Openers, OpenersElsewhere, OriginalInsid
 import { PLANTUML_DIALOG_STYLE, PlantUmlDialog, PlantUmlFile } from "./plantuml-dialog";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
+import { SCRIPT_DIALOG_STYLE, ScriptDialog } from "./script-dialog";
 import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
 import { scriptUrl } from "./urls";
 
@@ -139,6 +140,7 @@ export const Page = ({
                             DIALOG_STYLE +
                             ROOM_DIALOG_STYLE +
                             EXPORT_MENU_STYLE +
+                            SCRIPT_DIALOG_STYLE +
                             EXPORT_DIALOG_STYLE +
                             PLANTUML_DIALOG_STYLE,
                     )}
@@ -165,6 +167,7 @@ export const Page = ({
                     <Palette />
                     <ExportDialog />
                     <PlantUmlDialog base={base} model={state.model} open={open} />
+                    <ScriptDialog />
                 </header>
                 <Main
                     base={base}

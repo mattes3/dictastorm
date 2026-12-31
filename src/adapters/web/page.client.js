@@ -129,42 +129,50 @@ async function fetchFromRoom(url) {
     return new Promise(() => {});
 }
 
-// Copy in the PlantUML dialog fetches the open diagram's .puml from the download route, and Copy in the Export
-// dialog the Blueprint from its own route. Both are served inline and go on the clipboard.
+// Copy in the PlantUML dialog fetches the open diagram's .puml from the download route, Copy in the Export dialog the
+// Blueprint and Copy in the Script dialog the Script, each from its own route. All are served inline and go on the clipboard.
 document.addEventListener("click", (event) => {
     copyOnClick(event, "data-copy-puml", "Copy")?.catch(() => {});
-    copyOnClick(event, "data-copy-blueprint", "Copy")?.catch(showExportAgain);
+    const dialog = dialogOf(event);
+    copyOnClick(event, "data-copy-blueprint", "Copy")?.catch(() => showChoiceAgain(dialog));
+    copyOnClick(event, "data-copy-script", "Copy")?.catch(() => showChoiceAgain(dialog));
 });
 
-// Download in the Export dialog fetches the Blueprint first. A Model may have been taken off, or a Gap may be new, since
-// the dialog was drawn. Then there is no file, and the dialog says why, instead of a download that fails.
+// Download in the Export and the Script dialog fetches the file first. A Model may have been taken off, or a Gap may be
+// new, since the dialog was drawn. Then there is no file, and the dialog says why, instead of a download that fails.
 document.addEventListener("click", (event) => {
-    if (event.target.closest?.('[data-open-dialog="export-dialog"]')) sayExportFailed(false);
-    const link = event.target.closest?.("[data-blueprint-file]");
+    const opens = event.target.closest?.("[data-open-dialog]");
+    if (opens) sayFailed(document.getElementById(opens.dataset.openDialog), false);
+    const link = event.target.closest?.("[data-blueprint-file], [data-script-file]");
     if (!link) return;
     event.preventDefault();
-    sayExportFailed(false);
+    const dialog = dialogOf(event);
+    sayFailed(dialog, false);
     fetchFromRoom(link.href)
         .then(async (r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const name = /filename="([^"]*)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
-            saveAs(await r.blob(), name ?? "blueprint.json");
+            saveAs(await r.blob(), name ?? (link.matches("[data-script-file]") ? "script.md" : "blueprint.json"));
         })
-        .catch(showExportAgain);
+        .catch(() => showChoiceAgain(dialog));
 });
 document.addEventListener("change", (event) => {
-    if (event.isTrusted && event.target.closest?.("#export-dialog")) sayExportFailed(false);
+    if (event.isTrusted) sayFailed(dialogOf(event), false);
 });
 
-function sayExportFailed(failed) {
-    const message = document.getElementById("export-failed");
+/** The dialog in which the event happened. */
+const dialogOf = (event) => event.target.closest?.(DIALOGS);
+
+/** Shows or hides the message of an export's dialog that there is no file; other dialogs have none. */
+function sayFailed(dialog, failed) {
+    const message = dialog?.querySelector(":scope > .stopped[role=alert]");
     if (message) message.hidden = !failed;
 }
 
 /** Fetches the dialog's body again for the same choice, which says what is no longer there and what is undecided. */
-function showExportAgain() {
-    sayExportFailed(true);
-    document.getElementById("export-dialog-body")?.dispatchEvent(new Event("change"));
+function showChoiceAgain(dialog) {
+    sayFailed(dialog, true);
+    document.getElementById(`${dialog?.id}-body`)?.dispatchEvent(new Event("change"));
 }
 
 function saveAs(blob, name) {

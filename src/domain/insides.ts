@@ -27,6 +27,7 @@ import {
 } from "./operations";
 import { type Input, issuedBy, type KnownOrigin, type Origins, originsOf } from "./origins";
 import { reactionsOf, type UnknownInCommand } from "./policies";
+import { reactionName } from "./words";
 
 /**
  * Something computed. Its ID is made from the IDs of Event Storming Elements, never from their
@@ -292,7 +293,7 @@ function insideOfPolicy(model: Model, policy: Element, designLevel: boolean): In
                     operation: {
                         id: operation,
                         from: policy,
-                        name: `On ${event.label}`,
+                        name: reactionName(event),
                         dictated: dictatedOn(model, { of: id, on: event.id }),
                         input: event,
                         issues,

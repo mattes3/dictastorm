@@ -206,6 +206,34 @@ export function fakeDatabase(
                         takenOff: m.takenOffAt !== null,
                     })),
             ).toAsyncResult(),
+        withStatements: (room, numbers) =>
+            modelsOf(d)
+                .inRoom(room)
+                .map((models) =>
+                    models.map((m) => ({
+                        ...m,
+                        statements: numbers.includes(m.number)
+                            ? d.models.get(key({ room, model: m.number }))!.state.statements
+                            : [],
+                    })),
+                ),
+        withCounts: (room) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room)
+                    .sort((a, b) => a.model - b.model)
+                    .map((m) => {
+                        const processed = m.state.statements.filter((s) => s.status === "done").length;
+                        return {
+                            number: m.model,
+                            title: m.state.model.title,
+                            wall: m.wall,
+                            takenOff: m.takenOffAt !== null,
+                            processed,
+                            unprocessed: m.state.statements.length - processed,
+                        };
+                    }),
+            ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));
             return found(m && { wall: m.wall, position: m.position, takenOffAt: m.takenOffAt });

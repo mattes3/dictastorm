@@ -106,6 +106,10 @@ _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 Said of a Blueprint that is only made when it has no Gap and no Hot Spot. A Blueprint that is not strict marks them.
 _Avoid_: Complete, valid, final
 
+**Script**:
+One or more Models of a Room as a text to read: every name that ever occurred in them, then the processed Statements of each Model with their Modelers and summaries. It helps whoever transcribes a video of the modeling to spell the names, and tells others how the Models came about. A Modeler exports it.
+_Avoid_: Session script, transcript, history, story, log, protocol
+
 **Gap**:
 A place in a Model where the structure is still undecided, such as a field without a type. It is computed, never dictated. A Hot Spot, in contrast, is a question that Modelers put there.
 _Avoid_: Error, hole, todo, missing part

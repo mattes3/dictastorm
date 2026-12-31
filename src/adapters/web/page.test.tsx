@@ -519,6 +519,19 @@ describe("the menu under Export…", () => {
         expect(tagWithId(html, "export-menu")).toContain('role="menu"');
         expect(entry(html, "Blueprint")).toContain("One JSON file from which a coding agent builds the application.");
         expect(entry(html, "PlantUML")).toContain("The source of the open diagram, to draw or edit it elsewhere.");
+        expect(entry(html, "Script")).toContain(
+            "Every name and Statement of the Models you choose, to read or to help transcribe a video.",
+        );
+    });
+
+    test("opens the Script dialog with Script, which fetches its body fresh each time", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        const script = entry(html, "Script");
+        expect(script).toContain('data-open-dialog="script-dialog"');
+        expect(script).toContain(`hx-get="${BASE}/script-dialog" hx-target="#script-dialog-body"`);
+        expect(html).toMatch(
+            /<dialog id="script-dialog"[\s\S]*?<div id="script-dialog-body"><\/div>[\s\S]*?<\/dialog>/,
+        );
     });
 
     test("opens the Export dialog with Blueprint, which fetches its body fresh each time", () => {
@@ -552,11 +565,12 @@ describe("the menu under Export…", () => {
         expect(mainHtml(withComponent, "responsibility", SVG, false)).not.toContain('id="plantuml-file"');
     });
 
-    test("switches PlantUML off while the open diagram has nothing to draw, in its dialog too, but never Blueprint", () => {
+    test("switches PlantUML off while the open diagram has nothing to draw, in its dialog too, but never another export", () => {
         const nothing = [pageHtml(emptyState(), "time", None), pageHtml(oneEvent, "responsibility", None)];
         for (const html of nothing) {
             expect(isOff(html, "PlantUML")).toBe(true);
             expect(isOff(html, "Blueprint")).toBe(false);
+            expect(isOff(html, "Script")).toBe(false);
             expect(html).not.toContain(`${BASE}/download`);
         }
         expect(isOff(pageHtml(oneEvent, "time", SVG), "PlantUML")).toBe(false);
@@ -889,6 +903,7 @@ const paletteLabels = (html: string) => paletteEntries(html).map((e) => e.label)
 describe("the menu", () => {
     const always = [
         "Blueprint",
+        "Script",
         "New",
         "Time-based View",
         "Responsibility-based View",
@@ -912,7 +927,7 @@ describe("the menu", () => {
 
     test("lists the exports by name, and PlantUML only while there is something to draw", () => {
         const labels = paletteLabels(fragmentHtml(oneEvent, "time", null));
-        expect(labels.slice(0, 2)).toEqual(["Blueprint", "PlantUML"]);
+        expect(labels.slice(0, 3)).toEqual(["Blueprint", "PlantUML", "Script"]);
         expect(paletteLabels(fragmentHtml(oneEvent, "responsibility", null))).not.toContain("PlantUML");
     });
 
@@ -953,6 +968,7 @@ describe("the menu", () => {
         expect(runs).toMatchObject({
             Blueprint: '[data-open-dialog="export-dialog"]',
             PlantUML: '[data-open-dialog="plantuml-dialog"]',
+            Script: '[data-open-dialog="script-dialog"]',
             New: "[data-new-model]",
             "Time-based View": '[data-shortcut="time"]',
             "Responsibility-based View": '[data-shortcut="responsibility"]',
@@ -965,6 +981,7 @@ describe("the menu", () => {
         for (const attribute of [
             'data-open-dialog="export-dialog"',
             'data-open-dialog="plantuml-dialog"',
+            'data-open-dialog="script-dialog"',
             "data-new-model",
             'data-zoom="fit"',
         ]) {

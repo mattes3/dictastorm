@@ -30,6 +30,7 @@ import { loginService } from "./application/login-service";
 import { modelService } from "./application/model-service";
 import { randomId } from "./application/random-id";
 import { roomService } from "./application/room-service";
+import { scriptService } from "./application/script-service";
 import { ADMIN_SECRET_MIN, adminSecret } from "./domain/admin-login";
 import { LOGIN_SECRET_MIN, type LoginSettingsError, loginSettings } from "./domain/login";
 
@@ -89,6 +90,7 @@ export async function main(): Promise<void> {
             models,
             rooms,
             blueprints: blueprintService({ transactions }),
+            scripts: scriptService({ transactions }),
             admin: secret.value
                 .map((secret) => ({
                     service: admin,
