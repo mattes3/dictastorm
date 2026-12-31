@@ -119,7 +119,7 @@ The tab that shows each Component once, with the Commands it handles on the left
 _Avoid_: Design view, component view, aggregate view
 
 **Field**:
-One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. An Actor can have fields too: what the application knows about whoever uses it as this Actor, e.g. the customer ID of a Customer. They are never optional, and an Actor without fields is normal. What one Model says about an Actor holds in every Model of the Room that has an Actor of the same name, and it is changed where it was said. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
+One piece of data that a Command, Domain Event or Read Model carries, such as "quantity". On the DDD Layer, Aggregates, Entities and Value Objects have fields too, and so do the inputs and the result of an operation. A Returned Value that is not stored is a field of its Command. An Actor can have fields too: what the application knows about whoever uses it as this Actor, e.g. the customer ID of a Customer. They are never optional, and an Actor without fields is normal. What one Model says about an Actor holds in every Model of the Room that has an Actor of the same name, and it is changed where it was said. A field has a name and a type, belongs to one Element and is required unless a Modeler says that it is optional. Instead of a simple type, it can be a group with fields of its own, and any field can be a list, e.g. the "lines" of a Shopping Cart. A field whose type nobody has said, and whose name doesn't make it obvious, is undecided.
 _Avoid_: Attribute, property, parameter, column
 
 **Original**:
@@ -219,7 +219,7 @@ Where a field gets its value from, e.g. from the Command, or where a Domain Even
 _Avoid_: Original (that is an Element in another Model), mapping
 
 **Returned Value**:
-A field of the Aggregate that a Command returns besides the ID of a new Aggregate, because its operation has just generated it, e.g. an API key. It is always dictated. A Command never returns data that was already there; a Read Model shows that.
+A value that a Command returns besides the ID of a new Aggregate, because its operation has just generated or calculated it, e.g. an API key or a price. It is a field of the Aggregate, or it is not stored. It is always dictated. A Command never returns data that was already there; a Read Model shows that.
 _Avoid_: Result (that is what a dictated operation returns), response, output
 
 **Lookup**:

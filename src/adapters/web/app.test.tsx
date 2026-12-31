@@ -1179,12 +1179,12 @@ describe("exporting a Model as a Blueprint", () => {
         expect(res.status).toBe(200);
         expect(res.headers.get("Content-Type")).toStartWith("application/json");
         expect((await res.json()).$id).toBe($schema);
-        expect((await app.request("/app/schemas/blueprint/5.json")).status).toBe(404);
+        expect((await app.request("/app/schemas/blueprint/6.json")).status).toBe(404);
     });
 
     test("the schemas of older versions are still served, for the Blueprints that name them", async () => {
         const { app } = await withRoom();
-        for (const version of [1, 2, 3]) {
+        for (const version of [1, 2, 3, 4]) {
             const res = await app.request(`/app/schemas/blueprint/${version}.json`);
             expect(res.status).toBe(200);
             const schema = await res.json();

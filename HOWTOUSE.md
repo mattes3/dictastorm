@@ -398,6 +398,12 @@ Dictastorm works both out from the fields, and shows them inside the Component:
 - "The balance starts at 0" or "the total is computed from the lines" closes it too: the aggregate works the value out.
 - A Command that a Policy issues takes its fields from the Domain Event or from a Read Model that the Policy uses, again by name and type. A required field that is in neither is a Gap too. You see it in red inside the Policy. Say where it comes from: "the Policy takes the size from the Menu", or "the Policy works out the size".
 - A Command can also return a value that it has just generated: "Register Agent also returns the key". The key is a field of the aggregate Agent, and the aggregate works it out: "the key is generated". This works for a Command that changes an aggregate too, e.g. "Renew Agent Key". The Component shows "creates Agent, returns ID and key", and the field panel of the Command shows "Returns ID and key". "Register Agent no longer returns the key" takes it back.
+- If nobody should store the value, say so: "Register Agent also returns the key, which is not stored". The key is then no field of the aggregate, and it needs no origin. No Domain Event and no Read Model can take it from there. The Component and the field panel show it with its type below "returns, not stored". To keep only a hash of it, say:
+
+> The aggregate works out the key hash. The key hash is the hash of the key.
+
+- Such a value can't have the name of a field of the aggregate or of the Command. What you said first stays, and a Hot Spot asks which is right. "The key is no longer stored" decides it: the field goes from the aggregate, and the Command still returns the key.
+- A Component that keeps no data can return values too: "Calculate Price also returns the price". There you needn't say "not stored".
 - A Command never returns data that was already there, such as something it carries itself or takes from a Read Model. Actors see that in a Read Model.
 - If a Command uses two aggregates of the same kind, such as the two Accounts of a transfer, say which one is meant: "the account ID of Money Withdrawn is the from account ID".
 
@@ -549,7 +555,7 @@ A Blueprint is for a coding agent that builds the application. It says what happ
 
 To get one, press **Export…** in a Model, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
-The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/4.json).
+The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/5.json).
 
 - The dialog lists the **Bounded Contexts** of the Room, each with the Titles of its Models below. You tick a whole Bounded Context, never a single Model. The one of the open Model is ticked at first. If your Room has only one, that is the only line.
 - A Bounded Context is exported with its Models on all Walls. A Model that is taken off is left out, unless you open the dialog in it, or it has the Original of a Component that an exported Model shows. The dialog then says so: "also contains Stock (taken off), because Stock Item is described there". A Bounded Context without a Model on a Wall isn't listed.

@@ -557,10 +557,10 @@ export function insideBoxes(model: Model, element: Element): InsideBox[] {
                 const others = otherReads(reads, origins?.dictated ?? []).map((r) => r.label);
                 box.says[input.id] = name;
                 const returned = operation.origins?.alsoReturns.map((f) => f.name) ?? [];
-                const listed = [called, from, others, returned];
+                const listed = [called, from, others, returned, operation.origins?.returnsUnstored ?? []];
                 // Without details there is no entry, so a new Command alone isn't a change to the inside only.
                 if (Object.keys(dictated).length > 0 || creation || listed.some((list) => list.length > 0)) {
-                    box.says[id] = JSON.stringify([dictated, creation, ...listed]);
+                    box.says[id] = JSON.stringify([dictated, creation, ...listed], ownParts);
                 }
             }
             return box;
@@ -608,6 +608,7 @@ const operationLines = (
 ): string[] => [
     ...nameLines(name),
     ...(origins && aggregate !== undefined ? creationLines(origins, aggregate) : []),
+    ...unstoredLines(commandOperationId(input.id), origins?.returnsUnstored ?? []),
     ...sourceLines((origins ?? issuedWith)?.dictated ?? [], reads),
     ...(origins?.unknown ?? []).flatMap((f) => {
         const gap: Gap = { element: commandOperationId(input.id), field: f.id, reason: "origin unknown" };
@@ -630,7 +631,7 @@ const missingLines = (missing: MissingInputs): string[] =>
         ),
     );
 
-/** What the operation creates or ends, and returns; nothing if it only changes an aggregate that is there. */
+/** What the operation creates or ends, and returns of the aggregate; nothing if it only changes an aggregate that is there. */
 function creationLines(origins: Origins, aggregate: string): string[] {
     const { creation } = origins;
     const isNew = creation === "creates" || creation === "creates_if_missing";
@@ -642,6 +643,12 @@ function creationLines(origins: Origins, aggregate: string): string[] {
     ];
     return what.length > 0 ? lines(what.join(", ")).map(gray) : [];
 }
+
+/** What a Command returns and nobody stores. No other box says what these values are, so their types stand here. */
+const unstoredLines = (operation: string, values: Field[]): string[] =>
+    values.length === 0
+        ? []
+        : [gray("returns, not stored"), ...fieldLines(values, gapsInFields(operation, values), INDENT)];
 
 /** A dictated operation: its name, its inputs, what it returns and hands over, and then what is dictated on it. */
 function ownOperationLines(

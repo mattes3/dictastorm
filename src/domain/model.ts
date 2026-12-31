@@ -60,6 +60,7 @@ import {
     removeDddElement,
     removeDddElementsOf,
     removeOperation,
+    returnedFieldOwner,
     type StorageStyle,
     setKeepsData,
     setOnlyOne,
@@ -68,6 +69,7 @@ import {
     splitDescription,
     tidied,
     undecidedAgain,
+    unstoredBy,
     withFieldDetails,
     withFieldsOf,
     withHeld,
@@ -125,6 +127,7 @@ import {
     setFieldOrigin,
     setReturns,
     settleOrigins,
+    unstoredProblems,
     withOtherAggregate,
     withOtherFields,
 } from "./origins";
@@ -270,7 +273,7 @@ export type Change =
     /**
      * `of`: an Element that carries data, an Actor, a DDD Element, a dictated operation, or a Component, for its aggregate.
      * `part` says which fields of it; without it, the inputs of an operation or a factory, and the data of all others.
-     * The inputs of a Read Model are what it is found by.
+     * The inputs of a Read Model are what it is found by, and the result of a Command is what it returns and nobody stores.
      */
     | ({ op: "add_field"; id: string; of: string; part?: FieldPart; parent?: string | null } & AnyFieldDescription)
     | ({ op: "change_field"; id: string } & AnyFieldDescription)
@@ -552,6 +555,7 @@ export function applyWithNotes(
         ...impliedFieldProblems(model, withComponents(m, applying)),
         ...settleIdReferences(model, m, applying),
         ...actorFieldProblems(m),
+        ...newUnstoredProblems(model, m, applying),
     ]);
     checkPrivateDomainEvents(m);
     const withoutOrigin = fieldsWithoutOrigin(m, applying.lostOrigins);
@@ -586,6 +590,24 @@ export function applyWithNotes(
 
 /** The Model as `ddd.ts`, `origins.ts` and `event-sourcing.ts` need it: with the state of original Components. */
 const withComponents = (m: Model, { number, models }: Applying): Model => withOriginalComponents(m, models, number);
+
+/**
+ * What this Statement makes wrong about the values that Commands return and nobody stores, also about those of Commands
+ * that other Models have for a Component whose original is here. What another Model made wrong is no fault of this
+ * Statement.
+ */
+function newUnstoredProblems(before: Model, m: Model, applying: Applying): string[] {
+    const { number, others, models } = applying;
+    const now = models.map((other) => (other.number === number ? { ...other, model: m } : other));
+    const elsewhere = (room: RoomModel[]) =>
+        others
+            .filter((other) => !other.takenOff)
+            .flatMap(({ number, model }) =>
+                unstoredProblems(withOriginalComponents(model, room, number)).map((p) => `in Model ${number}, ${p}`),
+            );
+    const old = new Set([...unstoredProblems(withComponents(before, applying)), ...elsewhere(models)]);
+    return [...unstoredProblems(withComponents(m, applying)), ...elsewhere(now)].filter((p) => !old.has(p));
+}
 
 /**
  * Settles what the described fields and new copies refer to, now that all changes are made: a Statement may add the
@@ -1104,7 +1126,7 @@ function copyInto(m: Model, to: FieldOwner, from: Field[]): ReadonlyMap<string, 
 
 /** Gives something these fields; undefined when none are described any more. */
 function setFields(m: Model, owner: FieldOwner, fields: Field[] | undefined): void {
-    if (owner.part === "result" && fields && fields.length > 1) {
+    if (owner.is === "operation" && owner.part === "result" && fields && fields.length > 1) {
         throw new ValidationError(
             `the operation "${owner.id}" returns at most one result and already has one; change that field, or put ` +
                 "several values into a group or a Value Object",
@@ -1260,7 +1282,9 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
 
     const shownBefore = allFields((e.reference ? originalFields(e, others) : shownFields(m, e)) ?? []);
     const neededBefore = neededAnywhere(m, e, applying) ?? [];
-    const fields = [...(e.fields ?? []), ...(lookupFieldOwner(m, e.id).fields ?? [])].map((f) => f.name);
+    const fields = [e.fields, lookupFieldOwner(m, e.id).fields, unstoredBy(m, e.id)]
+        .flatMap((its) => its ?? [])
+        .map((f) => f.name);
     const links = dropLinksToHandlerOrProducer(m, e);
     const valueObjects = dddElements(m).flatMap((d) => (d.belongsTo === e.id ? [d.name] : []));
     const implied = (m.ddd?.impliedFields ?? []).filter((i) => i.domainEvent === e.id).map((i) => i.text);
@@ -1822,13 +1846,18 @@ function findDataElement(m: Model, id: string): Element {
 
 /**
  * What has fields and this ID: an Element that carries data, an Actor, a DDD Element, a dictated operation, or the aggregate of
- * a Component. `part` says which fields of it are meant; the inputs of a Read Model are those of its lookup.
+ * a Component. `part` says which fields of it are meant; the inputs of a Read Model are those of its lookup, and the
+ * result of a Command is what it returns and nobody stores.
  */
 function findFieldOwnerByItsId(m: Model, id: string, part?: FieldPart): FieldOwner {
-    const isReadModel = m.elements.some((e) => e.id === id && e.kind === "read_model");
+    const kind = m.elements.find((e) => e.id === id)?.kind;
     const owners = isDictated(m, id)
         ? dddFieldOwners(m, id)
-        : [eventStormingFieldOwner(m, id), ...(isReadModel ? [lookupFieldOwner(m, id)] : [])];
+        : [
+              eventStormingFieldOwner(m, id),
+              ...(kind === "read_model" ? [lookupFieldOwner(m, id)] : []),
+              ...(kind === "command" ? [returnedFieldOwner(m, id)] : []),
+          ];
     const owner = part ? owners.find((o) => o.part === part) : owners[0];
     if (owner) return owner;
     const allowed = owners.map((o) => `"${o.part}"`).join(" or ");

@@ -62,7 +62,7 @@ export type Mark = { mark: "gap"; reason: GapReason } | { mark: "steps not descr
 export interface Gap {
     /**
      * The ID of the Element where the structure is undecided; it may be a DDD Element, a dictated operation, a
-     * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates, or of a Policy,
+     * computed aggregate, the computed operation of a Command, for a field of the aggregate it creates or a value it returns, or of a Policy,
      * for a field of a Command it issues, what an Actor supplies for a Command or Read Model (`AskedSupply`), or the lookup of a Read Model (`lookupId`), also where something has to find
      * that Read Model (`MissingInputs`).
      */
@@ -100,6 +100,7 @@ export function gapsOf(model: Model, designLevel = isDesignLevel(model)): Gap[] 
                 ...(e.reference ? [] : inFields(e.id, fieldsToCheck(e, e.fields))),
                 ...ownGapsInTypes(model, e),
                 ...gapsInOrigins(model, e),
+                ...gapsInUnstored(model, e),
                 ...(e.kind === "read_model" && !e.reference ? inLookup(e.id) : []),
                 ...missingInputs(model, e).flatMap(gapsInMissing),
             ]),
@@ -288,6 +289,12 @@ export function gapsInOrigins(model: Model, e: Element): Gap[] {
     return fieldsFromNowhere(model, e).map((f) => ({ element: e.id, field: f.id, reason }));
 }
 
+/** What is undecided about the values that a Command returns and nobody stores, as Gaps of its operation. */
+export function gapsInUnstored(model: Model, e: Element): Gap[] {
+    const values = e.kind === "command" ? originsOf(model, e)?.returnsUnstored : undefined;
+    return gapsInFields(commandOperationId(e.id), values ?? []);
+}
+
 /**
  * The fields of an event-sourced Component that are lost, because they are in no Domain Event. Each is a Gap of what has
  * it: the aggregate, or an Entity or Value Object inside. A Domain Event of any Model that describes the Component counts.
@@ -343,9 +350,13 @@ export function gapsInState(model: Model, { id, original }: Element): Gap[] {
     return gapsInFields(aggregateId(id), aggregateDetails(model, id)?.fields);
 }
 
-/** All that the field panel of an Element shows as undecided: also what its Actors supply, in a Model with Components. */
+/**
+ * All that the field panel of an Element shows as undecided: also what it returns, if nobody stores that, and what its
+ * Actors supply, in a Model with Components.
+ */
 export const gapsInPanel = (model: Model, e: Element): Gap[] => [
     ...gapsOfElement(model, e),
+    ...gapsInUnstored(model, e),
     ...(isDesignLevel(model) ? gapsInSupply(model, e) : []),
 ];
 
@@ -380,9 +391,10 @@ const EVENT_STORMING_REASONS: readonly GapReason[] = [
 
 /**
  * Whether a Gap that an Element shows is one of the Event Storming Layer. In a View, only these are red (#76). How a
- * Read Model is found, where data comes from and what an ID refers to are questions of the DDD Layer.
+ * Read Model is found, where data comes from, what a Command returns and what an ID refers to are questions of the DDD Layer.
  */
 export const isOfEventStorming = ({ element, field, reason }: Gap): boolean =>
     EVENT_STORMING_REASONS.includes(reason) &&
     !element.endsWith(LOOKUP) &&
+    !element.endsWith(OPERATION) &&
     !(reason === "original removed" && field !== undefined);

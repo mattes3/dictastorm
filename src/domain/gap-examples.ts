@@ -221,6 +221,12 @@ export const GAP_EXAMPLES: GapExample[] = [
         without("total"),
         field("total", "sum", { part: "result" }),
     ),
+    example(
+        "a value without a type that a Command returns and nobody stores",
+        "type undecided",
+        ...ORDER,
+        field("place", "code", { part: "result" }),
+    ),
     example("a service of an unknown sort", "sort of service undecided", ...ORDER, {
         op: "add_ddd_element",
         id: "pricing",

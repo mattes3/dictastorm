@@ -12,6 +12,7 @@ import {
     dddFieldOwners,
     lookupId,
     shownLookup,
+    unstoredBy,
 } from "./ddd";
 import { DDD_KIND_NAMES } from "./ddd-kinds";
 import { type Field, wayTo } from "./fields";
@@ -143,10 +144,13 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
         if (e.kind === "read_model" && lookupId(e.id) === id) {
             return { name: `Lookup of ${named(e)}`, fields: shownLookup(model, e)?.inputs };
         }
-        // What a Command creates: the fields are those of the aggregate.
+        // What a Command creates and returns: the fields are those of the aggregate, and the values that nobody stores.
         if (e.kind === "command" && commandOperationId(e.id) === id) {
-            const fields = e.handledBy ? aggregateDetails(model, e.handledBy)?.fields : undefined;
-            return { name: `Operation of ${inWords(e)}`, fields };
+            const stored = e.handledBy ? aggregateDetails(model, e.handledBy)?.fields : undefined;
+            return {
+                name: `Operation of ${inWords(e)}`,
+                fields: [...(stored ?? []), ...(unstoredBy(model, e.id) ?? [])],
+            };
         }
     }
     const supply = supplyWith(model, id, field);

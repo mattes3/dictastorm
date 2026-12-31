@@ -6,7 +6,7 @@ import { gapsOf } from "./gaps";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { type RoomModel, resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/4.json";
+import SCHEMA from "./schemas/blueprint/5.json";
 
 const ROOM = pizzaRoomWithDelivery();
 const exported = (numbers: number[], room = ROOM) => blueprintOf(choose(numbers, room));

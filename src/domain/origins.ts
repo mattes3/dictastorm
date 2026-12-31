@@ -24,6 +24,8 @@ import {
     neededFrom,
     shownFields,
     shownLookup,
+    unstoredBy,
+    withHeld,
 } from "./ddd";
 import { allFields, type Field, isFromOtherModel, lacksFields } from "./fields";
 import type { Element, Model } from "./model";
@@ -72,12 +74,21 @@ export interface ReturnedValue {
     field: string;
 }
 
+/** The values that a Command returns although nobody stores them. They are no fields of the aggregate (ADR 0029). */
+export interface UnstoredValues {
+    command: string;
+    /** Never empty. */
+    fields: Field[];
+}
+
 /** What the `DddLayer` stores of them: at most one creation per Command, and one origin per place and field. */
 export interface OriginLists {
     creations?: DictatedCreation[];
     origins?: FieldOrigin[];
     reads?: DictatedRead[];
     returns?: ReturnedValue[];
+    /** At most one entry per Command. */
+    returnsUnstored?: UnstoredValues[];
 }
 
 export type InvalidOrigin = { kind: "invalidOrigin"; reason: string };
@@ -117,6 +128,8 @@ export interface Origins {
     result?: Field;
     /** What Modelers said that it returns besides: fields of the aggregate, in its order, as the aggregate has them. */
     alsoReturns: Field[];
+    /** What it returns besides and nobody stores, with what these fields hold. It always counts as just generated. */
+    returnsUnstored: Field[];
     /** The Read Models it uses, in the order of the Model. */
     reads: Element[];
     dictated: KnownOrigin[];
@@ -128,7 +141,7 @@ export interface Origins {
     unknownInEvents: { event: Element; field: Field }[];
 }
 
-/** The names of all that the operation returns: the ID of a new aggregate, and then the rest. */
+/** The names of what the operation returns: the ID of a new aggregate, and then the fields of the aggregate. */
 export const returnedNames = ({ result, alsoReturns }: Origins): string[] =>
     [...(result ? [result] : []), ...alsoReturns].map((f) => f.name);
 
@@ -186,6 +199,7 @@ export function originsOf(model: Model, command: Element): Origins | undefined {
         ...(creation && { creation }),
         ...(result && { result }),
         alsoReturns,
+        returnsUnstored: withHeld(model, unstoredBy(model, command.id) ?? []),
         reads,
         dictated,
         ...(carried && { inputs: inputs(carried) }),
@@ -469,6 +483,12 @@ export function setReturns(
     const value = { command, field };
     const before = model.ddd?.returns ?? [];
     const others = before.filter((r) => !isSameReturn(r, value));
+    if (allFields(unstoredBy(model, command) ?? []).some((f) => f.id === field)) {
+        return invalid(
+            `"${field}" is a value that "${command}" returns and nobody stores, so set_returns isn't for it: leave it ` +
+                "out, or, if the Command no longer returns the value, use remove_field",
+        );
+    }
     if (!returns) {
         if (others.length < before.length) return Ok({ ...model.ddd, returns: others });
         return invalid(`the Command "${command}" doesn't return "${field}", so leave set_returns out`);
@@ -685,8 +705,63 @@ export function settleOrigins(
         if (!isOld) problems.push(found.error.reason);
         return !!isOld && isAtOriginal(r.field, handlerOf(model, r.command));
     });
-    return { layer: { ...layer, returns }, problems };
+    const returnsUnstored = layer.returnsUnstored?.filter(({ command, fields }) => {
+        const handler = handlerOf(model, command);
+        if (handler?.kind === "component") return true;
+        const old = unstoredBy(before, command) ?? [];
+        const isOld = fields.every((f) => old.some((b) => b.id === f.id));
+        if (!isOld) {
+            problems.push(
+                `"${command}" is no Command that a Component of this Model handles, so it returns nothing here; leave the ` +
+                    'field with part "result" out and say so in the summary',
+            );
+        }
+        // Until a Component handles the Command again, it only waits.
+        return isOld && handler !== undefined;
+    });
+    return { layer: { ...layer, returns, returnsUnstored }, problems };
 }
+
+/**
+ * What is wrong with the values that Commands return and nobody stores: they have a name that says something else already,
+ * or are the ID of the aggregate. The fields are compared whatever their types are.
+ */
+export const unstoredProblems = (model: Model): string[] =>
+    (model.ddd?.returnsUnstored ?? []).flatMap(({ command: id, fields }) => {
+        const command = model.elements.find((e) => e.id === id);
+        const component = model.elements.find((e) => e.id === command?.handledBy);
+        if (!command || component?.kind !== "component") return [];
+        const { fields: stored = [], keepsNoData } = aggregateDetails(model, component.id) ?? {};
+        const own = aggregateIdentity(component);
+        const ask =
+            "Leave what was said first as it is, and add a Hot Spot attached to the Command that asks which is right. ";
+        return withHeld(model, fields).flatMap((value): string[] => {
+            const why = `the Command "${id}" can't return "${value.name}" (ID "${value.id}") without storing it`;
+            const isSame = (f: Field) => sameWord(f.name, value.name);
+            const inAggregate = stored.find(isSame);
+            if (inAggregate) {
+                return [
+                    `${why}, because the Aggregate of "${component.id}" has the field "${inAggregate.name}" (ID ` +
+                        `"${inAggregate.id}"). ${ask}Only if the Statement itself says that the value is not stored, take ` +
+                        "that field away with remove_field; if it says that the value is stored, take this one away with " +
+                        "remove_field and use set_returns",
+                ];
+            }
+            const inCommand = shownFields(model, command)?.find(isSame);
+            if (inCommand) {
+                return [
+                    `${why}, because the Command carries the field "${inCommand.name}" (ID "${inCommand.id}"), so it was ` +
+                        `there already. ${ask}Only if the Statement itself says which one is right, take the other one ` +
+                        "away with remove_field",
+                ];
+            }
+            if (keepsNoData || value.list || !isIdOf(value, own)) return [];
+            return [
+                `${why}, because it is the ID of the aggregate: a new one is returned by itself, and any other one is ` +
+                    "known. Leave it out",
+            ];
+        });
+    });
 
 /** Whether it is a field of an original in another Model, where an Undo may bring it back. */
 const isAtOriginal = (field: string, handler: Element | undefined): boolean =>
@@ -805,6 +880,12 @@ function settledOrigin(
     const owner = fieldOwners(model).find((o) => allFields(o.fields!).some((f) => f.id === field));
     const target = owner?.fields?.find((f) => f.id === field);
     if (!owner && isOld && isAtOriginal(field, handler)) return Ok(origin);
+    if (owner?.is === "returned") {
+        return invalid(
+            `the value "${field}" that is not stored needs no origin: it always counts as just generated. Leave set_field_origin ` +
+                "out",
+        );
+    }
     if (!owner || !isTarget(model, owner, command, handler)) {
         return invalid(
             `the field "${field}" can't have an origin for "${command}": only a field of the Aggregate of its Component, ` +
