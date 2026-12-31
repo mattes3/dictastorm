@@ -63,8 +63,12 @@ A person who dictates Statements into a Model; several Modelers may work on the 
 _Avoid_: User, participant, member (Actor is an Element kind)
 
 **Login**:
-What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address and the name are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
+What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address, the name and the list of the Rooms they visited are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
 _Avoid_: Account, user, profile, registration, sign-in, session
+
+**Visited**:
+Said of a Room that a Modeler entered while they were logged in. The start page lists these Rooms for them, as "Rooms you visited", the one visited last first, each with the name it had at that visit. A visit never gives access: it says where a Modeler was, not where they may go. A Modeler can take a Room off their own list, which changes nothing else. Has nothing to do with a Model that is taken off its Wall.
+_Avoid_: Your Rooms, my Rooms, recent Rooms, history, favorites, joined, member of
 
 **Login code**:
 Eight digits that Dictastorm mails to a Modeler who wants to log in. It works once, for a few minutes and for a few tries.

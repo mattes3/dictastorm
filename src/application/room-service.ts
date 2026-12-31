@@ -1,6 +1,6 @@
 // The application service for Rooms: create and rename a Room, read it and its Walls, read what
 // hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
-// a Model off its Wall and hang it back, add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
+// a Model off its Wall and hang it back, record which Rooms a Modeler visited, add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
@@ -38,6 +38,7 @@ import {
     type StoredModel,
     type StoredModelOnWall,
     type VersionConflict,
+    type VisitedRoom,
     type WallInRoom,
     type WallRef,
 } from "../domain/repositories";
@@ -95,7 +96,7 @@ export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
-    /** The time a Model is taken off its Wall, an API Key is pasted, or a Statement is retried. */
+    /** The time a Model is taken off its Wall, an API Key is pasted, a Statement is retried, or a Room is visited. */
     now?: () => Date;
     /** Checks a pasted API Key before it is kept. */
     changeProposer: Pick<ChangeProposer, "checkApiKey">;
@@ -248,6 +249,29 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
                         .map((wall) => ({ room, wall })),
                 ),
             );
+        },
+
+        /**
+         * Records that the Modeler with this Login entered the Room, under the name it has now (#150). A Room that
+         * lets nobody in records nothing.
+         */
+        visit(login: string, room: string): AsyncResult<void, NotOpen> {
+            return transactions.run(({ rooms, visits }) =>
+                enter(rooms, room).map((entered) => visits.record(login, entered, now())),
+            );
+        },
+
+        /** The Rooms that the Modeler with this Login visited, the one visited last coming first. */
+        visited(login: string): AsyncResult<VisitedRoom[], never> {
+            return transactions.read(({ visits }) => visits.ofLogin(login));
+        },
+
+        /**
+         * Takes the Room off the list of the Modeler with this Login, until they enter it again. It doesn't enter the
+         * Room, so it also works for one that lets them in no more.
+         */
+        forgetVisit(login: string, room: string): AsyncResult<void, never> {
+            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(login, room)));
         },
 
         /** The Room's Walls, in the order they stand, each with how many Models hang on it. */

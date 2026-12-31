@@ -53,7 +53,7 @@ A Model grows from rough to fine, and you can stop at any point:
 4. Click into the field at the top and dictate your first Statement with your OS or keyboard dictation. Press Enter. You can also type it.
 5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements. To change it, click ✎ next to it. Your browser remembers the name, or your [login](#logging-in) does.
 
-Bookmark the Room's link. It is the only way back in.
+Bookmark the Room's link. Without a login, it is the only way back in. If you are [logged in](#logging-in), the start page also lists the [Rooms you visited](#rooms-you-visited).
 
 Dictate in the language you like. The names in the Model and the summaries follow it. The buttons and dialogs are in English.
 
@@ -109,7 +109,18 @@ There is no password, and you need not register. The start page says who is logg
 
 - **Your name belongs to your login.** Change it with **Change your name** on the start page, or with ✎ on a Model page. It then counts for your new Statements on every device where you are logged in. Earlier Statements keep the name they have.
 - **Log out** ends the login on this device only. After that, the name that this browser remembers counts again.
-- **Delete my login** asks first. Then it erases your email address and the name kept with it, and logs you out on every device. Your Statements stay as they are, with your name. You can log in again at any time, with a new login.
+- **Delete my login** asks first. Then it erases your email address, the name kept with it and the list of the Rooms you visited, and logs you out on every device. Your Statements stay as they are, with your name. You can log in again at any time, with a new login.
+
+### Rooms you visited
+
+While you are logged in, the start page lists the **Rooms you visited**, on every device. Click one to go back to its Walls and Models.
+
+- A Room gets on the list when you enter it while you are logged in, by its link or by a link to one of its Walls or Models, or when you start it. The Room you visited last comes first.
+- Each Room has the name that it had at your last visit. If somebody renames it, you see the new name once you enter it again.
+- A Room that the Admin closed stays on the list, marked "(closed)". A Room that was erased disappears.
+- **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter it again.
+
+Only you see your list. It says where you were, not where you may go: a Room on it may let you in no more, e.g. because it is closed.
 
 ## The Model page
 
