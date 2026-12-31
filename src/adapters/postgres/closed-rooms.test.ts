@@ -13,6 +13,7 @@ import { migrate } from "./migrate";
 import {
     apiKeyRepository,
     drawingRepository,
+    invitationRepository,
     modelRepository,
     modelsInOpenRooms,
     modelsWithWork,
@@ -44,7 +45,7 @@ const eventBus: EventBus = {
 const CLOSED_AT = new Date(Date.UTC(2026, 11, 8, 10));
 
 let rooms = 0;
-/** A new Room that a Modeler visited, with an API Key, a second Wall, and on it Model 1 with a Statement that waits and a drawing. */
+/** A new Room that a Modeler visited and is invited to, with an invite link, an API Key, a second Wall, and on it Model 1 with a Statement that waits and a drawing. */
 async function aRoom(): Promise<ModelRef & { number: number }> {
     const id = `room${String(++rooms).padStart(18, "0")}`;
     const { room, walls, boundedContexts } = newRoom(id, "Pizza Shop");
@@ -60,6 +61,8 @@ async function aRoom(): Promise<ModelRef & { number: number }> {
     );
     await drawingRepository(sql).save(ref, "time", 1, { svg: "<svg/>", hash: "h" });
     await visitRepository(sql).record("ann", room, CLOSED_AT);
+    await invitationRepository(sql).setSecret(id, `secret-${id}`);
+    (await invitationRepository(sql).invite("ann", id, CLOSED_AT)).unwrap();
     const [row] = await sql`SELECT admin_number AS number FROM rooms WHERE id = ${id}`;
     return { ...ref, number: row.number };
 }
@@ -246,6 +249,8 @@ describe("erasing a Room", () => {
             "api_keys",
             "bounded_contexts",
             "drawings",
+            "invitations",
+            "invite_links",
             "models",
             "rooms",
             "statements",

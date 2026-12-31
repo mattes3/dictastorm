@@ -28,6 +28,7 @@ const AT = {
         name: "Pizza Shop",
         nextWall: 2,
         closedAt: null,
+        restricted: false,
         nextModel: 2,
         nextBoundedContext: 3,
         nextModule: 1,

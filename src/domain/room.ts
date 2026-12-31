@@ -5,7 +5,7 @@ import { type BoundedContext, DEFAULT_CONTEXT } from "./bounded-contexts";
 import { isTyped, renaming } from "./words";
 
 export interface Room {
-    /** 22 base64url characters, from 128 random bits: whoever has the link may enter. */
+    /** 22 base64url characters, from 128 random bits: whoever has the link may enter, unless the Room is restricted. */
     id: string;
     name: string;
     /** The number the next new Wall gets. */
@@ -19,6 +19,8 @@ export interface Room {
     apiKey: RoomApiKey;
     /** Since when the Room is closed, or null while Modelers may enter it. */
     closedAt: Date | null;
+    /** Whether only invited Modelers may enter (`invitations.ts`). */
+    restricted: boolean;
 }
 
 /** What a Room shows of its API Key: never the key itself (ADR 0004). */
@@ -98,6 +100,7 @@ export function newRoom(id: string, name: string): { room: Room; walls: [Wall]; 
             nextModule: 1,
             apiKey: NO_API_KEY,
             closedAt: null,
+            restricted: false,
         },
         walls: [{ number: FIRST_WALL, name: DEFAULT_WALL, position: 1, order: "alphabetic" }],
         boundedContexts: [DEFAULT_CONTEXT],

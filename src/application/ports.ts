@@ -9,6 +9,7 @@ import type { OtherModel } from "../domain/references";
 import type {
     ApiKeyRepository,
     DrawingRepository,
+    InvitationRepository,
     ModelRef,
     ModelRepository,
     RoomOverviewRepository,
@@ -23,6 +24,7 @@ export interface InTransaction {
     drawings: DrawingRepository;
     apiKeys: ApiKeyRepository;
     visits: VisitRepository;
+    invitations: InvitationRepository;
     eventBus: EventBus;
 }
 
@@ -33,6 +35,7 @@ export interface ForReading {
     drawings: Pick<DrawingRepository, "find" | "onWall">;
     overviews: RoomOverviewRepository;
     visits: Pick<VisitRepository, "ofLogin">;
+    invitations: Pick<InvitationRepository, "roomOf" | "secretOf" | "isInvited" | "invited" | "visitorsNotInvited">;
 }
 
 export interface Transactions {

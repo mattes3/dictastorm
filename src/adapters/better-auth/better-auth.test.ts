@@ -4,7 +4,7 @@ import { None, Some } from "ts-results-es";
 import type { Logins } from "../../application/ports";
 import { CODE_MINUTES, CODE_TRIES, CODES_PER_ADDRESS, CODES_PER_INSTALLATION, LOGIN_DAYS } from "../../domain/login";
 import { newRoom } from "../../domain/room";
-import { roomRepository, visitRepository } from "../postgres/repositories";
+import { invitationRepository, roomRepository, visitRepository } from "../postgres/repositories";
 import { testDatabase } from "../postgres/test-database";
 import { betterAuthLogins, type LoginStore } from "./better-auth";
 
@@ -298,15 +298,21 @@ describe("deleting a login", () => {
         expect((await whoIs(ben.cookies)).isSome()).toBe(true);
     });
 
-    test("erases which Rooms the Modeler visited, and nobody else's visits", async () => {
+    test("erases which Rooms the Modeler visited and is invited to, and nothing of anybody else", async () => {
         const [ann, ben] = [await logIn(), await logIn()];
         const { room, walls, boundedContexts } = newRoom("AbCdEfGhIjKlMnOpQr-_09", "Pizza Shop");
         await roomRepository(sql).create(room, walls, boundedContexts);
         const visits = visitRepository(sql);
-        for (const { modeler } of [ann, ben]) await visits.record(modeler.id, room, new Date());
+        const invitations = invitationRepository(sql);
+        for (const { modeler } of [ann, ben]) {
+            await visits.record(modeler.id, room, new Date());
+            expect((await invitations.invite(modeler.id, room.id, new Date())).unwrap()).toBe(true);
+        }
         await two.erase(ann.modeler);
         expect((await visits.ofLogin(ann.modeler.id)).unwrap()).toEqual([]);
         expect((await visits.ofLogin(ben.modeler.id)).unwrap()).toHaveLength(1);
+        expect((await invitations.invited(room.id)).unwrap().map((i) => i.login)).toEqual([ben.modeler.id]);
+        expect(await databaseHas(ann.modeler.id)).toBe(false);
     });
 
     test("lets the Modeler start again with a new login", async () => {

@@ -327,7 +327,7 @@ describe("the Room dialog", () => {
         const html = await dialogOf(app);
         expect(html).toStartWith('<div id="room-dialog-body"');
         expect(html).toContain('value="Pizza Shop"');
-        expect(html).toContain(`data-copy-invite="/app/rooms/${ROOM}"`);
+        expect(html).toMatch(/data-copy-invite="\/app\/invite\/[\w-]{22}"/);
         expect(html).toContain(`hx-post="/app/rooms/${ROOM}/walls/1/name"`);
         expect(html).toContain(`hx-post="/app/rooms/${ROOM}/walls/2/name"`);
     });

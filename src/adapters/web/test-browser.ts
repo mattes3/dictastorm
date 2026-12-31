@@ -14,8 +14,8 @@ export class Browser {
         private readonly mailedCode: () => string,
     ) {}
 
-    get(path: string, { htmx = false } = {}): Promise<Response> {
-        return this.send(path, { headers: htmx ? { "HX-Request": "true" } : {} });
+    get(path: string, { htmx = false, headers = {} as Record<string, string> } = {}): Promise<Response> {
+        return this.send(path, { headers: { ...headers, ...(htmx ? { "HX-Request": "true" } : {}) } });
     }
 
     post(

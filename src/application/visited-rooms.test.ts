@@ -32,8 +32,8 @@ describe("the Rooms a Modeler visited", () => {
         expect(await visited(ANN)).toEqual([]);
         for (const room of [SHOP, BANK, SHOP]) (await rooms.visit(ANN, room)).unwrap();
         expect(await visited(ANN)).toEqual([
-            { room: SHOP, name: "Pizza Shop", closed: false },
-            { room: BANK, name: "Bank", closed: false },
+            { room: SHOP, name: "Pizza Shop", closed: false, needsInvite: false },
+            { room: BANK, name: "Bank", closed: false, needsInvite: false },
         ]);
     });
 
@@ -68,7 +68,7 @@ describe("the Rooms a Modeler visited", () => {
         const { rooms, admin, visited } = await setUp();
         (await rooms.visit(ANN, SHOP)).unwrap();
         (await admin.closeRoom(1, new Date())).unwrap();
-        expect(await visited(ANN)).toEqual([{ room: SHOP, name: "Pizza Shop", closed: true }]);
+        expect(await visited(ANN)).toEqual([{ room: SHOP, name: "Pizza Shop", closed: true, needsInvite: false }]);
         (await rooms.forgetVisit(ANN, SHOP)).unwrap();
         expect(await visited(ANN)).toEqual([]);
     });

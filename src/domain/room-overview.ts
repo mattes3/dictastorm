@@ -10,6 +10,8 @@ export interface RoomOverview {
     createdAt: Date;
     /** Since when the Room is closed, or null while it is open. */
     closedAt: Date | null;
+    /** Whether only invited Modelers may enter. */
+    restricted: boolean;
     /**
      * When a Statement last got the status it has. Null when no such time was recorded: the Room has no
      * Statement, or only some from before Dictastorm recorded it.

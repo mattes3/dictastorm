@@ -1,6 +1,6 @@
 // The application service for Rooms: create and rename a Room, read it and its Walls, read what
 // hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
-// a Model off its Wall and hang it back, record which Rooms a Modeler visited, add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
+// a Model off its Wall and hang it back, record which Rooms a Modeler visited, say who may enter a Room (in `invitations.ts`), add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
@@ -16,6 +16,7 @@ import {
     type NoBoundedContext,
     type NotRemovable,
 } from "../domain/bounded-contexts";
+import type { RoomRestricted } from "../domain/invitations";
 import {
     type Module,
     type ModuleNameError,
@@ -69,8 +70,10 @@ import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
 import { drawnAgain } from "./drawn-again";
+import { admit, invitations } from "./invitations";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
 import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
+import { randomId } from "./random-id";
 
 /** How many Components, Gaps and Hot Spots a Model has. */
 export interface ModelCounts {
@@ -96,7 +99,9 @@ export interface RoomServiceDeps {
     transactions: Transactions;
     /** A fresh Room ID: 22 base64url characters from 128 random bits. */
     newRoomId: () => string;
-    /** The time a Model is taken off its Wall, an API Key is pasted, a Statement is retried, or a Room is visited. */
+    /** A fresh secret for an invite link, of the same form. */
+    newInviteSecret?: () => string;
+    /** The time a Model is taken off its Wall, an API Key is pasted, a Statement is retried, a Room is visited, or a Modeler is invited. */
     now?: () => Date;
     /** Checks a pasted API Key before it is kept. */
     changeProposer: Pick<ChangeProposer, "checkApiKey">;
@@ -104,7 +109,13 @@ export interface RoomServiceDeps {
 
 export type RoomService = ReturnType<typeof roomService>;
 
-export function roomService({ transactions, newRoomId, now = () => new Date(), changeProposer }: RoomServiceDeps) {
+export function roomService({
+    transactions,
+    newRoomId,
+    newInviteSecret = randomId,
+    now = () => new Date(),
+    changeProposer,
+}: RoomServiceDeps) {
     /**
      * Moves the Model on or off its Wall and gives the Wall. It fires no `modelChanged`: the Model
      * itself, its version and its drawings stay as they were. But a Component that it shares with other Models has its
@@ -172,19 +183,27 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
     }
 
     return {
-        /** Creates a Room with its first Wall, "default", empty; the Room opens there. */
-        create(rawName: string): AsyncResult<WallRef, RoomNameError> {
+        ...invitations({ transactions, newInviteSecret, now }),
+
+        /**
+         * Creates a Room with its first Wall, "default", empty; the Room opens there. `startedBy` is the Login of the
+         * Modeler, if they are logged in: they are invited.
+         */
+        create(rawName: string, startedBy?: string): AsyncResult<WallRef, RoomNameError> {
             return roomName(rawName)
                 .toAsyncResult()
                 .andThen((name) => {
                     const { room, walls, boundedContexts } = newRoom(newRoomId(), name);
-                    return transactions.run(({ rooms }) =>
-                        Ok({ room: room.id, wall: walls[0].number })
-                            .toAsyncResult()
-                            .map(async (ref) => {
+                    return transactions.run(({ rooms, invitations }) =>
+                        Ok.EMPTY.toAsyncResult()
+                            .map(async () => {
                                 await rooms.create(room, walls, boundedContexts);
-                                return ref;
-                            }),
+                                await invitations.setSecret(room.id, newInviteSecret());
+                            })
+                            .andThen(() =>
+                                startedBy === undefined ? Ok(false) : invitations.invite(startedBy, room.id, now()),
+                            )
+                            .map(() => ({ room: room.id, wall: walls[0].number })),
                     );
                 });
         },
@@ -253,11 +272,13 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
 
         /**
          * Records that the Modeler with this Login entered the Room, under the name it has now (#150). A Room that
-         * lets nobody in records nothing.
+         * doesn't let them in records nothing.
          */
-        visit(login: string, room: string): AsyncResult<void, NotOpen> {
-            return transactions.run(({ rooms, visits }) =>
-                enter(rooms, room).map((entered) => visits.record(login, entered, now())),
+        visit(login: string, room: string): AsyncResult<void, NotOpen | RoomRestricted> {
+            return transactions.run(({ rooms, visits, invitations }) =>
+                enter(rooms, room)
+                    .andThen((entered) => admit(invitations, entered, Some(login)))
+                    .map((entered) => visits.record(login, entered, now())),
             );
         },
 
@@ -473,12 +494,13 @@ export function roomService({ transactions, newRoomId, now = () => new Date(), c
          * nothing and gives the Room it was moved into, if that isn't erased.
          */
         importFirstRoom(file: StateFile): AsyncResult<FirstRoom, never> {
-            return transactions.run(({ rooms, models, eventBus }) =>
+            return transactions.run(({ rooms, models, invitations, eventBus }) =>
                 rooms.stateFileMovedTo().map(async (movedTo): Promise<FirstRoom> => {
                     if (movedTo.isSome()) return { room: movedTo.value.room, moved: false };
                     const state = stateFromFile(file);
                     const { room, walls, boundedContexts } = newRoom(newRoomId(), FIRST_ROOM_EVER);
                     await rooms.create(room, walls, boundedContexts);
+                    await invitations.setSecret(room.id, newInviteSecret());
                     const ref = { room: room.id, model: await rooms.takeModelNumber(room.id) };
                     const boundedContext = forNewModel(boundedContexts).number;
                     await models.create(ref, { wall: FIRST_WALL, boundedContext }, state);

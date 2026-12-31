@@ -34,6 +34,7 @@ import {
     WALL_NAME_REFUSED,
 } from "./room-dialog";
 import {
+    APP,
     deleteLoginUrl,
     hangBackUrl,
     loginNameUrl,
@@ -41,6 +42,7 @@ import {
     logoutUrl,
     modelsOnWallUrl,
     modelUrl,
+    openInviteUrl,
     roomsUrl,
     roomUrl,
     scriptUrl,
@@ -82,7 +84,8 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
     modeler.isNone() ? (
         <section class="login">
             <p>
-                <a href={loginUrl()}>Log in</a> to have your name on every device. You can do everything without it too.
+                <a href={loginUrl()}>Log in</a> to have your name on every device. You need no login, except to restrict
+                a Room or to enter a restricted one.
             </p>
         </section>
     ) : (
@@ -107,7 +110,7 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
 
 /**
  * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
- * link still says until when it can be reopened.
+ * link still says until when it can be reopened. One that is restricted without the Modeler being invited has no link.
  */
 const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
     <section class="visited">
@@ -116,11 +119,19 @@ const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
             <p class="empty">None yet. A Room that you enter while you are logged in is listed here.</p>
         ) : (
             <ul>
-                {rooms.map(({ room, name, closed }) => (
+                {rooms.map(({ room, name, closed, needsInvite }) => (
                     <li>
                         <span class="name">
-                            <a href={roomUrl(room)}>{name}</a>
-                            {closed && " (closed)"}
+                            {needsInvite ? (
+                                <>
+                                    {name} <span class="needs-invite">Restricted: you need an invite link</span>
+                                </>
+                            ) : (
+                                <>
+                                    <a href={roomUrl(room)}>{name}</a>
+                                    {closed && " (closed)"}
+                                </>
+                            )}
                         </span>
                         <form method="post" action={takeOffVisitedUrl}>
                             <input type="hidden" name="room" value={room} />
@@ -206,6 +217,61 @@ export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt
                 {isDue(closedAt, now)
                     ? "It can't be reopened any more."
                     : `The Admin can reopen it until ${MINUTE.format(dueAt(closedAt))} UTC.`}
+            </p>
+        </main>
+    </Shell>
+);
+
+/** Where a Modeler who is refused can log in, that they are logged in already, or that login is switched off. */
+export type LoginToEnter = { from: string } | "loggedIn" | "switchedOff";
+
+/** What every link into a restricted Room shows to whoever may not enter, without the Room's name (#151). */
+export const RestrictedRoomPage = ({ login, plausibleScriptUrl }: { login: LoginToEnter } & Tracked) => (
+    <Shell title="Restricted Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
+        <main class="narrow">
+            <h1>This Room is restricted</h1>
+            <p>Only invited Modelers may enter. You need an invite link: ask somebody who works in the Room for it.</p>
+            {login === "switchedOff" ? (
+                <p>On this installation, invite links let nobody into a restricted Room. Ask the Admin to open it.</p>
+            ) : (
+                login !== "loggedIn" && (
+                    <p>
+                        Are you invited already? Then <a href={loginUrl(login.from)}>log in</a>.
+                    </p>
+                )
+            )}
+        </main>
+    </Shell>
+);
+
+/**
+ * What the invite link of a restricted Room shows to whoever isn't logged in. No page about an invite link loads
+ * Plausible, which would send its URL on.
+ */
+export const LogInToEnterPage = () => (
+    <Shell title="You are invited – Dictastorm" fitsPhone>
+        <main class="narrow">
+            <h1>You are invited to a Room</h1>
+            <p>
+                The Room is restricted to invited Modelers. <a href={loginUrl(openInviteUrl)}>Log in</a> first, so that
+                Dictastorm recognises you. Then you enter the Room. The others there see your name, but not your email
+                address.
+            </p>
+        </main>
+    </Shell>
+);
+
+/** What an invite link shows that was replaced, or whose Room was erased. */
+export const NoInviteLinkPage = () => (
+    <Shell title="Invite link – Dictastorm" fitsPhone>
+        <main class="narrow">
+            <h1>This invite link doesn't work</h1>
+            <p>
+                It was replaced by a new one, or the Room is gone. Ask somebody who works in the Room for its invite
+                link as it is now. If you have just got one, open it once more.
+            </p>
+            <p>
+                <a href={APP}>Go to the start page</a>
             </p>
         </main>
     </Shell>
@@ -576,6 +642,7 @@ button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-rad
 .visited ul { margin: 0; padding: 0; list-style: none; }
 .visited li { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
 .visited .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.needs-invite { color: #6b6b6b; font-size: .875rem; }
 .visited button { padding: 2px 8px; font-size: .8rem; border-color: #b0b0b0; background: #fff; color: #444; }
 .login { margin-top: 32px; padding-top: 8px; border-top: 1px solid #dcdcdc; }
 .login form { align-items: baseline; }

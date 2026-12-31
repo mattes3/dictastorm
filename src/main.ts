@@ -28,12 +28,10 @@ import { adminService } from "./application/admin-service";
 import { blueprintService } from "./application/blueprint-service";
 import { loginService } from "./application/login-service";
 import { modelService } from "./application/model-service";
+import { randomId } from "./application/random-id";
 import { roomService } from "./application/room-service";
 import { ADMIN_SECRET_MIN, adminSecret } from "./domain/admin-login";
 import { LOGIN_SECRET_MIN, type LoginSettingsError, loginSettings } from "./domain/login";
-
-/** 22 base64url characters from 128 random bits. */
-const newRoomId = () => crypto.getRandomValues(Buffer.alloc(16)).toString("base64url");
 
 /** Why Dictastorm doesn't start with login switched on. */
 const LOGIN_NOT_SET_UP: Record<LoginSettingsError["kind"], string> = {
@@ -67,7 +65,7 @@ export async function main(): Promise<void> {
         diagramRenderer: plantumlRenderer(process.env.PLANTUML_SERVER_URL ?? ""),
         newStatementId: () => crypto.randomUUID(),
     });
-    const rooms = roomService({ transactions, newRoomId, changeProposer });
+    const rooms = roomService({ transactions, newRoomId: randomId, changeProposer });
     await workOnModels(boss, models.processModel);
     await workOnDrawings(boss, models.drawModel);
     await deleteUnusedApiKeysDaily(boss, rooms.deleteUnusedApiKeys);
