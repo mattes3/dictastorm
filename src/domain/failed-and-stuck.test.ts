@@ -11,6 +11,7 @@ const room = (number: number, name: string): RoomOverview => ({
     name,
     createdAt: ago(9 * TEN_MINUTES),
     closedAt: null,
+    restricted: false,
     lastActivity: null,
     wallCount: 1,
     modelCount: 1,

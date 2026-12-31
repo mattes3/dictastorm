@@ -50,7 +50,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(11);
+        expect(row.n).toBe(14);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -278,6 +278,7 @@ describe("a Room as the Admin sees it", () => {
                 name: "Pizza Shop",
                 createdAt: expect.any(Date),
                 closedAt: null,
+                restricted: false,
                 lastActivity: second,
                 wallCount: 1,
                 modelCount: 2,
@@ -398,6 +399,7 @@ describe("a Room", () => {
                 nextModule: 1,
                 apiKey: { hint: null, deletedAt: null, refused: false },
                 closedAt: null,
+                restricted: false,
             }),
         );
         expect((await repo.findWall({ room: ref.room, wall: 1 })).unwrap()).toEqual(

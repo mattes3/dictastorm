@@ -7,9 +7,11 @@ import type { EventBus, InTransaction, Transactions } from "../../application/po
 import {
     apiKeyRepository,
     drawingRepository,
+    invitationRepository,
     modelRepository,
     roomOverviewRepository,
     roomRepository,
+    visitRepository,
 } from "./repositories";
 
 /** The EventBus for one transaction: it publishes through `tx`, so a rollback publishes nothing. */
@@ -29,6 +31,8 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                     rooms: roomRepository(tx),
                     drawings: drawingRepository(tx),
                     apiKeys: apiKeyRepository(tx),
+                    visits: visitRepository(tx),
+                    invitations: invitationRepository(tx),
                     eventBus: eventBusFor(tx),
                 }).mapErr((error): never => {
                     throw new RollBack(error);
@@ -48,6 +52,8 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                 rooms: roomRepository(sql),
                 drawings: drawingRepository(sql),
                 overviews: roomOverviewRepository(sql),
+                visits: visitRepository(sql),
+                invitations: invitationRepository(sql),
             });
         },
     };

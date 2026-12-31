@@ -4,18 +4,22 @@
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
+import { admitted, type Invitation } from "../domain/invitations";
+import { mayMailCode } from "../domain/login";
 import type { Module } from "../domain/modules";
 import {
     type ApiKeyRepository,
     type BoundedContextRef,
     type Drawing,
     type DrawingRepository,
+    type InvitationRepository,
     type ModelRef,
     type ModelRepository,
     NOT_FOUND,
     type RoomOverviewRepository,
     type RoomRepository,
     type StoredModel,
+    type VisitRepository,
     type WallRef,
 } from "../domain/repositories";
 import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from "../domain/room";
@@ -26,6 +30,9 @@ import type {
     ChangeProposer,
     DiagramRenderer,
     EventBus,
+    LoggedInModeler,
+    Logins,
+    Mailer,
     Proposal,
     ProposeError,
     ProposeInput,
@@ -43,6 +50,13 @@ interface Data {
     drawings: Map<string, Drawing>;
     /** Each Room's API Key, kept apart from the Room, as in Postgres. */
     apiKeys: Map<string, StoredApiKey>;
+    /** The visits of each Login, by the Room's ID, the last one at the end. */
+    visits: Map<string, Map<string, { name: string }>>;
+    /** The secret of each Room's invite link, kept apart from the Room, as in Postgres. */
+    inviteSecrets: Map<string, string>;
+    /** Who is invited to each Room, by its ID, without their names. */
+    invitations: Map<string, Omit<Invitation, "name">[]>;
+    nextInvitation: number;
     /** The Room `state.json` was moved into, if it was: null once that is erased. */
     stateFileMovedTo: { room: string | null } | null;
     /** The number the next Room gets on the admin pages. An erased Room's number is never given again. */
@@ -67,6 +81,10 @@ const copy = (data: Data): Data => ({
     models: new Map(data.models),
     drawings: new Map(data.drawings),
     apiKeys: new Map(data.apiKeys),
+    visits: new Map([...data.visits].map(([login, visits]) => [login, new Map(visits)])),
+    inviteSecrets: new Map(data.inviteSecrets),
+    invitations: new Map(data.invitations),
+    nextInvitation: data.nextInvitation,
     stateFileMovedTo: data.stateFileMovedTo,
     nextRoomNumber: data.nextRoomNumber,
 });
@@ -105,8 +123,14 @@ const changeModules = (d: Data, ref: BoundedContextRef, change: (modules: Module
 const found = <T>(value: T | undefined): AsyncResult<Option<T>, never> =>
     Ok(value === undefined ? None : Some(value)).toAsyncResult();
 
-/** `now`: the time a Room is created, for which Postgres has its own clock. */
-export function fakeDatabase(now: () => Date = () => new Date()) {
+/**
+ * `now`: the time a Room is created, for which Postgres has its own clock. `modelers`: the logins, by their ID, such
+ * as those of `fakeLogins`; without them, every Login exists and has no name.
+ */
+export function fakeDatabase(
+    now: () => Date = () => new Date(),
+    modelers?: ReadonlyMap<string, Pick<LoggedInModeler, "name">>,
+) {
     let data: Data = {
         rooms: new Map(),
         created: new Map(),
@@ -115,6 +139,10 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         models: new Map(),
         drawings: new Map(),
         apiKeys: new Map(),
+        visits: new Map(),
+        inviteSecrets: new Map(),
+        invitations: new Map(),
+        nextInvitation: 1,
         stateFileMovedTo: null,
         nextRoomNumber: 1,
     };
@@ -252,6 +280,9 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         async setClosedAt(id, closedAt) {
             d.rooms.set(id, { ...d.rooms.get(id)!, closedAt });
         },
+        async setRestricted(id, restricted) {
+            d.rooms.set(id, { ...d.rooms.get(id)!, restricted });
+        },
         closedBy: (by) =>
             Ok(
                 [...d.rooms.values()]
@@ -263,6 +294,9 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
             d.rooms.delete(id);
             d.created.delete(id);
             d.apiKeys.delete(id);
+            d.inviteSecrets.delete(id);
+            d.invitations.delete(id);
+            for (const visits of d.visits.values()) visits.delete(id);
             for (const kept of [d.walls, d.boundedContexts, d.models, d.drawings] as Map<string, unknown>[]) {
                 for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
             }
@@ -343,6 +377,7 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                     ...d.created.get(room.id)!,
                     name: room.name,
                     closedAt: room.closedAt,
+                    restricted: room.restricted,
                     wallCount: [...d.walls.keys()].filter((k) => k.startsWith(`${room.id}/`)).length,
                     lastActivity: times.length > 0 ? new Date(Math.max(...times)) : null,
                     modelCount: models.length,
@@ -455,6 +490,66 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
         };
     };
 
+    const visitsOf = (d: Data): VisitRepository => ({
+        async record({ id, name }, login) {
+            const visits = d.visits.get(login) ?? new Map();
+            visits.delete(id);
+            d.visits.set(login, visits.set(id, { name }));
+        },
+        async forget(room, login) {
+            d.visits.get(login)?.delete(room);
+        },
+        ofLogin: (login) =>
+            Ok(
+                [...(d.visits.get(login) ?? [])]
+                    .map(([id, { name }]) => {
+                        const room = d.rooms.get(id)!;
+                        const needsInvite = admitted(room, isInvited(d, id, login)).isErr();
+                        return { room: id, name, closed: room.closedAt !== null, needsInvite };
+                    })
+                    .reverse(),
+            ).toAsyncResult(),
+    });
+
+    const isInvited = (d: Data, room: string, login: string) =>
+        exists(login) && (d.invitations.get(room) ?? []).some((i) => i.login === login);
+    const exists = (login: string) => !modelers || modelers.has(login);
+    const nameOf = (login: string): Option<string> => modelers?.get(login)?.name ?? None;
+
+    const invitationsOf = (d: Data): InvitationRepository => ({
+        roomOf: (secret) => found([...d.inviteSecrets].find(([, s]) => s === secret)?.[0]),
+        secretOf: (room) => found(d.inviteSecrets.get(room)),
+        async setSecret(room, secret) {
+            d.inviteSecrets.set(room, secret);
+        },
+        isInvited: (room, login) => Ok(isInvited(d, room, login)).toAsyncResult(),
+        invite(room, login, at) {
+            if (exists(login) && !isInvited(d, room, login)) {
+                const before = d.invitations.get(room) ?? [];
+                d.invitations.set(room, [...before, { number: d.nextInvitation++, login, at }]);
+            }
+            return Ok(exists(login)).toAsyncResult();
+        },
+        async remove(room, number) {
+            d.invitations.set(
+                room,
+                (d.invitations.get(room) ?? []).filter((i) => i.number !== number),
+            );
+        },
+        invited: (room) =>
+            Ok(
+                (d.invitations.get(room) ?? [])
+                    .filter((i) => exists(i.login))
+                    .map((i) => ({ ...i, name: nameOf(i.login) })),
+            ).toAsyncResult(),
+        visitorsNotInvited: (room) =>
+            Ok(
+                [...d.visits]
+                    .filter(([login, visits]) => visits.has(room) && exists(login) && !isInvited(d, room, login))
+                    .map(([login]) => ({ login, name: nameOf(login) })),
+            ).toAsyncResult(),
+    });
+
     const transactions: Transactions = {
         run(work) {
             const draft = copy(data);
@@ -482,6 +577,8 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 rooms: roomsOf(draft),
                 drawings: drawingsOf(draft),
                 apiKeys: apiKeysOf(draft),
+                visits: visitsOf(draft),
+                invitations: invitationsOf(draft),
                 eventBus,
             })
                 .map((value) => {
@@ -502,6 +599,8 @@ export function fakeDatabase(now: () => Date = () => new Date()) {
                 rooms: roomsOf(data),
                 drawings: drawingsOf(data),
                 overviews: overviewsOf(data),
+                visits: visitsOf(data),
+                invitations: invitationsOf(data),
             }),
     };
 
@@ -568,5 +667,97 @@ export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
 export function fakeDiagramRenderer(fail: RenderError | null = null): DiagramRenderer {
     return {
         render: (puml) => (fail ? Err(fail) : Ok(`<svg>${puml.length}</svg>`)).toAsyncResult(),
+    };
+}
+
+/** The cookie that the fake logins give a browser. */
+export const FAKE_LOGIN_COOKIE = "login";
+
+/** Logins kept in memory, with a code per email address and one login cookie per login. */
+export function fakeLogins() {
+    const codes = new Map<string, string>();
+    const issued: { email: string; number: string }[] = [];
+    const modelers = new Map<string, LoggedInModeler>();
+    /** The Modeler's ID, by the value of the cookie. */
+    const loggedIn = new Map<string, string>();
+    let count = 0;
+    const valueIn = (cookies: string) =>
+        cookies
+            .split(/; */)
+            .find((cookie) => cookie.startsWith(`${FAKE_LOGIN_COOKIE}=`))
+            ?.slice(FAKE_LOGIN_COOKIE.length + 1) ?? "";
+    const logins: Logins = {
+        issueCode(email) {
+            const toAddress = issued.filter((i) => i.email === email).length;
+            return mayMailCode({ toAddress, inAll: issued.length })
+                .map(() => {
+                    const code = String(10_000_000 + ++count);
+                    codes.set(email, code);
+                    issued.push({ email, number: String(count) });
+                    return { email, code, number: String(count) };
+                })
+                .toAsyncResult();
+        },
+        withdrawCode({ email, code, number }) {
+            if (codes.get(email) === code) codes.delete(email);
+            issued.splice(
+                issued.findIndex((i) => i.number === number),
+                1,
+            );
+            return Ok.EMPTY.toAsyncResult();
+        },
+        logIn(email, code) {
+            if (codes.get(email) !== code) return Err({ kind: "codeRefused" as const }).toAsyncResult();
+            codes.delete(email);
+            const known = [...modelers.values()].find((m) => m.email === email);
+            const modeler = known ?? { id: `modeler${++count}`, name: None, email };
+            modelers.set(modeler.id, modeler);
+            const value = `key${++count}`;
+            loggedIn.set(value, modeler.id);
+            return Ok({ modeler, cookies: [`${FAKE_LOGIN_COOKIE}=${value}; Path=/app; HttpOnly`] }).toAsyncResult();
+        },
+        find(cookies) {
+            const modeler = modelers.get(loggedIn.get(valueIn(cookies)) ?? "");
+            return Ok({ modeler: modeler ? Some(modeler) : None, cookies: [] }).toAsyncResult();
+        },
+        rename(id, name) {
+            const modeler = modelers.get(id);
+            if (modeler) modelers.set(id, { ...modeler, name: Some(name) });
+            return Ok.EMPTY.toAsyncResult();
+        },
+        logOut(cookies) {
+            loggedIn.delete(valueIn(cookies));
+            return Ok([`${FAKE_LOGIN_COOKIE}=; Max-Age=0; Path=/app; HttpOnly`]).toAsyncResult();
+        },
+        erase({ id }) {
+            modelers.delete(id);
+            for (const [value, modeler] of loggedIn) if (modeler === id) loggedIn.delete(value);
+            return Ok.EMPTY.toAsyncResult();
+        },
+    };
+    return { logins, modelers };
+}
+
+/** A Mailer that keeps the mails, until told to break down. */
+export function fakeMailer() {
+    const mails: { to: string; code: string }[] = [];
+    let isBroken = false;
+    let last = "";
+    const mailer: Mailer = {
+        mailLoginCode(to, code) {
+            last = code;
+            if (isBroken) return Err({ kind: "mailNotSent" as const }).toAsyncResult();
+            mails.push({ to, code });
+            return Ok.EMPTY.toAsyncResult();
+        },
+    };
+    return {
+        mailer,
+        mails,
+        /** The code it was given last, mailed or not. */
+        lastCode: () => last,
+        breakDown() {
+            isBroken = true;
+        },
     };
 }

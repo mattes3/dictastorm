@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AsyncResult, Ok, type Result } from "ts-results-es";
+import { AsyncResult, None, Ok, type Result } from "ts-results-es";
 import { emptyModel } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
 import { adminService } from "./admin-service";
@@ -49,7 +49,7 @@ async function setUp() {
     const admin = adminService({ transactions });
     const wall = (await rooms.create("Pizza Shop")).unwrap();
     const ref = (await rooms.newModel(wall)).unwrap();
-    (await rooms.setApiKey(ref.room, KEY)).unwrap();
+    (await rooms.setApiKey(ref.room, None, KEY)).unwrap();
     const dictate = async (text: string) => (await models.dictate(ref, text, "Ann")).unwrap();
     const close = async () => (await admin.closeRoom(1, CLOSED_AT)).unwrap();
     const statements = (of: ModelRef = ref) => db.model(of)!.state.statements.map((s) => [s.text, s.status, s.failure]);
@@ -69,7 +69,7 @@ describe("closing a Room", () => {
             rooms.read(room),
             rooms.wall(wall),
             rooms.rename(room, "Cinema"),
-            rooms.setApiKey(room, KEY),
+            rooms.setApiKey(room, None, KEY),
             rooms.removeApiKey(room),
             rooms.addWall(room, "Ideas"),
             rooms.renameWall(wall, "Ideas"),
@@ -128,7 +128,7 @@ describe("closing a Room", () => {
     test("while Claude checks a pasted API Key keeps the key out", async () => {
         const { db, rooms, ref, close, during } = await setUp();
         during.claude = close;
-        expect((await rooms.setApiKey(ref.room, KEY)).unwrapErr()).toEqual(CLOSED);
+        expect((await rooms.setApiKey(ref.room, None, KEY)).unwrapErr()).toEqual(CLOSED);
         expect(db.apiKey(ref.room)).toBeUndefined();
     });
 
@@ -181,7 +181,7 @@ describe("reopening a Room", () => {
         (await admin.reopenRoom(1, at(40))).unwrap();
         (await models.processModel(ref)).unwrap();
         expect(statements()).toEqual([["a pizza gets ordered", "failed", "noApiKey"]]);
-        (await rooms.setApiKey(ref.room, KEY)).unwrap();
+        (await rooms.setApiKey(ref.room, None, KEY)).unwrap();
         (await models.processModel(ref)).unwrap();
         expect(statements()).toEqual([["a pizza gets ordered", "done", null]]);
     });
@@ -193,7 +193,7 @@ describe("reopening a Room", () => {
         await models.processModel(ref);
         during.claude = async () => {};
         (await admin.reopenRoom(1, at(40))).unwrap();
-        (await rooms.setApiKey(ref.room, KEY)).unwrap();
+        (await rooms.setApiKey(ref.room, None, KEY)).unwrap();
         expect(statements()).toEqual([["a pizza gets ordered", "failed", "roomClosed"]]);
         (await models.retry(ref, "s2")).unwrap();
         (await models.processModel(ref)).unwrap();

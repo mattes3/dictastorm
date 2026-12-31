@@ -15,7 +15,7 @@ The event storming model of one process, built up from all Statements so far. It
 _Avoid_: Diagram, board
 
 **Room**:
-A shared place where a group of Modelers keep several Models on its Walls and choose one to work on; whoever has its link may enter. It has a name, which any Modeler may change.
+A shared place where a group of Modelers keep several Models on its Walls and choose one to work on. Whoever has a link into it may enter, unless it is restricted. It has a name, which any Modeler may change.
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
@@ -27,19 +27,31 @@ A part of the application in which each word has one meaning, e.g. Warehouse. It
 _Avoid_: Subdomain, area, namespace, Module
 
 **Taken off**:
-A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase anything; only the Admin can.
+A Model no longer hanging on its Wall, but kept. Its link keeps working. Its Wall lists it at the foot, in the "Taken off" list, newest first. Modelers never erase a Model; only the Admin can.
 _Avoid_: Deleted, removed, archived, hidden, trashed; fold (for the "Taken off" list)
 
 **Hang back**:
 Puts a Model that was taken off back on its Wall, where it hung before. The "Taken off" list offers it for each Model, and Undo after Take off does the same.
 _Avoid_: Restore, undelete, unarchive, put back
 
+**Restricted**:
+Said of a Room that only invited Modelers may enter. Any logged-in Modeler may restrict an open Room, and any invited one may lift the restriction; so may the Admin. Has nothing to do with who may do what in the application that is modeled.
+_Avoid_: Private, locked, protected, members-only, closed (that is the Admin's)
+
+**Invited**:
+Said of a Modeler who may enter a Room also while it is restricted. They are invited by opening its invite link while logged in, by starting the Room while logged in, or by restricting it. In a restricted Room, any invited Modeler can remove another one. A visit alone invites nobody.
+_Avoid_: Member, participant, owner, authorized, joined
+
+**Invite link**:
+The link that invites a Modeler to a Room. It has a secret of its own, apart from the Room's other links, and a new one replaces it, also when the Room is restricted. In an open Room it also leads in without a login, but then nobody is invited.
+_Avoid_: Share link, join link, token, magic link
+
 **Closed**:
 Said of a Room that the Admin has shut. Nobody can enter it, and its API Key is gone. The Admin can reopen it for 30 days; after that, it is erased within a day. Its link says so.
 _Avoid_: Deleted, archived, locked, suspended
 
 **Erase**:
-Removes a Room, or a Model that was taken off, for good. Only the Admin can do it.
+Removes a Room, or a Model that was taken off, for good. Only the Admin can do it. A Modeler can erase only what belongs to their own Login, by deleting it.
 _Avoid_: Delete, purge, destroy
 
 **Reopen**:
@@ -59,11 +71,23 @@ Said of a Statement that has been waiting or processing for more than 10 minutes
 _Avoid_: Hanging, blocked, stalled
 
 **Modeler**:
-A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose.
+A person who dictates Statements into a Model; several Modelers may work on the same Model, and each goes by a name they choose. A Modeler may have a Login, but doesn't need one.
 _Avoid_: User, participant, member (Actor is an Element kind)
 
+**Login**:
+What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address, the name, the list of the Rooms they visited and their invitations are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
+_Avoid_: Account, user, profile, registration, sign-in, session
+
+**Visited**:
+Said of a Room that a Modeler entered while they were logged in. The start page lists these Rooms for them, as "Rooms you visited", the one visited last first, each with the name it had at that visit. A visit never gives access: it says where a Modeler was, not where they may go. A Modeler can take a Room off their own list, which changes nothing else. Has nothing to do with a Model that is taken off its Wall.
+_Avoid_: Your Rooms, my Rooms, recent Rooms, history, favorites, joined, member of
+
+**Login code**:
+Eight digits that Dictastorm mails to a Modeler who wants to log in. It works once, for a short time and for a few tries.
+_Avoid_: OTP, password, PIN, token, magic link
+
 **Admin**:
-The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, and remove API Keys. An Admin is not a Modeler, though one person may be both.
+The person who runs an installation of Dictastorm. They see all its Rooms by name and numbers, but not what is in the Models, and may close, reopen and erase Rooms, erase Models that are taken off, lift restrictions, and remove API Keys. An Admin is not a Modeler, though one person may be both.
 _Avoid_: Host, operator, owner, superuser
 
 **Title**:

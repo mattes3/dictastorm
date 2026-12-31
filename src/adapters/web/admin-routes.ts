@@ -17,6 +17,7 @@ import {
     AdminEraseRoomPage,
     AdminErrorPage,
     AdminFailedAndStuckPage,
+    AdminLiftRestrictionPage,
     AdminLoginPage,
     AdminRemoveApiKeyPage,
     AdminRoomPage,
@@ -164,6 +165,21 @@ export function adminRoutes({ service, secret, isHttps, now = () => new Date() }
                 const removed = await service.removeApiKey(room);
                 if (removed.isErr()) return removed.error.kind === "roomClosed" ? noApiKeyInClosedRoom(c) : notFound(c);
                 console.log(`The Admin removed the API Key of Room ${room}`);
+                return c.redirect(adminRoomUrl(room), 303);
+            })
+            .get("/rooms/:number/lift-restriction", async (c) => {
+                const found = await service.room(roomIn(c));
+                if (found.isErr()) return notFound(c);
+                const { room } = found.value;
+                return room.restricted
+                    ? c.html(AdminLiftRestrictionPage({ room }))
+                    : c.redirect(adminRoomUrl(room.number), 303);
+            })
+            .post("/rooms/:number/lift-restriction", async (c) => {
+                const room = roomIn(c);
+                const lifted = await service.liftRestriction(room);
+                if (lifted.isErr()) return notFound(c);
+                console.log(`The Admin lifted the restriction of Room ${room}`);
                 return c.redirect(adminRoomUrl(room), 303);
             })
             .get("/rooms/:number/close", async (c) => {

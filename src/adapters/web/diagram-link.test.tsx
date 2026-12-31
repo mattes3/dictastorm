@@ -28,6 +28,7 @@ const AT = {
         name: "Pizza Shop",
         nextWall: 2,
         closedAt: null,
+        restricted: false,
         nextModel: 2,
         nextBoundedContext: 3,
         nextModule: 1,
@@ -328,7 +329,17 @@ describe("the inside of a Component, served", () => {
             mayRender = false;
         };
         await draw();
-        return { db, draw, models, app: webApp({ models, rooms, blueprints: blueprintService({ transactions }) }) };
+        return {
+            db,
+            draw,
+            models,
+            app: webApp({
+                models,
+                rooms,
+                blueprints: blueprintService({ transactions }),
+                publicUrl: "http://localhost",
+            }),
+        };
     }
 
     test("has a URL of its own and comes from the stored drawing, without calling PlantUML", async () => {

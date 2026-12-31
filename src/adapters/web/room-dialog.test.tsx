@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { None, Some } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { Room, Wall } from "../../domain/room";
-import { RoomButton, RoomDialog, RoomDialogBody, RoomName } from "./room-dialog";
+import { RoomButton, RoomDialog, RoomDialogBody, RoomName, type ShownAccess } from "./room-dialog";
 
 const ROOM: Room = {
     id: "AbCdEfGhIjKlMnOpQr-_09",
     name: "Pizza <Shop>",
     nextWall: 4,
     closedAt: null,
+    restricted: false,
     nextModel: 3,
     nextBoundedContext: 3,
     nextModule: 1,
@@ -21,6 +23,15 @@ const CONTEXTS: BoundedContextInRoom[] = [
     { number: 1, name: "Default context", modelCount: 3 },
     { number: 2, name: "Ware <house>", modelCount: 0 },
 ];
+
+/** An open Room, as a logged-in Modeler sees it. */
+const ACCESS: ShownAccess = {
+    isRestricted: false,
+    inviteSecret: "SeCrEtSeCrEtSeCrEt-_09",
+    invited: [],
+    wouldLoseAccess: [],
+    login: "loggedIn",
+};
 
 const body = (props: Partial<Parameters<typeof RoomDialogBody>[0]> = {}) =>
     String(<RoomDialogBody room={ROOM} walls={WALLS} boundedContexts={CONTEXTS} {...props} />);
@@ -46,12 +57,57 @@ describe("the Room dialog", () => {
         expect(form).toContain(">Rename</button>");
     });
 
-    test("invites with the Room's link, which its script copies", () => {
-        const html = body();
-        expect(html).toContain("Whoever has the link may enter.");
-        expect(html).toMatch(
-            new RegExp(`<button type="button" data-copy-invite="/app/rooms/${ROOM.id}">Copy invite link`),
+    test("copies and replaces the invite link, which has a secret of its own, but not in a full page", () => {
+        const html = body({ access: ACCESS });
+        expect(html).toContain("Whoever has a link into this Room may enter.");
+        expect(html).toContain('<button type="button" data-copy-invite="/app/invite/SeCrEtSeCrEtSeCrEt-_09">Copy');
+        expect(formFor(html, `/app/rooms/${ROOM.id}/invite-link`)).toContain(">New invite link</button>");
+        expect(body()).not.toContain("data-copy-invite");
+    });
+
+    test("says beside the buttons that the invite link was replaced, only right after that", () => {
+        const form = (props = {}) => formFor(body({ access: ACCESS, ...props }), `/app/rooms/${ROOM.id}/invite-link`);
+        const said = '<p class="note" role="status">This is a new invite link. The old one no longer works.</p>';
+        expect(form({ isInviteLinkNew: true })).toContain(said);
+        expect(form()).not.toContain('role="status"');
+    });
+
+    test("tells two invited Modelers of the same name apart by the date, and removes only others", () => {
+        const invited = [
+            { number: 4, name: Some("Ann <A>"), at: new Date(Date.UTC(2026, 11, 8, 23, 30)), isYou: true },
+            { number: 7, name: Some("Ann <A>"), at: new Date(Date.UTC(2026, 11, 9, 0, 30)), isYou: false },
+            { number: 9, name: None, at: new Date(Date.UTC(2026, 11, 9)), isYou: false },
+        ];
+        const html = body({ access: { ...ACCESS, invited, isRestricted: true } });
+        expect(html).toContain("only invited Modelers may enter");
+        const remove = (number: number) => formFor(html, `/app/rooms/${ROOM.id}/invited/${number}/remove`);
+        expect(remove(4)).toContain("Ann &lt;A&gt; (you)");
+        expect(remove(4)).toContain("December 8, 2026");
+        expect(remove(4)).not.toContain("<button");
+        expect(remove(7)).toContain("December 9, 2026");
+        expect(remove(7)).toContain('aria-label="Remove Ann &lt;A&gt;"');
+        expect(remove(9)).toContain("Someone without a name");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/lift-restriction`)).toContain("Lift the restriction");
+        // In an open Room, removing somebody would keep nobody out.
+        expect(body({ access: { ...ACCESS, invited } })).not.toContain("Remove Ann");
+    });
+
+    test("says who would lose access before the Room is restricted", () => {
+        const html = body({ access: { ...ACCESS, wouldLoseAccess: [Some("Ben"), None] } });
+        const form = formFor(html, `/app/rooms/${ROOM.id}/restrict`);
+        expect(form).toContain(
+            "logged in would lose access, and so would these visitors: Ben, Someone without a name.",
         );
+        const nobodyKnown = formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`);
+        expect(nobodyKnown).toContain("logged in would lose access.");
+        for (const accessNotChanged of ["yourself", "roomIsOpen", "notLoggedIn"] as const) {
+            expect(body({ access: ACCESS, accessNotChanged })).toContain('<p class="error">');
+        }
+    });
+
+    test("says before the Room is restricted that the invite link will be replaced", () => {
+        const form = formFor(body({ access: ACCESS }), `/app/rooms/${ROOM.id}/restrict`);
+        expect(form).toContain("The invite link will be replaced, and the old one will stop working.");
     });
 
     test("renames each Wall, default included, in the order they stand", () => {

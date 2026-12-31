@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Ok } from "ts-results-es";
+import { None, Ok } from "ts-results-es";
 import type { FailedOrStuck } from "../domain/failed-and-stuck";
 import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { StateFile } from "../domain/state-file";
@@ -55,6 +55,7 @@ describe("the Rooms as the Admin sees them", () => {
                 hasApiKey: false,
                 createdAt: at(1),
                 closedAt: null,
+                restricted: false,
                 lastActivity: at(6),
                 wallCount: 1,
                 modelCount: 1,
@@ -126,7 +127,7 @@ async function aRoomToErase() {
     const set = setUp({ proposer: fakeChangeProposer([ORDER, KITCHEN]).proposer });
     const order = await set.aRoom("Pizza Shop", 1);
     const kitchen = (await set.rooms.newModel({ room: order.room, wall: 1 })).unwrap();
-    (await set.rooms.setApiKey(order.room, KEY)).unwrap();
+    (await set.rooms.setApiKey(order.room, None, KEY)).unwrap();
     for (const ref of [order, kitchen]) {
         await set.dictate(ref, 2);
         (await set.models.processModel(ref)).unwrap();
@@ -215,7 +216,7 @@ describe("erasing a Model", () => {
         };
         const set = setUp({ proposer: thinking });
         const ref = await set.aRoom("Pizza Shop", 1);
-        (await set.rooms.setApiKey(ref.room, KEY)).unwrap();
+        (await set.rooms.setApiKey(ref.room, None, KEY)).unwrap();
         await set.dictate(ref, 2);
         (await set.rooms.takeOff(ref)).unwrap();
         expect((await set.models.processModel(ref)).unwrapErr()).toEqual({ kind: "notFound" });
@@ -234,7 +235,7 @@ describe("erasing a Model", () => {
         };
         const set = setUp({ proposer: fakeChangeProposer([ORDER]).proposer, renderer });
         const ref = await set.aRoom("Pizza Shop", 1);
-        (await set.rooms.setApiKey(ref.room, KEY)).unwrap();
+        (await set.rooms.setApiKey(ref.room, None, KEY)).unwrap();
         await set.dictate(ref, 2);
         (await set.models.processModel(ref)).unwrap();
         (await set.rooms.takeOff(ref)).unwrap();

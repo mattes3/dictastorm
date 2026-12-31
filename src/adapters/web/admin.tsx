@@ -14,6 +14,7 @@ import {
     adminEraseModelUrl,
     adminEraseRoomUrl,
     adminFailedAndStuckUrl,
+    adminLiftRestrictionUrl,
     adminLoginUrl,
     adminLogoutUrl,
     adminRemoveApiKeyUrl,
@@ -127,6 +128,7 @@ const RoomNumbers = ({ room, now }: { room: RoomOverview; now: Date }) => (
                 Closed <Day at={room.closedAt} /> · will be erased on <Day at={erasedAt(room.closedAt, now)} />
             </p>
         )}
+        {room.restricted && <p>Restricted to invited Modelers</p>}
         <p>
             {amount(room.modelCount, "Model")} · {amount(room.statementCount, "Statement")}
         </p>
@@ -267,6 +269,13 @@ export const AdminRoomPage = ({ room, models, now }: { room: RoomOverview; model
                 </a>
             </p>
         )}
+        {room.restricted && (
+            <p>
+                <a href={adminLiftRestrictionUrl(room.number)} class="action">
+                    Lift Restriction…
+                </a>
+            </p>
+        )}
         {room.hasApiKey && (
             <p>
                 <a href={adminRemoveApiKeyUrl(room.number)} class="action">
@@ -376,6 +385,18 @@ export const AdminRemoveApiKeyPage = ({ room }: { room: RoomOverview }) => (
         <h1>Remove API Key</h1>
         <p>Remove the API Key of “{room.name}”? Its Statements fail until a Modeler pastes another one.</p>
         <Confirm action={adminRemoveApiKeyUrl(room.number)} button="Remove API Key" room={room} />
+    </AdminShell>
+);
+
+/** Asks before a Room's restriction is lifted. */
+export const AdminLiftRestrictionPage = ({ room }: { room: RoomOverview }) => (
+    <AdminShell title="Lift Restriction">
+        <h1>Lift Restriction</h1>
+        <p>
+            Only invited Modelers may enter “{room.name}”. Lift the restriction? Then whoever has a link into the Room
+            may enter it again. Do this only if no invited Modeler can get in any more.
+        </p>
+        <Confirm action={adminLiftRestrictionUrl(room.number)} button="Lift Restriction" room={room} />
     </AdminShell>
 );
 

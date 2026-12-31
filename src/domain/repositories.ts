@@ -4,6 +4,7 @@
 import type { AsyncResult, Option } from "ts-results-es";
 import type { BoundedContext, BoundedContextInRoom } from "./bounded-contexts";
 import type { UnfinishedStatement } from "./failed-and-stuck";
+import type { Invitation } from "./invitations";
 import type { Module } from "./modules";
 import type { RoomModel } from "./references";
 import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
@@ -150,6 +151,8 @@ export interface RoomRepository {
     hold(room: string): Promise<void>;
     /** Closes the Room at `closedAt`, or reopens it with null. */
     setClosedAt(room: string, closedAt: Date | null): Promise<void>;
+    /** Restricts the Room to invited Modelers, or lifts that. It needs a turn in the Room. */
+    setRestricted(room: string, restricted: boolean): Promise<void>;
     /** The numbers, on the admin pages, of the Rooms closed at `by` or earlier, the one closed first coming first. */
     closedBy(by: Date): AsyncResult<number[], never>;
     /** Erases the Room for good, with everything in it: its Walls, Bounded Contexts, Models, Statements, drawings and API Key. */
@@ -192,6 +195,56 @@ export interface RoomRepository {
     stateFileMovedTo(): AsyncResult<Option<{ room: string | null }>, never>;
     /** Marks `state.json` as moved into the Room, so that it is never moved again, also after that Room is erased. */
     markStateFileMoved(room: string): Promise<void>;
+}
+
+/** A Room on the list of a Modeler who visited it. That it is there says nothing about whether they may enter it. */
+export interface VisitedRoom {
+    room: string;
+    /** The Room's name at their last visit. It may have another one by now. */
+    name: string;
+    /** Whether the Admin closed the Room. */
+    closed: boolean;
+    /** Whether the Room is restricted and the Modeler is not invited: then it lets them in no more. */
+    needsInvite: boolean;
+}
+
+/**
+ * Which Rooms the Modelers with a Login visited (#150). `login` is the ID of the Login, and always comes after the
+ * Room. A visit records where a
+ * Modeler was and never gives access, so nothing that decides who may enter a Room asks here. The visits to a Room
+ * are erased with it, and those of a Login with the Login.
+ */
+export interface VisitRepository {
+    /** Records a visit to the Room, which is called `name` now, in place of an earlier one. A Login that is gone has none. */
+    record(room: Pick<Room, "id" | "name">, login: string, at: Date): Promise<void>;
+    /** Forgets that the Modeler visited the Room. */
+    forget(room: string, login: string): Promise<void>;
+    /** The Rooms that the Modeler visited, the one visited last coming first. */
+    ofLogin(login: string): AsyncResult<VisitedRoom[], never>;
+}
+
+/**
+ * Who is invited to a Room, and the secret of its invite link (#151). The secret is kept apart from the Room, as its
+ * API Key is, so that reading a Room never reads it. Whoever changes anything here has a turn in the Room (`takeTurn`).
+ * `login` is the ID of a Login, and always comes after the Room.
+ * The invitations and the secret of a Room are erased with it, and the invitations of a Login with the Login.
+ */
+export interface InvitationRepository {
+    /** The ID of the Room whose invite link has this secret now. */
+    roomOf(secret: string): AsyncResult<Option<string>, never>;
+    /** The secret of the Room's invite link. Every Room has one. */
+    secretOf(room: string): AsyncResult<Option<string>, never>;
+    /** Gives the Room an invite link with this secret, in place of the one it has. */
+    setSecret(room: string, secret: string): Promise<void>;
+    isInvited(room: string, login: string): AsyncResult<boolean, never>;
+    /** Invites the Modeler. One who is invited already keeps the date. False if the Login is gone. */
+    invite(room: string, login: string, at: Date): AsyncResult<boolean, never>;
+    /** Takes back the invitation with this number. */
+    remove(room: string, number: number): Promise<void>;
+    /** Who is invited to the Room, the one invited first coming first. */
+    invited(room: string): AsyncResult<Invitation[], never>;
+    /** Who visited the Room and is not invited, by name. */
+    visitorsNotInvited(room: string): AsyncResult<Pick<Invitation, "login" | "name">[], never>;
 }
 
 /** What the Admin sees of the Rooms. It knows a Room by its number, and gives no ID (ADR 0020). */

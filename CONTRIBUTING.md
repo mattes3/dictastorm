@@ -22,7 +22,7 @@ Use an editor with the Biome extension (VS Code suggests it when you open the fo
 bun run check           # format + lint (with fixes), typecheck, tests
 ```
 
-The Postgres and pg-boss adapters' tests need `DATABASE_URL` and fail without it, so `bun run check` means the same everywhere. Each test file creates a database of its own through it and drops it afterwards. CI runs `bun run ci` against a Postgres service container: the same checks without writing files, plus the build.
+The Postgres, pg-boss and Better Auth adapters' tests need `DATABASE_URL` and fail without it, so `bun run check` means the same everywhere. Each test file creates a database of its own through it and drops it afterwards. CI runs `bun run ci` against a Postgres service container: the same checks without writing files, plus the build.
 
 ## Ground rules
 
@@ -31,7 +31,7 @@ The Postgres and pg-boss adapters' tests need `DATABASE_URL` and fail without it
 - **What Modelers notice gets described.** [`HOWTOUSE.md`](HOWTOUSE.md) says what they can see, press and dictate. A pull request that changes any of this updates it.
 - **Decisions get recorded.** A decision with real alternatives gets an ADR in [`docs/adr/`](docs/adr/) (copy the format of `0001`).
 - **Domain rules live in `src/domain/`**, each in the module that owns it, with tests. See [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) for which one that is, and for where everything else goes.
-- **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude; only the Postgres and pg-boss adapters' tests need a database.
+- **Tests sit next to the code** (`foo.ts` → `foo.test.ts`) and use `bun:test`. They are fast and need neither the network nor Claude; only the tests of the Postgres, pg-boss and Better Auth adapters need a database.
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope from the code map: `feat(model): …`, `fix(generator): …`, `docs: …`. The subject says what the change does, in the imperative and in domain terms; the body explains why.
 - One concern per pull request. Formatting-only changes go in their own commit.
 

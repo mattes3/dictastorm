@@ -3,9 +3,10 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
+import type { LoggedInModeler } from "../../application/ports";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
+import type { DrawingOnWall, ModelTakenOff, VisitedRoom, WallInRoom } from "../../domain/repositories";
 import {
     dueAt,
     erasedAt,
@@ -21,7 +22,9 @@ import {
 } from "../../domain/room";
 import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
 import { counted } from "./counted";
+import { day } from "./dates";
 import { DIALOG_STYLE } from "./dialog";
+import type { LoginState } from "./login";
 import { diagramHint } from "./page";
 import { Plausible, type Tracked } from "./plausible";
 import {
@@ -33,19 +36,27 @@ import {
     WALL_NAME_REFUSED,
 } from "./room-dialog";
 import {
+    APP,
+    deleteLoginUrl,
     hangBackUrl,
+    loginNameUrl,
+    loginUrl,
+    logoutUrl,
     modelsOnWallUrl,
     modelUrl,
+    openInviteUrl,
     roomsUrl,
+    roomUrl,
     scriptUrl,
     takeOffUrl,
+    takeOffVisitedUrl,
     wallOrderUrl,
     wallsUrl,
     wallUrl,
 } from "./urls";
 
 /** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
-const Shell = ({
+export const Shell = ({
     title,
     htmx = false,
     fitsPhone = false,
@@ -70,12 +81,91 @@ const Shell = ({
     </>
 );
 
-/** Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. */
+/** Log in, or who is logged in and what they can do with their login (#149). Only they see their email address. */
+const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
+    modeler.isNone() ? (
+        <section class="login">
+            <p>
+                <a href={loginUrl()}>Log in</a> to have your name on every device. You need no login, except to restrict
+                a Room or to enter a restricted one.
+            </p>
+        </section>
+    ) : (
+        <section class="login">
+            <p>
+                You are logged in
+                {modeler.value.name.isSome() && (
+                    <>
+                        {" "}
+                        as <strong>{modeler.value.name.value}</strong>
+                    </>
+                )}{" "}
+                ({modeler.value.email}).
+            </p>
+            <form method="post" action={logoutUrl}>
+                <button type="submit">Log out</button>
+                <a href={loginNameUrl()}>Change your name</a>
+                <a href={deleteLoginUrl}>Delete my login</a>
+            </form>
+        </section>
+    );
+
+/**
+ * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
+ * link still says until when it can be reopened. One that is restricted without the Modeler being invited has no link,
+ * and while it is closed too, an invite link wouldn't help either.
+ */
+const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
+    <section class="visited">
+        <h2>Rooms you visited</h2>
+        {rooms.length === 0 ? (
+            <p class="empty">None yet. A Room that you enter while you are logged in is listed here.</p>
+        ) : (
+            <ul>
+                {rooms.map(({ room, name, closed, needsInvite }) => (
+                    <li>
+                        <span class="name">
+                            {needsInvite ? name : <a href={roomUrl(room)}>{name}</a>}
+                            {closed && " (closed)"}
+                            {needsInvite && (
+                                <>
+                                    {" "}
+                                    <span class="needs-invite">
+                                        {closed ? "Restricted" : "Restricted: you need an invite link"}
+                                    </span>
+                                </>
+                            )}
+                        </span>
+                        <form method="post" action={takeOffVisitedUrl}>
+                            <input type="hidden" name="room" value={room} />
+                            <button type="submit" aria-label={`Take off the list: ${name}`}>
+                                Take off the list
+                            </button>
+                        </form>
+                    </li>
+                ))}
+            </ul>
+        )}
+    </section>
+);
+
+/**
+ * Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. `loggedIn` says who is
+ * logged in. It is undefined where login is switched off, and then nothing here speaks of a login. `visited` are the
+ * Rooms that the logged-in Modeler visited, and undefined if nobody is logged in.
+ */
 export const Landing = ({
     name = "",
     reason,
+    loggedIn,
+    visited,
     plausibleScriptUrl,
-}: { name?: string; reason?: RoomNameError["reason"] } & Tracked) => (
+}: {
+    name?: string;
+    reason?: RoomNameError["reason"];
+    loggedIn?: Option<LoggedInModeler>;
+    visited?: VisitedRoom[];
+} & Tracked) => (
     <Shell title="Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>Dictastorm</h1>
@@ -100,6 +190,8 @@ export const Landing = ({
                     </p>
                 )}
             </form>
+            {visited && <VisitedRooms rooms={visited} />}
+            {loggedIn && <Login modeler={loggedIn} />}
         </main>
     </Shell>
 );
@@ -114,8 +206,6 @@ export const ErrorPage = ({ message, plausibleScriptUrl }: { message: string } &
     </Shell>
 );
 
-const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
-
 const MINUTE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" });
 
 /** What every link of a closed Room shows at `now`, without the Room's name (#115). */
@@ -123,12 +213,77 @@ export const ClosedRoomPage = ({ closedAt, now, plausibleScriptUrl }: { closedAt
     <Shell title="Closed Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>This Room is closed</h1>
-            <p>{`The Admin closed this Room on ${DAY.format(closedAt)}. It will be erased on ${DAY.format(erasedAt(closedAt, now))}.`}</p>
+            <p>{`The Admin closed this Room on ${day(closedAt)}. It will be erased on ${day(erasedAt(closedAt, now))}.`}</p>
             <p>
                 {isDue(closedAt, now)
                     ? "It can't be reopened any more."
                     : `The Admin can reopen it until ${MINUTE.format(dueAt(closedAt))} UTC.`}
             </p>
+        </main>
+    </Shell>
+);
+
+/** The way on from a page that leads into no Room. */
+const ToStartPage = () => (
+    <p>
+        <a href={APP}>Go to the start page</a>
+    </p>
+);
+
+/**
+ * What every link into a restricted Room shows to whoever may not enter, without the Room's name (#151). `from` is the
+ * page that they come back to after logging in.
+ */
+export const RestrictedRoomPage = ({
+    login,
+    from,
+    plausibleScriptUrl,
+}: { login: LoginState; from?: string } & Tracked) => (
+    <Shell title="Restricted Room – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
+        <main class="narrow">
+            <h1>This Room is restricted</h1>
+            <p>Only invited Modelers may enter. You need an invite link: ask somebody who works in the Room for it.</p>
+            {login === "switchedOff" ? (
+                <p>On this installation, invite links let nobody into a restricted Room. Ask the Admin to open it.</p>
+            ) : (
+                login === "loggedOut" && (
+                    <p>
+                        Are you invited already? Then <a href={loginUrl(from)}>log in</a>.
+                    </p>
+                )
+            )}
+            <ToStartPage />
+        </main>
+    </Shell>
+);
+
+/**
+ * What the invite link of a restricted Room shows to whoever isn't logged in. No page about an invite link loads
+ * Plausible, which would send its URL on.
+ */
+export const LogInToEnterPage = () => (
+    <Shell title="You are invited – Dictastorm" fitsPhone>
+        <main class="narrow">
+            <h1>You are invited to a Room</h1>
+            <p>
+                The Room is restricted to invited Modelers. <a href={loginUrl(openInviteUrl)}>Log in</a> first, so that
+                Dictastorm recognises you. Then you enter the Room. The others there see your name, but not your email
+                address.
+            </p>
+        </main>
+    </Shell>
+);
+
+/** What an invite link shows that was replaced, or whose Room was erased. */
+export const NoInviteLinkPage = () => (
+    <Shell title="Invite link – Dictastorm" fitsPhone>
+        <main class="narrow">
+            <h1>This invite link doesn't work</h1>
+            <p>
+                It was replaced by a new one, or the Room is gone. Ask somebody who works in the Room for its invite
+                link as it is now. If you have just got one, open it once more.
+            </p>
+            <ToStartPage />
         </main>
     </Shell>
 );
@@ -493,6 +648,15 @@ input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #ccc; border
 button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-radius: 4px; background: #5B8DB8; color: #fff; cursor: pointer; }
 :focus-visible { outline: 2px solid #5B8DB8; outline-offset: 2px; }
 .error { color: #b00020; flex-basis: 100%; }
+.visited { margin-top: 32px; }
+.visited h2 { font-size: 1.1rem; }
+.visited ul { margin: 0; padding: 0; list-style: none; }
+.visited li { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
+.visited .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.needs-invite { color: #6b6b6b; font-size: .875rem; }
+.visited button { padding: 2px 8px; font-size: .8rem; border-color: #b0b0b0; background: #fff; color: #444; }
+.login { margin-top: 32px; padding-top: 8px; border-top: 1px solid #dcdcdc; }
+.login form { align-items: baseline; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }
 header h1 { margin: 0; }
 header > .room-button { margin-left: auto; padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }

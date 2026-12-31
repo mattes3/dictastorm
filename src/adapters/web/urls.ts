@@ -16,7 +16,7 @@ export const scriptUrl = (file: "htmx.min.js" | "page.js" | "wall.js" | "room.js
 /** Starting a Room posts here. */
 export const roomsUrl = `${APP}/rooms`;
 
-/** A Room's link: whoever has it may enter. The invite link copies it. */
+/** A Room's link: whoever has it may enter, unless the Room is restricted. The invite link is another one. */
 export const roomUrl = (room: string) => `${roomsUrl}/${room}`;
 
 /**
@@ -33,6 +33,27 @@ export const roomDialogUrl = (room: string) => `${roomUrl(room)}/dialog`;
 
 /** Renames a Room. */
 export const roomNameUrl = (room: string) => `${roomUrl(room)}/name`;
+
+/**
+ * The page that opens an invite link whose secret the browser keeps in a cookie, so that no URL has it on the way
+ * through the login (#151).
+ */
+export const openInviteUrl = `${APP}/invite`;
+
+/** An invite link. It has a secret of its own and doesn't give away the Room's ID. */
+export const inviteUrl = (secret: string) => `${openInviteUrl}/${secret}`;
+
+/** Replaces a Room's invite link. */
+export const newInviteLinkUrl = (room: string) => `${roomUrl(room)}/invite-link`;
+
+/** Restricts a Room to invited Modelers. */
+export const restrictUrl = (room: string) => `${roomUrl(room)}/restrict`;
+
+/** Lifts a Room's restriction. */
+export const liftRestrictionUrl = (room: string) => `${roomUrl(room)}/lift-restriction`;
+
+/** Removes the invited Modeler with this number from a restricted Room. */
+export const removeInvitedUrl = (room: string, invited: number) => `${roomUrl(room)}/invited/${invited}/remove`;
 
 /** Sets a Room's API Key. */
 export const apiKeyUrl = (room: string) => `${roomUrl(room)}/api-key`;
@@ -121,5 +142,47 @@ export const adminEraseModelUrl = (number: number, model: number) => `${adminRoo
 /** Asks whether to remove the API Key of the Room with this number; the answer is posted here too. */
 export const adminRemoveApiKeyUrl = (number: number) => `${adminRoomUrl(number)}/api-key/remove`;
 
+/** Asks whether to lift the restriction of the Room with this number; the answer is posted here too. */
+export const adminLiftRestrictionUrl = (number: number) => `${adminRoomUrl(number)}/lift-restriction`;
+
 /** The list of failed and stuck Statements. */
 export const adminFailedAndStuckUrl = `${adminUrl}/failed-and-stuck`;
+
+/** Where a Modeler logs in; every other URL about the login is below it. Without `LOGIN_SECRET`, none of them exists. */
+const loginRoot = `${APP}/login`;
+
+/** The page to log in on, for a Modeler who then goes back to the page `from`, one of Dictastorm's own. */
+export const loginUrl = (from: string = APP) =>
+    from === APP ? loginRoot : `${loginRoot}?${new URLSearchParams({ from })}`;
+
+/** The mailed code is posted here. */
+export const loginCodeUrl = `${loginRoot}/code`;
+
+/** Asks a logged-in Modeler for their name; it is posted here too. */
+export const loginNameUrl = (from: string = APP) =>
+    from === APP ? `${loginRoot}/name` : `${loginRoot}/name?${new URLSearchParams({ from })}`;
+
+export const logoutUrl = `${loginRoot}/logout`;
+
+/** Asks whether to delete the login; the answer is posted here too. */
+export const deleteLoginUrl = `${loginRoot}/delete`;
+
+/**
+ * Takes a Room off the list of the Rooms that the Modeler visited; its ID is posted here. It isn't below the Room's own
+ * URL, because it doesn't enter the Room: it also works for one that lets the Modeler in no more.
+ */
+export const takeOffVisitedUrl = `${APP}/visited-rooms/take-off`;
+
+/** Any address will do: it only tells our own paths from everything else. */
+const HERE = "http://dictastorm.invalid";
+
+/**
+ * The page of Dictastorm that a request names to go back to, or the start page if it names anything else. The
+ * browser reads a URL as the URL parser here does, so what comes out can't lead to another site.
+ */
+export function ownPage(given: string | null | undefined): string {
+    if (!given?.startsWith("/") || !URL.canParse(given, HERE)) return APP;
+    const { origin, pathname, search } = new URL(given, HERE);
+    const isIn = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
+    return origin === HERE && isIn(APP) && !isIn(loginRoot) ? pathname + search : APP;
+}

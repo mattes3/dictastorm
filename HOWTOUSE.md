@@ -4,7 +4,7 @@ This page explains how Dictastorm is organised and how to work with it: on your 
 
 If you are new, read the first four sections, up to [Working as a small group](#working-as-a-small-group-in-a-video-call). The rest is for looking things up:
 
-- **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call)
+- **Get started:** [The mental model](#the-mental-model) · [Getting started](#getting-started) · [Working alone](#working-alone) · [Working as a small group](#working-as-a-small-group-in-a-video-call) · [Logging in](#logging-in)
 - **The pages:** [The Model page](#the-model-page) · [The Wall and the Room](#the-wall-and-the-room) · [When a Statement fails](#when-a-statement-fails)
 - **What you can dictate:** [The process](#tell-little-stories) · [Data](#the-data-of-a-command-domain-event-or-read-model) · [The inside of a Component](#what-is-inside-a-component) · [Another Model](#an-element-of-another-model)
 - **Finish a Model:** [Gaps, and what can I say?](#gaps-and-what-can-i-say) · [Exporting a Blueprint](#exporting-a-blueprint)
@@ -13,7 +13,7 @@ If you are new, read the first four sections, up to [Working as a small group](#
 
 Think of a building with exhibition rooms.
 
-- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has the link may enter. There is no login.
+- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has a link into it may enter, unless the Room is [restricted](#restrict-a-room). You need not log in, but on some installations [you can](#logging-in).
 - A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day.
 - A **Model** is one event storming model of one process. It hangs on exactly one Wall.
 - A **Bounded Context** is a part of the application in which each word has one meaning, e.g. Warehouse. Each Model belongs to exactly one, and several Models can share one. A Room starts with one, the "Default context". It has nothing to do with the Walls: Models of one Bounded Context may hang on different Walls.
@@ -51,9 +51,9 @@ A Model grows from rough to fine, and you can stop at any point:
 2. Open **Room…**, paste an [Anthropic API key](https://console.anthropic.com/) and press **Save**.
 3. Press **New Model** on the Wall.
 4. Click into the field at the top and dictate your first Statement with your OS or keyboard dictation. Press Enter. You can also type it.
-5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements. To change it, click ✎ next to it.
+5. Dictastorm asks for your name once, keeps the Statement meanwhile, and sends it when you press Enter. Your name is shown with each of your Statements. To change it, click ✎ next to it. Your browser remembers the name, or your [login](#logging-in) does.
 
-Bookmark the Room's link. It is the only way back in.
+Bookmark the Room's page. Without a login, a link is the only way back in. If you are [logged in](#logging-in), the start page also lists the [Rooms you visited](#rooms-you-visited).
 
 Dictate in the language you like. The names in the Model and the summaries follow it. The buttons and dialogs are in English.
 
@@ -95,7 +95,33 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
-**After the call**, the Room stays as it is. Share the link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, download the `.puml` files, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+
+## Logging in
+
+Dictastorm can recognise you on every device, if whoever runs the installation switched that on. Then the start page has a link **Log in**. You don't have to: without a login, you can do everything except [restrict a Room](#restrict-a-room) or enter a restricted one.
+
+1. Press **Log in**, type your email address and press **Mail me a code**.
+2. Type the code from the mail into the same page. It has eight digits and works once, for 20 minutes. If the mail is slow, wait for it: a new code makes the earlier one worthless. After three wrong tries you need a new one. Dictastorm mails at most five codes an hour to one address.
+3. The first time, your login takes the name that your browser remembers, or asks for one. Then you are back on the page you came from.
+
+There is no password, and you need not register. The start page says who is logged in, and only you see your email address. A login lasts until you log out, or until you haven't used Dictastorm on that device for 30 days.
+
+- **Your name belongs to your login.** Change it with **Change your name** on the start page, or with ✎ on a Model page. It then counts for your new Statements on every device where you are logged in. Earlier Statements keep the name they have.
+- **Log out** ends the login on this device only. After that, the name that this browser remembers counts again.
+- **Delete my login** asks first. Then it erases your email address, the name kept with it, the list of the Rooms you visited and your invitations, and logs you out on every device. Your Statements stay as they are, with your name. You can log in again at any time, with a new login. A restricted Room then lets you in only with its invite link.
+
+### Rooms you visited
+
+While you are logged in, the start page lists the **Rooms you visited**, on every device. Click one to go back to its Walls and Models.
+
+- A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls or Models, or when you start it. The Room you visited last comes first.
+- Each Room has the name that it had at your last visit. If somebody renames it, you see the new name once you enter it again.
+- A Room that the Admin closed stays on the list, marked "(closed)". A Room that was erased disappears.
+- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit. While the Admin has closed it too, it is marked "(closed)" and "Restricted", because an invite link wouldn't help then.
+- **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter it again.
+
+Only you see your list. It says where you were, not where you may go: a Room on it may let you in no more, because it is closed or restricted.
 
 ## The Model page
 
@@ -167,7 +193,7 @@ As soon as the Room has more than one Bounded Context, each Model also shows the
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
 - **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. A [Component that it shares with other Models](#a-component-of-another-model) then lacks the Commands of this one there, until it hangs again. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
-The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, and save or remove the API Key. Anyone in the Room can do all of this.
+The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 
@@ -193,6 +219,24 @@ A Bounded Context can have Modules, the chapters of its story. The Warehouse has
 - For a [Component of another Model](#a-component-of-another-model), say it in the Model with the Original. All Models then show it.
 - If you give a Model another Bounded Context, its Components and Policies belong to no Module there. The Model remembers the old ones: they show again if you give it the old Bounded Context back.
 - The two Views don't show Modules. You see one when you [step inside](#step-inside) a Component or a Policy.
+
+### Restrict a Room
+
+At first, whoever has a link into a Room may enter it. If you want only certain people in it, restrict it. This needs the [login](#logging-in), so it works only on installations that have it.
+
+Open the **Room dialog** and look under "Invite":
+
+- **Copy invite link** copies the link for the people you want in the Room. Whoever opens it while they are logged in is invited, also while the Room is still open. The dialog lists everyone who is invited, by name and with the date.
+- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. It also replaces the invite link, so nobody can be invited with one they got earlier. Send the new link to whoever should still get in.
+- **New invite link** replaces the link, and the old one stops working. The dialog says so, and **Copy invite link** then copies the new one. Whoever is invited stays invited. Do this if the link got to people you don't want in the Room.
+- **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. You can't remove yourself.
+- **Lift the restriction** opens the Room for everyone who has a link again. The invitations stay, for the next time you restrict it.
+
+Nobody owns a Room: every invited Modeler can do all of this. Statements that were waiting when the Room was restricted are still processed.
+
+Whoever is not invited sees only that the Room is restricted and that they need an invite link, not even its name. From there, a link leads to the start page. If you are invited but not logged in, log in there. If you open the invite link of a restricted Room without being logged in, Dictastorm asks you to log in first and then takes you into the Room.
+
+If nobody can get in any more, the Admin can lift the restriction. If login is switched off later, a restricted Room stays shut until the Admin does that.
 
 ### If the Room is closed
 

@@ -5,12 +5,14 @@ import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext, BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
+import { admitted, type Invitation } from "../../domain/invitations";
 import type { Model } from "../../domain/model";
 import type { Module } from "../../domain/modules";
 import {
     type ApiKeyRepository,
     type Drawing,
     type DrawingRepository,
+    type InvitationRepository,
     type ModelInRoom,
     type ModelRef,
     type ModelRepository,
@@ -22,6 +24,8 @@ import {
     type StoredDrawingOnWall,
     type StoredModel,
     type StoredModelOnWall,
+    type VisitedRoom,
+    type VisitRepository,
     type WallInRoom,
     type WallRef,
 } from "../../domain/repositories";
@@ -289,7 +293,7 @@ export function roomRepository(sql: SQL): RoomRepository {
             SELECT id, name, next_wall AS "nextWall", next_model AS "nextModel",
                    next_bounded_context AS "nextBoundedContext", next_module AS "nextModule",
                    api_key_hint AS "hint", api_key_deleted_at AS "deletedAt",
-                   api_key_refused AS "refused", closed_at AS "closedAt"
+                   api_key_refused AS "refused", closed_at AS "closedAt", restricted
             FROM rooms WHERE id = ${id} ${lock}`;
         return first(
             rows,
@@ -336,6 +340,10 @@ export function roomRepository(sql: SQL): RoomRepository {
 
         async setClosedAt(room, closedAt) {
             await sql`UPDATE rooms SET closed_at = ${closedAt} WHERE id = ${room}`;
+        },
+
+        async setRestricted(room, restricted) {
+            await sql`UPDATE rooms SET restricted = ${restricted} WHERE id = ${room}`;
         },
 
         closedBy(by) {
@@ -495,6 +503,7 @@ export function roomOverviewRepository(sql: SQL): RoomOverviewRepository {
     /** Every Room, or only the one with this number. It never selects the ID, which is the Room's link. */
     const overviews = (number: number | null): Promise<RoomOverview[]> => sql`
         SELECT r.admin_number AS number, r.name, r.created_at AS "createdAt", r.closed_at AS "closedAt",
+               r.restricted,
                (SELECT max(s.since) FROM statements s WHERE s.room = r.id) AS "lastActivity",
                (SELECT count(*)::int FROM walls w WHERE w.room = r.id) AS "wallCount",
                (SELECT count(*)::int FROM models m WHERE m.room = r.id) AS "modelCount",
@@ -571,6 +580,108 @@ export function apiKeyRepository(sql: SQL): ApiKeyRepository {
                 FROM deleted WHERE rooms.id = deleted.room
                 RETURNING rooms.id AS room`;
             return rows.map((r) => r.room).sort();
+        },
+    };
+}
+
+export function visitRepository(sql: SQL): VisitRepository {
+    return {
+        async record(room, login, at) {
+            // The lock keeps the Login until the visit is stored. Without a Login, there is no row to insert.
+            await sql`
+                INSERT INTO visits (login, room, room_name, visited_at)
+                SELECT id, ${room.id}, ${room.name}, ${at} FROM logins WHERE id = ${login} FOR KEY SHARE
+                ON CONFLICT (login, room) DO UPDATE SET
+                    room_name = excluded.room_name, visited_at = excluded.visited_at`;
+        },
+
+        async forget(room, login) {
+            await sql`DELETE FROM visits WHERE login = ${login} AND room = ${room}`;
+        },
+
+        ofLogin(login) {
+            type Row = Omit<VisitedRoom, "needsInvite"> & { restricted: boolean; isInvited: boolean };
+            const rows: Promise<Row[]> = sql`
+                SELECT v.room, v.room_name AS name, r.closed_at IS NOT NULL AS closed, r.restricted,
+                       EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login) AS "isInvited"
+                FROM visits v JOIN rooms r ON r.id = v.room
+                WHERE v.login = ${login} ORDER BY v.visited_at DESC, v.room`;
+            return new AsyncResult(
+                rows.then((found) =>
+                    Ok(
+                        found.map(({ restricted, isInvited, ...visited }) => ({
+                            ...visited,
+                            needsInvite: admitted({ restricted }, isInvited).isErr(),
+                        })),
+                    ),
+                ),
+            );
+        },
+    };
+}
+
+/** The row with its name as an Option: a Login without a name has an empty one in Postgres. */
+const withName = <R extends { name: string }>(row: R) => ({ ...row, name: row.name ? Some(row.name) : None });
+
+export function invitationRepository(sql: SQL): InvitationRepository {
+    return {
+        roomOf(secret) {
+            const rows: Promise<{ room: string }[]> = sql`SELECT room FROM invite_links WHERE secret = ${secret}`;
+            return first(rows, (row) => row.room);
+        },
+
+        secretOf(room) {
+            const rows: Promise<{ secret: string }[]> = sql`SELECT secret FROM invite_links WHERE room = ${room}`;
+            return first(rows, (row) => row.secret);
+        },
+
+        async setSecret(room, secret) {
+            await sql`
+                INSERT INTO invite_links (room, secret) VALUES (${room}, ${secret})
+                ON CONFLICT (room) DO UPDATE SET secret = excluded.secret`;
+        },
+
+        isInvited(room, login) {
+            const rows: Promise<unknown[]> = sql`SELECT 1 FROM invitations WHERE room = ${room} AND login = ${login}`;
+            return new AsyncResult(rows.then((found) => Ok(found.length > 0)));
+        },
+
+        invite(room, login, at) {
+            async function invite(): Promise<Result<boolean, never>> {
+                // The lock keeps the Login until the invitation is stored.
+                const [found] = await sql`SELECT 1 FROM logins WHERE id = ${login} FOR KEY SHARE`;
+                if (!found) return Ok(false);
+                // Whoever is invited already uses up no number.
+                await sql`
+                    INSERT INTO invitations (room, login, invited_at)
+                    SELECT ${room}, ${login}, ${at}
+                    WHERE NOT EXISTS (SELECT 1 FROM invitations WHERE room = ${room} AND login = ${login})`;
+                return Ok(true);
+            }
+            return new AsyncResult(invite());
+        },
+
+        async remove(room, number) {
+            await sql`DELETE FROM invitations WHERE room = ${room} AND number = ${number}`;
+        },
+
+        // Neither of the two lists reads the email address: no page of a Room shows it.
+        invited(room) {
+            const rows: Promise<(Omit<Invitation, "name"> & { name: string })[]> = sql`
+                SELECT i.number, i.login, l.name, i.invited_at AS at
+                FROM invitations i JOIN logins l ON l.id = i.login
+                WHERE i.room = ${room} ORDER BY i.invited_at, i.number`;
+            return new AsyncResult(rows.then((found) => Ok(found.map(withName))));
+        },
+
+        visitorsNotInvited(room) {
+            const rows: Promise<{ login: string; name: string }[]> = sql`
+                SELECT v.login, l.name
+                FROM visits v JOIN logins l ON l.id = v.login
+                WHERE v.room = ${room}
+                  AND NOT EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login)
+                ORDER BY v.visited_at, v.login`;
+            return new AsyncResult(rows.then((found) => Ok(found.map(withName))));
         },
     };
 }

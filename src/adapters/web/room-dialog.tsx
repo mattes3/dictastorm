@@ -1,7 +1,8 @@
-// The Room dialog (#32): the Room's name, its invite link, its API Key, its Walls and its Bounded Contexts with
+// The Room dialog (#32): the Room's name, its invite link and who may enter, its API Key, its Walls and its Bounded Contexts with
 // their Modules, in one dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
 // web adapter does the I/O. Its script, room.client.js, opens it and copies the invite link.
 
+import type { InvitedModeler, RoomAccess } from "../../application/invitations";
 import type { ProposeError } from "../../application/ports";
 import {
     BOUNDED_CONTEXT_NAME_MAX,
@@ -11,6 +12,7 @@ import {
     type NameProblem,
     type NotRemovable,
 } from "../../domain/bounded-contexts";
+import type { NotRemoved } from "../../domain/invitations";
 import {
     type ApiKeyError,
     ROOM_NAME_MAX,
@@ -21,16 +23,24 @@ import {
     type WallNameError,
 } from "../../domain/room";
 import { counted } from "./counted";
+import { day } from "./dates";
 import { Dialog } from "./dialog";
+import type { LoginState } from "./login";
 import {
     apiKeyRemoveUrl,
     apiKeyUrl,
     boundedContextNameUrl,
     boundedContextRemoveUrl,
     boundedContextsUrl,
+    inviteUrl,
+    liftRestrictionUrl,
+    loginUrl,
     moduleNameUrl,
     moduleRemoveUrl,
     modulesUrl,
+    newInviteLinkUrl,
+    removeInvitedUrl,
+    restrictUrl,
     roomDialogUrl,
     roomNameUrl,
     roomUrl,
@@ -90,6 +100,21 @@ export const API_KEY_NOT_KEPT: Record<ApiKeyNotKept, string> = {
     versionConflict: "Someone changed a Model of this Room at the same moment. The old API Key stays. Try again.",
 };
 
+/** Why who may enter the Room was not changed. */
+export type AccessNotChanged = NotRemoved["reason"] | "notLoggedIn";
+
+const ACCESS_NOT_CHANGED: Record<AccessNotChanged, string> = {
+    roomIsOpen: "Someone lifted the restriction at the same moment, so nobody was removed.",
+    yourself: "You can't remove yourself. Another invited Modeler can.",
+    notLoggedIn: "Log in to restrict the Room.",
+};
+
+/** Who may enter the Room, as the Modeler who opened the dialog may see and change it. */
+export interface ShownAccess extends RoomAccess {
+    /** Where login is switched off, nothing speaks of restricting. */
+    login: LoginState;
+}
+
 /** A name the dialog refused: whose it was, what was typed, and why. */
 export type RefusedName =
     | { what: "room"; name: string; reason: RoomNameError["reason"] }
@@ -106,7 +131,13 @@ export interface RoomDialogProps {
     walls: Wall[];
     /** The Room's Bounded Contexts, ordered by number, each with its Modules. */
     boundedContexts: BoundedContextInRoom[];
+    /** Who may enter. A full page doesn't have it, because the dialog fetches its body when it opens. */
+    access?: ShownAccess;
     refused?: RefusedName;
+    /** Why who may enter was not changed. */
+    accessNotChanged?: AccessNotChanged;
+    /** Whether the invite link was just replaced. Nothing else in the dialog would show it. */
+    isInviteLinkNew?: boolean;
     /** Why a pasted API Key was not kept. The key is never shown again: it never goes back to a browser (ADR 0004). */
     notKept?: ApiKeyNotKept;
     /** Why a Bounded Context or a Module was not removed or renamed. */
@@ -189,7 +220,17 @@ export const RoomDialog = (props: RoomDialogProps) => (
 const SWAPS_BODY = { "hx-target": "#room-dialog-body", "hx-swap": "outerHTML" };
 
 /** The dialog's sections: Name, Invite, API Key, Walls and Bounded Contexts. */
-export const RoomDialogBody = ({ room, walls, boundedContexts, refused, notKept, notChanged }: RoomDialogProps) => (
+export const RoomDialogBody = ({
+    room,
+    walls,
+    boundedContexts,
+    access,
+    accessNotChanged,
+    isInviteLinkNew,
+    refused,
+    notKept,
+    notChanged,
+}: RoomDialogProps) => (
     <div id="room-dialog-body">
         <h2 id="room-dialog-title">Room</h2>
         <section>
@@ -206,12 +247,16 @@ export const RoomDialogBody = ({ room, walls, boundedContexts, refused, notKept,
         </section>
         <section>
             <h3>Invite</h3>
-            <p>
-                Whoever has the link may enter.{" "}
-                <button type="button" data-copy-invite={roomUrl(room.id)}>
-                    Copy invite link
-                </button>
-            </p>
+            {access ? (
+                <Access
+                    room={room.id}
+                    access={access}
+                    notChanged={accessNotChanged}
+                    isInviteLinkNew={isInviteLinkNew}
+                />
+            ) : (
+                <p class="note">Loading…</p>
+            )}
         </section>
         <ApiKeySection room={room} notKept={notKept ? API_KEY_NOT_KEPT[notKept] : null} />
         <section>
@@ -253,6 +298,129 @@ export const RoomDialogBody = ({ room, walls, boundedContexts, refused, notKept,
         />
     </div>
 );
+
+/** What stands for a Modeler who has given no name yet. */
+const NO_NAME = "Someone without a name";
+
+/** The invite link, and where login is switched on, who is invited, and restricting the Room or lifting that (#151). */
+const Access = ({
+    room,
+    access: { isRestricted, inviteSecret, invited, wouldLoseAccess, login },
+    notChanged,
+    isInviteLinkNew,
+}: {
+    room: string;
+    access: ShownAccess;
+    notChanged?: AccessNotChanged;
+    isInviteLinkNew?: boolean;
+}) => (
+    <>
+        <p>
+            {isRestricted
+                ? "This Room is restricted: only invited Modelers may enter. Whoever opens the invite link and logs in is invited."
+                : "Whoever has a link into this Room may enter."}
+        </p>
+        <form hx-post={newInviteLinkUrl(room)} {...SWAPS_BODY}>
+            <button type="button" data-copy-invite={inviteUrl(inviteSecret)}>
+                Copy invite link
+            </button>
+            <button type="submit" title="The old invite link stops working">
+                New invite link
+            </button>
+            {isInviteLinkNew && (
+                <p class="note" role="status">
+                    This is a new invite link. The old one no longer works.
+                </p>
+            )}
+        </form>
+        {login !== "switchedOff" && (
+            <>
+                {invited.length === 0 ? (
+                    <p>Nobody is invited yet. Whoever opens the invite link while logged in is.</p>
+                ) : (
+                    <>
+                        <p>Invited:</p>
+                        <ul>
+                            {invited.map((modeler) => (
+                                <Invited room={room} modeler={modeler} isRestricted={isRestricted} />
+                            ))}
+                        </ul>
+                    </>
+                )}
+                {isRestricted && <p class="note">Removing somebody also makes a new invite link.</p>}
+                <Restriction
+                    room={room}
+                    isRestricted={isRestricted}
+                    wouldLoseAccess={wouldLoseAccess}
+                    isLoggedIn={login === "loggedIn"}
+                />
+            </>
+        )}
+        {notChanged && <p class="error">{ACCESS_NOT_CHANGED[notChanged]}</p>}
+    </>
+);
+
+/** An invited Modeler with the date of the invitation, which tells two of the same name apart. */
+const Invited = ({
+    room,
+    modeler: { number, name, at, isYou },
+    isRestricted,
+}: {
+    room: string;
+    modeler: InvitedModeler;
+    isRestricted: boolean;
+}) => (
+    <li>
+        <form hx-post={removeInvitedUrl(room, number)} {...SWAPS_BODY}>
+            <span class="invited">
+                {name.unwrapOr(NO_NAME)}
+                {isYou && " (you)"} <span class="count">since {day(at)}</span>
+            </span>
+            {isRestricted && !isYou && (
+                <button type="submit" aria-label={`Remove ${name.unwrapOr(NO_NAME)}`}>
+                    Remove
+                </button>
+            )}
+        </form>
+    </li>
+);
+
+/** Restricts the Room, after saying who loses access by that, or lifts the restriction. */
+const Restriction = ({
+    room,
+    isRestricted,
+    wouldLoseAccess,
+    isLoggedIn,
+}: Pick<RoomAccess, "isRestricted" | "wouldLoseAccess"> & { room: string; isLoggedIn: boolean }) => {
+    if (isRestricted)
+        return (
+            <form hx-post={liftRestrictionUrl(room)} {...SWAPS_BODY}>
+                <button type="submit">Lift the restriction</button>
+            </form>
+        );
+    if (!isLoggedIn)
+        return (
+            <p>
+                <a href={loginUrl(roomUrl(room))}>Log in</a> to restrict this Room to invited Modelers.
+            </p>
+        );
+    return (
+        <form hx-post={restrictUrl(room)} {...SWAPS_BODY}>
+            <p>
+                If you restrict this Room, only invited Modelers may enter, and you are one of them. Whoever isn't
+                logged in would lose access
+                {wouldLoseAccess.length > 0 &&
+                    `, and so would these visitors: ${wouldLoseAccess.map((name) => name.unwrapOr(NO_NAME)).join(", ")}`}
+                .
+            </p>
+            <p>
+                The invite link will be replaced, and the old one will stop working. Send the new one to whoever should
+                still get in.
+            </p>
+            <button type="submit">Restrict this Room</button>
+        </form>
+    );
+};
 
 /**
  * The Room's Bounded Contexts, each with a form to rename it and a button to remove it. The button is disabled
@@ -472,6 +640,10 @@ export const ROOM_DIALOG_STYLE = `
 #room-dialog .bounded-context > form:first-child, #room-dialog .module > form:first-child { flex: 1; }
 #room-dialog .bounded-context form + form { min-height: 2rem; }
 #room-dialog .modules { flex-basis: 100%; padding-left: 24px; }
+#room-dialog .invited { flex: 1; }
+#room-dialog .note { color: #6b6b6b; font-size: .875rem; }
+#room-dialog form .note { flex-basis: 100%; }
+#room-dialog section > p + form, #room-dialog section > form + p, #room-dialog section > p + p { margin-top: 6px; }
 #room-dialog .count { color: #6b6b6b; font-size: .875rem; }
 #room-dialog .error { flex-basis: 100%; color: #b00020; font-size: .875rem; }
 [data-copy-invite].copied { color: #222; }

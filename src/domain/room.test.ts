@@ -77,6 +77,7 @@ describe("a new Room", () => {
             nextModule: 1,
             apiKey: { hint: null, deletedAt: null, refused: false },
             closedAt: null,
+            restricted: false,
         });
     });
 });
