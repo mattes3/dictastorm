@@ -311,12 +311,14 @@ export function webApp({
             notKept,
             notChanged,
             accessNotChanged,
+            isInviteLinkNew,
             changed = false,
         }: {
             refused?: RefusedName;
             notKept?: ApiKeyNotKept;
             notChanged?: BoundedContextNotChanged;
             accessNotChanged?: AccessNotChanged;
+            isInviteLinkNew?: boolean;
             changed?: boolean;
         } = {},
     ) {
@@ -334,6 +336,7 @@ export function webApp({
                     login: await loginState(c),
                 }}
                 accessNotChanged={accessNotChanged}
+                isInviteLinkNew={isInviteLinkNew}
                 walls={walls.unwrap()}
                 boundedContexts={boundedContexts.unwrap()}
                 refused={refused}

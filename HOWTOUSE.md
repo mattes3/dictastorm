@@ -228,7 +228,7 @@ Open the **Room dialog** and look under "Invite":
 
 - **Copy invite link** copies the link for the people you want in the Room. Whoever opens it while they are logged in is invited, also while the Room is still open. The dialog lists everyone who is invited, by name and with the date.
 - **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. The invite link stays the same: whoever got it earlier can still be invited with it.
-- **New invite link** replaces the link, and the old one stops working. Whoever is invited stays invited. Do this after restricting if the old link got to people you don't want in the Room.
+- **New invite link** replaces the link, and the old one stops working. The dialog says so, and **Copy invite link** then copies the new one. Whoever is invited stays invited. Do this after restricting if the old link got to people you don't want in the Room.
 - **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. You can't remove yourself.
 - **Lift the restriction** opens the Room for everyone who has a link again. The invitations stay, for the next time you restrict it.
 

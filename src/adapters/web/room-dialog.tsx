@@ -136,6 +136,8 @@ export interface RoomDialogProps {
     refused?: RefusedName;
     /** Why who may enter was not changed. */
     accessNotChanged?: AccessNotChanged;
+    /** Whether the invite link was just replaced. Nothing else in the dialog would show it. */
+    isInviteLinkNew?: boolean;
     /** Why a pasted API Key was not kept. The key is never shown again: it never goes back to a browser (ADR 0004). */
     notKept?: ApiKeyNotKept;
     /** Why a Bounded Context or a Module was not removed or renamed. */
@@ -224,6 +226,7 @@ export const RoomDialogBody = ({
     boundedContexts,
     access,
     accessNotChanged,
+    isInviteLinkNew,
     refused,
     notKept,
     notChanged,
@@ -245,7 +248,12 @@ export const RoomDialogBody = ({
         <section>
             <h3>Invite</h3>
             {access ? (
-                <Access room={room.id} access={access} notChanged={accessNotChanged} />
+                <Access
+                    room={room.id}
+                    access={access}
+                    notChanged={accessNotChanged}
+                    isInviteLinkNew={isInviteLinkNew}
+                />
             ) : (
                 <p class="note">Loading…</p>
             )}
@@ -299,10 +307,12 @@ const Access = ({
     room,
     access: { isRestricted, inviteSecret, invited, wouldLoseAccess, login },
     notChanged,
+    isInviteLinkNew,
 }: {
     room: string;
     access: ShownAccess;
     notChanged?: AccessNotChanged;
+    isInviteLinkNew?: boolean;
 }) => (
     <>
         <p>
@@ -317,6 +327,11 @@ const Access = ({
             <button type="submit" title="The old invite link stops working">
                 New invite link
             </button>
+            {isInviteLinkNew && (
+                <p class="note" role="status">
+                    This is a new invite link. The old one no longer works.
+                </p>
+            )}
         </form>
         {login !== "switchedOff" && (
             <>
@@ -626,6 +641,7 @@ export const ROOM_DIALOG_STYLE = `
 #room-dialog .modules { flex-basis: 100%; padding-left: 24px; }
 #room-dialog .invited { flex: 1; }
 #room-dialog .note { color: #6b6b6b; font-size: .875rem; }
+#room-dialog form .note { flex-basis: 100%; }
 #room-dialog section > p + form, #room-dialog section > form + p, #room-dialog section > p + p { margin-top: 6px; }
 #room-dialog .count { color: #6b6b6b; font-size: .875rem; }
 #room-dialog .error { flex-basis: 100%; color: #b00020; font-size: .875rem; }

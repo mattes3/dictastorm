@@ -90,9 +90,15 @@ export function inviteRoutes({
     );
 }
 
+/** What the Room dialog says about a change of who may enter. */
+interface Saying {
+    accessNotChanged?: AccessNotChanged;
+    isInviteLinkNew?: boolean;
+}
+
 /**
  * The routes below a Room's URL that change who may enter it. `answer` is the Room dialog's body, saying why if nothing
- * was changed, and `notOpen` tells whoever doesn't get into the Room.
+ * was changed or that the invite link is a new one, and `notOpen` tells whoever doesn't get into the Room.
  */
 export function accessRoutes({
     rooms,
@@ -106,15 +112,15 @@ export function accessRoutes({
     isLoginOn: boolean;
     loginOf: LoginOf;
     publicUrl: string;
-    answer: (c: Context, id: string, not?: { accessNotChanged: AccessNotChanged }) => Promise<Response>;
+    answer: (c: Context, id: string, saying?: Saying) => Promise<Response>;
     notOpen: (c: Context, error: Refused) => Promise<Response>;
 }) {
     type Change = AsyncResult<unknown, Refused | NotLoggedIn | NotRemoved>;
 
-    async function answerChanged(c: Context<RoomEnv>, change: Change) {
+    async function answerChanged(c: Context<RoomEnv>, change: Change, saying?: Saying) {
         const { id } = c.var;
         const result = await change;
-        if (result.isOk()) return answer(c, id);
+        if (result.isOk()) return answer(c, id, saying);
         switch (result.error.kind) {
             case "notFound":
             case "roomClosed":
@@ -140,7 +146,9 @@ export function accessRoutes({
     const fromHere = postedFromHere(publicUrl);
 
     return new Hono<RoomEnv>()
-        .post("/invite-link", fromHere, async (c) => answerChanged(c, rooms.newInviteLink(c.var.id, await loginOf(c))))
+        .post("/invite-link", fromHere, async (c) =>
+            answerChanged(c, rooms.newInviteLink(c.var.id, await loginOf(c)), { isInviteLinkNew: true }),
+        )
         .post("/restrict", fromHere, (c) => asLoggedIn(c, (login) => rooms.restrict(c.var.id, login)))
         .post("/lift-restriction", fromHere, (c) => asLoggedIn(c, (login) => rooms.liftRestriction(c.var.id, login)))
         .post("/invited/:invited/remove", fromHere, (c) =>

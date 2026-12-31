@@ -65,6 +65,13 @@ describe("the Room dialog", () => {
         expect(body()).not.toContain("data-copy-invite");
     });
 
+    test("says beside the buttons that the invite link was replaced, only right after that", () => {
+        const form = (props = {}) => formFor(body({ access: ACCESS, ...props }), `/app/rooms/${ROOM.id}/invite-link`);
+        const said = '<p class="note" role="status">This is a new invite link. The old one no longer works.</p>';
+        expect(form({ isInviteLinkNew: true })).toContain(said);
+        expect(form()).not.toContain('role="status"');
+    });
+
     test("tells two invited Modelers of the same name apart by the date, and removes only others", () => {
         const invited = [
             { number: 4, name: Some("Ann <A>"), at: new Date(Date.UTC(2026, 11, 8, 23, 30)), isYou: true },

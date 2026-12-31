@@ -391,7 +391,10 @@ describe("the invite link", () => {
         const { ann, eve, browser, link } = await restricted();
         const phone = browser();
         await phone.get(link);
-        expect((await ann.post(`${SHOP_URL}/invite-link`, {}, { htmx: true })).status).toBe(200);
+        const replaced = await ann.post(`${SHOP_URL}/invite-link`, {}, { htmx: true });
+        expect(replaced.status).toBe(200);
+        expect(await replaced.text()).toContain("This is a new invite link.");
+        expect(await (await ann.get(`${SHOP_URL}/dialog`, { htmx: true })).text()).not.toContain('role="status"');
         const links = [link, `/app/invite/${secretNumber(99)}`, "/app/invite/x", "/app/invite/%00", "/app/invite"];
         for (const device of [eve, browser()]) {
             for (const old of links) {
