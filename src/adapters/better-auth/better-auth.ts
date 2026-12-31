@@ -1,0 +1,254 @@
+// The logins of Modelers, kept by Better Auth in Postgres (#149, ADR 0030). Its words "user", "account" and
+// "session" stay in this file. None of its own endpoints is mounted: the routes in `web/login-routes.ts` come
+// here through the port `Logins`, and this file calls Better Auth's API on the server.
+
+import { createHmac } from "node:crypto";
+import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
+import { emailOTP } from "better-auth/plugins/email-otp";
+import { Pool, type PoolClient } from "pg";
+import { AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
+import type { LoggedInModeler, Logins } from "../../application/ports";
+import {
+    CODE_DIGITS,
+    CODE_MINUTES,
+    CODE_TRIES,
+    CODES_PER_ADDRESS,
+    CODES_PER_INSTALLATION,
+    type CodeRefused,
+    LOGIN_DAYS,
+} from "../../domain/login";
+
+const DAY = 24 * 60 * 60;
+const HOUR = 60 * 60;
+
+export interface LoginStore {
+    logins: Logins;
+    /** Ends the connections to Postgres. */
+    close(): Promise<void>;
+}
+
+interface Options {
+    databaseUrl: string;
+    /** `LOGIN_SECRET`. */
+    secret: string;
+    /** Where a browser reaches Dictastorm. With `https:`, browsers send the login over nothing else. */
+    publicUrl: string;
+    /** The only path that browsers send the login to. */
+    path: string;
+}
+
+/**
+ * Better Auth as Dictastorm uses it. Exported for its CLI, which writes the SQL for a migration from it; how to
+ * run that is in migration 012.
+ */
+export function auth({ pool, secret, publicUrl, path }: Omit<Options, "databaseUrl"> & { pool: Pool }) {
+    const hidden = async (text: string) => hide(secret, text);
+    return betterAuth({
+        database: pool,
+        secret,
+        baseURL: publicUrl,
+        // Its messages may quote what it refused. What matters to us is thrown, and logged by the web adapter.
+        logger: { disabled: true },
+        telemetry: { enabled: false },
+        user: { modelName: "logins" },
+        account: { modelName: "login_accounts" },
+        session: {
+            modelName: "login_sessions",
+            expiresIn: LOGIN_DAYS * DAY,
+            updateAge: DAY,
+            // Else a login that was ended would stay valid in other processes for a while.
+            cookieCache: { enabled: false },
+        },
+        // It keeps the email address as the key of a code, so the database gets it only hidden.
+        verification: { modelName: "login_codes", storeIdentifier: { hash: hidden } },
+        advanced: {
+            cookiePrefix: "login",
+            useSecureCookies: publicUrl.startsWith("https:"),
+            defaultCookieAttributes: { path, httpOnly: true, sameSite: "lax" },
+            ipAddress: { disableIpTracking: true },
+        },
+        plugins: [
+            emailOTP({
+                otpLength: CODE_DIGITS,
+                expiresIn: CODE_MINUTES * 60,
+                allowedAttempts: CODE_TRIES,
+                storeOTP: { hash: hidden },
+                sendVerificationOTP: async () => {
+                    throw new Error("Codes are mailed through the port Mailer");
+                },
+            }),
+        ],
+    });
+}
+
+/** A text that only who knows the secret can compare with another one. */
+const hide = (secret: string, text: string) => createHmac("sha256", secret).update(`login:${text}`).digest("base64url");
+
+/** Any constant: codes are counted one after the other in every process, so the limits hold. */
+const COUNTING = 7_204_118_904;
+
+export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginStore {
+    // Better Auth's Postgres setup wants a pool of `pg`, so there is a second, small one beside that of Bun.sql.
+    const pool = new Pool({ connectionString: databaseUrl, max: 5 });
+    // Without this, a connection that breaks while nobody uses it would end the process.
+    pool.on("error", (error: Error & { code?: string }) =>
+        console.error(`A connection for the logins broke: ${error.code ?? error.name}`),
+    );
+    const better = auth({ pool, ...options });
+    const address = (email: string) => hide(options.secret, email);
+
+    async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+        const client = await pool.connect();
+        let broken = false;
+        try {
+            await client.query("BEGIN");
+            const result = await work(client);
+            await client.query("COMMIT");
+            return result;
+        } catch (thrown) {
+            await client.query("ROLLBACK").catch(() => {
+                broken = true;
+            });
+            throw thrown;
+        } finally {
+            client.release(broken);
+        }
+    }
+
+    /** Counts a code for this address, or gives none when the limit is reached. */
+    const count = (email: string) =>
+        inTransaction(async (client): Promise<Option<string>> => {
+            const now = new Date();
+            await client.query("SELECT pg_advisory_xact_lock($1)", [COUNTING]);
+            await client.query("DELETE FROM login_code_mails WHERE mailed_at <= $1", [
+                new Date(now.getTime() - HOUR * 1000),
+            ]);
+            const counted = await client.query<{ all: number; here: number }>(
+                `SELECT count(*)::int AS "all", (count(*) FILTER (WHERE address = $1))::int AS here FROM login_code_mails`,
+                [address(email)],
+            );
+            const { all, here } = counted.rows[0]!;
+            if (all >= CODES_PER_INSTALLATION || here >= CODES_PER_ADDRESS) return None;
+            const added = await client.query<{ number: string }>(
+                "INSERT INTO login_code_mails (address, mailed_at) VALUES ($1, $2) RETURNING number",
+                [address(email), now],
+            );
+            return Some(added.rows[0]!.number);
+        });
+
+    /**
+     * Makes a code in place of an earlier one. Better Auth gives up when two requests for the same address do this at
+     * the same moment, e.g. after a double click. Then the later one has to try again.
+     */
+    const newCode = async (email: string, triesLeft = 10): Promise<string> => {
+        try {
+            return await better.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+        } catch (thrown) {
+            if (triesLeft === 0 || !isCrossed(thrown)) throw thrown;
+            await Bun.sleep(Math.random() * 20);
+            return newCode(email, triesLeft - 1);
+        }
+    };
+
+    /** Makes the code for this address worth nothing, if there is one. */
+    const forgetCode = async (email: string) =>
+        (await better.$context).internalAdapter.deleteVerificationByIdentifier(`sign-in-otp-${email}`);
+
+    const session = async (cookies: string) => {
+        try {
+            const { headers, response } = await better.api.getSession({
+                headers: new Headers({ Cookie: cookies }),
+                returnHeaders: true,
+            });
+            return { found: response, cookies: headers.getSetCookie() };
+        } catch (thrown) {
+            // It was ended in another process at the moment it was to be extended here.
+            if (thrown instanceof APIError && thrown.status === "UNAUTHORIZED") return { found: null, cookies: [] };
+            throw thrown;
+        }
+    };
+
+    const logins: Logins = {
+        issueCode: (email) =>
+            new AsyncResult(
+                count(email).then(async (number) => {
+                    if (number.isNone()) return Err({ kind: "tooManyCodes" as const });
+                    return Ok({ email, code: await newCode(email), number: number.value });
+                }),
+            ),
+
+        withdrawCode: ({ email, number }) =>
+            done(async () => {
+                await forgetCode(email);
+                await pool.query("DELETE FROM login_code_mails WHERE number = $1", [number]);
+            }),
+
+        logIn: (email, code) =>
+            new AsyncResult(
+                better.api
+                    .signInEmailOTP({ body: { email, otp: code }, headers: new Headers(), returnHeaders: true })
+                    .then(
+                        ({ headers, response }) =>
+                            Ok({ modeler: modelerOf(response.user), cookies: headers.getSetCookie() }),
+                        (thrown: unknown) => {
+                            if (isRefusal(thrown)) return Err<CodeRefused>({ kind: "codeRefused" });
+                            throw thrown;
+                        },
+                    ),
+            ),
+
+        find: (cookies) =>
+            new AsyncResult(
+                session(cookies).then(({ found, cookies }) =>
+                    Ok({ modeler: found ? Some(modelerOf(found.user)) : None, cookies }),
+                ),
+            ),
+
+        rename: (id, name) =>
+            done(async () => void (await (await better.$context).internalAdapter.updateUser(id, { name }))),
+
+        logOut: (cookies) =>
+            new AsyncResult(
+                session(cookies).then(async ({ found }) => {
+                    // Better Auth's own log-out hides it when the login could not be ended. This throws.
+                    if (found) await (await better.$context).internalAdapter.deleteSession(found.session.token);
+                    const { headers } = await better.api.signOut({
+                        headers: new Headers({ Cookie: cookies }),
+                        returnHeaders: true,
+                    });
+                    return Ok(headers.getSetCookie());
+                }),
+            ),
+
+        erase: ({ id, email }) =>
+            done(async () => {
+                await (await better.$context).internalAdapter.deleteUser(id);
+                await forgetCode(email);
+                await pool.query("DELETE FROM login_code_mails WHERE address = $1", [address(email)]);
+            }),
+    };
+    return { logins, close: () => pool.end() };
+}
+
+/** Runs something that can only fail because something is broken, which throws (ADR 0010). */
+const done = (work: () => Promise<void>): AsyncResult<void, never> => new AsyncResult(work().then(() => Ok.EMPTY));
+
+/** Better Auth has no login without a name, so none is an empty one there. */
+const modelerOf = ({ id, name, email }: { id: string; name: string; email: string }): LoggedInModeler => ({
+    id,
+    name: name ? Some(name) : None,
+    email,
+});
+
+/** What Better Auth says about a code that it doesn't take. */
+const REFUSALS = ["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS"];
+
+const isRefusal = (thrown: unknown) => thrown instanceof APIError && REFUSALS.includes(String(thrown.body?.code));
+
+/** Whether another request replaced the code at the same moment. */
+const isCrossed = (thrown: unknown) =>
+    (thrown instanceof APIError && thrown.body?.code === "FAILED_TO_CREATE_VERIFICATION") ||
+    (thrown instanceof Error && "code" in thrown && thrown.code === UNIQUE_VIOLATION);
+
+const UNIQUE_VIOLATION = "23505";

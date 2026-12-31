@@ -123,3 +123,36 @@ export const adminRemoveApiKeyUrl = (number: number) => `${adminRoomUrl(number)}
 
 /** The list of failed and stuck Statements. */
 export const adminFailedAndStuckUrl = `${adminUrl}/failed-and-stuck`;
+
+/** Where a Modeler logs in; every other URL about the login is below it. Without `LOGIN_SECRET`, none of them exists. */
+const loginRoot = `${APP}/login`;
+
+/** The page to log in on, for a Modeler who then goes back to the page `from`, one of Dictastorm's own. */
+export const loginUrl = (from: string = APP) =>
+    from === APP ? loginRoot : `${loginRoot}?${new URLSearchParams({ from })}`;
+
+/** The mailed code is posted here. */
+export const loginCodeUrl = `${loginRoot}/code`;
+
+/** Asks a logged-in Modeler for their name; it is posted here too. */
+export const loginNameUrl = (from: string = APP) =>
+    from === APP ? `${loginRoot}/name` : `${loginRoot}/name?${new URLSearchParams({ from })}`;
+
+export const logoutUrl = `${loginRoot}/logout`;
+
+/** Asks whether to delete the login; the answer is posted here too. */
+export const deleteLoginUrl = `${loginRoot}/delete`;
+
+/** Any address will do: it only tells our own paths from everything else. */
+const HERE = "http://dictastorm.invalid";
+
+/**
+ * The page of Dictastorm that a request names to go back to, or the start page if it names anything else. The
+ * browser reads a URL as the URL parser here does, so what comes out can't lead to another site.
+ */
+export function ownPage(given: string | null | undefined): string {
+    if (!given?.startsWith("/") || !URL.canParse(given, HERE)) return APP;
+    const { origin, pathname, search } = new URL(given, HERE);
+    const isIn = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
+    return origin === HERE && isIn(APP) && !isIn(loginRoot) ? pathname + search : APP;
+}

@@ -4,7 +4,7 @@ Dictastorm serves Rooms, each with Models on its Walls. Any number of Bun proces
 
 ## Context
 
-Modelers dictate Statements in the browser. Dictastorm sends them to Claude, with the Room's API Key. Claude proposes changes to the Model, and Dictastorm sends the `.puml` to a PlantUML server, which draws it. The Admin, who runs the installation, sees all Rooms by name and numbers.
+Modelers dictate Statements in the browser. Dictastorm sends them to Claude, with the Room's API Key. Claude proposes changes to the Model, and Dictastorm sends the `.puml` to a PlantUML server, which draws it. If login is switched on, a mail service mails the login codes. The Admin, who runs the installation, sees all Rooms by name and numbers.
 
 ```mermaid
 flowchart LR
@@ -13,18 +13,20 @@ flowchart LR
     dictastorm["<b>Dictastorm</b><br/>[Software System]<br/>Turns Statements into an event storming Model"]
     claude["<b>Claude API</b><br/>[External System]<br/>Proposes changes to the Model"]
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>Renders .puml as SVG"]
+    mail["<b>Mail service</b><br/>[External System, optional]<br/>Mails login codes"]
 
     modeler -- "Statements, Undo, Download, Export<br/>[HTTPS]" --> dictastorm
     admin -- "Login, list of Rooms, Close, Reopen, Erase, Remove API Key<br/>[HTTPS]" --> dictastorm
     dictastorm -- "Model + Statements, Room's API Key<br/>[HTTPS]" --> claude
     dictastorm -- ".puml<br/>[HTTP]" --> plantuml
+    dictastorm -- "Login codes<br/>[SMTP]" --> mail
 
     classDef person fill:#08427b,stroke:#052e56,color:#fff
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
     class modeler,admin person
     class dictastorm system
-    class claude,plantuml external
+    class claude,plantuml,mail external
 ```
 
 ## Containers
@@ -34,11 +36,12 @@ flowchart LR
     modeler(["<b>Modeler</b><br/>[Person]"])
     claude["<b>Claude API</b><br/>[External System]"]
     plantuml["<b>PlantUML server</b><br/>[External System]<br/>plantuml/plantuml-server"]
+    mail["<b>Mail service</b><br/>[External System, optional]"]
 
     subgraph dictastorm["Dictastorm"]
         browser["<b>Page</b><br/>[HTML, HTMX, page.client.js, wall.client.js, room.client.js]<br/>Shows a Wall or a Model and its Statements"]
         server["<b>Bun processes, any number</b><br/>[Bun, TypeScript, Hono, pg-boss]<br/>Serve every request and process Models"]
-        db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Bounded Contexts, Modules, Models, Statements, drawings, API Keys, pg-boss jobs")]
+        db[("<b>Postgres</b><br/>[postgres:19]<br/>Rooms, Walls, Bounded Contexts, Modules, Models, Statements, drawings, API Keys, logins, pg-boss jobs")]
     end
 
     modeler -- "Dictates, clicks" --> browser
@@ -46,13 +49,15 @@ flowchart LR
     server -- "Reads, writes with a version check;<br/>pg-boss jobs<br/>[Bun.sql]" --> db
     server -- "Proposes changes<br/>[Anthropic SDK]" --> claude
     server -- "Renders SVG<br/>[HTTP]" --> plantuml
+    server -- "Logins<br/>[pg, through Better Auth]" --> db
+    server -- "Mails login codes<br/>[SMTP]" --> mail
 
     classDef person fill:#08427b,stroke:#052e56,color:#fff
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
     class modeler person
     class browser,server,db system
-    class claude,plantuml external
+    class claude,plantuml,mail external
     style dictastorm fill:none,stroke:#888,stroke-dasharray:5 5
 ```
 
@@ -99,15 +104,17 @@ flowchart TB
         claudeA["<b>claude/</b><br/>ChangeProposer"]
         stateFile["<b>state-file/</b><br/>Moves state.json on start-up"]
         plantumlA["<b>plantuml/</b><br/>DiagramRenderer"]
+        betterAuthA["<b>better-auth/</b><br/>Logins"]
+        smtpA["<b>smtp/</b><br/>Mailer"]
     end
 
     subgraph application["Application"]
-        services["<b>ModelService, RoomService,<br/>BlueprintService, AdminService</b><br/>Application services"]
-        outPorts["<b>Outbound ports</b><br/>Transactions, EventBus,<br/>ChangeProposer, DiagramRenderer"]
+        services["<b>ModelService, RoomService,<br/>BlueprintService, AdminService, LoginService</b><br/>Application services"]
+        outPorts["<b>Outbound ports</b><br/>Transactions, EventBus,<br/>ChangeProposer, DiagramRenderer,<br/>Logins, Mailer"]
     end
 
     subgraph domain["Domain (pure)"]
-        rules["<b>model, state, failure, state-file, room, room-overview, failed-and-stuck, erasing-models, admin-login,<br/>bounded-contexts, modules, references, whole-components, summary, generator, responsibility,<br/>fields, actors, words, ddd-kinds, ddd, business-rules, operations, origins, event-origins, private-events, event-sourcing, read-models, policies, lookup-inputs, gaps, undecided, sentences, offered-sentences, insides, inside, views, outline, chosen-models, platform, blueprint, file-name</b>"]
+        rules["<b>model, state, failure, state-file, room, room-overview, failed-and-stuck, erasing-models, admin-login, login,<br/>bounded-contexts, modules, references, whole-components, summary, generator, responsibility,<br/>fields, actors, words, ddd-kinds, ddd, business-rules, operations, origins, event-origins, private-events, event-sourcing, read-models, policies, lookup-inputs, gaps, undecided, sentences, offered-sentences, insides, inside, views, outline, chosen-models, platform, blueprint, file-name</b>"]
         repoPorts["<b>Repository ports</b><br/>ModelRepository, RoomRepository,<br/>ApiKeyRepository, DrawingRepository,<br/>RoomOverviewRepository"]
     end
 
@@ -124,13 +131,15 @@ flowchart TB
     pgboss -. "implements EventBus" .-> outPorts
     claudeA -. "implements" .-> outPorts
     plantumlA -. "implements" .-> outPorts
+    betterAuthA -. "implements Logins" .-> outPorts
+    smtpA -. "implements Mailer" .-> outPorts
     web --> rules
     main --> adapters
     main --> services
 
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef pure fill:#85bbf0,stroke:#5d82a8,color:#000
-    class web,pgboss,postgres,claudeA,plantumlA,stateFile,services,outPorts,main system
+    class web,pgboss,postgres,claudeA,plantumlA,betterAuthA,smtpA,stateFile,services,outPorts,main system
     class rules,repoPorts pure
     style adapters fill:none,stroke:#888,stroke-dasharray:5 5
     style application fill:none,stroke:#888,stroke-dasharray:5 5
@@ -157,6 +166,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `erasing-models.ts`: which Model the Admin may erase, which is only one that is taken off, the other Models that refer to it, and `mayEraseModel`, which wants its Title typed too.
 - `failed-and-stuck.ts`: which Statements of all Rooms the Admin sees as failed or stuck, with why and since when, but without their text. It also says when a Statement is stuck.
 - `admin-login.ts`: how long the Admin's secret must be, and a login: the time it was made, signed with the secret. Any process can check it, and it lasts 12 hours ([ADR 0020](../adr/0020-the-admin-logs-in-with-one-secret-from-the-environment.md)).
+- `login.ts`: what counts as an email address and as a login code, the limits of a code, and the settings that switch login on ([ADR 0030](../adr/0030-modelers-may-log-in-with-a-mailed-code.md)).
 - `summary.ts`: the check on Claude's one-line summary, and what the backend adds to it: about references, about fields that are undecided again, about an origin or a tie that is lost, about a Domain Event that was made private, and about an operation that creates something new each time.
 - `words.ts`: when two names are the same, the rule for a new name of a Wall, a Bounded Context or a Module, and what the kinds of Elements are called.
 - `ddd-kinds.ts`: the kinds of DDD Elements, and which of them are services or hold data. It imports nothing, so every module about the DDD Layer can use it.
@@ -198,6 +208,7 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
 - `RoomService`: create a Room, rename it, add and rename Walls, read what hangs on a Wall (in the Wall's order, and on request with the number of Components, Gaps and Hot Spots of each Model, for which one query reads all Models of the Room) and what was taken off it, New, take a Model off its Wall and hang it back (in the Room's turn, because a Component may lose or get Commands in other Models, which are then drawn again), add, rename and remove Bounded Contexts and choose the one of a Model (each takes a turn in the Room, so none is removed while a Model gets it; Models that show something else after that are drawn again), add, rename and remove Modules (nothing is drawn again, because no diagram shows them), set the API Key (checked through `ChangeProposer.checkApiKey`, which counts tokens and costs nothing) and remove it, `deleteUnusedApiKeys(now)` and `importFirstRoom(state)`.
 - `BlueprintService`: reads the Models of the Room with one query, so that they fit together, and for the dialog the names of its Bounded Contexts with another one. It gives what the Export dialog shows, or the Blueprint of the chosen Bounded Contexts as a file. A choice may also name Models, each for its whole Bounded Context: the open one when the dialog opens, and those of old links. For a strict Blueprint, it gives what stopped it instead of a file. It never writes, so a choice is never stored.
 - `AdminService`: the Rooms by name and numbers, one Room with its Models by Title, and the failed and stuck Statements of all Rooms. It reads them through `RoomOverviewRepository`, which gives no Room ID. It also erases a Model and removes a Room's API Key. Erasing takes the Room's turn and holds the Model ([ADR 0019](../adr/0019-the-process-model-job-holds-the-model-while-it-writes.md)), and only then checks that the Model is taken off. Taking off and hanging back hold the Model too, so one of the two always sees the other. It fires `originalChanged` for each Model that shows something else without the erased one: one that referred to it, or that has a System with the name of its Bounded Context. Jobs that wait or run for an erased Model find nothing and stop; storing drawings calls `keepFromErasing` first, so that none is left behind. It closes, reopens and erases a Room, and `eraseDueRooms(now)` erases those closed for 30 days. Each of these holds the Room first, so it waits for changes that are being saved, and those after it see it closed or gone. Closing fails the Statement that Claude is working on, so its answer is dropped when it comes. Reopening fires `roomReopened` for each Model, because its jobs did nothing meanwhile. Erasing also deletes the Room's jobs. Erase Model works in a closed Room too; Remove API Key is refused there, because closing deleted the key.
+- `LoginService`: mails a login code, logs a Modeler in with it, and changes the name of the login. A code that can't be mailed is withdrawn. A login without a name takes the one that the browser knows. It uses the ports `Logins` and `Mailer` only, and no transaction of ours.
 - `drawn-again.ts`: makes a change to the Room that is no Statement, and fires `originalChanged` for each Model that shows something else afterwards. `RoomService` and `AdminService` share it.
 - `open-room.ts`: the way into a Room for `ModelService`, `RoomService` and `BlueprintService`. A read calls `openRoom`. A change calls `enter`, or `enterInTurn` if it changes the Room itself or takes a turn, in its own transaction, never both. All three refuse a closed Room. [ADR 0021](../adr/0021-row-locks-keep-a-closed-or-erased-room-from-changing.md) says which row locks are behind them.
 - Outbound ports:
@@ -205,6 +216,8 @@ Pure, unit-tested next to each file. IDs and the time come in as arguments.
     - `EventBus`: `fireStatementDictated`, `fireStatementRetried`, `fireStatementRemoved`, `fireModelChanged` and, for each Model that refers to the changed one, `fireOriginalChanged`, and `fireRoomReopened` for each Model of a reopened Room, published inside the open transaction. `forgetRoom` deletes the jobs of an erased Room in the same way.
     - `ChangeProposer`: `propose(apiKey, input)` and `checkApiKey(apiKey)`. A failed call returns `Err({ kind, message })`, its kind one of `noApiKey`, `apiKeyRefused`, `outOfCredit`, `claudeBusy` or `statement`. `message` holds Claude's own words, for the server log only; for `statement` it is the reason the Modeler reads. `outOfCredit` also says whether the usage tier's monthly spend cap was reached.
     - `DiagramRenderer`: `render(puml)` → SVG.
+    - `Logins`: who is logged in, by the cookies of a request (`find`), and making and using a login code, `rename`, `logOut` and `erase`. A `LoggedInModeler` has an `id`, a name if they gave one, and an email address that no other Modeler may see.
+    - `Mailer`: `mailLoginCode(to, code)`. A mail that was not sent is an `Err`; why is only in the server log.
 
 An application service opens each transaction, calls the pure functions and the repositories, publishes, and closes the transaction. On a version conflict the transaction rolls back, its event included, and the service reads and decides again, up to 3 times. The changes of the "process Model" job hold the Model instead, so they have no conflict, and an answer from Claude is never lost to one. A transaction that also takes a turn in the Room does that before it holds the Model ([ADR 0019](../adr/0019-the-process-model-job-holds-the-model-while-it-writes.md)).
 
@@ -217,13 +230,16 @@ A Statement that fails keeps the kind of its failure, and the message the status
 - `claude/`: `ChangeProposer`, with the instructions, which contain the whole of `GLOSSARY.md`, structured outputs, prompt caching and refusal fallbacks. A client is built per call, with the Room's API Key given explicitly, so that the SDK never reads the host's `ANTHROPIC_API_KEY` ([ADR 0004](../adr/0004-each-room-brings-its-own-api-key-kept-on-the-server.md)). `checkApiKey` counts the tokens of one word on the model. It sorts a failed call into its kind by status, `error.type` and `error_code`; only an empty credit balance and the organization's own spend limit, both a 400 without a code of their own, are told apart by their message. An error in the middle of a stream has no status, so its type and code decide. An answer is streamed, and a whole proposal may take 10 minutes; a longer one is `claudeBusy`.
     - `change-schema.ts`: the change schema and its counterpart, `fromAnswer`. Every field is required and none is nullable, because the model limits union types: Claude writes an explicit value such as `"none"`, and `fromAnswer` turns it into the `null` that `Change` expects. `errorAsAnswered` goes the other way for the Model's own errors, so that a retry never tells Claude to write `null`. `modelAsAnswered` gives the Model as Claude reads it, with what a field holds written at the field. A test counts the schema against its budget.
 - `plantuml/`: `DiagramRenderer`, without a cache: the stored drawings are the cache.
+- `better-auth/`: `Logins`, on [Better Auth](https://better-auth.com/) with a small `pg` pool of its own ([ADR 0030](../adr/0030-modelers-may-log-in-with-a-mailed-code.md)). Its words "user", "account" and "session" stay in there. It is called on the server only: none of its own endpoints has a URL. Its tables are `logins`, `login_sessions`, `login_accounts` (always empty) and `login_codes`, made by migration 012 from the SQL of its CLI. `login_code_mails` is ours and limits how many codes are mailed. The database has codes, and the addresses they went to, only as keyed hashes. What belongs to a login refers to `logins (id)` with `ON DELETE CASCADE`, so erasing the login erases it in the same transaction. Its logger is switched off, because its messages may quote an email address. What is broken throws and is logged by `web/`.
+- `smtp/`: `Mailer`, with nodemailer. It logs only the error codes of a failed mail, because the mail service's own words often quote the address.
 - `for-log.ts`: `forLog` takes out of a thrown error what Postgres quotes from the refused row. Every adapter that logs an error passes it through there, so that no Room ID, API Key or Statement gets into the server log. For a failed request, `web/` logs the pattern of its route, never its path. Only `main.ts` prints a Room's link, that of First Room Ever.
 - `state-file/`: moves `DATA_DIR/state.json`, kept from before Rooms, on start-up. `RoomService.importFirstRoom` hangs its State as Model 1 on the `default` Wall of a new Room, "First Room Ever", under `pg_advisory_xact_lock` and with a marker row, so it is moved once however many processes start. `beforeNew` is dropped, each Statement without a Modeler gets the Modeler "Unknown", and a Statement left `processing` is queued again. The file is then renamed `state.json.moved-to-<room>`, never deleted, and the server log prints the Room's link. The marker stays when First Room Ever is erased. A `state.json` that shows up once First Room Ever exists, or did, is not imported: it stays as it is, and the server log warns about it.
 
 - `web/`: the web adapter.
     - Every route lives under `/app` (`APP` in `urls.ts`), so a reverse proxy routes on that one prefix. `GET /` and `GET /app/` redirect to `/app`; anything else outside it gets the 404.
     - Hono sub-routers for `/app/rooms/:room`, `/app/rooms/:room/walls/:wall` and `/app/rooms/:room/models/:model`. Each has one lookup middleware. It answers the same 404 for anything unknown. In a closed Room, every route answers 403 with a page that says when it was closed, until when it can be reopened and when it will be erased; a request from htmx gets `HX-Refresh`, so that an open page loads again and shows it.
-    - Handlers read the Modeler's name from its cookie and call the application services.
+    - Handlers call the application services. The Modeler's name is that of their login, or without one the browser's, from the cookie `modeler`.
+    - `login-routes.ts` has the routes under `/app/login`, and `login.tsx` their pages, pure too. `app.tsx` mounts the routes only when `main.ts` passes `login`; without it, every URL there gets the 404, and the start page speaks of no login. `whoIsLoggedIn` finds the logged-in Modeler, at most once per request and only when a handler asks. The email address and the code are only posted, so no URL has them. A form posted by another site is refused. `loginUrl(from)` in `urls.ts` leads to the login and back to the page `from`; `ownPage` lets only Dictastorm's own pages through.
     - `page.tsx` and `wall.tsx` are pure pages, unit-tested. `page.tsx` shows a Model, its Statements, the open diagram and, once the Room has more than one, the select for its Bounded Context; it takes the Model's URL as `base`. `wall.tsx` shows the landing page and a Wall. A Wall's Views are `<img>` tags served from `drawings`. `room-dialog.tsx` is the Room dialog both pages open, pure too.
     - `export-dialog.tsx` is the Export dialog of the Model page, pure too. `GET …/models/:model/export` gives its body, when it opens and after each change, for the choice in the query. Its Download and Copy both use `GET …/models/:model/blueprint?context=1&context=2&archetype=CLI&strict=on`, Copy with `&inline`. Old links have `model=4` instead, which stands for the whole Bounded Context of that Model. Without an archetype in it, the Blueprint is for a web application; with an unknown one there is none. The numbers are only looked up in the Room in the path.
     - `field-panel.tsx` is the field panel of the Model page, pure too: the fields of one Command, Domain Event, Read Model or Actor, in place of the Statements. A diagram brings `Openers`, which say which of its aliases open which Element, with the hash of the drawing they belong to; the page script uses them only while it shows that drawing. A View's `Openers` also hold a link inside each Component, Policy and System, which the script clicks for the Modeler. The page script opens and closes the panel. While it is open, every HTMX request names its Element in the `Open-Element` header, so the answer brings the panel as it is now. `GET …/models/:model/field-panel` with this header gives the panel alone, right after a click.
@@ -236,7 +252,7 @@ A Statement that fails keeps the kind of its failure, and the message the status
     - `admin-routes.ts` has the routes under `/app/admin`, and `admin.tsx` their pages, pure too. `app.tsx` mounts the routes only when `main.ts` passes the secret from `ADMIN_SECRET`; without it, every URL there gets the 404. The login page posts the secret and gets a cookie with the signed time of the login. One middleware guards every route after it, unknown URLs too: without a valid login, the answer is the login page with a 401. Close Room, Erase now, Erase Model and Remove API Key each have a page that asks, and post to its URL. The pages need no script, and browsers don't keep them.
     - `counted.ts` writes a count, such as "2 Gaps", for the pages and dialogs.
     - `requests.ts` has what the routes of both files share.
-    - `plausible.tsx` puts Plausible's script into the `<head>` of every full page but the admin pages, when `main.ts` passes `PLAUSIBLE_SCRIPT_URL` to `webApp`. Fragments that polling brings never carry it.
+    - `plausible.tsx` puts Plausible's script into the `<head>` of every full page but the admin pages and those for logging in, when `main.ts` passes `PLAUSIBLE_SCRIPT_URL` to `webApp`. Fragments that polling brings never carry it.
     - `POST /app/rooms/:room/walls` adds a Wall.
     - `POST …/:room/bounded-contexts` adds a Bounded Context, and `…/bounded-contexts/:boundedContext/name` and `…/remove` rename and remove one. The same three below `…/bounded-contexts/:boundedContext/modules` do it for a Module. `POST …/models/:model/bounded-context` chooses the one of a Model.
     - The Wall polls `GET …/walls/:wall/models` every 5 s while its tab is visible. It sends back the fingerprint of what it shows: the Room's name, its Models with their lines of Components, Gaps and Hot Spots and the names of their Bounded Contexts, its order, the Room's Walls with their numbers of Models, and the Models taken off. While that is unchanged, the answer is 204 and htmx swaps nothing. Otherwise the Models come, with the Room's name, the tabs and the order select out of band. The full page has no such lines, so that it appears at once. Its first poll follows straight away and brings them.
@@ -262,7 +278,8 @@ Dictastorm's own design and the notation it edits are two models ([ADR 0008](../
 
 - Domain and pages: pure unit tests.
 - Application services: in-memory fakes of every port, in `src/application/fakes.ts`. No database and no network.
-- Postgres and pg-boss adapters: against a real database, failing without `DATABASE_URL`. Each test file creates a database of its own through it and drops it afterwards. CI runs a Postgres service container.
+- Postgres, pg-boss and Better Auth adapters: against a real database, failing without `DATABASE_URL`. Each test file creates a database of its own through it and drops it afterwards. CI runs a Postgres service container.
+- SMTP adapter: against a small mail service in the test itself, on a random port. No test sends a mail.
 - Web handlers: through `app.request()`, with services over the in-memory fakes, and operations replaced where a test needs a conflict or a failure.
 
 ## Frontend

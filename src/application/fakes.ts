@@ -4,6 +4,7 @@
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
+import { CODES_PER_ADDRESS } from "../domain/login";
 import type { Module } from "../domain/modules";
 import {
     type ApiKeyRepository,
@@ -26,6 +27,9 @@ import type {
     ChangeProposer,
     DiagramRenderer,
     EventBus,
+    LoggedInModeler,
+    Logins,
+    Mailer,
     Proposal,
     ProposeError,
     ProposeInput,
@@ -568,5 +572,95 @@ export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
 export function fakeDiagramRenderer(fail: RenderError | null = null): DiagramRenderer {
     return {
         render: (puml) => (fail ? Err(fail) : Ok(`<svg>${puml.length}</svg>`)).toAsyncResult(),
+    };
+}
+
+/** The cookie that the fake logins give a browser. */
+export const FAKE_LOGIN_COOKIE = "login";
+
+/** Logins kept in memory, with a code per email address and one login cookie per login. */
+export function fakeLogins() {
+    const codes = new Map<string, string>();
+    const issued: { email: string; number: string }[] = [];
+    const modelers = new Map<string, LoggedInModeler>();
+    /** The Modeler's ID, by the value of the cookie. */
+    const loggedIn = new Map<string, string>();
+    let count = 0;
+    const valueIn = (cookies: string) =>
+        cookies
+            .split(/; */)
+            .find((cookie) => cookie.startsWith(`${FAKE_LOGIN_COOKIE}=`))
+            ?.slice(FAKE_LOGIN_COOKIE.length + 1) ?? "";
+    const logins: Logins = {
+        issueCode(email) {
+            if (issued.filter((i) => i.email === email).length >= CODES_PER_ADDRESS) {
+                return Err({ kind: "tooManyCodes" as const }).toAsyncResult();
+            }
+            const code = String(10_000_000 + ++count);
+            codes.set(email, code);
+            issued.push({ email, number: String(count) });
+            return Ok({ email, code, number: String(count) }).toAsyncResult();
+        },
+        withdrawCode({ email, number }) {
+            codes.delete(email);
+            issued.splice(
+                issued.findIndex((i) => i.number === number),
+                1,
+            );
+            return Ok.EMPTY.toAsyncResult();
+        },
+        logIn(email, code) {
+            if (codes.get(email) !== code) return Err({ kind: "codeRefused" as const }).toAsyncResult();
+            codes.delete(email);
+            const known = [...modelers.values()].find((m) => m.email === email);
+            const modeler = known ?? { id: `modeler${++count}`, name: None, email };
+            modelers.set(modeler.id, modeler);
+            const value = `key${++count}`;
+            loggedIn.set(value, modeler.id);
+            return Ok({ modeler, cookies: [`${FAKE_LOGIN_COOKIE}=${value}; Path=/app; HttpOnly`] }).toAsyncResult();
+        },
+        find(cookies) {
+            const modeler = modelers.get(loggedIn.get(valueIn(cookies)) ?? "");
+            return Ok({ modeler: modeler ? Some(modeler) : None, cookies: [] }).toAsyncResult();
+        },
+        rename(id, name) {
+            const modeler = modelers.get(id);
+            if (modeler) modelers.set(id, { ...modeler, name: Some(name) });
+            return Ok.EMPTY.toAsyncResult();
+        },
+        logOut(cookies) {
+            loggedIn.delete(valueIn(cookies));
+            return Ok([`${FAKE_LOGIN_COOKIE}=; Max-Age=0; Path=/app; HttpOnly`]).toAsyncResult();
+        },
+        erase({ id }) {
+            modelers.delete(id);
+            for (const [value, modeler] of loggedIn) if (modeler === id) loggedIn.delete(value);
+            return Ok.EMPTY.toAsyncResult();
+        },
+    };
+    return { logins, modelers };
+}
+
+/** A Mailer that keeps the mails, until told to break down. */
+export function fakeMailer() {
+    const mails: { to: string; code: string }[] = [];
+    let isBroken = false;
+    let last = "";
+    const mailer: Mailer = {
+        mailLoginCode(to, code) {
+            last = code;
+            if (isBroken) return Err({ kind: "mailNotSent" as const }).toAsyncResult();
+            mails.push({ to, code });
+            return Ok.EMPTY.toAsyncResult();
+        },
+    };
+    return {
+        mailer,
+        mails,
+        /** The code it was given last, mailed or not. */
+        lastCode: () => last,
+        breakDown() {
+            isBroken = true;
+        },
     };
 }

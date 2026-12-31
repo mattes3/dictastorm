@@ -258,7 +258,7 @@ export const Main = ({
 );
 
 /**
- * The field a Statement is dictated into and, once this browser has given a name, “you are:
+ * The field a Statement is dictated into and, once the Modeler has given a name, “you are:
  * <name> ✎”, which changes it. Without a name the field still takes the Statement; the web
  * adapter then asks for the name in its place (#19).
  */
@@ -291,7 +291,7 @@ export const Dictation = ({ base, modeler, oob = false }: { base: string; modele
     </div>
 );
 
-const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
+export const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
     empty: "Give yourself a name.",
     tooLong: `A name has at most ${MODELER_NAME_MAX} characters.`,
 };
@@ -300,7 +300,7 @@ const NAME_REFUSED: Record<ModelerNameError["reason"], string> = {
  * The field asking for the Modeler's name, in place of the field for Statements: before the first
  * Statement, which it keeps and sends along with the place it was dictated in (`inside`, as in
  * `Open`), because the Modeler may navigate on; or to change the name, which it offers to edit. The
- * name comes back as the answer's cookie, together with the Statements.
+ * answer brings the name back together with the Statements, and keeps it with the login or in a cookie.
  */
 export const NameField = ({
     base,

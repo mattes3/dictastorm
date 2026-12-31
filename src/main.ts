@@ -4,6 +4,7 @@
 // brings its own API Key: nothing here reads a key of the host's (ADR 0004).
 
 import { SQL } from "bun";
+import { betterAuthLogins } from "./adapters/better-auth/better-auth";
 import { claudeChangeProposer } from "./adapters/claude/claude";
 import {
     deleteUnusedApiKeysDaily,
@@ -19,17 +20,27 @@ import { plantumlRenderer } from "./adapters/plantuml/plantuml";
 import { migrate } from "./adapters/postgres/migrate";
 import { modelsInOpenRooms, modelsWithWork } from "./adapters/postgres/repositories";
 import { postgresTransactions } from "./adapters/postgres/transactions";
+import { smtpMailer } from "./adapters/smtp/smtp";
 import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
-import { publicUrl, roomLink } from "./adapters/web/urls";
+import { APP, publicUrl, roomLink } from "./adapters/web/urls";
 import { adminService } from "./application/admin-service";
 import { blueprintService } from "./application/blueprint-service";
+import { loginService } from "./application/login-service";
 import { modelService } from "./application/model-service";
 import { roomService } from "./application/room-service";
 import { ADMIN_SECRET_MIN, adminSecret } from "./domain/admin-login";
+import { LOGIN_SECRET_MIN, type LoginSettingsError, loginSettings } from "./domain/login";
 
 /** 22 base64url characters from 128 random bits. */
 const newRoomId = () => crypto.getRandomValues(Buffer.alloc(16)).toString("base64url");
+
+/** Why Dictastorm doesn't start with login switched on. */
+const LOGIN_NOT_SET_UP: Record<LoginSettingsError["kind"], string> = {
+    loginSecretTooShort: `LOGIN_SECRET needs at least ${LOGIN_SECRET_MIN} characters`,
+    noMailService: "LOGIN_SECRET switches login on, which needs a mail service: set SMTP_URL to smtp://… or smtps://…",
+    noSender: "LOGIN_SECRET switches login on, which mails codes: set MAIL_FROM to the address they come from",
+};
 
 export async function main(): Promise<void> {
     const databaseUrl = process.env.DATABASE_URL;
@@ -37,6 +48,12 @@ export async function main(): Promise<void> {
     const secret = adminSecret(process.env.ADMIN_SECRET);
     if (secret.isErr())
         throw new Error(`ADMIN_SECRET needs at least ${ADMIN_SECRET_MIN} characters (see .env.example)`);
+    const settings = loginSettings({
+        secret: process.env.LOGIN_SECRET,
+        smtpUrl: process.env.SMTP_URL,
+        mailFrom: process.env.MAIL_FROM,
+    });
+    if (settings.isErr()) throw new Error(`${LOGIN_NOT_SET_UP[settings.error.kind]} (see .env.example)`);
     const sql = new SQL(databaseUrl);
     await migrate(sql);
 
@@ -79,6 +96,15 @@ export async function main(): Promise<void> {
                     service: admin,
                     secret,
                     isHttps: url.startsWith("https:"),
+                }))
+                .unwrapOr(undefined),
+            login: settings.value
+                .map(({ secret, smtpUrl, mailFrom }) => ({
+                    service: loginService({
+                        logins: betterAuthLogins({ databaseUrl, secret, publicUrl: url, path: APP }).logins,
+                        mailer: smtpMailer({ url: smtpUrl, from: mailFrom }),
+                    }),
+                    publicUrl: url,
                 }))
                 .unwrapOr(undefined),
             plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined,

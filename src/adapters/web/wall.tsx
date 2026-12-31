@@ -3,6 +3,7 @@
 
 import { raw } from "hono/html";
 import type { Option } from "ts-results-es";
+import type { LoggedInModeler } from "../../application/ports";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
@@ -33,7 +34,11 @@ import {
     WALL_NAME_REFUSED,
 } from "./room-dialog";
 import {
+    deleteLoginUrl,
     hangBackUrl,
+    loginNameUrl,
+    loginUrl,
+    logoutUrl,
     modelsOnWallUrl,
     modelUrl,
     roomsUrl,
@@ -45,7 +50,7 @@ import {
 } from "./urls";
 
 /** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
-const Shell = ({
+export const Shell = ({
     title,
     htmx = false,
     fitsPhone = false,
@@ -70,12 +75,44 @@ const Shell = ({
     </>
 );
 
-/** Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. */
+/** Log in, or who is logged in and what they can do with their login (#149). Only they see their email address. */
+const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
+    modeler.isNone() ? (
+        <section class="login">
+            <p>
+                <a href={loginUrl()}>Log in</a> to have your name on every device. You can do everything without it too.
+            </p>
+        </section>
+    ) : (
+        <section class="login">
+            <p>
+                You are logged in
+                {modeler.value.name.isSome() && (
+                    <>
+                        {" "}
+                        as <strong>{modeler.value.name.value}</strong>
+                    </>
+                )}{" "}
+                ({modeler.value.email}).
+            </p>
+            <form method="post" action={logoutUrl}>
+                <button type="submit">Log out</button>
+                <a href={loginNameUrl()}>Change your name</a>
+                <a href={deleteLoginUrl}>Delete my login</a>
+            </form>
+        </section>
+    );
+
+/**
+ * Starts a Room: its name, then a plain form post, so the browser follows to its first Wall. `loggedIn` says who is
+ * logged in. It is undefined where login is switched off, and then nothing here speaks of a login.
+ */
 export const Landing = ({
     name = "",
     reason,
+    loggedIn,
     plausibleScriptUrl,
-}: { name?: string; reason?: RoomNameError["reason"] } & Tracked) => (
+}: { name?: string; reason?: RoomNameError["reason"]; loggedIn?: Option<LoggedInModeler> } & Tracked) => (
     <Shell title="Dictastorm" plausibleScriptUrl={plausibleScriptUrl}>
         <main class="narrow">
             <h1>Dictastorm</h1>
@@ -100,6 +137,7 @@ export const Landing = ({
                     </p>
                 )}
             </form>
+            {loggedIn && <Login modeler={loggedIn} />}
         </main>
     </Shell>
 );
@@ -493,6 +531,8 @@ input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #ccc; border
 button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-radius: 4px; background: #5B8DB8; color: #fff; cursor: pointer; }
 :focus-visible { outline: 2px solid #5B8DB8; outline-offset: 2px; }
 .error { color: #b00020; flex-basis: 100%; }
+.login { margin-top: 32px; padding-top: 8px; border-top: 1px solid #dcdcdc; }
+.login form { align-items: baseline; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }
 header h1 { margin: 0; }
 header > .room-button { margin-left: auto; padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }

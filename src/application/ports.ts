@@ -1,7 +1,8 @@
 // The application's outbound ports (ADR 0007).
 
-import type { AsyncResult } from "ts-results-es";
+import type { AsyncResult, Option } from "ts-results-es";
 import type { Failure } from "../domain/failure";
+import type { CodeRefused, TooManyCodes } from "../domain/login";
 import type { Change, Model } from "../domain/model";
 import type { Module } from "../domain/modules";
 import type { OtherModel } from "../domain/references";
@@ -96,4 +97,52 @@ export type RenderError = { kind: "renderFailed"; message: string };
 export interface DiagramRenderer {
     /** Draws `.puml` as SVG. */
     render(puml: string): AsyncResult<string, RenderError>;
+}
+
+/** A Modeler who is logged in. */
+export interface LoggedInModeler {
+    /** Stays the same as long as the login exists. What belongs to a login refers to `logins (id)`. */
+    id: string;
+    /** The name kept with the login, or none until the Modeler gives one. */
+    name: Option<string>;
+    /** For the Modeler's own eyes only: no other Modeler and no log line gets it. */
+    email: string;
+}
+
+/** A login code that was made, to be mailed. */
+export interface IssuedCode {
+    email: string;
+    code: string;
+    /** Under which it counts towards the limit. */
+    number: string;
+}
+
+/** What the browser has to keep or forget about its login: the values of `Set-Cookie`. */
+export type LoginCookies = string[];
+
+/**
+ * The logins, valid in every process. `cookies` is the `Cookie` header of a request, which says which login the
+ * browser has. Only the web adapter looks into it, and the adapter behind this port.
+ */
+export interface Logins {
+    /** Makes a code for this email address, in place of an earlier one, and counts it. */
+    issueCode(email: string): AsyncResult<IssuedCode, TooManyCodes>;
+    /** Takes back a code that could not be mailed: it is no longer valid, and doesn't count. */
+    withdrawCode(issued: IssuedCode): AsyncResult<void, never>;
+    /** Uses up the code and logs the Modeler in. The first time, this creates the login. */
+    logIn(email: string, code: string): AsyncResult<{ modeler: LoggedInModeler; cookies: LoginCookies }, CodeRefused>;
+    /** Who is logged in, with cookies when the login was extended. */
+    find(cookies: string): AsyncResult<{ modeler: Option<LoggedInModeler>; cookies: LoginCookies }, never>;
+    rename(id: string, name: string): AsyncResult<void, never>;
+    /** Ends this one login, in every process. */
+    logOut(cookies: string): AsyncResult<LoginCookies, never>;
+    /** Erases the email address, the name and all logins of the Modeler, and what belongs to them. */
+    erase(modeler: LoggedInModeler): AsyncResult<void, never>;
+}
+
+/** The mail service did not take the mail. Why goes to the server log only. */
+export type MailNotSent = { kind: "mailNotSent" };
+
+export interface Mailer {
+    mailLoginCode(to: string, code: string): AsyncResult<void, MailNotSent>;
 }
