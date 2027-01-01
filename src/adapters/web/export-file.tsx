@@ -1,4 +1,4 @@
-// Download and Copy, as the dialog of each export has them. Pure, like page.tsx. The page script fetches the file for both,
+// Download and Copy, as the dialog of each export has them; a PDF is no text, so it has no Copy. Pure, like page.tsx. The page script fetches the file for both,
 // so that the dialog can say why there is none.
 
 import type { Child } from "hono/jsx";

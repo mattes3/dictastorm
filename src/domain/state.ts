@@ -181,10 +181,12 @@ export function processedStatements(state: State): string[] {
 /** What an export says about a processed Statement. */
 export type ProcessedStatement = Pick<Statement, "text" | "modeler" | "summary">;
 
+export const isProcessed = ({ status }: Pick<Statement, "status">): boolean => status === "done";
+
 /** The processed ones of the Statements, in their order, with nothing but what an export says about them. */
 export const processedOf = (statements: readonly (ProcessedStatement & Pick<Statement, "status">)[]) =>
     statements
-        .filter((s) => s.status === "done")
+        .filter(isProcessed)
         .map(({ text, modeler, summary }): ProcessedStatement => ({ text, modeler, summary }));
 
 export function hasWork(state: State): boolean {

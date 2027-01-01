@@ -101,7 +101,19 @@ const GROUPS = ["svg", "g", "a"];
 /** What draws nothing by itself. Whatever uses a definition is an attribute, which is refused where it stands. */
 const WITHOUT_LOOK = ["defs", "title", "desc"];
 /** Attributes that would make an element look different from how it is drawn here. */
-const CHANGING_THE_LOOK = ["transform", "filter", "clip-path", "mask"];
+const CHANGING_THE_LOOK = [
+    "transform",
+    "filter",
+    "clip-path",
+    "mask",
+    "opacity",
+    "fill-opacity",
+    "stroke-opacity",
+    "display",
+    "visibility",
+];
+/** The characters of a path or of the corners of a polygon. */
+const COORDINATES = /^[\s\d.,+\-eMLHVCSQTAZ]*$/i;
 
 export function pictureOf(svg: string): Result<Picture, NotDrawable> {
     return tokensOf(svg).andThen((tokens) => {
@@ -121,7 +133,7 @@ export function pictureOf(svg: string): Result<Picture, NotDrawable> {
 }
 
 function partsOf(tokens: Token[]): Result<Picture["parts"], NotDrawable> {
-    const parts: Picture["parts"] = [];
+    const parts: Result<Shape | TextAt, NotDrawable>[] = [];
     /** The elements that are open at this place, from the outside. */
     const open: Tag[] = [];
     let text = "";
@@ -135,23 +147,19 @@ function partsOf(tokens: Token[]): Result<Picture["parts"], NotDrawable> {
         if (at === "end") {
             if (open.pop()?.name !== name) return notDrawable(`broken SVG at </${name}>`);
             if (name !== "text" || isWithoutLook(open)) continue;
-            const drawn = textAt(text, inside!.attributes);
-            if (drawn.isErr()) return drawn;
-            parts.push(drawn.value);
-            text = "";
+            parts.push(textAt(text, inside!.attributes));
             continue;
         }
         if (at === "start") open.push(token);
+        if (name === "text") text = "";
         if (isWithoutLook(open) || WITHOUT_LOOK.includes(name)) continue;
         const changing = CHANGING_THE_LOOK.find((a) => attributes.has(a));
         if (changing) return notDrawable(`<${name}> with “${changing}”`);
         if (inside?.name === "text") return notDrawable(`<${name}>`);
         if (name === "text" || GROUPS.includes(name)) continue;
-        const shape = shapeOf(name, attributes);
-        if (shape.isErr()) return shape;
-        parts.push(shape.value);
+        parts.push(shapeOf(name, attributes));
     }
-    return open.length === 0 ? Ok(parts) : notDrawable(`broken SVG without </${open.at(-1)!.name}>`);
+    return open.length === 0 ? Result.all(parts) : notDrawable(`broken SVG without </${open.at(-1)!.name}>`);
 }
 
 const isWithoutLook = (open: Tag[]): boolean => open.some((t) => WITHOUT_LOOK.includes(t.name));
@@ -188,6 +196,8 @@ const PATHS: Record<string, (number: (name: string) => number, attributes: Attri
 function shapeOf(name: string, attributes: Attributes): Result<Shape, NotDrawable> {
     const path = Object.hasOwn(PATHS, name) ? PATHS[name] : undefined;
     if (!path) return notDrawable(`<${name}>`);
+    const coordinates = attributes.get("d") ?? attributes.get("points") ?? "";
+    if (!COORDINATES.test(coordinates)) return notDrawable(`<${name}> with broken coordinates`);
     return Result.all([colorOf(attributes.get("fill") ?? "#000"), colorOf(attributes.get("stroke") ?? "none")]).map(
         ([fill, stroke]): Shape => {
             const width = numberIn(attributes, "stroke-width", 1);

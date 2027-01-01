@@ -11,7 +11,7 @@ const FALLBACK = font("DejaVuSans.ttf");
 
 /** A font of the document, with how wide each character is at size 1, once it was asked for. */
 interface Font {
-    font: PDFFont;
+    embedded: PDFFont;
     characters: ReadonlySet<number>;
     widths: Map<string, number>;
 }
@@ -36,8 +36,8 @@ export async function embedFonts(pdf: PDFDocument, text: string): Promise<Fonts>
     pdf.registerFontkit(fontkit);
     const embed = async (base64: string): Promise<Font> => {
         const features = { liga: false, kern: false };
-        const font = await pdf.embedFont(Buffer.from(base64, "base64"), { features });
-        return { font, characters: new Set(font.getCharacterSet()), widths: new Map() };
+        const embedded = await pdf.embedFont(Buffer.from(base64, "base64"), { features });
+        return { embedded, characters: new Set(embedded.getCharacterSet()), widths: new Map() };
     };
     const [regular, bold] = await Promise.all([embed(REGULAR), embed(BOLD)]);
     const isEnough = [...visible(text)].every((c) => [regular, bold].every((font) => hasCharacter(font, c)));
@@ -65,8 +65,8 @@ export function runsOf(text: string, fonts: Font[]): Run[] {
 export const widthOf = (runs: Run[], size: number): number =>
     size * runs.reduce((sum, { font, text }) => [...text].reduce((width, c) => width + widthIn(font, c), sum), 0);
 
-function widthIn({ font, widths }: Font, character: string): number {
-    const width = widths.get(character) ?? font.widthOfTextAtSize(character, 1);
+function widthIn({ embedded, widths }: Font, character: string): number {
+    const width = widths.get(character) ?? embedded.widthOfTextAtSize(character, 1);
     widths.set(character, width);
     return width;
 }

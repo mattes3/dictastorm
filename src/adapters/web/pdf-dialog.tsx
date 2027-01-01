@@ -19,11 +19,14 @@ export const PdfDialog = ({ base }: { base: string }) => (
     </Dialog>
 );
 
-/** Why there is no PDF while a View isn't drawn. */
+/**
+ * Why there is no PDF while a View isn't drawn. A failure stays stored until the View is drawn again, so that may be going
+ * on already.
+ */
 export const notDrawnText = ({ view, reason }: ViewNotDrawn): string =>
     reason === "beingDrawn"
         ? `The ${VIEW_NAMES[view]} is still being drawn. Try again in a moment.`
-        : `The ${VIEW_NAMES[view]} could not be drawn, so there is no PDF.`;
+        : `The last attempt to draw the ${VIEW_NAMES[view]} failed, so there is no PDF. If the Model just changed, try again in a moment.`;
 
 export const PDF_DIALOG_STYLE = `
 #pdf-dialog { width: min(420px, 92vw); font-size: .875rem; }

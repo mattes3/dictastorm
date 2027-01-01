@@ -108,7 +108,7 @@ function drawText(page: PDFPage, fonts: Fonts, at: Omit<TextAt, "kind">): void {
             x,
             y: at.y,
             size,
-            font: run.font.font,
+            font: run.font.embedded,
             color: paint(color),
             opacity: color.opacity,
             characterSpacing,

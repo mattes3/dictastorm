@@ -10,7 +10,7 @@ import { modelName, resolveReferences } from "./references";
 import type { ModelWithCounts, ModelWithStatements } from "./repositories";
 import { inWallOrder, type Wall } from "./room";
 import { type NameKind, type ShownName, shownNames } from "./shown-names";
-import { type ProcessedStatement, processedOf } from "./state";
+import { isProcessed, type ProcessedStatement, processedOf } from "./state";
 
 /** What each kind of name is called in the Script, in this order. */
 const HEADINGS: Record<NameKind | "modeler", string> = {
@@ -63,7 +63,7 @@ const inScript = (numbers: readonly number[], room: ModelWithStatements[]): Mode
  */
 const statesOf = ({ model, statements }: ModelWithStatements): Model[] => [
     ...statements
-        .filter((s) => s.status === "done")
+        .filter(isProcessed)
         .slice(1)
         .flatMap((s) => s.modelBefore ?? []),
     model,

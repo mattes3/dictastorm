@@ -128,6 +128,10 @@ describe("a drawing with something the PDF can't show", () => {
     test("is also refused if it would look different", async () => {
         expect((await refused('<g transform="scale(2)"/>')).message).toContain("transform");
         expect((await refused('<text x="1" y="1" filter="url(#f)">a</text>')).message).toContain("filter");
+        expect((await refused('<rect width="1" height="1" style="fill-opacity:0.5"/>')).message).toContain(
+            "fill-opacity",
+        );
+        expect((await refused('<path d="M1,1 Lfoo"/>')).message).toContain("broken coordinates");
         expect((await refused('<rect width="1" height="1" fill="url(#g1)"/>')).message).toContain("url(#g1)");
         expect((await refused('<rect width="1" height="1" fill="#ABCDE"/>')).message).toContain("#ABCDE");
     });
@@ -140,7 +144,7 @@ describe("a drawing with something the PDF can't show", () => {
 
     test("is not what has no look of its own", async () => {
         const { pages: all } = await ofSvg(
-            '<!-- <image/> --><?plantuml-src a>b?><defs><filter id="f"/></defs><title>t</title><a href="http://x"><text x="1" y="9" font-size="9">a &lt; &#98; &amp;amp;</text></a>',
+            '<!-- <image/> --><?plantuml-src a>b?><defs><filter id="f"/><text>hidden</text></defs><title>t</title><a href="http://x"><text x="1" y="9" font-size="9">a &lt; &#98; &amp;amp;</text></a>',
         );
         expect(all[0]!.text).toBe("a < b &amp;");
     });

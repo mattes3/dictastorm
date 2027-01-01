@@ -698,7 +698,7 @@ Good to know:
 - Each View has a page as large as the View itself, so nothing is too small to read. On the screen, you zoom and scroll. To print a wide View, you need large paper, or the poster printing of your PDF program, which splits it across several sheets.
 - You can search the text of the diagrams and copy it.
 - Only processed Statements are in it. Those that are waiting, being processed or failed are left out.
-- The Views are in it as they are now. While one is still being drawn, or if it could not be drawn, you get no file, and the dialog says which. Wait a moment and press **Download** again.
+- The Views are in it as they are now. While one is still being drawn, or if the last attempt to draw it failed, you get no file, and the dialog says which. Wait a moment and press **Download** again.
 - If a dictated name contains something that the PDF can't show, such as an image, you get no file either, and the dialog names it.
 - Chinese, Japanese and Korean characters are missing: you see empty boxes in their place.
 - You can also export a Model that is taken off. While a Model is empty, **PDF** is switched off.

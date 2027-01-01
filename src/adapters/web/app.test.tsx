@@ -1208,7 +1208,21 @@ describe("exporting a Model as a PDF", () => {
         );
         const failed = await pdfOf(app);
         expect(failed.status).toBe(409);
-        expect(failed.text).toBe("The Time-based View could not be drawn, so there is no PDF.");
+        expect(failed.text).toBe(
+            "The last attempt to draw the Time-based View failed, so there is no PDF. If the Model just changed, try again in a moment.",
+        );
+    });
+
+    test("gives none from a drawing that is older than the Model", async () => {
+        const { app, db } = await withDrawing();
+        db.writeBehindTheBack(REF, (s) => ({
+            ...s,
+            model: applyChanges(s.model, [{ op: "set_title", title: "New" }]),
+        }));
+        expect(await pdfOf(app)).toMatchObject({
+            status: 409,
+            text: "The Time-based View is still being drawn. Try again in a moment.",
+        });
     });
 
     test("says what of a drawing can't be in a PDF", async () => {
