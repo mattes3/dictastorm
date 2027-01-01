@@ -4,7 +4,7 @@
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
 import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
-import { applyWithNotes, type Change, type Model, ValidationError, withTitle } from "../domain/model";
+import { applyWithNotes, type Change, type Model, ValidationError } from "../domain/model";
 import {
     dependsOnRoom,
     modelsReferringTo,
@@ -246,7 +246,7 @@ export function modelService({
     function settle(id: string, claimed: Model, outcome: Outcome): Outcome {
         return (state, models) => {
             if (state.statements.find((s) => s.id === id)?.status !== "processing") return state;
-            if (!Bun.deepEquals(withTitle(state.model, claimed), claimed)) return S.requeueInterrupted(state);
+            if (!S.stillFits(claimed, state.model)) return S.requeueInterrupted(state);
             return outcome(state, models);
         };
     }

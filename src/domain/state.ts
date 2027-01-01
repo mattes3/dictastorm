@@ -139,6 +139,12 @@ export function complete(state: State, id: string, model: Model, summary: string
     return { ...next, model: isTypedSince(claimed, state.model) ? withTitle(model, state.model) : model };
 }
 
+/**
+ * Whether changes made for the Model `claimed` still fit the Model as it is now: nothing but its Title changed since
+ * (ADR 0036).
+ */
+export const stillFits = (claimed: Model, now: Model): boolean => Bun.deepEquals(withTitle(now, claimed), claimed);
+
 const isTypedSince = (claimed: Model, now: Model): boolean =>
     !!now.titleTyped && !(claimed.titleTyped && claimed.title === now.title);
 

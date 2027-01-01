@@ -486,6 +486,9 @@ export function typeTitle(model: Model, typed: string): Model {
     return title === model.title ? model : withTitle(model, { title, ...(title !== null && { titleTyped: true }) });
 }
 
+/** The Model's Title as the admin pages and the Model page show it, and as the Admin types it to erase the Model. */
+export const shownTitle = (title: string | null): string => title ?? "Untitled";
+
 /** The Model with this Title, typed or not. */
 export function withTitle(model: Model, { title, titleTyped }: Pick<Model, "title" | "titleTyped">): Model {
     const { titleTyped: _, ...others } = model;

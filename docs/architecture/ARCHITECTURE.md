@@ -91,7 +91,7 @@ page, Wall ◀──HTMX polling── web adapter ◀── Transactions.read (
 
 Undo, typing a Title and moving `state.json` fire `modelChanged` too. When a Model changes, `originalChanged` is fired for every Model that refers to it. It sends a "draw Model" job as well, but the Model's version and Undo stay as they are. The same goes for every other Model that shows a Component of the changed one, because its inside has the Commands of all of them. It is also fired when a Bounded Context is renamed, a Model gets another one, is taken off its Wall or is hung back, for each Model whose drawing may show that. Pages never call PlantUML: they read `drawings`, the projection of `modelChanged` ([ADR 0009](../adr/0009-views-are-drawn-by-a-projection-of-model-changed.md)). The Wall shows each View as an `<img>` whose URL carries the drawing's hash, so the browser fetches it again only when it looks different. The Model page swaps its diagram by the same hash.
 
-Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore. The Claude call is never inside a transaction.
+Claude never writes PlantUML. It returns structured changes, and our generator draws them ([ADR 0001](../adr/0001-claude-returns-structured-model-backend-generates-plantuml.md)). This keeps the styling consistent, means the diagram source is never broken, and makes Undo a snapshot restore, except for a typed Title ([ADR 0036](../adr/0036-a-typed-title-is-not-a-statement.md)). The Claude call is never inside a transaction.
 
 ## Layers
 

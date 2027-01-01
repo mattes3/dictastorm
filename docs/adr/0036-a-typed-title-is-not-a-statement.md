@@ -15,6 +15,8 @@ Decided in #54.
 - Undo doesn't take back a typed Title. A Modeler types the old one again.
 - The Models that Statements keep for Undo are never changed afterwards. The Script collects earlier names from them, so it must not find a Title there that didn't exist yet.
 - A typed Title that was replaced before any Statement recorded it is in no Script.
+- The mark says that a Title was typed, not when. If a typed Title is changed and then typed again with the same words, all while one Statement is being processed, it counts as the old one, and a Title which that Statement sets replaces it.
+- If a typed Title wins over the one in Claude's answer, the summary of that Statement may still name the other one.
 - Models stored before have no mark. Their Title counts as not typed, and nothing is converted.
 - `applyChanges` is no longer the only way to change a Model. `typeTitle`, next to it in `model.ts`, is the second one, and both keep a Title by the same rule.
 

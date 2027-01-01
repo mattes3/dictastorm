@@ -190,6 +190,7 @@ Dictastorm outlines it until the next Statement. In a View, it outlines a Compon
 | Ctrl+Z                         | Undo; in the Title, or while there is text in the field, it undoes your typing   |
 | Alt+1, Alt+2                   | Time-based View, Responsibility-based View                                       |
 | Esc                            | closes what is open: example sentences, then the field panel, then the Component |
+| Esc in the Title               | puts the old Title back                                                          |
 | Ctrl + scroll over the diagram | zooms                                                                            |
 
 On a Mac, press ⌘ for Ctrl and ⌥ for Alt.

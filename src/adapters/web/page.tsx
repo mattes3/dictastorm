@@ -6,10 +6,9 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { Option } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import { shownTitle } from "../../domain/erasing-models";
 import { type FailureKind, failureForReader } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
-import type { Element, ElementKind, Model } from "../../domain/model";
+import { type Element, type ElementKind, type Model, shownTitle } from "../../domain/model";
 import { boxesWithOffers } from "../../domain/offered-sentences";
 import { outlineOf } from "../../domain/outline";
 import { isWithheld } from "../../domain/references";
@@ -251,6 +250,7 @@ const Title = ({
             hx-trigger="change"
             hx-target="#statements"
             hx-swap="outerMorph"
+            hx-sync="queue last"
             hx-swap-oob={swapOob}
         />
     );

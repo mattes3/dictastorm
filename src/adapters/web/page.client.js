@@ -547,6 +547,8 @@ function isTitlesKey(event, mod) {
     if (event.code === "Escape" || event.key === "Enter") {
         // The browser's own Esc would stop a request that is just on its way.
         event.preventDefault();
+        // While the page asks for the Modeler's name, there is no field for Statements that could take the focus.
+        titleField().blur();
         field()?.focus();
         return true;
     }
