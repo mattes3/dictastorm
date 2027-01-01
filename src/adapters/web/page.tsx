@@ -8,7 +8,7 @@ import type { Option } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import { type FailureKind, failureForReader } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
-import type { Element, ElementKind, Model } from "../../domain/model";
+import { type Element, type ElementKind, type Model, shownTitle } from "../../domain/model";
 import { boxesWithOffers } from "../../domain/offered-sentences";
 import { outlineOf } from "../../domain/outline";
 import { isWithheld } from "../../domain/references";
@@ -179,6 +179,7 @@ export const Page = ({
                             {!isReadOnly && <a href={boundedContextsUrl(room.id)}>Bounded Contexts</a>}
                         </div>
                     </div>
+                    <Title base={base} isReadOnly={isReadOnly} model={state.model} />
                     {!isReadOnly && (
                         <>
                             <RoomDialog room={room} />
@@ -220,6 +221,43 @@ const WhereLine = ({ wall, room, isReadOnly, oob = false }: Where & Pick<At, "is
         <a href={wall.url}>← {wall.name}</a> in {isReadOnly ? room.name : <RoomName room={room} />}
     </p>
 );
+
+/**
+ * The Model's Title, in a field that saves it when it was changed and loses the focus. The page script makes Enter leave
+ * the field too, and Escape put back the old Title, and keeps polling away from the field while a Modeler is in it. A
+ * reader sees plain text.
+ */
+const Title = ({
+    base,
+    isReadOnly,
+    model: { title },
+    oob = false,
+}: Pick<At, "base" | "isReadOnly"> & { model: Model; oob?: boolean }) => {
+    const swapOob = oob ? "outerMorph" : undefined;
+    if (isReadOnly) {
+        return (
+            <h1 id="model-title" class={title === null ? "untitled" : undefined} hx-swap-oob={swapOob}>
+                {shownTitle(title)}
+            </h1>
+        );
+    }
+    return (
+        <input
+            id="model-title"
+            name="title"
+            value={title ?? ""}
+            placeholder={shownTitle(null)}
+            aria-label="Title of the Model"
+            autocomplete="off"
+            hx-post={`${base}/title`}
+            hx-trigger="change"
+            hx-target="#statements"
+            hx-swap="outerMorph"
+            hx-sync="queue last"
+            hx-swap-oob={swapOob}
+        />
+    );
+};
 
 /** The Model's Bounded Context: the select, or for a reader, its name, also only once the Room has more than one. */
 const ItsBoundedContext = ({
@@ -397,8 +435,8 @@ export const NameField = ({
     </form>
 );
 
-/** The request a fragment answers: a submitted Statement, polling, Retry, Remove or Undo. */
-export type Answered = "statement" | "polling" | "retry" | "remove" | "undo";
+/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo or a typed Title. */
+export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "title";
 
 /**
  * The requests after which the last Statement's changes are old news. Undo brings an older Model back.
@@ -409,7 +447,7 @@ const ENDS_OUTLINE: ReadonlySet<Answered> = new Set(["statement", "undo"]);
 
 /**
  * The response to a request that changes the State or polls it: the Statements, and out of band
- * the line above the field with the Bounded Context, the status line, the button bar, Download and Copy in the PlantUML dialog, the bar inside an Element, the field
+ * the line above the field with the Bounded Context, the Title, the status line, the button bar, Download and Copy in the PlantUML dialog, the bar inside an Element, the field
  * panel if it is open, what to outline and,
  * only if the page shows another diagram than `sentKey`, the diagram. The diagram area itself
  * stays, and with it its scroll position.
@@ -445,6 +483,7 @@ export const Fragment = ({
             boundedContexts={boundedContexts}
             oob
         />
+        <Title base={base} isReadOnly={isReadOnly} model={state.model} oob />
         <StatusLine base={base} isReadOnly={isReadOnly} room={room.id} state={state} oob />
         <Toolbar base={base} newModel={newModel} isReadOnly={isReadOnly} state={state} open={open} oob />
         <PlantUmlFile base={base} model={state.model} open={open} oob />
@@ -1092,6 +1131,11 @@ header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-
 #where { margin: 0; font-size: .875rem; color: var(--muted); }
 #where a { color: var(--accent); text-decoration: none; }
 #where a:hover { text-decoration: underline; }
+#model-title { display: block; box-sizing: border-box; width: 100%; margin: 0 0 6px; font: inherit; font-size: 1.125rem; font-weight: 600; color: var(--text); }
+input#model-title { padding: 2px 6px; margin-left: -7px; border: 1px solid transparent; border-radius: 4px; background: none; text-overflow: ellipsis; }
+input#model-title:hover { border-color: var(--line); }
+input#model-title:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: var(--focus-ring); }
+#model-title.untitled, #model-title::placeholder { color: var(--muted); font-style: italic; }
 #dictation { display: flex; align-items: center; gap: 12px; }
 #dictation form { flex: 1; min-width: 0; }
 .you-are { flex: none; font-size: .875rem; color: var(--muted); }

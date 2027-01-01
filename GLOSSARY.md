@@ -95,7 +95,7 @@ The person who runs an installation of Dictastorm. They see all its Rooms by nam
 _Avoid_: Host, operator, owner, superuser
 
 **Title**:
-The Model's name, set by Claude from the Statements and changeable by dictation.
+The Model's name, set by Claude from the Statements, and changeable by dictation or by typing it on the Model page. A typed Title is not a Statement: Undo keeps it, and only a Statement that asks for another Title replaces it.
 _Avoid_: Name, heading
 
 **Drawing**:

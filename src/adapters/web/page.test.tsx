@@ -397,6 +397,49 @@ describe("the line above the field", () => {
     });
 });
 
+describe("the Title", () => {
+    const titled = withModel(emptyState(), [{ op: "set_title", title: 'Ticket "Booking"' }]);
+    const readersHtml = (state: State) =>
+        String(
+            <Page
+                {...AT}
+                isReadOnly
+                state={state}
+                version={VERSION}
+                open={{ view: "time" }}
+                drawing={SVG}
+                modeler={None}
+            />,
+        );
+
+    test("stands in an input field, escaped, which saves when it is changed", () => {
+        const field = tagWithId(pageHtml(titled, "time", SVG), "model-title");
+        expect(field).toStartWith("<input");
+        expect(field).toContain('value="Ticket &quot;Booking&quot;"');
+        expect(field).toContain(`hx-post="${BASE}/title"`);
+        expect(field).toContain('hx-trigger="change"');
+        expect(field).toContain('hx-target="#statements"');
+    });
+
+    test("without one, the field is empty and says “Untitled”", () => {
+        const field = tagWithId(pageHtml(emptyState(), "time", None), "model-title");
+        expect(field).toContain('value=""');
+        expect(field).toContain('placeholder="Untitled"');
+    });
+
+    test("comes out of band with each poll, so that the others see a new one", () => {
+        const field = tagWithId(fragmentHtml(titled, "time", null), "model-title");
+        expect(field).toContain('hx-swap-oob="outerMorph"');
+        expect(field).toContain('value="Ticket &quot;Booking&quot;"');
+    });
+
+    test("is plain text for a reader", () => {
+        expect(readersHtml(titled)).toContain('<h1 id="model-title">Ticket &quot;Booking&quot;</h1>');
+        expect(readersHtml(emptyState())).toContain('<h1 id="model-title" class="untitled">Untitled</h1>');
+        expect(readersHtml(titled)).not.toContain(`${BASE}/title`);
+    });
+});
+
 describe("the field", () => {
     test("is cleared once htmx has read the Statement from it", () => {
         // htmx 4 only reads `hx-on:` names; htmx 2's dash form is silently ignored.

@@ -1124,6 +1124,35 @@ describe("a failed Statement, Undo and Download", () => {
     });
 });
 
+describe("typing a Model's Title", () => {
+    const typed = async (res: Response | Promise<Response>) =>
+        (await (await res).text()).match(/<input id="model-title"[^>]*>/)?.[0] ?? "";
+
+    test("sets it, and every page and the Wall show it", async () => {
+        const { app, post, db } = await withRoom();
+        const res = await post(`${MODEL_URL}/title`, { title: "  Pizza Delivery " });
+        expect(res.status).toBe(200);
+        expect(await typed(res)).toContain('value="Pizza Delivery"');
+        expect(db.model(REF)?.state.model.title).toBe("Pizza Delivery");
+        expect(await typed(app.request(`${MODEL_URL}/statements`))).toContain('value="Pizza Delivery"');
+        expect(await (await app.request(WALL_URL)).text()).toContain(">Pizza Delivery</a>");
+        const download = await app.request(`${MODEL_URL}/download`);
+        expect(download.headers.get("Content-Disposition")).toContain('filename="pizza-delivery.puml"');
+    });
+
+    test("clears it with an empty one", async () => {
+        const { post, db } = await withRoom();
+        await post(`${MODEL_URL}/title`, { title: "Pizza Delivery" });
+        expect(await typed(post(`${MODEL_URL}/title`, { title: " " }))).toContain('value=""');
+        expect(db.model(REF)?.state.model.title).toBeNull();
+    });
+
+    test("of an unknown Model is not found", async () => {
+        const { post } = await withRoom();
+        expect((await post(`/app/rooms/${ROOM}/models/9/title`, { title: "x" })).status).toBe(404);
+    });
+});
+
 describe("exporting Models as a Script", () => {
     /** The Room with Model 1 after one Statement, and a second Model with nothing in it. */
     async function withScript() {

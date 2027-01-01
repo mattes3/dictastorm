@@ -32,7 +32,7 @@ A few rules follow from this:
 
 - **Statements are processed one at a time**, in the order they arrive. If one fails, its Model's queue stops until someone presses Retry or Remove.
 - **Everyone sees the same thing.** Pages refresh by themselves within a few seconds, so each Modeler sees what the others dictate.
-- **Undo takes back the Model's last Statement**, whoever dictated it.
+- **Undo takes back the Model's last Statement**, whoever dictated it. A [Title that somebody typed](#the-title) stays.
 - **Modelers never erase a Model.** You can take it off its Wall and hang it back. Only the Admin, who runs the installation, can erase a Model for good, and only one that is taken off.
 - **The API Key belongs to the Room.** Every Model in the Room uses it, and its owner pays for the AI.
 
@@ -132,11 +132,21 @@ Only you see your list. It says where you were, not where you may go: a Room on 
 From top to bottom:
 
 - **The line above the field** leads back to the Wall. The Room's name opens the Room dialog. **Bounded Contexts**, at the right, opens [their page](#bounded-contexts).
+- **The Title** is the Model's name. The AI sets it once the process is clear. Click it to [type another one](#the-title).
 - **The field** takes your Statement. After every click the cursor goes back to it, so you can go on dictating.
 - **The status line** says whether your Statement is queued or being processed, and then what the AI changed. Read it: the AI also says there what it inferred or left out.
 - **The button bar** has all actions. On its right is the key to the colors in the open diagram; **Key** shows it for all kinds of Elements. **New** starts another Model on the same Wall. The open one stays.
 - **The tabs** switch between the two Views.
 - **The Statements** are at the right, each with its Modeler and its summary. Click **Statements** to hide or show them.
+
+### The Title
+
+Click the Title at the top of the page and type. **Enter** saves it, and so does leaving the field. **Esc** puts the old one back. While the Model has no Title, the field says "Untitled". The others see the new Title within a few seconds, also on the Wall and in the diagrams of other Models that name this one.
+
+- You can also dictate it: "call it Ticket Booking".
+- The AI changes a Title that you typed only when a Statement asks for it. If you empty the field, the AI may name the Model again.
+- **Undo** leaves a typed Title as it is, because it isn't a Statement. To get the old one back, type it again. If a Statement replaced the Title you typed, Undo of that Statement brings yours back.
+- You can type a Title while a Statement is being processed. Yours stays, also if that Statement sets another one.
 
 ### The two Views
 
@@ -177,9 +187,10 @@ Dictastorm outlines it until the next Statement. In a View, it outlines a Compon
 | ------------------------------ | -------------------------------------------------------------------------------- |
 | Enter                          | sends the Statement                                                              |
 | Ctrl+K                         | opens the menu                                                                   |
-| Ctrl+Z                         | Undo; while there is text in the field, it undoes your typing                    |
+| Ctrl+Z                         | Undo; in the Title, or while there is text in the field, it undoes your typing   |
 | Alt+1, Alt+2                   | Time-based View, Responsibility-based View                                       |
 | Esc                            | closes what is open: example sentences, then the field panel, then the Component |
+| Esc in the Title               | puts the old Title back                                                          |
 | Ctrl + scroll over the diagram | zooms                                                                            |
 
 On a Mac, press ⌘ for Ctrl and ⌥ for Alt.
@@ -258,7 +269,7 @@ To show your Models to somebody who shouldn't change them, such as a stakeholder
 - **New read-only link** replaces it, and the old one stops working, for everyone who has it.
 - **Remove read-only link** takes it away.
 
-Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint, a Script or a PDF. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
+Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint, a Script or a PDF. They can't dictate, undo, change the Title, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
 
 The link also works while the Room is [restricted](#restrict-a-room): anyone who has it can read the Room without being invited. When you restrict an open Room, or remove somebody from a restricted one, the read-only link is removed, because somebody who should stay out may have copied it. The dialog says so before. Create a new one if you still need it.
 
@@ -679,7 +690,7 @@ Good to know:
 - **The file contains the names of the Modelers.** Think of that before you pass it on.
 - Only processed Statements are in it. The dialog says how many Statements of which ticked Model are left out because they are still waiting, are being processed or failed. A Model without any processed Statement is left out too. While no ticked Model has one, Download and Copy are switched off.
 - Hot Spots, Business Rules and steps aren't listed as names, because they are sentences. What a Statement said about them is in its text.
-- Names from a Statement that you took back with Undo are missing. Of Modules, Bounded Contexts and Elements described in another Model, you get only the present name. If you also tick that other Model, the earlier names of such an Element are there too.
+- Names from a Statement that you took back with Undo are missing. So is a Title that you typed and replaced before the next Statement. Of Modules, Bounded Contexts and Elements described in another Model, you get only the present name. If you also tick that other Model, the earlier names of such an Element are there too.
 - If a ticked Model was taken off after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
 
 ### Exporting a PDF

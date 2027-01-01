@@ -1,6 +1,7 @@
 // Which Model of a Room the Admin may erase, and what must be typed to do it (#116). Pure.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import { shownTitle } from "./model";
 import { modelName, modelsReferringTo } from "./references";
 import { type ModelInRoom, NOT_FOUND, type NotFound } from "./repositories";
 import { isTyped } from "./words";
@@ -29,9 +30,6 @@ export function modelToErase(number: number, models: ModelInRoom[]): Result<Mode
             .map((m) => ({ number: m.number, name: modelName(m.number, m.model.title) })),
     });
 }
-
-/** The Model's Title as the admin pages show it, and as the Admin types it to erase the Model. */
-export const shownTitle = (title: string | null): string => title ?? "Untitled";
 
 /** What was typed to erase a Model is not its Title, or not any more. */
 export type WrongTitle = { kind: "wrongTitle" };

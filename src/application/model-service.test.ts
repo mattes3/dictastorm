@@ -774,6 +774,111 @@ describe("drawing a Model", () => {
     });
 });
 
+describe("typing a Title", () => {
+    const named = (title: string): Change => ({ op: "set_title", title });
+
+    test("sets it and fires modelChanged; the same one again does neither", async () => {
+        const { db, models } = await setUp();
+        const saved = (await models.typeTitle(REF, " Order ")).unwrap();
+        expect(saved.state.model).toMatchObject({ title: "Order", titleTyped: true });
+        expect(state(db).statements).toEqual([]);
+        expect(db.fired).toEqual([{ name: "fireModelChanged", ref: REF }]);
+        const { version } = db.model(REF)!;
+        await models.typeTitle(REF, "Order");
+        expect(db.model(REF)?.version).toBe(version);
+        expect(db.fired).toHaveLength(1);
+    });
+
+    test("of an unknown Model is not found", async () => {
+        const { models } = await setUp();
+        expect((await models.typeTitle({ room: ROOM, model: 9 }, "x")).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
+    /** Ann dictates a Statement. While Claude works on it the first time, `meanwhile` happens. */
+    async function whileProcessing(
+        meanwhile: (models: Awaited<ReturnType<typeof setUp>>["models"]) => PromiseLike<unknown>,
+        before: string,
+        ...changes: Change[]
+    ) {
+        let calls = 0;
+        const holder: { models?: Awaited<ReturnType<typeof setUp>>["models"] } = {};
+        const { db, models } = await setUp({
+            proposer: {
+                checkApiKey: () => Ok.EMPTY.toAsyncResult(),
+                propose: () =>
+                    new AsyncResult(
+                        (async () => {
+                            if (++calls === 1) await meanwhile(holder.models!);
+                            return proposal("Added Pizza Ordered", ...changes);
+                        })(),
+                    ),
+            },
+        });
+        holder.models = models;
+        if (before) await models.typeTitle(REF, before);
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        (await models.processModel(REF)).unwrap();
+        return { calls, db, models, ...state(db) };
+    }
+    const ordered = event("ordered", "Pizza Ordered");
+
+    test("while a Statement is processed keeps both, and asks Claude once", async () => {
+        const done = await whileProcessing((m) => m.typeTitle(REF, "Order"), "", ordered);
+        expect(done.calls).toBe(1);
+        expect(done.statements[0]?.status).toBe("done");
+        expect(done.model).toMatchObject({ title: "Order", titleTyped: true });
+        expect(done.model.elements.map((e) => e.label)).toEqual(["Pizza Ordered"]);
+        // Undo takes back the Statement only.
+        await done.models.undo(REF);
+        expect(state(done.db).model).toMatchObject({ title: "Order", elements: [] });
+    });
+
+    test("meanwhile wins over the Title in Claude's answer", async () => {
+        const done = await whileProcessing((m) => m.typeTitle(REF, "Order"), "", named("Checkout"), ordered);
+        expect(done.calls).toBe(1);
+        expect(done.model).toMatchObject({ title: "Order", titleTyped: true });
+        expect(done.model.elements.map((e) => e.label)).toEqual(["Pizza Ordered"]);
+    });
+
+    test("and clearing it meanwhile asks Claude once too, and its Title counts", async () => {
+        const cleared = await whileProcessing((m) => m.typeTitle(REF, ""), "Order", ordered);
+        expect([cleared.calls, cleared.model.title]).toEqual([1, null]);
+        const renamed = await whileProcessing((m) => m.typeTitle(REF, ""), "Order", named("Checkout"), ordered);
+        expect([renamed.calls, renamed.model.title]).toEqual([1, "Checkout"]);
+    });
+
+    test("before, is replaced when the Statement sets another", async () => {
+        const done = await whileProcessing(async () => {}, "Order", named("Checkout"));
+        expect(done.model.title).toBe("Checkout");
+        expect(done.model.titleTyped).toBeUndefined();
+    });
+
+    test("together with another change meanwhile asks Claude again", async () => {
+        const db0: { db?: ReturnType<typeof fakeDatabase> } = {};
+        const answers = [proposal("Added Pizza Ordered", ordered), proposal("Added Pizza Ordered", ordered)];
+        const { proposer, calls } = fakeChangeProposer(answers);
+        const { db, models } = await setUp({
+            proposer: {
+                ...proposer,
+                propose(key, input) {
+                    if (calls.length === 0) {
+                        db0.db!.writeBehindTheBack(REF, (s) => ({
+                            ...s,
+                            model: applyChanges(s.model, [named("Order"), event("eaten", "Pizza Eaten")]),
+                        }));
+                    }
+                    return proposer.propose(key, input);
+                },
+            },
+        });
+        db0.db = db;
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        expect(calls).toHaveLength(2);
+        expect(state(db).model.elements.map((e) => e.label)).toEqual(["Pizza Eaten", "Pizza Ordered"]);
+    });
+});
+
 describe("a Model that refers to another one of its Room", () => {
     const ORDER: ModelRef = REF;
     const KITCHEN: ModelRef = { room: ROOM, model: 2 };
@@ -809,6 +914,21 @@ describe("a Model that refers to another one of its Room", () => {
     }
     const changed = (db: ReturnType<typeof fakeDatabase>) =>
         db.fired.filter((e) => e.name.endsWith("Changed")).map((e) => [e.name, e.ref.model]);
+
+    test("is drawn again when a Title is typed for the other one", async () => {
+        const { db, models, say } = await withTwoModels(
+            fakeChangeProposer([proposal("Added Order Placed", ...refer)]).proposer,
+        );
+        await say(KITCHEN, "it starts with Order Placed from Order");
+        db.fired.length = 0;
+        await models.typeTitle(ORDER, "Pizza Orders");
+        expect(changed(db)).toEqual([
+            ["fireModelChanged", 1],
+            ["fireOriginalChanged", 2],
+        ]);
+        const kitchen = (await models.read(KITCHEN)).unwrap().state.model;
+        expect(kitchen.elements[0]?.original?.title).toBe("Pizza Orders");
+    });
 
     test("draws a Model anew when the aggregate that one of its IDs refers to is removed in another Model", async () => {
         const { proposer } = fakeChangeProposer([

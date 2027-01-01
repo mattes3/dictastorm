@@ -1,4 +1,4 @@
-// The PdfWriter (ADR 0036): each View on a page of its own size, then the Statements on A4 pages. Only the files of this
+// The PdfWriter (ADR 0037): each View on a page of its own size, then the Statements on A4 pages. Only the files of this
 // adapter use the PDF library.
 
 import { degrees, PDFDocument, PDFName, PDFNumber, type PDFPage, rgb, scale } from "@cantoo/pdf-lib";

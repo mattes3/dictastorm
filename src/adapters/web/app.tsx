@@ -790,6 +790,11 @@ export function webApp({
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
+        // The Title typed on the page; an empty one takes it away.
+        .post("/title", async (c) => {
+            const typed = textOf((await c.req.formData()).get("title"));
+            return changed(c, models.typeTitle(c.var.ref, typed), "title");
+        })
         // Chooses the Model's Bounded Context, and answers with the select. If the Room doesn't have it any more,
         // the select shows the one that stays.
         .post("/bounded-context", async (c) => {
