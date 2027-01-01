@@ -124,7 +124,9 @@ describe("every URL of a restricted Room", () => {
         const { app, appWithoutLogin, db, ref, eve, browser, ann, rooms } = await restricted();
         const urls = inRoom(app);
         expect(urls.length).toBeGreaterThan(35);
-        const before = [db.room(SHOP), db.model(ref), db.apiKey(SHOP), await (await ann.get(DIALOG)).text()];
+        const shownToAnn = async () =>
+            Promise.all([DIALOG, `${SHOP_URL}/bounded-contexts`].map(async (url) => (await ann.get(url)).text()));
+        const before = [db.room(SHOP), db.model(ref), db.apiKey(SHOP), await shownToAnn()];
         const visitsOfEve = await (await eve.get("/app")).text();
         for (const device of [eve, browser(), browser(appWithoutLogin)]) {
             for (const url of urls) {
@@ -141,7 +143,7 @@ describe("every URL of a restricted Room", () => {
             }
         }
         expect((await rooms.access(SHOP, Ok("nobody").toOption())).isErr()).toBe(true);
-        expect([db.room(SHOP), db.model(ref), db.apiKey(SHOP), await (await ann.get(DIALOG)).text()]).toEqual(before);
+        expect([db.room(SHOP), db.model(ref), db.apiKey(SHOP), await shownToAnn()]).toEqual(before);
         expect(await (await eve.get("/app")).text()).toBe(visitsOfEve);
     });
 
@@ -158,6 +160,7 @@ describe("every URL of a restricted Room", () => {
             "GET /",
             "GET /app",
             "GET /app/",
+            "GET /app/bounded-contexts.js",
             "GET /app/htmx.min.js",
             "GET /app/invite",
             "GET /app/invite/:secret",
@@ -280,6 +283,43 @@ describe("a Modeler who was removed", () => {
         expect(db.apiKey(SHOP)).toEqual(before);
     });
 
+    test("while their change to the Bounded Contexts waited for its turn gets none of them, made or refused", async () => {
+        for (const name of ["Cinema", ""]) {
+            const { ann, ben, rooms } = await restricted();
+            const { addModule } = rooms;
+            rooms.addModule = (ref, given) =>
+                Ok.EMPTY.toAsyncResult()
+                    .map(() => ann.post(`${SHOP_URL}/invited/1/remove`, {}, { htmx: true }))
+                    .andThen(() => addModule(ref, given));
+            const res = await ben.post(`${SHOP_URL}/bounded-contexts/1/modules`, { name }, { htmx: true });
+            expect([name, res.status, res.headers.get("HX-Refresh")]).toEqual([name, 403, "true"]);
+            await saysNothingAboutTheRoom(res);
+        }
+    });
+
+    test("while the page of the Bounded Contexts was read gets none of them, and neither does one without a login", async () => {
+        const { ann, ben, browser, rooms } = await restricted();
+        const { boundedContextsWithModels } = rooms;
+        /** What Ann does once the page is read, before it is answered. */
+        const meanwhile = (url: string) => {
+            rooms.boundedContextsWithModels = (id) =>
+                boundedContextsWithModels(id).map(async (found) => {
+                    expect((await ann.post(`${SHOP_URL}/${url}`, {}, { htmx: true })).status).toBe(200);
+                    return found;
+                });
+        };
+        meanwhile("invited/1/remove");
+        const removed = await ben.get(`${SHOP_URL}/bounded-contexts`);
+        expect(removed.status).toBe(403);
+        await saysNothingAboutTheRoom(removed);
+
+        await ann.post(`${SHOP_URL}/lift-restriction`, {}, { htmx: true });
+        meanwhile("restrict");
+        const notLoggedIn = await browser().get(`${SHOP_URL}/bounded-contexts`);
+        expect(notLoggedIn.status).toBe(403);
+        await saysNothingAboutTheRoom(notLoggedIn);
+    });
+
     test("gets nothing from a request that they began while they were invited", async () => {
         const { app, ann, ben, db } = await restricted();
         const body = new TransformStream<Uint8Array, Uint8Array>();
@@ -311,12 +351,13 @@ describe("a form that another site posts", () => {
     test("changes neither who may enter a Room nor the list of visited Rooms", async () => {
         const { ann, eve, link, db } = await restricted();
         const list = await (await eve.get("/app")).text();
+        const entry = list.match(/name="entry" value="([^"]*)"/)?.[1] ?? "";
         for (const headers of FOREIGN) {
             for (const url of ["invite-link", "restrict", "lift-restriction", "invited/1/remove"]) {
                 const res = await ann.post(`${SHOP_URL}/${url}`, {}, { headers });
                 expect([url, res.status, await res.text()]).toEqual([url, 403, "Forbidden"]);
             }
-            expect((await eve.post("/app/visited-rooms/take-off", { room: SHOP }, { headers })).status).toBe(403);
+            expect((await eve.post("/app/visited-rooms/take-off", { entry }, { headers })).status).toBe(403);
         }
         expect(await (await eve.get("/app")).text()).toBe(list);
         expect([db.room(SHOP)?.restricted, await linkFor(ann)]).toEqual([true, link]);
@@ -484,7 +525,8 @@ describe("the start page", () => {
         const bens = await (await ben.get("/app")).text();
         expect(bens).toContain(`<a href="${SHOP_URL}">Secret Plans</a>`);
         expect(bens).not.toContain("Restricted:");
-        await eve.post("/app/visited-rooms/take-off", { room: SHOP });
+        const entry = html.match(/name="entry" value="([^"]*)"/)?.[1] ?? "";
+        await eve.post("/app/visited-rooms/take-off", { entry });
         expect(await (await eve.get("/app")).text()).not.toContain("Pizza Shop");
     });
 

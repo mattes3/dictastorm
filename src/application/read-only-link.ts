@@ -5,25 +5,43 @@
 import { type AsyncResult, Ok, type Option } from "ts-results-es";
 import { NO_READ_ONLY_LINK, type NoReadOnlyLink, type RoomRestricted } from "../domain/invitations";
 import type { Room, RoomClosed } from "../domain/room";
-import { admitInTurn } from "./invitations";
-import { type NotOpen, openRoom } from "./open-room";
+import { admitInTurn, ifStillLinked } from "./invitations";
+import { enter, type NotOpen, openRoom } from "./open-room";
 import type { Transactions } from "./ports";
 
 export interface ReadOnlyLinkDeps {
     transactions: Transactions;
     /** A fresh secret for a read-only link: 22 base64url characters from 128 random bits. */
     newReadOnlySecret: () => string;
+    now: () => Date;
 }
 
-export function readOnlyLink({ transactions, newReadOnlySecret }: ReadOnlyLinkDeps) {
+export function readOnlyLink({ transactions, newReadOnlySecret, now }: ReadOnlyLinkDeps) {
     return {
-        /** The Room that the read-only link with this secret leads to now. It invites nobody and records no visit. */
+        /** The Room that the read-only link with this secret leads to now. It invites nobody. */
         openReadOnlyLink(secret: string): AsyncResult<Room, NoReadOnlyLink | RoomClosed> {
             return transactions.read(({ rooms, readOnlyLinks }) =>
                 readOnlyLinks
                     .roomOf(secret)
                     .andThen((found) => found.toResult(NO_READ_ONLY_LINK))
                     .andThen((id) => openRoom(rooms, id))
+                    .mapErr((error) => (error.kind === "notFound" ? NO_READ_ONLY_LINK : error)),
+            );
+        },
+
+        /**
+         * Records that the Modeler with this Login read the Room by the read-only link with this secret, under the name
+         * it has now (#160). A link that leads nowhere any more records nothing. It is looked up again once the Room is
+         * read, so that a name given after the link was replaced doesn't get out.
+         */
+        visitByReadOnlyLink(secret: string, login: string): AsyncResult<void, NoReadOnlyLink | RoomClosed> {
+            return transactions.run(({ rooms, readOnlyLinks, visits }) =>
+                readOnlyLinks
+                    .roomOf(secret)
+                    .andThen((found) => found.toResult(NO_READ_ONLY_LINK))
+                    .andThen((id) => enter(rooms, id))
+                    .andThen((room) => ifStillLinked(readOnlyLinks, room, secret, NO_READ_ONLY_LINK))
+                    .map((room) => visits.recordReading(room, login, secret, now()))
                     .mapErr((error) => (error.kind === "notFound" ? NO_READ_ONLY_LINK : error)),
             );
         },

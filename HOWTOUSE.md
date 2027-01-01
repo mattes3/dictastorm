@@ -115,11 +115,13 @@ There is no password, and you need not register. The start page says who is logg
 
 While you are logged in, the start page lists the **Rooms you visited**, on every device. Click one to go back to its Walls and Models.
 
-- A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls or Models, or when you start it. The Room you visited last comes first.
+- A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls, to one of its Models or to its [Bounded Contexts page](#bounded-contexts), or when you start it. The Room you visited last comes first.
 - Each Room has the name that it had at your last visit. If somebody renames it, you see the new name once you enter it again.
+- A Room that you opened by its [read-only link](#show-a-room-without-letting-anyone-change-it) while you were logged in is on the list too, marked "read-only". Click it to read the Room again by that link. Once you enter the Room by another link, it has its normal entry, and that stays when you later read it.
+- If the read-only link was replaced or removed, the entry says so and you can't click it. Ask for the new link. Once you open it, the entry works again.
 - A Room that the Admin closed stays on the list, marked "(closed)". A Room that was erased disappears.
-- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit. While the Admin has closed it too, it is marked "(closed)" and "Restricted", because an invite link wouldn't help then.
-- **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter it again.
+- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit. If you then open its read-only link, the entry is marked "read-only" and leads there, until you can enter the Room again. While the Admin has closed it too, it is marked "(closed)" and "Restricted", because an invite link wouldn't help then.
+- **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter or read it again.
 
 Only you see your list. It says where you were, not where you may go: a Room on it may let you in no more, because it is closed or restricted.
 
@@ -129,7 +131,7 @@ Only you see your list. It says where you were, not where you may go: a Room on 
 
 From top to bottom:
 
-- **The line above the field** leads back to the Wall. The Room's name opens the Room dialog.
+- **The line above the field** leads back to the Wall. The Room's name opens the Room dialog. **Bounded Contexts**, at the right, opens [their page](#bounded-contexts).
 - **The field** takes your Statement. After every click the cursor goes back to it, so you can go on dictating.
 - **The status line** says whether your Statement is queued or being processed, and then what the AI changed. Read it: the AI also says there what it inferred or left out.
 - **The button bar** has all actions. On its right is the key to the colors in the open diagram; **Key** shows it for all kinds of Elements. **New** starts another Model on the same Wall. The open one stays.
@@ -192,7 +194,7 @@ As soon as the Room has more than one Bounded Context, each Model also shows the
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
 - **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. A [Component that it shares with other Models](#a-component-of-another-model) then lacks the Commands of this one there, until it hangs again. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
-The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, create a [read-only link](#show-a-room-without-letting-anyone-change-it), and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
+The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on a Wall or a Model page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, create a [read-only link](#show-a-room-without-letting-anyone-change-it), and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 
@@ -200,7 +202,10 @@ Dictastorm never shows the API Key again, only its beginning and its end. An API
 
 If a word such as "Order" means one thing in the warehouse and another in accounting, give each part of the application its own Bounded Context.
 
-- **Add, rename or remove one** in the Room dialog, under "Bounded Contexts". Each needs a name of its own. You can remove one only when no Model belongs to it. Models that are taken off count too. The last one always stays.
+The **Bounded Contexts page** shows those of the Room side by side, each with its Models and its [Modules](#modules). **Bounded Contexts** opens it, next to **Room…** on the Wall and at the top of the Model page. The Room's name leads back to the Walls.
+
+- **Add one** with **+ Bounded Context**, **rename one** with ✎, and **remove one** with 🗑. Each needs a name of its own. Press Enter to save a name, or Esc to leave everything as it is.
+- You can remove one only when no Model belongs to it. Models that are taken off count too, so the page lists them as well, marked "taken off". The last one always stays. Where you can't remove one, the page says why.
 - **Choose the one of a Model** at the top of the Model page, in the list "Bounded Context". It appears as soon as the Room has more than one. The choice is saved at once, for everyone in the Room, and you can change it at any time. The diagrams of the Models that refer to this one are drawn again, because they show [another Bounded Context as a System](#an-element-of-another-model). A [Component of another Model](#a-component-of-another-model) can only be used within one Bounded Context, so the choice can also open or close a Gap.
 - A new Model belongs to the oldest Bounded Context of the Room, until you choose another one.
 - You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
@@ -211,13 +216,14 @@ You export [whole Bounded Contexts](#exporting-a-blueprint). If another System i
 
 A Bounded Context can have Modules, the chapters of its story. The Warehouse has Inbound, Storage and Outbound. A Module groups the Components and Policies that belong together. It has no rules of its own, and no Module is inside another one. You needn't use any.
 
-- **Add, rename or remove one** in the Room dialog, below the name of its Bounded Context. Each needs a name of its own there. You can always remove a Module. What belonged to it then belongs to none.
+- **Add, rename or remove one** on the [Bounded Contexts page](#bounded-contexts), with **+ Module**, ✎ and 🗑 below its Bounded Context. Each needs a name of its own there. You can always remove a Module, and the page doesn't ask first. What belonged to it then belongs to none.
 - **Say what belongs to it:** "Stock Item belongs to the module Storage". That works for Components and Policies, and each belongs to at most one Module. A later Statement replaces an earlier one, and "Stock Item belongs to no module" takes it back.
 - "Stock Item belongs to Storage" is enough, unless a Component is called Storage too. Then a Hot Spot asks which one you mean.
-- If you name a Module that isn't there, a Hot Spot asks you to add it in the Room dialog. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
+- If you name a Module that isn't there, a Hot Spot asks you to add it on the Bounded Contexts page. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
 - For a [Component of another Model](#a-component-of-another-model), say it in the Model with the Original. All Models then show it.
 - If you give a Model another Bounded Context, its Components and Policies belong to no Module there. The Model remembers the old ones: they show again if you give it the old Bounded Context back.
-- The two Views don't show Modules. You see one when you [step inside](#step-inside) a Component or a Policy.
+- **See what belongs to it** on the [Bounded Contexts page](#bounded-contexts), below each Module. "Nothing yet" means that nothing does. As soon as the Bounded Context has a Module, the list "In no Module" shows the Components and Policies that belong to none. A click on one opens its inside. A Component of several Models is listed once, from the Model with the Original. Models that are taken off are left out. The page only shows all this: you change it by dictating.
+- The two Views don't show Modules. You also see the one of a Component or a Policy when you [step inside](#step-inside).
 
 ### Restrict a Room
 
@@ -246,7 +252,7 @@ To show your Models to somebody who shouldn't change them, such as a stakeholder
 - **New read-only link** replaces it, and the old one stops working, for everyone who has it.
 - **Remove read-only link** takes it away.
 
-Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint or a Script. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. Opening the link doesn't put the Room on their list of [Rooms you visited](#rooms-you-visited), so they should bookmark it.
+Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint or a Script. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
 
 The link also works while the Room is [restricted](#restrict-a-room): anyone who has it can read the Room without being invited. When you restrict an open Room, or remove somebody from a restricted one, the read-only link is removed, because somebody who should stay out may have copied it. The dialog says so before. Create a new one if you still need it.
 

@@ -6,7 +6,7 @@ import type { Option } from "ts-results-es";
 import type { LoggedInModeler } from "../../application/ports";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import type { DrawingOnWall, ModelTakenOff, VisitedRoom, WallInRoom } from "../../domain/repositories";
+import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
     dueAt,
     erasedAt,
@@ -21,6 +21,7 @@ import {
     type WallOrder,
 } from "../../domain/room";
 import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
+import type { VisitedRoom, WayBack } from "../../domain/visits";
 import { counted } from "./counted";
 import { day } from "./dates";
 import { DIALOG_STYLE } from "./dialog";
@@ -37,6 +38,7 @@ import {
 } from "./room-dialog";
 import {
     APP,
+    boundedContextsUrl,
     deleteLoginUrl,
     hangBackUrl,
     loginNameUrl,
@@ -46,6 +48,7 @@ import {
     modelsOnWallBy,
     modelsOnWallUrl,
     openInviteUrl,
+    readOnlyUrl,
     roomsUrl,
     roomUrl,
     scriptUrl,
@@ -57,15 +60,23 @@ import {
     wallsUrl,
 } from "./urls";
 
-/** A page; with `htmx`, it loads htmx and the Wall's own script, and with `hasRoomDialog`, the script and the look of that. */
+/** A page; with `script`, it loads htmx and that script, and with `hasRoomDialog`, the script and the look of that. `style` adds its own look. */
 export const Shell = ({
     title,
-    htmx = false,
+    script,
+    style = "",
     hasRoomDialog = false,
     fitsPhone = false,
     plausibleScriptUrl,
     children,
-}: { title: string; htmx?: boolean; hasRoomDialog?: boolean; fitsPhone?: boolean; children: unknown } & Tracked) => (
+}: {
+    title: string;
+    script?: "wall.js" | "bounded-contexts.js";
+    style?: string;
+    hasRoomDialog?: boolean;
+    fitsPhone?: boolean;
+    children: unknown;
+} & Tracked) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -73,10 +84,10 @@ export const Shell = ({
                 <meta charset="utf-8" />
                 {fitsPhone && <meta name="viewport" content="width=device-width, initial-scale=1" />}
                 <title>{title}</title>
-                {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
-                {htmx && <script src={scriptUrl("wall.js")} defer></script>}
+                {script && <script src={scriptUrl("htmx.min.js")}></script>}
+                {script && <script src={scriptUrl(script)} defer></script>}
                 {hasRoomDialog && <script src={scriptUrl("room.js")} defer></script>}
-                <style>{raw(STYLE + (hasRoomDialog ? DIALOG_STYLE + ROOM_DIALOG_STYLE : ""))}</style>
+                <style>{raw(STYLE + (hasRoomDialog ? DIALOG_STYLE + ROOM_DIALOG_STYLE : "") + style)}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>{children}</body>
@@ -113,35 +124,58 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
         </section>
     );
 
+/** Where the Room's name on the list leads, if there is a way back into the Room, and what the list says of it, if anything. */
+function shownWayBack(wayBack: WayBack, closed: boolean): { href?: string; note?: string } {
+    switch (wayBack.kind) {
+        case "room":
+            return { href: roomUrl(wayBack.room) };
+        case "readOnlyLink":
+            return { href: readOnlyUrl(wayBack.secret), note: "read-only" };
+        case "needsInvite":
+            return { note: closed ? "Restricted" : "Restricted: you need an invite link" };
+        case "readOnlyLinkGone":
+            return { note: "Read-only: the link that you used was replaced or removed" };
+        default:
+            return wayBack satisfies never;
+    }
+}
+
+/** A Room's name on the list, and what there is to say about it. */
+const VisitedName = ({ name, closed, wayBack }: VisitedRoom) => {
+    const { href, note } = shownWayBack(wayBack, closed);
+    return (
+        <span class="name">
+            {href ? <a href={href}>{name}</a> : name}
+            {closed && " (closed)"}
+            {note && (
+                <>
+                    {" "}
+                    <span class="way-back">{note}</span>
+                </>
+            )}
+        </span>
+    );
+};
+
 /**
  * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
- * link still says until when it can be reopened. One that is restricted without the Modeler being invited has no link,
- * and while it is closed too, an invite link wouldn't help either.
+ * link still says until when it can be reopened. One that they can only read is marked "read-only" and leads to the
+ * read-only link that they used (#160). One without a way back has no link and says why. While a restricted one is closed
+ * too, an invite link wouldn't help either. Nothing here has the ID of a Room that they only read.
  */
 const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
     <section class="visited">
         <h2>Rooms you visited</h2>
         {rooms.length === 0 ? (
-            <p class="empty">None yet. A Room that you enter while you are logged in is listed here.</p>
+            <p class="empty">None yet. A Room that you enter or read while you are logged in is listed here.</p>
         ) : (
             <ul>
-                {rooms.map(({ room, name, closed, needsInvite }) => (
+                {rooms.map((room) => (
                     <li>
-                        <span class="name">
-                            {needsInvite ? name : <a href={roomUrl(room)}>{name}</a>}
-                            {closed && " (closed)"}
-                            {needsInvite && (
-                                <>
-                                    {" "}
-                                    <span class="needs-invite">
-                                        {closed ? "Restricted" : "Restricted: you need an invite link"}
-                                    </span>
-                                </>
-                            )}
-                        </span>
+                        <VisitedName {...room} />
                         <form method="post" action={takeOffVisitedUrl}>
-                            <input type="hidden" name="room" value={room} />
-                            <button type="submit" aria-label={`Take off the list: ${name}`}>
+                            <input type="hidden" name="entry" value={room.entry} />
+                            <button type="submit" aria-label={`Take off the list: ${room.name}`}>
                                 Take off the list
                             </button>
                         </form>
@@ -339,8 +373,8 @@ const ORDER_NAMES: Record<WallOrder, string> = {
 };
 
 /**
- * A Wall: the Room's name as its heading, which opens the Room dialog, as does Room… at the right;
- * under it the Walls as tabs, the Wall's order and New
+ * A Wall: the Room's name as its heading, which opens the Room dialog, as does Room… at the right, beside the
+ * link to its Bounded Contexts; under it the Walls as tabs, the Wall's order and New
  * Model; then the Models hanging on it. By the read-only link, only the name, the tabs and the Models are there.
  */
 export const WallPage = ({
@@ -352,15 +386,22 @@ export const WallPage = ({
     return (
         <Shell
             title={`${room.name} – Dictastorm`}
-            htmx
+            script="wall.js"
             hasRoomDialog={!way.isReadOnly}
             plausibleScriptUrl={plausibleScriptUrl}
         >
             <header>
                 <RoomHeading way={way} room={room} />
-                {!way.isReadOnly && <RoomButton room={room}>Room…</RoomButton>}
+                {!way.isReadOnly && (
+                    <>
+                        <a class="bounded-contexts" href={boundedContextsUrl(room.id)}>
+                            Bounded Contexts
+                        </a>
+                        <RoomButton room={room}>Room…</RoomButton>
+                    </>
+                )}
             </header>
-            {!way.isReadOnly && <RoomDialog room={room} walls={props.walls} boundedContexts={props.boundedContexts} />}
+            {!way.isReadOnly && <RoomDialog room={room} walls={props.walls} />}
             <nav class="wall-bar" aria-label="Walls">
                 <WallTabs {...props} />
                 {!way.isReadOnly && <ChangeWall room={room} wall={wall} addWall={addWall} />}
@@ -691,13 +732,15 @@ button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-rad
 .visited ul { margin: 0; padding: 0; list-style: none; }
 .visited li { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
 .visited .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.needs-invite { color: #6b6b6b; font-size: .875rem; }
+.way-back { color: #6b6b6b; font-size: .875rem; }
 .visited button { padding: 2px 8px; font-size: .8rem; border-color: #b0b0b0; background: #fff; color: #444; }
 .login { margin-top: 32px; padding-top: 8px; border-top: 1px solid #dcdcdc; }
 .login form { align-items: baseline; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }
 header h1 { margin: 0; }
-header > .room-button { margin-left: auto; padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }
+header > .room-button, header > .bounded-contexts { padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }
+header > .bounded-contexts { margin-left: auto; color: inherit; text-decoration: none; white-space: nowrap; }
+header > .bounded-contexts:hover { text-decoration: underline; }
 .wall-bar { display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid #dcdcdc; }
 .tabs { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
 .tabs a { display: block; padding: 8px 12px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; }

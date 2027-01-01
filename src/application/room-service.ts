@@ -8,6 +8,7 @@ import {
     type BoundedContext,
     type BoundedContextInRoom,
     type BoundedContextNameError,
+    type BoundedContextWithModels,
     boundedContextName,
     boundedContextRename,
     forNewModel,
@@ -15,6 +16,7 @@ import {
     NO_BOUNDED_CONTEXT,
     type NoBoundedContext,
     type NotRemovable,
+    withTheirModels,
 } from "../domain/bounded-contexts";
 import type { RoomRestricted } from "../domain/invitations";
 import {
@@ -39,7 +41,6 @@ import {
     type StoredModel,
     type StoredModelOnWall,
     type VersionConflict,
-    type VisitedRoom,
     type WallInRoom,
     type WallRef,
 } from "../domain/repositories";
@@ -69,6 +70,7 @@ import { emptyState, hasWork, recordTimes, retryKeyFailure } from "../domain/sta
 import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
+import type { VisitedRoom } from "../domain/visits";
 import { drawnAgain } from "./drawn-again";
 import { admit, admitInTurn, invitations } from "./invitations";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
@@ -195,7 +197,7 @@ export function roomService({
 
     return {
         ...invitations({ transactions, newInviteSecret, now }),
-        ...readOnlyLink({ transactions, newReadOnlySecret }),
+        ...readOnlyLink({ transactions, newReadOnlySecret, now }),
 
         /**
          * Creates a Room with its first Wall, "default", empty; the Room opens there. `startedBy` is the Login of the
@@ -305,11 +307,11 @@ export function roomService({
         },
 
         /**
-         * Takes the Room off the list of the Modeler with this Login, until they enter it again. It doesn't enter the
-         * Room, so it also works for one that lets them in no more.
+         * Takes the Room with this entry off the list of the Modeler with this Login, until they visit it again. It
+         * doesn't enter the Room, so it also works for one that lets them in no more.
          */
-        forgetVisit(room: string, login: string): AsyncResult<void, never> {
-            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(room, login)));
+        forgetVisit(entry: string, login: string): AsyncResult<void, never> {
+            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(entry, login)));
         },
 
         /** The Room's Walls, in the order they stand, each with how many Models hang on it. */
@@ -363,6 +365,21 @@ export function roomService({
         /** The Room's Bounded Contexts, ordered by number, each with how many Models belong to it. */
         boundedContexts(room: string): AsyncResult<BoundedContextInRoom[], never> {
             return transactions.read(({ rooms }) => rooms.boundedContexts(room));
+        },
+
+        /** The Room with its Bounded Contexts, each with the Models that belong to it, for the page that shows them. */
+        boundedContextsWithModels(
+            id: string,
+        ): AsyncResult<{ room: Room; boundedContexts: BoundedContextWithModels[] }, NotOpen> {
+            return transactions.read(({ rooms, models }) =>
+                openRoom(rooms, id).andThen((room) =>
+                    rooms
+                        .boundedContexts(id)
+                        .andThen((inRoom) =>
+                            models.inRoom(id).map((all) => ({ room, boundedContexts: withTheirModels(inRoom, all) })),
+                        ),
+                ),
+            );
         },
 
         /** Adds a Bounded Context under the Room's next number for one. */

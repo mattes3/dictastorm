@@ -72,6 +72,16 @@ async function listed(browser: TestBrowser): Promise<string[] | undefined> {
     return [...list.matchAll(/<li>(.*?)<form/gs)].map((m) => m[1]!.replaceAll(/<[^>]*>/g, "").trim());
 }
 
+/** What the form that takes this Room off the Modeler's list posts. */
+async function entryOf(browser: TestBrowser, name: string): Promise<string> {
+    const items = listOf(await (await browser.get("/app")).text())?.split("<li>") ?? [];
+    const form = items.find((item) => item.includes(name));
+    return form?.match(/<input type="hidden" name="entry" value="([^"]*)"\/>/)?.[1] ?? "";
+}
+
+const takeOff = async (browser: TestBrowser, name: string) =>
+    browser.post(TAKE_OFF_URL, { entry: await entryOf(browser, name) });
+
 /** Follows redirects, as a browser does. */
 async function open(browser: TestBrowser, url: string): Promise<Response> {
     const res = await browser.get(url);
@@ -126,7 +136,7 @@ describe("entering a Room while logged in", () => {
             await ann.get(path, { htmx: true });
             expect([path, visits]).toEqual([path, []]);
         }
-        expect(pages.sort()).toEqual([`${SHOP_URL}/models/1`, `${SHOP_URL}/walls/1`]);
+        expect(pages.sort()).toEqual([`${SHOP_URL}/bounded-contexts`, `${SHOP_URL}/models/1`, `${SHOP_URL}/walls/1`]);
         // The Wall comes as a full page also when it says why a new Wall's name was refused.
         await ann.post(`${SHOP_URL}/walls`, { name: "", from: "1" });
         expect(visits).toEqual([SHOP]);
@@ -226,8 +236,7 @@ describe("taking a Room off the list", () => {
         for (const device of [ann, ben]) for (const url of [SHOP_URL, BANK_URL]) await open(device, url);
         const page = await (await ann.get("/app")).text();
         expect(page).toContain(`action="${TAKE_OFF_URL}"`);
-        expect(page).toContain(`<input type="hidden" name="room" value="${SHOP}"/>`);
-        const res = await ann.post(TAKE_OFF_URL, { room: SHOP });
+        const res = await takeOff(ann, "Pizza Shop");
         expect([res.status, res.headers.get("Location")]).toEqual([303, "/app"]);
         expect(await listed(ann)).toEqual(["Bank"]);
         expect(await listed(ben)).toEqual(["Bank", "Pizza Shop"]);
@@ -240,7 +249,7 @@ describe("taking a Room off the list", () => {
         const ann = await loggedIn();
         await open(ann, SHOP_URL);
         (await admin.closeRoom(1, new Date())).unwrap();
-        await ann.post(TAKE_OFF_URL, { room: SHOP });
+        await takeOff(ann, "Pizza Shop");
         expect(await listed(ann)).toEqual([]);
     });
 
@@ -248,10 +257,13 @@ describe("taking a Room off the list", () => {
         const { browser, loggedIn } = await setUp();
         const ann = await loggedIn();
         await open(ann, SHOP_URL);
-        expect((await browser().post(TAKE_OFF_URL, { room: SHOP })).headers.get("Location")).toBe("/app");
-        expect((await ann.post(TAKE_OFF_URL, { room: "\0" })).status).toBe(303);
+        const entry = await entryOf(ann, "Pizza Shop");
+        for (const other of [browser(), await loggedIn("ben@example.org")])
+            expect((await other.post(TAKE_OFF_URL, { entry })).headers.get("Location")).toBe("/app");
+        for (const wrong of ["\0", "", SHOP, `${entry}0`])
+            expect((await ann.post(TAKE_OFF_URL, { entry: wrong })).status).toBe(303);
         expect(await listed(ann)).toEqual(["Pizza Shop"]);
         const off = await setUp({ login: false });
-        expect((await off.browser().post(TAKE_OFF_URL, { room: SHOP })).status).toBe(404);
+        expect((await off.browser().post(TAKE_OFF_URL, { entry })).status).toBe(404);
     });
 });

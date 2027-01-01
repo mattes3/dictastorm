@@ -48,7 +48,7 @@ import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
 import { SCRIPT_DIALOG_STYLE, ScriptDialog } from "./script-dialog";
 import { ReplacedText, SENTENCES_STYLE, SentencesBox } from "./sentences";
-import { scriptUrl } from "./urls";
+import { boundedContextsUrl, scriptUrl } from "./urls";
 
 /** Where the page is: the Model's URL, and where New posts (the Model's own Wall). */
 export interface At {
@@ -120,7 +120,7 @@ export function diagramHint(
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /**
- * The whole page, with the Room dialog, which lists the Room's Walls and Bounded Contexts; `modeler` is the name this
+ * The whole page, with the Room dialog, which lists the Room's Walls; `modeler` is the name this
  * browser dictates as, if it has given one. A reader gets neither the dialog nor the field.
  */
 export const Page = ({
@@ -168,16 +168,19 @@ export const Page = ({
                 <header>
                     <div class="where-bar">
                         <WhereLine wall={wall} room={room} isReadOnly={isReadOnly} />
-                        <ItsBoundedContext
-                            base={base}
-                            isReadOnly={isReadOnly}
-                            boundedContext={boundedContext}
-                            boundedContexts={boundedContexts}
-                        />
+                        <div class="contexts">
+                            <ItsBoundedContext
+                                base={base}
+                                isReadOnly={isReadOnly}
+                                boundedContext={boundedContext}
+                                boundedContexts={boundedContexts}
+                            />
+                            {!isReadOnly && <a href={boundedContextsUrl(room.id)}>Bounded Contexts</a>}
+                        </div>
                     </div>
                     {!isReadOnly && (
                         <>
-                            <RoomDialog room={room} walls={walls} boundedContexts={boundedContexts} />
+                            <RoomDialog room={room} walls={walls} />
                             <Dictation base={base} modeler={modeler} />
                             <ReplacedText />
                         </>
@@ -1079,6 +1082,8 @@ body { display: flex; flex-direction: column; overflow: hidden; margin: 0; font-
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
 .where-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 6px; }
+.contexts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: .875rem; }
+.contexts > a { color: inherit; }
 #bounded-context { margin: 0; display: flex; align-items: center; gap: 6px; font-size: .875rem; color: var(--muted); }
 #bounded-context select { font: inherit; max-width: 20rem; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); }
 #bounded-context .error { color: var(--danger); }

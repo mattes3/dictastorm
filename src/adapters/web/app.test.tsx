@@ -107,6 +107,7 @@ describe("every URL the server puts in a page", () => {
             [
                 "/app",
                 WALL_URL,
+                `/app/rooms/${ROOM}/bounded-contexts`,
                 MODEL_URL,
                 `${MODEL_URL}/main`,
                 `${MODEL_URL}/export`,
@@ -427,24 +428,47 @@ describe("the Room dialog", () => {
 
 describe("the Bounded Contexts of a Room", () => {
     const URL = `/app/rooms/${ROOM}/bounded-contexts`;
-    const CHANGED = '{"roomChanged":{"target":"body"}}';
     /** A Room with a second Bounded Context, "Warehouse", under number 2. */
     async function withWarehouse() {
         const setup = await withRoom();
         const added = await setup.post(URL, { name: " Warehouse " });
-        return { ...setup, added };
+        const page = async () => {
+            const res = await setup.app.request(URL);
+            expect(res.status).toBe(200);
+            return res.text();
+        };
+        return { ...setup, added, page };
     }
     const poll = async (app: ReturnType<typeof setUp>["app"], url: string) =>
         (await app.request(url, { headers: HTMX })).text();
 
-    test("are added in the Room dialog, which stays open", async () => {
+    test("have a page that shows their Models, those taken off too", async () => {
+        const { post, page } = await withWarehouse();
+        const html = await page();
+        expect(html).toStartWith("<!DOCTYPE html>");
+        for (const shown of [">Default context</h2>", ">Warehouse</h2>", `href="${MODEL_URL}"`, "No Models yet"])
+            expect(html).toContain(shown);
+        expect(html).not.toContain("taken off");
+        await post(`${MODEL_URL}/take-off`);
+        expect(await page()).toContain("taken off");
+    });
+
+    test("have a page whose script is served", async () => {
+        const res = await (await withWarehouse()).app.request("/app/bounded-contexts.js");
+        expect(res.headers.get("Content-Type")).toStartWith("text/javascript");
+    });
+
+    test("have no page in a Room that doesn't exist", async () => {
+        const res = await setUp().app.request(URL);
+        expect(res.status).toBe(404);
+    });
+
+    test("are added on their page, which shows the new one", async () => {
         const { added } = await withWarehouse();
         expect(added.status).toBe(200);
-        expect(added.headers.get("HX-Trigger")).toBe(CHANGED);
         const html = await added.text();
-        expect(html).toStartWith('<div id="room-dialog-body"');
-        expect(html).toContain('value="Default context"');
-        expect(html).toContain('value="Warehouse"');
+        expect(html).toStartWith('<div id="bounded-contexts"');
+        expect(html).toContain(">Warehouse</h2>");
     });
 
     test("show a new name on the Wall and on the Model page with the next poll", async () => {
@@ -452,7 +476,6 @@ describe("the Bounded Contexts of a Room", () => {
         const fingerprint = fingerprintOf(await (await app.request(WALL_URL)).text());
         const renamed = await post(`${URL}/1/name`, { name: "Ordering" });
         expect(renamed.status).toBe(200);
-        expect(renamed.headers.get("HX-Trigger")).toBe(CHANGED);
         expect(await poll(app, `${WALL_URL}/models?fingerprint=${fingerprint}`)).toContain(
             '<p class="bounded-context">Ordering</p>',
         );
@@ -469,43 +492,49 @@ describe("the Bounded Contexts of a Room", () => {
             for (const url of [URL, `${URL}/2/name`]) {
                 const res = await post(url, { name });
                 expect(res.status).toBe(400);
-                expect(await res.text()).toContain(text);
+                const html = await res.text();
+                expect(html).toContain(text);
+                expect(html).toContain(`value="${name}" data-name=`);
             }
         }
     });
 
     test("can't be removed with a Model, or as the last one, also not by a request made by hand", async () => {
-        const { app, post } = await withWarehouse();
+        const { post, page } = await withWarehouse();
         const used = await post(`${URL}/1/remove`);
         expect(used.status).toBe(400);
-        expect(await used.text()).toContain("A Bounded Context with Models can&#39;t be removed.");
-        expect((await post(`${URL}/2/remove`)).status).toBe(200);
+        expect(await used.text()).toMatch(/role="alert"[^>]*>It has Models, so it can&#39;t be removed./);
+        const removed = await post(`${URL}/2/remove`);
+        expect(removed.status).toBe(200);
+        expect(await removed.text()).not.toContain("Warehouse");
         const last = await post(`${URL}/1/remove`);
         expect(last.status).toBe(400);
-        expect(await last.text()).toContain("the last one stays");
-        expect(await poll(app, `/app/rooms/${ROOM}/dialog`)).toContain('value="Default context"');
+        expect(await last.text()).toMatch(/role="alert"[^>]*>It is the last Bounded Context/);
+        expect(await page()).toContain(">Default context</h2>");
     });
 
-    test("removed meanwhile, answer with the dialog as it is now", async () => {
+    test("removed meanwhile, answer with the page as it is now", async () => {
         const { post } = await withWarehouse();
         await post(`${URL}/2/remove`);
-        for (const url of [`${URL}/2/remove`, `${URL}/2/name`, `${URL}/0/remove`]) {
+        for (const url of [`${URL}/2/remove`, `${URL}/2/name`, `${URL}/0/remove`, `${URL}/2/modules`]) {
             const res = await post(url, { name: "Stock" });
             expect(res.status).toBe(400);
             const html = await res.text();
-            expect(html).toStartWith('<div id="room-dialog-body"');
+            expect(html).toStartWith('<div id="bounded-contexts"');
             expect(html).toContain("Someone removed this Bounded Context at the same moment.");
         }
     });
 
     test("have Modules that can be added, renamed and removed, and say why not", async () => {
-        const { app, post } = await withWarehouse();
+        const { post, page } = await withWarehouse();
         const MODULES = `${URL}/2/modules`;
         const added = await post(MODULES, { name: "Storage" });
         expect(added.status).toBe(200);
-        expect(added.headers.get("HX-Trigger")).toBe(CHANGED);
+        expect(await added.text()).toContain('<span class="name">Storage</span>');
         await post(MODULES, { name: "Inbound" });
-        expect(await (await post(`${MODULES}/1/name`, { name: "Shelves" })).text()).toContain('value="Shelves"');
+        expect(await (await post(`${MODULES}/1/name`, { name: "Shelves" })).text()).toContain(
+            '<span class="name">Shelves</span>',
+        );
         for (const [name, text] of [
             ["", "Give the Module a name."],
             ["x".repeat(81), "The name of a Module has at most 80 characters."],
@@ -518,15 +547,30 @@ describe("the Bounded Contexts of a Room", () => {
             }
         }
         expect((await post(`${MODULES}/1/remove`)).status).toBe(200);
-        expect(await poll(app, `/app/rooms/${ROOM}/dialog`)).not.toContain("Shelves");
+        expect(await page()).not.toContain("Shelves");
         for (const url of [`${MODULES}/1/remove`, `${MODULES}/1/name`, `${MODULES}/x/remove`]) {
             const res = await post(url, { name: "Stock" });
             expect(res.status).toBe(400);
             expect(await res.text()).toContain("Someone removed this Module at the same moment.");
         }
-        expect(await (await post(`${URL}/7/modules`, { name: "Stock" })).text()).toContain(
-            "Someone removed this Bounded Context at the same moment.",
-        );
+    });
+
+    test("show what belongs to a Module, and after that one is removed, that it is in none", async () => {
+        const { db, post } = await withWarehouse();
+        for (const name of ["Storage", "Inbound"]) await post(`${URL}/1/modules`, { name });
+        db.writeBehindTheBack(REF, (s) => ({
+            ...s,
+            model: {
+                ...s.model,
+                elements: [{ id: "stock", kind: "component", label: "Stock Item", role: null, module: 1 }],
+            },
+        }));
+        const link = `<a href="${MODEL_URL}?view=time&amp;inside=stock&amp;kind=component">Stock Item</a>`;
+        const renamed = await (await post(`${URL}/1/modules/1/name`, { name: "Shelves" })).text();
+        expect(renamed).toContain(`<ul aria-label="In Module Shelves"><li>${link}`);
+        expect(renamed).not.toContain("In no Module");
+        const removed = await (await post(`${URL}/1/modules/1/remove`)).text();
+        expect(removed).toContain(`<ul aria-label="In no Module of Default context"><li>${link}`);
     });
 
     test("are chosen for a Model on its page, and again", async () => {

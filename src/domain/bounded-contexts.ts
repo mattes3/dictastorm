@@ -3,7 +3,9 @@
 // choose it on the page; it is never dictated, and it isn't part of the stored Model.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import type { Element, ElementKind } from "./model";
 import type { Module } from "./modules";
+import { type RoomModel, withModulesOf } from "./references";
 import { renaming, sameWord } from "./words";
 
 export interface BoundedContext {
@@ -17,6 +19,34 @@ export interface BoundedContext {
 /** A Bounded Context as its Room lists it: with how many Models belong to it, those taken off included. */
 export interface BoundedContextInRoom extends BoundedContext {
     modelCount: number;
+}
+
+/** A Model as its Bounded Context lists it. */
+export interface ModelInContext {
+    number: number;
+    title: string | null;
+    takenOff: boolean;
+}
+
+/** A Component or a Policy as its Bounded Context lists it: where it is, by number of the Model and ID, and its name. */
+export interface ElementInContext {
+    model: number;
+    id: string;
+    kind: Extract<ElementKind, "component" | "policy">;
+    name: string;
+}
+
+/** A Module with the Components and Policies that belong to it. */
+export interface ModuleWithElements extends Module {
+    elements: ElementInContext[];
+}
+
+/** A Bounded Context with its Models, those taken off included, in the order of their numbers, and what is in them. */
+export interface BoundedContextWithModels extends BoundedContextInRoom {
+    models: ModelInContext[];
+    modules: ModuleWithElements[];
+    /** The Components and Policies that belong to none of the Modules; empty while there is no Module. */
+    inNoModule: ElementInContext[];
 }
 
 /** What every Room starts with. Modelers can rename it, and remove it once there is another one. */
@@ -72,3 +102,40 @@ export function forNewModel<B extends BoundedContext>(inRoom: readonly B[]): B {
     if (!first) throw new Error("a Room always has a Bounded Context");
     return others.reduce((lowest, b) => (b.number < lowest.number ? b : lowest), first);
 }
+
+/** A Component is listed from the Model with its original, so one that refers to another isn't. */
+const isListed = (e: Element): e is Element & { kind: ElementInContext["kind"] } =>
+    e.kind === "policy" || (e.kind === "component" && !e.reference);
+
+/**
+ * The Bounded Contexts with their Models, and with the Components and Policies of each Module and of none, given all
+ * Models of the Room. Those of a Model that is taken off are left out. How many Models belong to each is counted here
+ * again, so that the number fits the list.
+ */
+export const withTheirModels = (
+    inRoom: readonly BoundedContextInRoom[],
+    models: readonly (RoomModel & { takenOff: boolean })[],
+): BoundedContextWithModels[] =>
+    inRoom.map((b) => {
+        const { modules = [] } = b;
+        const its = models.filter((m) => m.boundedContext.number === b.number);
+        const elements = its
+            .filter((m) => !m.takenOff)
+            .flatMap(({ number, model }) =>
+                withModulesOf(b, model)
+                    .elements.filter(isListed)
+                    .map(({ id, kind, label, module }) => ({
+                        module,
+                        listed: { model: number, id, kind, name: label },
+                    })),
+            );
+        const belongingTo = (module: number | undefined) =>
+            elements.filter((e) => e.module === module).map((e) => e.listed);
+        return {
+            ...b,
+            modelCount: its.length,
+            models: its.map(({ number, model: { title }, takenOff }) => ({ number, title, takenOff })),
+            modules: modules.map((m) => ({ ...m, elements: belongingTo(m.number) })),
+            inNoModule: modules.length > 0 ? belongingTo(undefined) : [],
+        };
+    });

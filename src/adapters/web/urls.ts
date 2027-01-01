@@ -11,7 +11,8 @@ import type { ActivityOrder } from "../../domain/room-overview";
 export const APP = "/app";
 
 /** One of the scripts the pages load. */
-export const scriptUrl = (file: "htmx.min.js" | "page.js" | "wall.js" | "room.js") => `${APP}/${file}`;
+export const scriptUrl = (file: "htmx.min.js" | "page.js" | "wall.js" | "room.js" | "bounded-contexts.js") =>
+    `${APP}/${file}`;
 
 /** Starting a Room posts here. */
 export const roomsUrl = `${APP}/rooms`;
@@ -59,16 +60,18 @@ export const replaceReadOnlyLinkUrl = (room: string) => `${createReadOnlyLinkUrl
 export const removeReadOnlyLinkUrl = (room: string) => `${createReadOnlyLinkUrl(room)}/remove`;
 
 /** The way by which a page got into its Room: every URL on the page that reads something is below `url`. */
-export interface WayIn {
+export type WayIn = {
     /** The Room's own URL, or its read-only link. */
     url: string;
-    /** Whether the page came by the read-only link. Then it has nothing that changes the Room, and not the Room's ID. */
-    isReadOnly: boolean;
-}
+} & (
+    | { isReadOnly: false }
+    /** By the read-only link with this secret. Then the page has nothing that changes the Room, and not the Room's ID. */
+    | { isReadOnly: true; secret: string }
+);
 
 export const wayByRoom = (room: string): WayIn => ({ url: roomUrl(room), isReadOnly: false });
 
-export const wayByReadOnlyLink = (secret: string): WayIn => ({ url: readOnlyUrl(secret), isReadOnly: true });
+export const wayByReadOnlyLink = (secret: string): WayIn => ({ url: readOnlyUrl(secret), isReadOnly: true, secret });
 
 /** A Wall's page, by this way into its Room. */
 export const wallBy = (way: WayIn, wall: number) => `${way.url}/walls/${wall}`;
@@ -109,7 +112,7 @@ export const modelsOnWallUrl = (ref: WallRef) => modelsOnWallBy(wayByRoom(ref.ro
 /** A Wall's order: the order select posts here. */
 export const wallOrderUrl = (ref: WallRef) => `${wallUrl(ref)}/order`;
 
-/** A Room's Bounded Contexts: adding one posts here. */
+/** The page of a Room's Bounded Contexts; adding one posts here. */
 export const boundedContextsUrl = (room: string) => `${roomUrl(room)}/bounded-contexts`;
 
 /** Renames a Bounded Context. */
@@ -201,8 +204,9 @@ export const logoutUrl = `${loginRoot}/logout`;
 export const deleteLoginUrl = `${loginRoot}/delete`;
 
 /**
- * Takes a Room off the list of the Rooms that the Modeler visited; its ID is posted here. It isn't below the Room's own
- * URL, because it doesn't enter the Room: it also works for one that lets the Modeler in no more.
+ * Takes a Room off the list of the Rooms that the Modeler visited; the entry on the list is posted here, and not the
+ * Room's ID, which whoever only read the Room must not get. It isn't below the Room's own URL, because it doesn't enter
+ * the Room: it also works for one that lets the Modeler in no more.
  */
 export const takeOffVisitedUrl = `${APP}/visited-rooms/take-off`;
 
