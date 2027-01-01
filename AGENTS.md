@@ -18,6 +18,7 @@ Dictastorm turns dictated Statements into an event storming Model, drawn with Pl
 - Before editing `claude.ts`, load the `claude-api` skill or read the current Anthropic SDK docs. The model and API parameters there were chosen deliberately (`docs/outdated/SPEC.md` §5.5).
 - `GLOSSARY.md` is part of Claude's instructions: `claude.ts` puts the whole file into them. Changing it can change what a Statement does.
 - What Modelers can see, press or dictate is described in `HOWTOUSE.md`. A change to it updates that file in the same commit.
+- What whoever runs an installation can set, see or do is described in `docs/HOSTING.md`: settings, the admin pages, stored data, the server log. A change to it updates that file in the same commit, not the README.
 - A new or changed term updates `GLOSSARY.md`, a decision between real alternatives gets an ADR, and a change in module layout updates `ARCHITECTURE.md`, each in the same commit. `docs/outdated/SPEC.md` stays as it is.
 - Write prose (docs, comments, commit bodies) in short, plain sentences and domain terms.
 
