@@ -67,6 +67,14 @@ describe("the read-only link", () => {
         expect(await secret()).toEqual(None);
     });
 
+    test("isn't there again when somebody replaces it who didn't see yet that it was removed", async () => {
+        const { rooms, secret } = await setUp();
+        (await rooms.createReadOnlyLink(SHOP, None)).unwrap();
+        (await rooms.restrict(SHOP, ANN)).unwrap();
+        (await rooms.replaceReadOnlyLink(SHOP, Some(ANN))).unwrap();
+        expect(await secret()).toEqual(None);
+    });
+
     test("works for a restricted Room, where only invited Modelers create, replace and remove it", async () => {
         const { rooms, secret } = await restricted();
         for (const login of [Some(EVE), None]) {

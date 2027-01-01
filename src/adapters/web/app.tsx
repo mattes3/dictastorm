@@ -329,7 +329,7 @@ export function webApp({
     }
 
     /**
-     * The one check for every URL of a Room, its Walls and its Models (#151): a restricted Room lets in only invited
+     * The one check for every URL that starts with a Room's ID (#151): a restricted Room lets in only invited
      * Modelers. It isn't in `openRoom`, because the jobs use that too, and they have no Modeler. The whole request is
      * read first, so that nobody gets in who was removed while they were still sending it.
      */

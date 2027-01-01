@@ -6,7 +6,7 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { Option } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import type { FailureKind } from "../../domain/failure";
+import { type FailureKind, failureForReader } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { Element, ElementKind, Model } from "../../domain/model";
 import { boxesWithOffers } from "../../domain/offered-sentences";
@@ -697,7 +697,7 @@ const StatusText = ({ base, isReadOnly, room, state }: InStatusLine) => {
                     <StatusIcon status="failed" />
                     <span class="error">
                         {s.modeler}'s Statement <q>{s.text}</q> failed:{" "}
-                        {isReadOnly ? s.error : <FailureText room={room} statement={s} />}
+                        {isReadOnly ? readersError(s) : <FailureText room={room} statement={s} />}
                         {waiting > 0 && `. ${count(waiting, "waiting")}`}
                     </span>
                     {!isReadOnly && <StatementActions base={base} id={s.id} />}
@@ -715,6 +715,8 @@ const PASTE_LINK: Partial<Record<FailureKind, string>> = {
     noApiKey: "Paste one",
     apiKeyRefused: "Paste a new one",
 };
+
+const readersError = (s: Statement) => failureForReader(s.failure, s.error ?? "");
 
 /** A failed Statement's message, with the link its kind has, if it has one. */
 const FailureText = ({ room, statement }: { room: string; statement: Statement }) => {
@@ -859,13 +861,13 @@ const Palette = () => (
     </dialog>
 );
 
+type InPalette = Pick<Props, "base" | "isReadOnly" | "state" | "open">;
+
 /**
  * The palette's entries, each with the control it runs, so that it sends the same HTMX request or
  * follows the same link. They travel with the button bar, so they follow the State; an action
  * whose button is disabled or missing is left out.
  */
-type InPalette = Pick<Props, "base" | "isReadOnly" | "state" | "open">;
-
 const PaletteEntries = (props: InPalette) => (
     <ul id="palette-entries" hidden>
         {paletteEntries(props).map(([label, runs]) => (
@@ -1049,7 +1051,8 @@ const StatementItem = ({
     isReadOnly,
     statement: s,
 }: Pick<At, "base" | "isReadOnly"> & { statement: Statement }) => {
-    const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
+    const detail =
+        s.status === "done" ? s.summary : s.status === "failed" ? (isReadOnly ? readersError(s) : s.error) : null;
     return (
         <li class={s.status} data-statement-id={s.id}>
             <StatusIcon status={s.status} />

@@ -44,10 +44,19 @@ export function readOnlyLink({ transactions, newReadOnlySecret }: ReadOnlyLinkDe
             );
         },
 
-        /** Replaces the read-only link: the old one stops working. */
+        /**
+         * Replaces the read-only link: the old one stops working. A Room that has none any more gets none: the link was
+         * removed, maybe by restricting the Room, and whoever replaces it hasn't seen that yet.
+         */
         replaceReadOnlyLink(room: string, login: Option<string>): AsyncResult<void, NotOpen | RoomRestricted> {
             return transactions.run((tx) =>
-                admitInTurn(tx, room, login).map(() => tx.readOnlyLinks.setSecret(room, newReadOnlySecret())),
+                admitInTurn(tx, room, login)
+                    .andThen(() => tx.readOnlyLinks.secretOf(room))
+                    .andThen((current) =>
+                        current.isNone()
+                            ? Ok.EMPTY.toAsyncResult()
+                            : Ok.EMPTY.toAsyncResult().map(() => tx.readOnlyLinks.setSecret(room, newReadOnlySecret())),
+                    ),
             );
         },
 

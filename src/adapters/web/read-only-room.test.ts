@@ -12,6 +12,7 @@ import { scriptService } from "../../application/script-service";
 import { newLogin } from "../../domain/admin-login";
 import type { Change } from "../../domain/model";
 import { webApp } from "./app";
+import { OPEN_ELEMENT } from "./field-panel";
 import { type TestBrowser, testBrowser } from "./test-browser";
 
 const SHOP = "shopshopshopshopshop01";
@@ -212,6 +213,21 @@ describe("every URL below a read-only link", () => {
         }
     });
 
+    test("gives nothing away either in the field panel of an Element and below one of its Gaps", async () => {
+        const { link, browser } = await readable();
+        const reader = browser();
+        const panelUrl = `${link}/models/1/field-panel${INSIDE}`;
+        const panel = await reader.get(panelUrl, { headers: { [OPEN_ELEMENT]: "order" } });
+        await givesNothingAway(panelUrl, panel);
+        const html = await panel.text();
+        expect(html).toContain("Order Calzone");
+        const gap = html.match(/"(gap-[^"]+)"/)?.[1];
+        const gapUrl = `${link}/models/1/gaps/${gap}`;
+        const explained = await reader.get(gapUrl);
+        await givesNothingAway(gapUrl, explained);
+        expect(await explained.text()).toContain(`data-gap="${gap}"`);
+    });
+
     test("works without a login, also for a restricted Room and where login is switched off", async () => {
         const { app, appWithoutLogin, link, browser } = await readable({ restricted: true });
         for (const device of [browser(), browser(appWithoutLogin)]) {
@@ -285,7 +301,8 @@ describe("what a reader sees", () => {
             expect(html).toMatch(/<p id="bounded-context"[^>]*>Bounded Context: Default context<\/p>/);
             expect(html).toContain(`href="${link}/walls/1"`);
             expect(html).toContain(`hx-get="${link}/models/1/statements"`);
-            expect(html).toContain("This Room has no API Key");
+            expect(html).toContain("This Room has no API Key.");
+            expect(html).not.toContain("Paste one");
             const body = html.replace(/<style>[\s\S]*<\/style>/, "");
             for (const gone of ["<select", ">Undo", "Retry", "Remove", ">New", "you are", "Put it back"])
                 expect([url, gone, body.includes(gone)]).toEqual([url, gone, false]);
@@ -328,7 +345,7 @@ describe("what a reader sees", () => {
         }
     });
 
-    test("is still counted by Plausible", async () => {
+    test("still loads Plausible's script", async () => {
         const { link, browser } = await readable();
         for (const url of [`${link}/walls/1`, `${link}/models/1`])
             expect(await (await browser().get(url)).text()).toContain(PLAUSIBLE);

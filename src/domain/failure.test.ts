@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { failureMessage, isKeyFailure } from "./failure";
+import { type Failure, failureForReader, failureMessage, isKeyFailure } from "./failure";
 
 describe("what the status line says about a failure", () => {
     test("no API Key", () => {
@@ -62,5 +62,26 @@ describe("a failure a new API Key may cure", () => {
         expect(isKeyFailure("roomClosed")).toBe(false);
         expect(isKeyFailure("claudeBusy")).toBe(false);
         expect(isKeyFailure("statement")).toBe(false);
+    });
+});
+
+describe("what a reader is told of a failure", () => {
+    test("is what happened, without what to do about it or the hint of the API Key", () => {
+        const failures: Failure[] = [
+            { kind: "noApiKey", deletedAt: null },
+            { kind: "apiKeyRefused", hint: "sk-ant-…igAA" },
+            { kind: "outOfCredit", tierSpendCap: true },
+            { kind: "claudeBusy" },
+            { kind: "roomClosed" },
+            { kind: "statement", reason: "There is no such Element." },
+        ];
+        expect(failures.map((f) => failureForReader(f.kind, failureMessage(f)))).toEqual([
+            "This Room has no API Key.",
+            "Claude refused the Room's API Key.",
+            "The organization behind the API Key can't pay for Claude right now.",
+            "Claude is busy.",
+            "The Admin closed this Room while Claude was working on it.",
+            "There is no such Element.",
+        ]);
     });
 });
