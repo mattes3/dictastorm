@@ -3,7 +3,7 @@
 // here. What belongs to a Module is only shown: that is dictated. Pure, like wall.tsx: the web adapter does the I/O. Its
 // script, bounded-contexts.client.js, opens and closes the fields.
 
-import type { Result } from "ts-results-es";
+import { None, type Option, type Result, Some } from "ts-results-es";
 import {
     BOUNDED_CONTEXT_NAME_MAX,
     type BoundedContextWithModels,
@@ -88,12 +88,12 @@ export const BoundedContextsPage = ({ plausibleScriptUrl, ...props }: Props & Tr
     </Shell>
 );
 
-/** Says that what the change was about is gone, or null if it is still there. */
-function goneText(at: Place, boundedContexts: BoundedContextWithModels[]): string | null {
-    if (at.what === "newBoundedContext") return null;
+/** Says that what the change was about is gone, if it is. */
+function goneText(at: Place, boundedContexts: BoundedContextWithModels[]): Option<string> {
+    if (at.what === "newBoundedContext") return None;
     const context = boundedContexts.find((b) => b.number === at.boundedContext);
-    if (!context) return BOUNDED_CONTEXT_GONE;
-    return at.what === "module" && !context.modules.some((m) => m.number === at.module) ? MODULE_GONE : null;
+    if (!context) return Some(BOUNDED_CONTEXT_GONE);
+    return at.what === "module" && !context.modules.some((m) => m.number === at.module) ? Some(MODULE_GONE) : None;
 }
 
 /** Each form answers with all of this again. While one is sent, no other one is: its answer would replace both. */
@@ -105,8 +105,8 @@ const SWAPS_ALL = {
 
 /** What the page shows, and each change brings again. */
 export const BoundedContexts = ({ room, boundedContexts, answer }: Props) => {
-    const gone = answer ? goneText(answer.at, boundedContexts) : null;
-    const shownAnswer = gone === null ? answer : undefined;
+    const gone = answer ? goneText(answer.at, boundedContexts) : None;
+    const shownAnswer = gone.isNone() ? answer : undefined;
     return (
         <div id="bounded-contexts">
             <header>
@@ -124,7 +124,7 @@ export const BoundedContexts = ({ room, boundedContexts, answer }: Props) => {
                 />
             </header>
             <main>
-                {gone !== null && <Refusal>{gone}</Refusal>}
+                {gone.isSome() && <Refusal>{gone.value}</Refusal>}
                 {/* Where the web adapter says that something broke. */}
                 <p id="status-line" role="status"></p>
                 <p class="note">
@@ -182,6 +182,7 @@ const Context = ({
                     url={boundedContextNameUrl(ref)}
                     name={b.name}
                     button="✎"
+                    isIcon
                     label={`Rename Bounded Context ${b.name}`}
                     field={`Name of Bounded Context ${b.name}`}
                     submit="Rename"
@@ -286,6 +287,7 @@ const ModuleOfContext = ({
                 url={moduleNameUrl(ref)}
                 name={name}
                 button="✎"
+                isIcon
                 label={`Rename Module ${name}`}
                 field={`Name of Module ${name}`}
                 submit="Rename"
@@ -331,6 +333,7 @@ const Editable = ({
     url,
     name = "",
     button,
+    isIcon = false,
     label,
     field,
     submit,
@@ -343,6 +346,8 @@ const Editable = ({
     url: string;
     name?: string;
     button: string;
+    /** Whether the button's text is a picture, such as ✎. Then `label` is its tooltip too. */
+    isIcon?: boolean;
     /** What a screen reader says for the button, if its text isn't enough. */
     label?: string;
     /** What the field is for. */
@@ -354,7 +359,6 @@ const Editable = ({
     children?: unknown;
 }) => {
     const refused = answer?.refused;
-    const isIcon = button === "✎";
     return (
         <div class="editable">
             <div class="closed" hidden={refused !== undefined}>

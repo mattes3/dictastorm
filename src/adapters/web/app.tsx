@@ -280,15 +280,16 @@ export function webApp({
      * A Room that was closed or restricted at this moment may not let them in: the error says so.
      * Whoever reads the Room by its read-only link doesn't enter it, so that is recorded with the link (#160).
      */
-    function visit(c: Context, way: WayIn, room: string): AsyncResult<void, Refused | NoReadOnlyLink> {
+    function visit<E extends RoomEnv>(c: Context<E>): AsyncResult<void, Refused | NoReadOnlyLink> {
         if (c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
+        const { id, way } = c.var;
         return Ok.EMPTY.toAsyncResult()
             .map(() => loginOf(c))
             .andThen((login): AsyncResult<void, Refused | NoReadOnlyLink> => {
                 if (login.isNone()) return Ok.EMPTY.toAsyncResult();
                 return way.isReadOnly
-                    ? rooms.visitByReadOnlyLink(c.req.param("secret") ?? "", login.value)
-                    : rooms.visit(room, login.value);
+                    ? rooms.visitByReadOnlyLink(way.secret, login.value)
+                    : rooms.visit(id, login.value);
             });
     }
 
@@ -607,7 +608,7 @@ export function webApp({
         .get("/", async (c) => {
             const shown = open(c);
             const { stored, at, ref } = c.var;
-            const entered = await visit(c, c.var.way, ref.room);
+            const entered = await visit(c);
             if (entered.isErr()) return notOpen(c, entered.error);
             const [drawing, walls, boundedContexts, modeler] = await Promise.all([
                 drawingOf(ref, diagramOf(shown)),
@@ -816,7 +817,7 @@ export function webApp({
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) => {
-            const entered = await visit(c, c.var.way, c.var.room.id);
+            const entered = await visit(c);
             if (entered.isErr()) return notOpen(c, entered.error);
             return c.html(
                 <WallPage
@@ -916,10 +917,9 @@ export function webApp({
         })
         // The page of the Room's Bounded Contexts. What changes one of them or a Module answers with all it shows.
         .get("/bounded-contexts", async (c) => {
-            const { id, way } = c.var;
-            const found = await shownToWhoMayEnter(c, id);
+            const found = await shownToWhoMayEnter(c, c.var.id);
             if (found.isErr()) return notOpen(c, found.error);
-            const entered = await visit(c, way, id);
+            const entered = await visit(c);
             if (entered.isErr()) return notOpen(c, entered.error);
             return c.html(<BoundedContextsPage {...found.value} plausibleScriptUrl={plausibleScriptUrl} />);
         })
@@ -990,7 +990,7 @@ export function webApp({
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notOpen(c, found.error);
-                    const entered = await visit(c, c.var.way, id);
+                    const entered = await visit(c);
                     if (entered.isErr()) return notOpen(c, entered.error);
                     const shown = await shownOn(c.var.way, found.value.room, found.value.wall, { withCounts: false });
                     return c.html(

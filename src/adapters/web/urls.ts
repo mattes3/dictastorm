@@ -60,16 +60,18 @@ export const replaceReadOnlyLinkUrl = (room: string) => `${createReadOnlyLinkUrl
 export const removeReadOnlyLinkUrl = (room: string) => `${createReadOnlyLinkUrl(room)}/remove`;
 
 /** The way by which a page got into its Room: every URL on the page that reads something is below `url`. */
-export interface WayIn {
+export type WayIn = {
     /** The Room's own URL, or its read-only link. */
     url: string;
-    /** Whether the page came by the read-only link. Then it has nothing that changes the Room, and not the Room's ID. */
-    isReadOnly: boolean;
-}
+} & (
+    | { isReadOnly: false }
+    /** By the read-only link with this secret. Then the page has nothing that changes the Room, and not the Room's ID. */
+    | { isReadOnly: true; secret: string }
+);
 
 export const wayByRoom = (room: string): WayIn => ({ url: roomUrl(room), isReadOnly: false });
 
-export const wayByReadOnlyLink = (secret: string): WayIn => ({ url: readOnlyUrl(secret), isReadOnly: true });
+export const wayByReadOnlyLink = (secret: string): WayIn => ({ url: readOnlyUrl(secret), isReadOnly: true, secret });
 
 /** A Wall's page, by this way into its Room. */
 export const wallBy = (way: WayIn, wall: number) => `${way.url}/walls/${wall}`;

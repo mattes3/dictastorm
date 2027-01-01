@@ -124,34 +124,38 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
         </section>
     );
 
-/** The Room's name on the list, as a link if there is a way back into the Room. */
-function WayBackIn({ wayBack, name }: { wayBack: WayBack; name: string }) {
+/** Where the Room's name on the list leads, if there is a way back into the Room, and what the list says of it, if anything. */
+function shownWayBack(wayBack: WayBack, closed: boolean): { href?: string; note?: string } {
     switch (wayBack.kind) {
         case "room":
-            return <a href={roomUrl(wayBack.room)}>{name}</a>;
+            return { href: roomUrl(wayBack.room) };
         case "readOnlyLink":
-            return <a href={readOnlyUrl(wayBack.secret)}>{name}</a>;
+            return { href: readOnlyUrl(wayBack.secret), note: "read-only" };
         case "needsInvite":
+            return { note: closed ? "Restricted" : "Restricted: you need an invite link" };
         case "readOnlyLinkGone":
-            return <>{name}</>;
+            return { note: "Read-only: the link that you used was replaced or removed" };
         default:
             return wayBack satisfies never;
     }
 }
 
-/** What the list says of a Room that the Modeler can only read, or has no way back into. */
-function aboutWayBack(kind: Exclude<WayBack["kind"], "room">, closed: boolean): string {
-    switch (kind) {
-        case "readOnlyLink":
-            return "read-only";
-        case "needsInvite":
-            return closed ? "Restricted" : "Restricted: you need an invite link";
-        case "readOnlyLinkGone":
-            return "Read-only: the link that you used was replaced or removed";
-        default:
-            return kind satisfies never;
-    }
-}
+/** A Room's name on the list, and what there is to say about it. */
+const VisitedName = ({ name, closed, wayBack }: VisitedRoom) => {
+    const { href, note } = shownWayBack(wayBack, closed);
+    return (
+        <span class="name">
+            {href ? <a href={href}>{name}</a> : name}
+            {closed && " (closed)"}
+            {note && (
+                <>
+                    {" "}
+                    <span class="way-back">{note}</span>
+                </>
+            )}
+        </span>
+    );
+};
 
 /**
  * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
@@ -166,21 +170,12 @@ const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
             <p class="empty">None yet. A Room that you enter or read while you are logged in is listed here.</p>
         ) : (
             <ul>
-                {rooms.map(({ entry, name, closed, wayBack }) => (
+                {rooms.map((room) => (
                     <li>
-                        <span class="name">
-                            <WayBackIn wayBack={wayBack} name={name} />
-                            {closed && " (closed)"}
-                            {wayBack.kind !== "room" && (
-                                <>
-                                    {" "}
-                                    <span class="way-back">{aboutWayBack(wayBack.kind, closed)}</span>
-                                </>
-                            )}
-                        </span>
+                        <VisitedName {...room} />
                         <form method="post" action={takeOffVisitedUrl}>
-                            <input type="hidden" name="entry" value={entry} />
-                            <button type="submit" aria-label={`Take off the list: ${name}`}>
+                            <input type="hidden" name="entry" value={room.entry} />
+                            <button type="submit" aria-label={`Take off the list: ${room.name}`}>
                                 Take off the list
                             </button>
                         </form>
