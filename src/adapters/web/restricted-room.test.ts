@@ -124,7 +124,9 @@ describe("every URL of a restricted Room", () => {
         const { app, appWithoutLogin, db, ref, eve, browser, ann, rooms } = await restricted();
         const urls = inRoom(app);
         expect(urls.length).toBeGreaterThan(35);
-        const before = [db.room(SHOP), db.model(ref), db.apiKey(SHOP), await (await ann.get(DIALOG)).text()];
+        const shownToAnn = async () =>
+            Promise.all([DIALOG, `${SHOP_URL}/bounded-contexts`].map(async (url) => (await ann.get(url)).text()));
+        const before = [db.room(SHOP), db.model(ref), db.apiKey(SHOP), await shownToAnn()];
         const visitsOfEve = await (await eve.get("/app")).text();
         for (const device of [eve, browser(), browser(appWithoutLogin)]) {
             for (const url of urls) {
@@ -141,7 +143,7 @@ describe("every URL of a restricted Room", () => {
             }
         }
         expect((await rooms.access(SHOP, Ok("nobody").toOption())).isErr()).toBe(true);
-        expect([db.room(SHOP), db.model(ref), db.apiKey(SHOP), await (await ann.get(DIALOG)).text()]).toEqual(before);
+        expect([db.room(SHOP), db.model(ref), db.apiKey(SHOP), await shownToAnn()]).toEqual(before);
         expect(await (await eve.get("/app")).text()).toBe(visitsOfEve);
     });
 
@@ -158,6 +160,7 @@ describe("every URL of a restricted Room", () => {
             "GET /",
             "GET /app",
             "GET /app/",
+            "GET /app/bounded-contexts.js",
             "GET /app/htmx.min.js",
             "GET /app/invite",
             "GET /app/invite/:secret",

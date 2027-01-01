@@ -445,6 +445,23 @@ describe("the Bounded Contexts of a Room", () => {
         expect(await listed(rooms)).toEqual([{ number: 1, name: "Default context", modelCount: 1 }]);
     });
 
+    test("come with the Room and with their Models, those taken off too", async () => {
+        const { rooms, ref } = await withWarehouse();
+        await rooms.newModel(WALL);
+        await rooms.chooseBoundedContext(ref, 2);
+        await rooms.takeOff(ref);
+        const { room, boundedContexts } = (await rooms.boundedContextsWithModels(ROOM_ID)).unwrap();
+        expect(room.name).toBe("Pizza Shop");
+        expect(boundedContexts.map((b) => [b.name, b.models])).toEqual([
+            ["Default context", [{ number: 2, title: null, takenOff: false }]],
+            ["Warehouse", [{ number: 1, title: null, takenOff: true }]],
+        ]);
+    });
+
+    test("aren't found with a Room that doesn't exist", async () => {
+        expect((await setUp().rooms.boundedContextsWithModels(ROOM_ID)).unwrapErr()).toEqual({ kind: "notFound" });
+    });
+
     test("can be added, under a number never used before", async () => {
         const { rooms, warehouse } = await withWarehouse();
         expect(warehouse).toEqual({ room: ROOM_ID, boundedContext: 2 });

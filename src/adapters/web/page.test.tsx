@@ -1276,6 +1276,15 @@ describe("the Bounded Context of the Model", () => {
         expect(form).toMatch(/<option value="2" selected[^>]*>Ware &lt;house&gt;<\/option>/);
     });
 
+    test("leads to those of the Room at the top, also while the Room has only one", () => {
+        for (const at of [AT, two]) {
+            const html = page(at);
+            const link = `<a href="/app/rooms/${ROOM.id}/bounded-contexts">Bounded Contexts</a>`;
+            expect(html).toContain(link);
+            expect(html.indexOf(link)).toBeLessThan(html.indexOf('id="dictation"'));
+        }
+    });
+
     test("can't be chosen while the Room has only one", () => {
         expect(page(AT)).toMatch(/<form id="bounded-context"[^>]*><\/form>/);
     });

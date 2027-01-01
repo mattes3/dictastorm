@@ -38,6 +38,7 @@ import {
 } from "./room-dialog";
 import {
     APP,
+    boundedContextsUrl,
     deleteLoginUrl,
     hangBackUrl,
     loginNameUrl,
@@ -59,15 +60,23 @@ import {
     wallsUrl,
 } from "./urls";
 
-/** A page; with `htmx`, it loads htmx and the Wall's own script, and with `hasRoomDialog`, the script and the look of that. */
+/** A page; with `script`, it loads htmx and that script, and with `hasRoomDialog`, the script and the look of that. `style` adds its own look. */
 export const Shell = ({
     title,
-    htmx = false,
+    script,
+    style = "",
     hasRoomDialog = false,
     fitsPhone = false,
     plausibleScriptUrl,
     children,
-}: { title: string; htmx?: boolean; hasRoomDialog?: boolean; fitsPhone?: boolean; children: unknown } & Tracked) => (
+}: {
+    title: string;
+    script?: "wall.js" | "bounded-contexts.js";
+    style?: string;
+    hasRoomDialog?: boolean;
+    fitsPhone?: boolean;
+    children: unknown;
+} & Tracked) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -75,10 +84,10 @@ export const Shell = ({
                 <meta charset="utf-8" />
                 {fitsPhone && <meta name="viewport" content="width=device-width, initial-scale=1" />}
                 <title>{title}</title>
-                {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
-                {htmx && <script src={scriptUrl("wall.js")} defer></script>}
+                {script && <script src={scriptUrl("htmx.min.js")}></script>}
+                {script && <script src={scriptUrl(script)} defer></script>}
                 {hasRoomDialog && <script src={scriptUrl("room.js")} defer></script>}
-                <style>{raw(STYLE + (hasRoomDialog ? DIALOG_STYLE + ROOM_DIALOG_STYLE : ""))}</style>
+                <style>{raw(STYLE + (hasRoomDialog ? DIALOG_STYLE + ROOM_DIALOG_STYLE : "") + style)}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>{children}</body>
@@ -369,8 +378,8 @@ const ORDER_NAMES: Record<WallOrder, string> = {
 };
 
 /**
- * A Wall: the Room's name as its heading, which opens the Room dialog, as does Room… at the right;
- * under it the Walls as tabs, the Wall's order and New
+ * A Wall: the Room's name as its heading, which opens the Room dialog, as does Room… at the right, beside the
+ * link to its Bounded Contexts; under it the Walls as tabs, the Wall's order and New
  * Model; then the Models hanging on it. By the read-only link, only the name, the tabs and the Models are there.
  */
 export const WallPage = ({
@@ -382,15 +391,22 @@ export const WallPage = ({
     return (
         <Shell
             title={`${room.name} – Dictastorm`}
-            htmx
+            script="wall.js"
             hasRoomDialog={!way.isReadOnly}
             plausibleScriptUrl={plausibleScriptUrl}
         >
             <header>
                 <RoomHeading way={way} room={room} />
-                {!way.isReadOnly && <RoomButton room={room}>Room…</RoomButton>}
+                {!way.isReadOnly && (
+                    <>
+                        <a class="bounded-contexts" href={boundedContextsUrl(room.id)}>
+                            Bounded Contexts
+                        </a>
+                        <RoomButton room={room}>Room…</RoomButton>
+                    </>
+                )}
             </header>
-            {!way.isReadOnly && <RoomDialog room={room} walls={props.walls} boundedContexts={props.boundedContexts} />}
+            {!way.isReadOnly && <RoomDialog room={room} walls={props.walls} />}
             <nav class="wall-bar" aria-label="Walls">
                 <WallTabs {...props} />
                 {!way.isReadOnly && <ChangeWall room={room} wall={wall} addWall={addWall} />}
@@ -727,7 +743,9 @@ button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-rad
 .login form { align-items: baseline; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }
 header h1 { margin: 0; }
-header > .room-button { margin-left: auto; padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }
+header > .room-button, header > .bounded-contexts { padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: .875rem; }
+header > .bounded-contexts { margin-left: auto; color: inherit; text-decoration: none; white-space: nowrap; }
+header > .bounded-contexts:hover { text-decoration: underline; }
 .wall-bar { display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid #dcdcdc; }
 .tabs { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
 .tabs a { display: block; padding: 8px 12px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; }

@@ -69,7 +69,7 @@ test("Claude is told when to put something into a Module, and never to guess one
     for (const rule of [
         '"Stock Item belongs to the module Storage" is set_module',
         "Never infer a Module",
-        "that says to add the Module in the Room dialog",
+        "that says to add the Module on the Bounded Contexts page",
         "asks whether the Module or the Component is meant",
         "set_module {id, module}",
     ]) {
@@ -119,12 +119,13 @@ test("Claude is told to change nothing about Bounded Contexts, and to say where 
         "this belongs to the Warehouse context",
         "Warehouse is a Bounded Context",
         "return an empty change list",
-        "Room dialog",
+        "on the Bounded Contexts page",
         "top of the Model page",
     ]) {
         expect(rule).toContain(said);
     }
     expect(INSTRUCTIONS).toContain('For an empty change list, "no change", unless');
+    expect(INSTRUCTIONS).not.toContain("Room dialog");
 });
 
 describe("checking an API Key", () => {

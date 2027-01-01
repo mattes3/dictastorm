@@ -131,7 +131,7 @@ Only you see your list. It says where you were, not where you may go: a Room on 
 
 From top to bottom:
 
-- **The line above the field** leads back to the Wall. The Room's name opens the Room dialog.
+- **The line above the field** leads back to the Wall. The Room's name opens the Room dialog. **Bounded Contexts**, at the right, opens [their page](#bounded-contexts).
 - **The field** takes your Statement. After every click the cursor goes back to it, so you can go on dictating.
 - **The status line** says whether your Statement is queued or being processed, and then what the AI changed. Read it: the AI also says there what it inferred or left out.
 - **The button bar** has all actions. On its right is the key to the colors in the open diagram; **Key** shows it for all kinds of Elements. **New** starts another Model on the same Wall. The open one stays.
@@ -202,7 +202,10 @@ Dictastorm never shows the API Key again, only its beginning and its end. An API
 
 If a word such as "Order" means one thing in the warehouse and another in accounting, give each part of the application its own Bounded Context.
 
-- **Add, rename or remove one** in the Room dialog, under "Bounded Contexts". Each needs a name of its own. You can remove one only when no Model belongs to it. Models that are taken off count too. The last one always stays.
+The **Bounded Contexts page** shows those of the Room side by side, each with its Models and its [Modules](#modules). **Bounded Contexts** opens it, next to **Room…** on the Wall and at the top of the Model page. The Room's name leads back to the Walls.
+
+- **Add one** with **+ Bounded Context**, **rename one** with ✎, and **remove one** with 🗑. Each needs a name of its own. Press Enter to save a name, or Esc to leave everything as it is.
+- You can remove one only when no Model belongs to it. Models that are taken off count too, so the page lists them as well, marked "taken off". The last one always stays. Where you can't remove one, the page says why.
 - **Choose the one of a Model** at the top of the Model page, in the list "Bounded Context". It appears as soon as the Room has more than one. The choice is saved at once, for everyone in the Room, and you can change it at any time. The diagrams of the Models that refer to this one are drawn again, because they show [another Bounded Context as a System](#an-element-of-another-model). A [Component of another Model](#a-component-of-another-model) can only be used within one Bounded Context, so the choice can also open or close a Gap.
 - A new Model belongs to the oldest Bounded Context of the Room, until you choose another one.
 - You can't dictate any of this. If you say "this belongs to the Warehouse context", nothing changes, and the summary says where to choose it. **Undo**, **Take off** and **Hang back** leave the choice as it is.
@@ -213,10 +216,10 @@ You export [whole Bounded Contexts](#exporting-a-blueprint). If another System i
 
 A Bounded Context can have Modules, the chapters of its story. The Warehouse has Inbound, Storage and Outbound. A Module groups the Components and Policies that belong together. It has no rules of its own, and no Module is inside another one. You needn't use any.
 
-- **Add, rename or remove one** in the Room dialog, below the name of its Bounded Context. Each needs a name of its own there. You can always remove a Module. What belonged to it then belongs to none.
+- **Add, rename or remove one** on the [Bounded Contexts page](#bounded-contexts), with **+ Module**, ✎ and 🗑 below its Bounded Context. Each needs a name of its own there. You can always remove a Module. What belonged to it then belongs to none.
 - **Say what belongs to it:** "Stock Item belongs to the module Storage". That works for Components and Policies, and each belongs to at most one Module. A later Statement replaces an earlier one, and "Stock Item belongs to no module" takes it back.
 - "Stock Item belongs to Storage" is enough, unless a Component is called Storage too. Then a Hot Spot asks which one you mean.
-- If you name a Module that isn't there, a Hot Spot asks you to add it in the Room dialog. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
+- If you name a Module that isn't there, a Hot Spot asks you to add it on the Bounded Contexts page. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
 - For a [Component of another Model](#a-component-of-another-model), say it in the Model with the Original. All Models then show it.
 - If you give a Model another Bounded Context, its Components and Policies belong to no Module there. The Model remembers the old ones: they show again if you give it the old Bounded Context back.
 - The two Views don't show Modules. You see one when you [step inside](#step-inside) a Component or a Policy.

@@ -8,6 +8,7 @@ import {
     type BoundedContext,
     type BoundedContextInRoom,
     type BoundedContextNameError,
+    type BoundedContextWithModels,
     boundedContextName,
     boundedContextRename,
     forNewModel,
@@ -15,6 +16,7 @@ import {
     NO_BOUNDED_CONTEXT,
     type NoBoundedContext,
     type NotRemovable,
+    withTheirModels,
 } from "../domain/bounded-contexts";
 import type { RoomRestricted } from "../domain/invitations";
 import {
@@ -363,6 +365,21 @@ export function roomService({
         /** The Room's Bounded Contexts, ordered by number, each with how many Models belong to it. */
         boundedContexts(room: string): AsyncResult<BoundedContextInRoom[], never> {
             return transactions.read(({ rooms }) => rooms.boundedContexts(room));
+        },
+
+        /** The Room with its Bounded Contexts, each with the Models that belong to it, for the page that shows them. */
+        boundedContextsWithModels(
+            id: string,
+        ): AsyncResult<{ room: Room; boundedContexts: BoundedContextWithModels[] }, NotOpen> {
+            return transactions.read(({ rooms, models }) =>
+                openRoom(rooms, id).andThen((room) =>
+                    rooms
+                        .boundedContexts(id)
+                        .andThen((inRoom) =>
+                            models.inRoom(id).map((all) => ({ room, boundedContexts: withTheirModels(inRoom, all) })),
+                        ),
+                ),
+            );
         },
 
         /** Adds a Bounded Context under the Room's next number for one. */
