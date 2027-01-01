@@ -202,8 +202,9 @@ export const logoutUrl = `${loginRoot}/logout`;
 export const deleteLoginUrl = `${loginRoot}/delete`;
 
 /**
- * Takes a Room off the list of the Rooms that the Modeler visited; its ID is posted here. It isn't below the Room's own
- * URL, because it doesn't enter the Room: it also works for one that lets the Modeler in no more.
+ * Takes a Room off the list of the Rooms that the Modeler visited; the entry on the list is posted here, and not the
+ * Room's ID, which whoever only read the Room must not get. It isn't below the Room's own URL, because it doesn't enter
+ * the Room: it also works for one that lets the Modeler in no more.
  */
 export const takeOffVisitedUrl = `${APP}/visited-rooms/take-off`;
 

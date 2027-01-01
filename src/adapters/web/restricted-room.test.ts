@@ -314,12 +314,13 @@ describe("a form that another site posts", () => {
     test("changes neither who may enter a Room nor the list of visited Rooms", async () => {
         const { ann, eve, link, db } = await restricted();
         const list = await (await eve.get("/app")).text();
+        const entry = list.match(/name="entry" value="([^"]*)"/)?.[1] ?? "";
         for (const headers of FOREIGN) {
             for (const url of ["invite-link", "restrict", "lift-restriction", "invited/1/remove"]) {
                 const res = await ann.post(`${SHOP_URL}/${url}`, {}, { headers });
                 expect([url, res.status, await res.text()]).toEqual([url, 403, "Forbidden"]);
             }
-            expect((await eve.post("/app/visited-rooms/take-off", { room: SHOP }, { headers })).status).toBe(403);
+            expect((await eve.post("/app/visited-rooms/take-off", { entry }, { headers })).status).toBe(403);
         }
         expect(await (await eve.get("/app")).text()).toBe(list);
         expect([db.room(SHOP)?.restricted, await linkFor(ann)]).toEqual([true, link]);
@@ -487,7 +488,8 @@ describe("the start page", () => {
         const bens = await (await ben.get("/app")).text();
         expect(bens).toContain(`<a href="${SHOP_URL}">Secret Plans</a>`);
         expect(bens).not.toContain("Restricted:");
-        await eve.post("/app/visited-rooms/take-off", { room: SHOP });
+        const entry = html.match(/name="entry" value="([^"]*)"/)?.[1] ?? "";
+        await eve.post("/app/visited-rooms/take-off", { entry });
         expect(await (await eve.get("/app")).text()).not.toContain("Pizza Shop");
     });
 

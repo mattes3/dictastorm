@@ -41,7 +41,6 @@ import {
     type StoredModel,
     type StoredModelOnWall,
     type VersionConflict,
-    type VisitedRoom,
     type WallInRoom,
     type WallRef,
 } from "../domain/repositories";
@@ -71,6 +70,7 @@ import { emptyState, hasWork, recordTimes, retryKeyFailure } from "../domain/sta
 import { type StateFile, stateFromFile } from "../domain/state-file";
 import { undecidedIn } from "../domain/undecided";
 import { VIEWS, type View } from "../domain/views";
+import type { VisitedRoom } from "../domain/visits";
 import { drawnAgain } from "./drawn-again";
 import { admit, admitInTurn, invitations } from "./invitations";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
@@ -197,7 +197,7 @@ export function roomService({
 
     return {
         ...invitations({ transactions, newInviteSecret, now }),
-        ...readOnlyLink({ transactions, newReadOnlySecret }),
+        ...readOnlyLink({ transactions, newReadOnlySecret, now }),
 
         /**
          * Creates a Room with its first Wall, "default", empty; the Room opens there. `startedBy` is the Login of the
@@ -307,11 +307,11 @@ export function roomService({
         },
 
         /**
-         * Takes the Room off the list of the Modeler with this Login, until they enter it again. It doesn't enter the
-         * Room, so it also works for one that lets them in no more.
+         * Takes the Room with this entry off the list of the Modeler with this Login, until they visit it again. It
+         * doesn't enter the Room, so it also works for one that lets them in no more.
          */
-        forgetVisit(room: string, login: string): AsyncResult<void, never> {
-            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(room, login)));
+        forgetVisit(entry: string, login: string): AsyncResult<void, never> {
+            return transactions.run(({ visits }) => Ok.EMPTY.toAsyncResult().map(() => visits.forget(entry, login)));
         },
 
         /** The Room's Walls, in the order they stand, each with how many Models hang on it. */

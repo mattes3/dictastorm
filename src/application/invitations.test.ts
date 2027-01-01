@@ -92,11 +92,14 @@ describe("a restricted Room", () => {
         expect(await mayEnter()).toEqual([ANN]);
         for (const login of [BEN, EVE]) expect((await rooms.visit(SHOP, login)).unwrapErr()).toEqual(RESTRICTED);
         expect((await rooms.visited(BEN)).unwrap()).toEqual([
-            { room: SHOP, name: "Pizza Shop", closed: false, needsInvite: true },
+            { entry: expect.any(String), name: "Pizza Shop", closed: false, wayBack: { kind: "needsInvite" } },
         ]);
         expect((await rooms.visited(EVE)).unwrap()).toEqual([]);
         (await rooms.visit(SHOP, ANN)).unwrap();
-        expect((await rooms.visited(ANN)).unwrap()[0]).toMatchObject({ name: "Secret Plans", needsInvite: false });
+        expect((await rooms.visited(ANN)).unwrap()[0]).toMatchObject({
+            name: "Secret Plans",
+            wayBack: { kind: "room", room: SHOP },
+        });
     });
 
     test("lets in whoever started it while logged in", async () => {

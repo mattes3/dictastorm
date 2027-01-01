@@ -27,6 +27,7 @@ import { type Hanging, NO_API_KEY, type Room, WALL_NAME_TAKEN, type Wall } from 
 import type { RoomOverview } from "../domain/room-overview";
 import type { State } from "../domain/state";
 import { type Diagram, VIEWS } from "../domain/views";
+import { wayBack } from "../domain/visits";
 import type {
     ChangeProposer,
     DiagramRenderer,
@@ -52,7 +53,7 @@ interface Data {
     /** Each Room's API Key, kept apart from the Room, as in Postgres. */
     apiKeys: Map<string, StoredApiKey>;
     /** The visits of each Login, by the Room's ID, the last one at the end. */
-    visits: Map<string, Map<string, { name: string }>>;
+    visits: Map<string, Map<string, { entry: string; name: string; hasEntered: boolean; readOnlySecret?: string }>>;
     /** The secret of each Room's invite link, kept apart from the Room, as in Postgres. */
     inviteSecrets: Map<string, string>;
     /** The secret of the read-only link of each Room that has one. */
@@ -524,22 +525,39 @@ export function fakeDatabase(
         };
     };
 
+    /** Keeps what was known of the Modeler's visits to the Room, and puts it last. */
+    const recordVisit = (
+        d: Data,
+        { id, name }: Pick<Room, "id" | "name">,
+        login: string,
+        visit: { hasEntered: true } | { readOnlySecret: string },
+    ) => {
+        const visits = d.visits.get(login) ?? new Map();
+        const before = visits.get(id) ?? { entry: crypto.randomUUID(), hasEntered: false };
+        visits.delete(id);
+        d.visits.set(login, visits.set(id, { ...before, name, ...visit }));
+    };
+
     const visitsOf = (d: Data): VisitRepository => ({
-        async record({ id, name }, login) {
-            const visits = d.visits.get(login) ?? new Map();
-            visits.delete(id);
-            d.visits.set(login, visits.set(id, { name }));
+        async record(room, login) {
+            recordVisit(d, room, login, { hasEntered: true });
         },
-        async forget(room, login) {
-            d.visits.get(login)?.delete(room);
+        async recordReading(room, login, readOnlySecret) {
+            recordVisit(d, room, login, { readOnlySecret });
+        },
+        async forget(entry, login) {
+            const visits = d.visits.get(login);
+            for (const [room, visit] of visits ?? []) if (visit.entry === entry) visits?.delete(room);
         },
         ofLogin: (login) =>
             Ok(
                 [...(d.visits.get(login) ?? [])]
-                    .map(([id, { name }]) => {
+                    .map(([id, { entry, name, hasEntered, readOnlySecret }]) => {
                         const room = d.rooms.get(id)!;
-                        const needsInvite = admitted(room, isInvited(d, id, login)).isErr();
-                        return { room: id, name, closed: room.closedAt !== null, needsInvite };
+                        const works = readOnlySecret !== undefined && d.readOnlySecrets.get(id) === readOnlySecret;
+                        const visit = { room: id, hasEntered, readOnlySecret: works ? Some(readOnlySecret) : None };
+                        const mayEnter = admitted(room, isInvited(d, id, login)).isOk();
+                        return { entry, name, closed: room.closedAt !== null, wayBack: wayBack(visit, mayEnter) };
                     })
                     .reverse(),
             ).toAsyncResult(),
@@ -579,7 +597,10 @@ export function fakeDatabase(
         visitorsNotInvited: (room) =>
             Ok(
                 [...d.visits]
-                    .filter(([login, visits]) => visits.has(room) && exists(login) && !isInvited(d, room, login))
+                    .filter(
+                        ([login, visits]) =>
+                            visits.get(room)?.hasEntered && exists(login) && !isInvited(d, room, login),
+                    )
                     .map(([login]) => ({ login, name: nameOf(login) })),
             ).toAsyncResult(),
     });

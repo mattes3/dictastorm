@@ -83,7 +83,7 @@ What lets Dictastorm recognise a Modeler on every device: their email address an
 _Avoid_: Account, user, profile, registration, sign-in, session
 
 **Visited**:
-Said of a Room that a Modeler entered while they were logged in. The start page lists these Rooms for them, as "Rooms you visited", the one visited last first, each with the name it had at that visit. A visit never gives access: it says where a Modeler was, not where they may go. A Modeler can take a Room off their own list, which changes nothing else. Has nothing to do with a Model that is taken off its Wall.
+Said of a Room that a Modeler entered, or read by its read-only link, while they were logged in. The start page lists these Rooms for them, as "Rooms you visited", the one visited last first, each once and with the name it had at that visit. One that they can only read is marked "read-only" there and leads to the read-only link that they used. A visit never gives access: it says where a Modeler was, not where they may go. A Modeler can take a Room off their own list, which changes nothing else. Has nothing to do with a Model that is taken off its Wall.
 _Avoid_: Your Rooms, my Rooms, recent Rooms, history, favorites, joined, member of
 
 **Login code**:

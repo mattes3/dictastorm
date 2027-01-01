@@ -28,6 +28,7 @@ import BLUEPRINT_SCHEMA_5 from "../../domain/schemas/blueprint/5.json";
 import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
+import { isVisitEntry } from "../../domain/visits";
 import { forLog } from "../for-log";
 import { accessRoutes, inviteRoutes, type Refused, type RoomEnv } from "./access-routes";
 import { type AdminDeps, adminRoutes } from "./admin-routes";
@@ -277,16 +278,18 @@ export function webApp({
      * Records that the logged-in Modeler entered the Room (#150). Every route that answers with a full page of a Room
      * calls this, once nothing refuses the Modeler any more. What an open page fetches, such as its polls, is no visit.
      * A Room that was closed or restricted at this moment may not let them in: the error says so.
-     * Whoever reads the Room by its read-only link doesn't enter it (#159).
+     * Whoever reads the Room by its read-only link doesn't enter it, so that is recorded with the link (#160).
      */
-    function visit(c: Context, way: WayIn, room: string): AsyncResult<void, Refused> {
-        if (way.isReadOnly || c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
+    function visit(c: Context, way: WayIn, room: string): AsyncResult<void, Refused | NoReadOnlyLink> {
+        if (c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
         return Ok.EMPTY.toAsyncResult()
             .map(() => loginOf(c))
-            .andThen(
-                (login): AsyncResult<void, Refused> =>
-                    login.isSome() ? rooms.visit(room, login.value) : Ok.EMPTY.toAsyncResult(),
-            );
+            .andThen((login): AsyncResult<void, Refused | NoReadOnlyLink> => {
+                if (login.isNone()) return Ok.EMPTY.toAsyncResult();
+                return way.isReadOnly
+                    ? rooms.visitByReadOnlyLink(c.req.param("secret") ?? "", login.value)
+                    : rooms.visit(room, login.value);
+            });
     }
 
     /**
@@ -1008,9 +1011,9 @@ export function webApp({
         .use("/visited-rooms/*", postedFromHere(publicUrl))
         .post("/visited-rooms/take-off", async (c) => {
             if (!login) return notFound(c);
-            const room = textOf((await c.req.formData()).get("room"));
+            const entry = textOf((await c.req.formData()).get("entry"));
             const modeler = await loginOf(c);
-            if (modeler.isSome() && isRoomId(room)) (await rooms.forgetVisit(room, modeler.value)).unwrap();
+            if (modeler.isSome() && isVisitEntry(entry)) (await rooms.forgetVisit(entry, modeler.value)).unwrap();
             return c.redirect(APP, 303);
         })
         .get("/page.js", (c) => c.body(SCRIPT, 200, { "Content-Type": "text/javascript" }))
