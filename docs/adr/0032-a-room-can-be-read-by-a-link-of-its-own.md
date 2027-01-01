@@ -2,6 +2,8 @@
 
 Whoever gets into a Room can also change it. A group can't show its Models to a stakeholder without also letting them dictate, take off Models and spend the API Key. We decided that a Room can have a read-only link. Whoever follows it sees all Walls and Models, and can't change anything. This amends [ADR 0031](0031-a-room-can-be-restricted-to-invited-modelers.md). Decided in #159.
 
+_Amended by [ADR 0034](0034-a-room-that-was-only-read-is-visited-too.md): opening the link while logged in records a visit, and "Rooms you visited" leads back to the link._
+
 ## The link
 
 - It has a random secret of its own, in a table of its own. Neither the Room's ID nor the secret of the invite link works in its place, or the other way round.

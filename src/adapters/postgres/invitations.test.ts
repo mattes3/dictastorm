@@ -128,8 +128,8 @@ describe("who is invited", () => {
         expect((await rooms.access(room, Some(ann))).unwrap().wouldLoseAccess).toEqual([Some("Eve")]);
         (await rooms.restrict(room, ann)).unwrap();
         expect((await rooms.visit(room, eve)).unwrapErr()).toEqual(RESTRICTED);
-        const marks = async (login: string) => (await rooms.visited(login)).unwrap().map((r) => r.needsInvite);
-        expect([await marks(ann), await marks(eve)]).toEqual([[false], [true]]);
+        const marks = async (login: string) => (await rooms.visited(login)).unwrap().map((r) => r.wayBack.kind);
+        expect([await marks(ann), await marks(eve)]).toEqual([["room"], ["needsInvite"]]);
     });
 
     test("goes with an erased Room and with a deleted Login", async () => {

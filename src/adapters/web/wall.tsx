@@ -6,7 +6,7 @@ import type { Option } from "ts-results-es";
 import type { LoggedInModeler } from "../../application/ports";
 import type { ModelCounts, ModelOnWall as ModelOnWallData } from "../../application/room-service";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import type { DrawingOnWall, ModelTakenOff, VisitedRoom, WallInRoom } from "../../domain/repositories";
+import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import {
     dueAt,
     erasedAt,
@@ -21,6 +21,7 @@ import {
     type WallOrder,
 } from "../../domain/room";
 import { VIEW_NAMES, VIEWS, type View } from "../../domain/views";
+import type { VisitedRoom, WayBack } from "../../domain/visits";
 import { counted } from "./counted";
 import { day } from "./dates";
 import { DIALOG_STYLE } from "./dialog";
@@ -46,6 +47,7 @@ import {
     modelsOnWallBy,
     modelsOnWallUrl,
     openInviteUrl,
+    readOnlyUrl,
     roomsUrl,
     roomUrl,
     scriptUrl,
@@ -113,34 +115,62 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
         </section>
     );
 
+/** The Room's name on the list, as a link if there is a way back into the Room. */
+function WayBackIn({ wayBack, name }: { wayBack: WayBack; name: string }) {
+    switch (wayBack.kind) {
+        case "room":
+            return <a href={roomUrl(wayBack.room)}>{name}</a>;
+        case "readOnlyLink":
+            return <a href={readOnlyUrl(wayBack.secret)}>{name}</a>;
+        case "needsInvite":
+        case "readOnlyLinkGone":
+            return <>{name}</>;
+        default:
+            return wayBack satisfies never;
+    }
+}
+
+/** What the list says of a Room that the Modeler can only read, or has no way back into. */
+function aboutWayBack(kind: Exclude<WayBack["kind"], "room">, closed: boolean): string {
+    switch (kind) {
+        case "readOnlyLink":
+            return "read-only";
+        case "needsInvite":
+            return closed ? "Restricted" : "Restricted: you need an invite link";
+        case "readOnlyLinkGone":
+            return "Read-only: the link that you used was replaced or removed";
+        default:
+            return kind satisfies never;
+    }
+}
+
 /**
  * The Rooms that the logged-in Modeler visited, each with the name it had then (#150). A closed one is marked. Its
- * link still says until when it can be reopened. One that is restricted without the Modeler being invited has no link,
- * and while it is closed too, an invite link wouldn't help either.
+ * link still says until when it can be reopened. One that they can only read is marked "read-only" and leads to the
+ * read-only link that they used (#160). One without a way back has no link and says why. While a restricted one is closed
+ * too, an invite link wouldn't help either. Nothing here has the ID of a Room that they only read.
  */
 const VisitedRooms = ({ rooms }: { rooms: VisitedRoom[] }) => (
     <section class="visited">
         <h2>Rooms you visited</h2>
         {rooms.length === 0 ? (
-            <p class="empty">None yet. A Room that you enter while you are logged in is listed here.</p>
+            <p class="empty">None yet. A Room that you enter or read while you are logged in is listed here.</p>
         ) : (
             <ul>
-                {rooms.map(({ room, name, closed, needsInvite }) => (
+                {rooms.map(({ entry, name, closed, wayBack }) => (
                     <li>
                         <span class="name">
-                            {needsInvite ? name : <a href={roomUrl(room)}>{name}</a>}
+                            <WayBackIn wayBack={wayBack} name={name} />
                             {closed && " (closed)"}
-                            {needsInvite && (
+                            {wayBack.kind !== "room" && (
                                 <>
                                     {" "}
-                                    <span class="needs-invite">
-                                        {closed ? "Restricted" : "Restricted: you need an invite link"}
-                                    </span>
+                                    <span class="way-back">{aboutWayBack(wayBack.kind, closed)}</span>
                                 </>
                             )}
                         </span>
                         <form method="post" action={takeOffVisitedUrl}>
-                            <input type="hidden" name="room" value={room} />
+                            <input type="hidden" name="entry" value={entry} />
                             <button type="submit" aria-label={`Take off the list: ${name}`}>
                                 Take off the list
                             </button>
@@ -691,7 +721,7 @@ button { font: inherit; padding: 6px 12px; border: 1px solid #5B8DB8; border-rad
 .visited ul { margin: 0; padding: 0; list-style: none; }
 .visited li { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
 .visited .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.needs-invite { color: #6b6b6b; font-size: .875rem; }
+.way-back { color: #6b6b6b; font-size: .875rem; }
 .visited button { padding: 2px 8px; font-size: .8rem; border-color: #b0b0b0; background: #fff; color: #444; }
 .login { margin-top: 32px; padding-top: 8px; border-top: 1px solid #dcdcdc; }
 .login form { align-items: baseline; }
