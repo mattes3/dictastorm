@@ -1,6 +1,6 @@
 # Contributing to Dictastorm
 
-Welcome! The best way to contribute is a **spec**: a short GitHub issue that says what you want and why. Please don't send a pull request.
+Welcome! The best way to contribute is a **spec**: a short GitHub issue that says what you want and why. Please don't send a pull request for a feature. Only a [small fix](#small-fixes) is welcome as one.
 
 Coding agents write the code here. Claude implements a spec in the architectural style of this repo, and Matthias reviews the result. What an agent can't know is what you need, and why. That is your contribution.
 
@@ -52,6 +52,10 @@ This feature is made up, to show the size and the style:
 >
 > **Open questions:** Does the copy get the Statements too, or only the Elements? Who has the Original of a Component that both Models show?
 
+## Small fixes
+
+For a typo in the docs or a similar small fix, a pull request is quicker than a spec. It may change up to 10 lines, and it needs no issue. For anything larger, or anything that changes how Dictastorm behaves, send a spec or a bug report.
+
 ## Work on the code
 
 The rest of this file is for whoever works on the code: Matthias, the coding agents, and you, if you run a changed Dictastorm of your own. The [license](LICENSE.md) says what you may do with it.
@@ -81,7 +85,7 @@ The Postgres, pg-boss and Better Auth adapters' tests need `DATABASE_URL` and fa
 ### Ground rules
 
 - **Speak the domain language.** [`GLOSSARY.md`](GLOSSARY.md) is authoritative for names in code, tests, UI and commits. Each term has a list of words to avoid. If a concept is missing, add it to the glossary in the same pull request.
-- **Work starts from a spec.** Changes are planned and discussed in GitHub issues; a pull request names the issue it closes. The original spec of Dictastorm, [`SPEC.md`](docs/outdated/SPEC.md), is frozen: read it to learn why things are the way they are, but don't update it.
+- **Work starts from a spec.** Changes are planned and discussed in GitHub issues; a pull request names the issue it closes, unless it is a [small fix](#small-fixes). The original spec of Dictastorm, [`SPEC.md`](docs/outdated/SPEC.md), is frozen: read it to learn why things are the way they are, but don't update it.
 - **What Modelers notice gets described.** [`HOWTOUSE.md`](HOWTOUSE.md) says what they can see, press and dictate. A pull request that changes any of this updates it.
 - **What an installation needs gets described.** [`HOSTING.md`](docs/HOSTING.md) covers the settings, the admin pages, the stored data and the server log. A pull request that changes any of this updates it.
 - **Decisions get recorded.** A decision with real alternatives gets an ADR in [`docs/adr/`](docs/adr/) (copy the format of `0001`).
