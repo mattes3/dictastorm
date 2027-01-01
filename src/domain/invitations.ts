@@ -1,5 +1,5 @@
 // Who may enter a Room (#151, ADR 0031): everybody who has a link into it, or only invited Modelers while it is
-// restricted. Pure.
+// restricted. Whoever has its read-only link may read it in both cases (#159, ADR 0032). Pure.
 
 import { Err, Ok, type Option, type Result } from "ts-results-es";
 import { isRoomId, type Room } from "./room";
@@ -13,6 +13,11 @@ export const ROOM_RESTRICTED: RoomRestricted = { kind: "roomRestricted" };
 export type NoInviteLink = { kind: "noInviteLink" };
 
 export const NO_INVITE_LINK: NoInviteLink = { kind: "noInviteLink" };
+
+/** No Room has this read-only link, or not any more. */
+export type NoReadOnlyLink = { kind: "noReadOnlyLink" };
+
+export const NO_READ_ONLY_LINK: NoReadOnlyLink = { kind: "noReadOnlyLink" };
 
 /** The Login is gone, so nobody can be invited with it. */
 export type NotLoggedIn = { kind: "notLoggedIn" };
@@ -47,5 +52,8 @@ export function mayRemoveInvited(room: Room, by: string, invitation: Invitation)
     return Ok(invitation);
 }
 
-/** Whether a string can be the secret of an invite link, which has the form of a Room's ID; anything else is not looked up. */
-export const isInviteSecret = isRoomId;
+/**
+ * Whether a string can be the secret of an invite link or a read-only link, which has the form of a Room's ID; anything
+ * else is not looked up.
+ */
+export const isLinkSecret = isRoomId;

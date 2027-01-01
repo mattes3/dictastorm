@@ -275,6 +275,20 @@ export interface InvitationRepository {
     visitorsNotInvited(room: string): AsyncResult<Pick<Invitation, "login" | "name">[], never>;
 }
 
+/**
+ * The secret of a Room's read-only link (#159). A Room has none until a Modeler creates one. It is kept apart from the
+ * Room and from its invite link, so neither works as the other. Whoever changes it has a turn in the Room (`takeTurn`).
+ * It is erased with the Room.
+ */
+export interface ReadOnlyLinkRepository {
+    /** The ID of the Room whose read-only link has this secret now. */
+    roomOf(secret: string): AsyncResult<Option<string>, never>;
+    secretOf(room: string): AsyncResult<Option<string>, never>;
+    /** Gives the Room a read-only link with this secret, in place of the one it has. */
+    setSecret(room: string, secret: string): Promise<void>;
+    remove(room: string): Promise<void>;
+}
+
 /** What the Admin sees of the Rooms. It knows a Room by its number, and gives no ID (ADR 0020). */
 export interface RoomOverviewRepository {
     /** Every Room, in no particular order. */

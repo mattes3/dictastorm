@@ -76,7 +76,7 @@ async function setUp() {
     return { app, appWithoutLogin, admin, changeProposer, db, ref, rooms, modelers, browser, loggedIn };
 }
 
-const linkIn = (html: string) => html.match(/data-copy-invite="([^"]*)"/)?.[1] ?? "";
+const linkIn = (html: string) => html.match(/data-copy-link="(\/app\/invite\/[^"]*)"/)?.[1] ?? "";
 const linkFor = async (device: TestBrowser) => linkIn(await (await device.get(DIALOG, { htmx: true })).text());
 
 /** The Room restricted by Ann. Ben is invited; Eve only visited it while it was open. */
@@ -151,7 +151,8 @@ describe("every URL of a restricted Room", () => {
         // sure that it tells nobody anything about a Room they may not enter.
         const others = routesOf(app)
             .filter((r) => !r.path.startsWith("/app/rooms/:room"))
-            .filter((r) => !/^\/app\/(admin|login)(\/|$)/.test(r.path))
+            // What is below a read-only link has a check of its own, and tests in read-only-room.test.ts.
+            .filter((r) => !/^\/app\/(admin|login|read)(\/|$)/.test(r.path))
             .map((r) => `${r.method} ${r.path}`);
         expect(others.sort()).toEqual([
             "GET /",

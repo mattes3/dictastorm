@@ -32,6 +32,8 @@ export interface InvitedModeler extends Pick<Invitation, "number" | "name" | "at
 export interface RoomAccess {
     isRestricted: boolean;
     inviteSecret: string;
+    /** None while the Room has no read-only link. */
+    readOnlySecret: Option<string>;
     invited: InvitedModeler[];
     /** The names of the other visitors who are not invited; none for one without a name. */
     wouldLoseAccess: Option<string>[];
@@ -78,28 +80,31 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
 
         /**
          * What the Room dialog shows of who may enter. Whether the Modeler may is asked last: whoever was removed
-         * meanwhile gets nothing, least of all the new invite link.
+         * meanwhile gets nothing, least of all a new link.
          */
         access(room: string, login: Option<string>): AsyncResult<RoomAccess, NotOpen | RoomRestricted> {
-            return transactions.read(({ rooms, invitations }) =>
+            return transactions.read(({ rooms, invitations, readOnlyLinks }) =>
                 invitations.secretOf(room).andThen((secret) =>
-                    invitations.invited(room).andThen((invited) =>
-                        invitations.visitorsNotInvited(room).andThen((visitors) =>
-                            openRoom(rooms, room)
-                                .andThen((found) => admit(invitations, found, login))
-                                .map((found) => ({
-                                    isRestricted: found.restricted,
-                                    inviteSecret: secret.expect("every Room has an invite link"),
-                                    invited: invited.map(({ login: id, number, name, at }) => ({
-                                        number,
-                                        name,
-                                        at,
-                                        isYou: login.isSome() && login.value === id,
+                    readOnlyLinks.secretOf(room).andThen((readOnlySecret) =>
+                        invitations.invited(room).andThen((invited) =>
+                            invitations.visitorsNotInvited(room).andThen((visitors) =>
+                                openRoom(rooms, room)
+                                    .andThen((found) => admit(invitations, found, login))
+                                    .map((found) => ({
+                                        isRestricted: found.restricted,
+                                        inviteSecret: secret.expect("every Room has an invite link"),
+                                        readOnlySecret,
+                                        invited: invited.map(({ login: id, number, name, at }) => ({
+                                            number,
+                                            name,
+                                            at,
+                                            isYou: login.isSome() && login.value === id,
+                                        })),
+                                        wouldLoseAccess: visitors
+                                            .filter((v) => login.isNone() || login.value !== v.login)
+                                            .map((v) => v.name),
                                     })),
-                                    wouldLoseAccess: visitors
-                                        .filter((v) => login.isNone() || login.value !== v.login)
-                                        .map((v) => v.name),
-                                })),
+                            ),
                         ),
                     ),
                 ),
@@ -153,7 +158,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
         /**
          * Restricts the Room to invited Modelers, whoever does it being one of them, and replaces the invite link,
          * which anybody in the open Room could copy. In a Room that is restricted already, the link stays: others may
-         * just have got it.
+         * just have got it. The read-only link goes in the same way, for the same reason.
          */
         restrict(
             room: string,
@@ -170,6 +175,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
                         if (wasRestricted) return { isInviteLinkNew: false };
                         await tx.rooms.setRestricted(room, true);
                         await replaceSecret(tx, room);
+                        await tx.readOnlyLinks.remove(room);
                         return { isInviteLinkNew: true };
                     }),
             );
@@ -184,7 +190,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
 
         /**
          * Removes the invited Modeler with this number from the restricted Room, and replaces the invite link, so that
-         * they can't come back with it. If they are not invited any more, nothing changes.
+         * they can't come back with it. The read-only link goes too, because they may have copied it. If they are not invited any more, nothing changes.
          */
         removeInvited(
             room: string,
@@ -201,6 +207,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
                             .map(async () => {
                                 await tx.invitations.remove(room, number);
                                 await replaceSecret(tx, room);
+                                await tx.readOnlyLinks.remove(room);
                             });
                     }),
                 ),

@@ -16,6 +16,7 @@ import m011 from "./migrations/011-modules.sql" with { type: "text" };
 import m012 from "./migrations/012-logins.sql" with { type: "text" };
 import m013 from "./migrations/013-visits.sql" with { type: "text" };
 import m014 from "./migrations/014-restricted-rooms.sql" with { type: "text" };
+import m015 from "./migrations/015-read-only-links.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
@@ -33,6 +34,7 @@ const MIGRATIONS: [version: number, sql: string][] = [
     [12, m012],
     [13, m013],
     [14, m014],
+    [15, m015],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */

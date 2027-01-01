@@ -28,6 +28,7 @@ const CONTEXTS: BoundedContextInRoom[] = [
 const ACCESS: ShownAccess = {
     isRestricted: false,
     inviteSecret: "SeCrEtSeCrEtSeCrEt-_09",
+    readOnlySecret: None,
     invited: [],
     wouldLoseAccess: [],
     login: "loggedIn",
@@ -60,9 +61,9 @@ describe("the Room dialog", () => {
     test("copies and replaces the invite link, which has a secret of its own, but not in a full page", () => {
         const html = body({ access: ACCESS });
         expect(html).toContain("Whoever has a link into this Room may enter.");
-        expect(html).toContain('<button type="button" data-copy-invite="/app/invite/SeCrEtSeCrEtSeCrEt-_09">Copy');
+        expect(html).toContain('<button type="button" data-copy-link="/app/invite/SeCrEtSeCrEtSeCrEt-_09">Copy');
         expect(formFor(html, `/app/rooms/${ROOM.id}/invite-link`)).toContain(">New invite link</button>");
-        expect(body()).not.toContain("data-copy-invite");
+        expect(body()).not.toContain("data-copy-link");
     });
 
     test("says beside the buttons that the invite link was replaced, only right after that", () => {

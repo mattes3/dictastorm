@@ -9,6 +9,7 @@ import {
     drawingRepository,
     invitationRepository,
     modelRepository,
+    readOnlyLinkRepository,
     roomOverviewRepository,
     roomRepository,
     visitRepository,
@@ -33,6 +34,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                     apiKeys: apiKeyRepository(tx),
                     visits: visitRepository(tx),
                     invitations: invitationRepository(tx),
+                    readOnlyLinks: readOnlyLinkRepository(tx),
                     eventBus: eventBusFor(tx),
                 }).mapErr((error): never => {
                     throw new RollBack(error);
@@ -54,6 +56,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                 overviews: roomOverviewRepository(sql),
                 visits: visitRepository(sql),
                 invitations: invitationRepository(sql),
+                readOnlyLinks: readOnlyLinkRepository(sql),
             });
         },
     };

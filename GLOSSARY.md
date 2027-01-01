@@ -15,7 +15,7 @@ The event storming model of one process, built up from all Statements so far. It
 _Avoid_: Diagram, board
 
 **Room**:
-A shared place where a group of Modelers keep several Models on its Walls and choose one to work on. Whoever has a link into it may enter, unless it is restricted. It has a name, which any Modeler may change.
+A shared place where a group of Modelers keep several Models on its Walls and choose one to work on. Whoever has a link into it may enter, unless it is restricted. Whoever has only its read-only link may read it, but not change it. It has a name, which any Modeler may change.
 _Avoid_: Modeling room, workspace, project, board, space
 
 **Wall**:
@@ -35,7 +35,7 @@ Puts a Model that was taken off back on its Wall, where it hung before. The "Tak
 _Avoid_: Restore, undelete, unarchive, put back
 
 **Restricted**:
-Said of a Room that only invited Modelers may enter. Any logged-in Modeler may restrict an open Room, and any invited one may lift the restriction; so may the Admin. Has nothing to do with who may do what in the application that is modeled.
+Said of a Room that only invited Modelers may enter and change. Whoever has its read-only link may still read it. Any logged-in Modeler may restrict an open Room, and any invited one may lift the restriction; so may the Admin. Has nothing to do with who may do what in the application that is modeled.
 _Avoid_: Private, locked, protected, members-only, closed (that is the Admin's)
 
 **Invited**:
@@ -45,6 +45,10 @@ _Avoid_: Member, participant, owner, authorized, joined
 **Invite link**:
 The link that invites a Modeler to a Room. It has a secret of its own, apart from the Room's other links, and a new one replaces it, also when the Room is restricted. In an open Room it also leads in without a login, but then nobody is invited.
 _Avoid_: Share link, join link, token, magic link
+
+**Read-only link**:
+The link by which somebody reads a Room: they see all its Walls and Models, but can't change anything. It needs no login and invites nobody, and it also works while the Room is restricted. It has a secret of its own, apart from the Room's other links. A Room has none until a Modeler creates one. Whoever may enter the Room may create, replace and remove it. Restricting an open Room and removing an invited Modeler remove it too.
+_Avoid_: View link (a View is a diagram), share link, public link, guest link, viewer
 
 **Closed**:
 Said of a Room that the Admin has shut. Nobody can enter it, and its API Key is gone. The Admin can reopen it for 30 days; after that, it is erased within a day. Its link says so.

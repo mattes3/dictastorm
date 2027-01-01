@@ -33,7 +33,7 @@ function aPage(href = "https://dictastorm.example/app/rooms/AbCdEfGhIjKlMnOpQr-_
             matches: (selector) =>
                 (selector === "[data-open-room]" && "openRoom" in dataset) ||
                 (selector === "[data-open-api-key]" && "openApiKey" in dataset) ||
-                (selector === "[data-copy-invite]" && "copyInvite" in dataset),
+                (selector === "[data-copy-link]" && "copyLink" in dataset),
         };
         return it;
     };
@@ -58,7 +58,7 @@ describe("the Room dialog's script", () => {
 
     test("copies the invite link as an absolute URL, and says so on the button", async () => {
         const page = aPage();
-        const button = page.control({ copyInvite: "/app/invite/SeCrEtSeCrEtSeCrEt-_09" });
+        const button = page.control({ copyLink: "/app/invite/SeCrEtSeCrEtSeCrEt-_09" });
         page.click(button);
         await Promise.resolve();
         await Promise.resolve();

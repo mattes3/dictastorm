@@ -6,7 +6,7 @@ import { None, Ok, Some } from "ts-results-es";
 import { fakeChangeProposer } from "../../application/fakes";
 import type { EventBus, InTransaction } from "../../application/ports";
 import { roomService } from "../../application/room-service";
-import { isInviteSecret } from "../../domain/invitations";
+import { isLinkSecret } from "../../domain/invitations";
 import { migrate } from "./migrate";
 import { invitationRepository, roomRepository } from "./repositories";
 import { testDatabase } from "./test-database";
@@ -92,7 +92,7 @@ test("a Room from before gets an invite link of its own, stays open, and nobody 
         const repo = invitationRepository(old.sql);
         const secrets = await Promise.all(["a", "b"].map(async (r) => (await repo.secretOf(r)).unwrap().unwrap()));
         expect(new Set(secrets).size).toBe(2);
-        for (const secret of secrets) expect([secret, isInviteSecret(secret)]).toEqual([secret, true]);
+        for (const secret of secrets) expect([secret, isLinkSecret(secret)]).toEqual([secret, true]);
         expect((await repo.roomOf(secrets[1]!)).unwrap()).toEqual(Some("b"));
         expect((await repo.invited("a")).unwrap()).toEqual([]);
         expect((await roomRepository(old.sql).find("a")).unwrap().unwrap().restricted).toBe(false);

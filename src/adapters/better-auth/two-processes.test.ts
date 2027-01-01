@@ -131,7 +131,7 @@ test("who may enter a restricted Room counts at once in the other process", asyn
         (await browser.get(`/app/rooms/${ROOM}/dialog`, { htmx: true })).text();
     logged.length = 0;
     await ann.post(`/app/rooms/${ROOM}/restrict`, {}, { htmx: true });
-    const link = (await dialog(ann)).match(/data-copy-invite="([^"]*)"/)?.[1] ?? "";
+    const link = (await dialog(ann)).match(/data-copy-link="(\/app\/invite\/[^"]*)"/)?.[1] ?? "";
 
     expect((await ben.get(MODEL_URL)).status).toBe(403);
     expect((await ben.get(link)).status).toBe(401);

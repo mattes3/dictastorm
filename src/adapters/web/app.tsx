@@ -6,7 +6,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 // Imported as text so that `bun run build` puts it into the bundle.
 import HTMX from "htmx.org/dist/htmx.min.js" with { type: "text" };
-import { type AsyncResult, None, Ok, type Option, Some } from "ts-results-es";
+import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-es";
 import type { BlueprintService, ExportChoice } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
@@ -14,6 +14,7 @@ import type { RoomService } from "../../application/room-service";
 import type { ScriptService } from "../../application/script-service";
 import type { BoundedContextNameError, NameProblem, NoBoundedContext } from "../../domain/bounded-contexts";
 import { findGap } from "../../domain/gaps";
+import { isLinkSecret, NO_READ_ONLY_LINK, type NoReadOnlyLink } from "../../domain/invitations";
 import type { ModuleNameError, NoModule } from "../../domain/modules";
 import { offeredInBox, offeredInDiagram } from "../../domain/offered-sentences";
 import { ARCHETYPES, type Archetype } from "../../domain/platform";
@@ -61,8 +62,32 @@ import {
 } from "./room-dialog";
 import { ScriptDialogBody } from "./script-dialog";
 import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
-import { APP, adminUrl, loginUrl, modelsOnWallUrl, modelUrl, openInviteUrl, ownPage, roomUrl, wallUrl } from "./urls";
-import { ClosedRoomPage, ErrorPage, Landing, RestrictedRoomPage, WallPage, WallUpdate, wallFingerprint } from "./wall";
+import {
+    APP,
+    adminUrl,
+    loginUrl,
+    modelBy,
+    modelsOnWallBy,
+    modelUrl,
+    openInviteUrl,
+    ownPage,
+    roomUrl,
+    type WayIn,
+    wallBy,
+    wallUrl,
+    wayByReadOnlyLink,
+    wayByRoom,
+} from "./urls";
+import {
+    ClosedRoomPage,
+    ErrorPage,
+    Landing,
+    NoReadOnlyLinkPage,
+    RestrictedRoomPage,
+    WallPage,
+    WallUpdate,
+    wallFingerprint,
+} from "./wall";
 import WALL_SCRIPT from "./wall.client.js" with { type: "text" };
 
 export interface WebDeps {
@@ -189,9 +214,9 @@ const open = (c: Context): Open => openOf(c.req.url, c.req.header("HX-Current-UR
 /** The Element whose field panel the page shows, so that the response brings the panel as it is now. */
 const openElement = (c: Context): string | null => openElementOf(c.req.header(OPEN_ELEMENT));
 
-type ModelEnv = { Variables: { stored: StoredModel; ref: ModelRef; at: At & Where } };
+type ModelEnv = { Variables: RoomEnv["Variables"] & { stored: StoredModel; ref: ModelRef; at: At & Where } };
 
-type WallEnv = { Variables: { room: Room; wall: Wall } };
+type WallEnv = { Variables: RoomEnv["Variables"] & { room: Room; wall: Wall } };
 
 /** A name the Room dialog refused, for any of its names. */
 type NameRefused<R> = { kind: "invalidRoomName" | "invalidWallName"; reason: R };
@@ -251,9 +276,10 @@ export function webApp({
      * Records that the logged-in Modeler entered the Room (#150). Every route that answers with a full page of a Room
      * calls this, once nothing refuses the Modeler any more. What an open page fetches, such as its polls, is no visit.
      * A Room that was closed or restricted at this moment may not let them in: the error says so.
+     * Whoever reads the Room by its read-only link doesn't enter it (#159).
      */
-    function visit(c: Context, room: string): AsyncResult<void, Refused> {
-        if (c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
+    function visit(c: Context, way: WayIn, room: string): AsyncResult<void, Refused> {
+        if (way.isReadOnly || c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
         return Ok.EMPTY.toAsyncResult()
             .map(() => loginOf(c))
             .andThen(
@@ -263,11 +289,11 @@ export function webApp({
     }
 
     /**
-     * Answers a request that got into no Room, Wall or Model: the 404, or that the Room is closed or restricted. A
-     * request from an open page has that page load again, and then it says so. A switch, so that a new kind
+     * Answers a request that got into no Room, Wall or Model: the 404, that the Room is closed or restricted, or that
+     * its read-only link doesn't work any more. A request from an open page has that page load again, and then it says so. A switch, so that a new kind
      * of error must be answered here too.
      */
-    async function notOpen(c: Context, error: Refused) {
+    async function notOpen(c: Context, error: Refused | NoReadOnlyLink) {
         const loadAgain: Record<string, string> = c.req.header("HX-Request") ? { "HX-Refresh": "true" } : {};
         switch (error.kind) {
             case "notFound":
@@ -288,6 +314,8 @@ export function webApp({
                     403,
                     loadAgain,
                 );
+            case "noReadOnlyLink":
+                return c.html(<NoReadOnlyLinkPage plausibleScriptUrl={plausibleScriptUrl} />, 404, loadAgain);
             default:
                 return error satisfies never;
         }
@@ -305,7 +333,7 @@ export function webApp({
      * Modelers. It isn't in `openRoom`, because the jobs use that too, and they have no Modeler. The whole request is
      * read first, so that nobody gets in who was removed while they were still sending it.
      */
-    async function onlyWhoMayEnter(c: Context, next: () => Promise<void>) {
+    async function onlyWhoMayEnter(c: Context<RoomEnv>, next: () => Promise<void>) {
         // Browsers keep no page of a Room, so that Back shows none to a Modeler who was removed.
         c.header("Cache-Control", "no-store");
         const id = c.req.param("room") ?? "";
@@ -317,6 +345,23 @@ export function webApp({
             const admitted = await rooms.admit(id, await loginOf(c));
             if (admitted.isErr()) return notOpen(c, admitted.error);
         }
+        c.set("id", id);
+        c.set("way", wayByRoom(id));
+        await next();
+    }
+
+    /**
+     * The check for every URL below a read-only link (#159, ADR 0032), on every request: the secret is that of a Room's
+     * link now, and the Room is not closed. It asks nobody who they are. No other site gets the link as a `Referer`.
+     */
+    async function onlyByReadOnlyLink(c: Context<RoomEnv>, next: () => Promise<void>) {
+        c.header("Cache-Control", "no-store");
+        c.header("Referrer-Policy", "no-referrer");
+        const secret = c.req.param("secret") ?? "";
+        const opened = isLinkSecret(secret) ? await rooms.openReadOnlyLink(secret) : Err(NO_READ_ONLY_LINK);
+        if (opened.isErr()) return notOpen(c, opened.error);
+        c.set("id", opened.value.id);
+        c.set("way", wayByReadOnlyLink(secret));
         await next();
     }
 
@@ -333,6 +378,7 @@ export function webApp({
             notChanged,
             accessNotChanged,
             isInviteLinkNew,
+            isReadOnlyLinkNew,
             changed = false,
         }: {
             refused?: RefusedName;
@@ -340,6 +386,7 @@ export function webApp({
             notChanged?: BoundedContextNotChanged;
             accessNotChanged?: AccessNotChanged;
             isInviteLinkNew?: boolean;
+            isReadOnlyLinkNew?: boolean;
             changed?: boolean;
         } = {},
     ) {
@@ -358,6 +405,7 @@ export function webApp({
                 }}
                 accessNotChanged={accessNotChanged}
                 isInviteLinkNew={isInviteLinkNew}
+                isReadOnlyLinkNew={isReadOnlyLinkNew}
                 walls={walls.unwrap()}
                 boundedContexts={boundedContexts.unwrap()}
                 refused={refused}
@@ -423,7 +471,7 @@ export function webApp({
      * taken off. Pages never call PlantUML (ADR 0009). The Models come with their counts, unless
      * `withCounts` is false, so that a full page appears at once and its first poll brings them.
      */
-    async function shownOn(room: Room, wall: Wall, { withCounts = true } = {}) {
+    async function shownOn(way: WayIn, room: Room, wall: Wall, { withCounts = true } = {}) {
         const ref = { room: room.id, wall: wall.number };
         const [walls, boundedContexts, modelsOnWall, takenOff] = await Promise.all([
             rooms.walls(room.id),
@@ -432,6 +480,7 @@ export function webApp({
             rooms.takenOff(ref),
         ]);
         return {
+            way,
             room,
             wall,
             walls: walls.unwrap(),
@@ -443,13 +492,13 @@ export function webApp({
 
     /** Answers taking a Model off its Wall or hanging it back: the Models on its Wall, or a 404. */
     async function answerWithItsWall(
-        c: Context,
+        c: Context<ModelEnv>,
         moved: AsyncResult<WallRef, NotOpen>,
         shown: { tookOff?: { number: number; title: string | null } } = {},
     ) {
         const found = await moved.andThen((ref) => rooms.wall(ref));
         if (found.isErr()) return notOpen(c, found.error);
-        const onWall = await shownOn(found.value.room, found.value.wall);
+        const onWall = await shownOn(c.var.way, found.value.room, found.value.wall);
         return c.html(<WallUpdate {...onWall} {...shown} />);
     }
 
@@ -509,25 +558,26 @@ export function webApp({
         }
     }
 
-    const model = new Hono<ModelEnv>()
+    /** The routes of a Model that only read. Its own URL and the read-only link share them. */
+    const readingModel = new Hono<ModelEnv>()
         // One lookup for every route under a Model: anything unknown gets the same 404.
         .use(async (c, next) => {
-            const room = c.req.param("room") ?? "";
+            const { id: room, way } = c.var;
             const num = number(c.req.param("model"));
-            if (!isRoomId(room) || num === null) return notFound(c);
+            if (num === null) return notFound(c);
             const ref = { room, model: num };
             const found = await models
                 .read(ref)
                 .andThen((stored) => rooms.wall({ room, wall: stored.wall }).map((where) => ({ stored, ...where })));
             if (found.isErr()) return notOpen(c, found.error);
             const { stored, wall } = found.value;
-            const itsWall = { room, wall: wall.number };
             c.set("ref", ref);
             c.set("stored", stored);
             c.set("at", {
-                base: modelUrl(ref),
-                newModel: modelsOnWallUrl(itsWall),
-                wall: { url: wallUrl(itsWall), name: wall.name },
+                base: modelBy(way, num),
+                newModel: modelsOnWallBy(way, wall.number),
+                isReadOnly: way.isReadOnly,
+                wall: { url: wallBy(way, wall.number), name: wall.name },
                 room: found.value.room,
             });
             await next();
@@ -535,13 +585,13 @@ export function webApp({
         .get("/", async (c) => {
             const shown = open(c);
             const { stored, at, ref } = c.var;
-            const entered = await visit(c, ref.room);
+            const entered = await visit(c, c.var.way, ref.room);
             if (entered.isErr()) return notOpen(c, entered.error);
             const [drawing, walls, boundedContexts, modeler] = await Promise.all([
                 drawingOf(ref, diagramOf(shown)),
                 rooms.walls(ref.room),
                 rooms.boundedContexts(ref.room),
-                modelerOf(c),
+                at.isReadOnly ? None : modelerOf(c),
             ]);
             return c.html(
                 <Page
@@ -574,15 +624,16 @@ export function webApp({
                 />,
             );
         })
-        // The stored SVG; its URL carries the drawing's hash, so it may be cached for good. That of a restricted Room
-        // is asked for again each time, so that a Modeler who was removed doesn't get it.
+        // The stored SVG; its URL carries the drawing's hash, so it may be cached for good. That of a restricted Room,
+        // and every one below a read-only link, is asked for again each time, so that a Modeler who was removed or a
+        // replaced link doesn't get it.
         .get("/views/:file", async (c) => {
             const view = SVG_FILES.get(c.req.param("file"));
             if (!view) return notFound(c);
             const drawing = (await drawingOf(c.var.ref, view)).unwrapOr(null);
             if (!drawing?.svg) return notFound(c);
             const current = c.req.query("v") === drawing.hash;
-            if (c.var.at.room.restricted) {
+            if (c.var.at.room.restricted || c.var.at.isReadOnly) {
                 const etag = `"${drawing.hash}"`;
                 const headers = { "Cache-Control": "private, no-cache", ETag: etag };
                 if (c.req.header("If-None-Match") === etag) return c.body(null, 304, headers);
@@ -623,6 +674,55 @@ export function webApp({
             return c.html(<WhatCanBeSaid offered={offered} language={sentenceLanguage(model)} />);
         })
         .get("/statements", (c) => fragment(c, c.var.stored, "polling", None))
+        .get("/download", (c) => {
+            const diagram = diagramOf(open(c));
+            const { state } = c.var.stored;
+            if (!hasDiagram(state.model, diagram)) return notFound(c);
+            // `?inline` serves the same text for Copy.
+            const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
+            return c.text(text, 200, headers);
+        })
+        // The Blueprint dialog's body, for what is ticked in it; when the dialog opens, that is the Bounded Context of
+        // the open Model and the web application.
+        .get("/export", async (c) => {
+            const options = await blueprints.options(c.var.ref, blueprintChoice(c));
+            if (options.isErr()) return notOpen(c, options.error);
+            return c.html(<BlueprintDialogBody base={c.var.at.base} options={options.value} />);
+        })
+        // The chosen Bounded Contexts as one Blueprint; without a choice, that of the open Model for a web application.
+        // `?inline` serves the same text for Copy.
+        .get("/blueprint", async (c) => {
+            const file = await blueprints.exportBoundedContexts(c.var.ref, blueprintChoice(c));
+            if (file.isErr()) {
+                return file.error.kind === "notDecided"
+                    ? c.text(notDecidedText(file.error.undecided), 409)
+                    : notOpen(c, file.error);
+            }
+            const { name, text } = file.value;
+            return c.body(text, 200, {
+                "Content-Type": "application/json; charset=utf-8",
+                ...contentDisposition(name, c.req.query("inline") !== undefined),
+            });
+        })
+        // The Script dialog's body, for the Models ticked in it; when the dialog opens, that is the open one.
+        .get("/script-dialog", async (c) => {
+            const choices = await scripts.choices(c.var.ref, isChosen(c) ? modelsNamed(c) : [c.var.ref.model]);
+            if (choices.isErr()) return notOpen(c, choices.error);
+            return c.html(<ScriptDialogBody base={c.var.at.base} choices={choices.value} />);
+        })
+        // The chosen Models as one Script. `?inline` serves the same text for Copy.
+        .get("/script", async (c) => {
+            const file = await scripts.exportModels(c.var.ref, modelsNamed(c));
+            if (file.isErr()) return notOpen(c, file.error);
+            const { name, text } = file.value;
+            return c.body(text, 200, {
+                "Content-Type": "text/markdown; charset=utf-8",
+                ...contentDisposition(name, c.req.query("inline") !== undefined),
+            });
+        });
+
+    const model = new Hono<ModelEnv>()
+        .route("/", readingModel)
         // A Statement, from the Modeler named by the login or the cookie. Without a name, the field asks for
         // one first; the answer brings the name and the Statement, if there is one, together.
         .post("/statements", async (c) => {
@@ -673,59 +773,13 @@ export function webApp({
                 tookOff: { number: c.var.ref.model, title: c.var.stored.state.model.title },
             }),
         )
-        .post("/hang-back", (c) => answerWithItsWall(c, rooms.hangBack(c.var.ref)))
-        .get("/download", (c) => {
-            const diagram = diagramOf(open(c));
-            const { state } = c.var.stored;
-            if (!hasDiagram(state.model, diagram)) return notFound(c);
-            // `?inline` serves the same text for Copy.
-            const { text, headers } = pumlFile(state, diagram, c.req.query("inline") !== undefined);
-            return c.text(text, 200, headers);
-        })
-        // The Blueprint dialog's body, for what is ticked in it; when the dialog opens, that is the Bounded Context of
-        // the open Model and the web application.
-        .get("/export", async (c) => {
-            const options = await blueprints.options(c.var.ref, blueprintChoice(c));
-            if (options.isErr()) return notOpen(c, options.error);
-            return c.html(<BlueprintDialogBody base={modelUrl(c.var.ref)} options={options.value} />);
-        })
-        // The chosen Bounded Contexts as one Blueprint; without a choice, that of the open Model for a web application.
-        // `?inline` serves the same text for Copy.
-        .get("/blueprint", async (c) => {
-            const file = await blueprints.exportBoundedContexts(c.var.ref, blueprintChoice(c));
-            if (file.isErr()) {
-                return file.error.kind === "notDecided"
-                    ? c.text(notDecidedText(file.error.undecided), 409)
-                    : notOpen(c, file.error);
-            }
-            const { name, text } = file.value;
-            return c.body(text, 200, {
-                "Content-Type": "application/json; charset=utf-8",
-                ...contentDisposition(name, c.req.query("inline") !== undefined),
-            });
-        })
-        // The Script dialog's body, for the Models ticked in it; when the dialog opens, that is the open one.
-        .get("/script-dialog", async (c) => {
-            const choices = await scripts.choices(c.var.ref, isChosen(c) ? modelsNamed(c) : [c.var.ref.model]);
-            if (choices.isErr()) return notOpen(c, choices.error);
-            return c.html(<ScriptDialogBody base={modelUrl(c.var.ref)} choices={choices.value} />);
-        })
-        // The chosen Models as one Script. `?inline` serves the same text for Copy.
-        .get("/script", async (c) => {
-            const file = await scripts.exportModels(c.var.ref, modelsNamed(c));
-            if (file.isErr()) return notOpen(c, file.error);
-            const { name, text } = file.value;
-            return c.body(text, 200, {
-                "Content-Type": "text/markdown; charset=utf-8",
-                ...contentDisposition(name, c.req.query("inline") !== undefined),
-            });
-        });
+        .post("/hang-back", (c) => answerWithItsWall(c, rooms.hangBack(c.var.ref)));
 
     /** Looks up the Wall in the request's URL: a Wall and its Room, or the 404 for anything unknown. */
     async function lookUpWall(c: Context<WallEnv>, next: () => Promise<void>) {
-        const id = c.req.param("room") ?? "";
+        const { id } = c.var;
         const num = number(c.req.param("wall"));
-        if (!isRoomId(id) || num === null) return notFound(c);
+        if (num === null) return notFound(c);
         const found = await rooms.wall({ room: id, wall: num });
         if (found.isErr()) return notOpen(c, found.error);
         c.set("room", found.value.room);
@@ -735,15 +789,16 @@ export function webApp({
 
     const wallRefOf = (c: Context<WallEnv>): WallRef => ({ room: c.var.room.id, wall: c.var.wall.number });
 
-    const wall = new Hono<WallEnv>()
+    /** The routes of a Wall that only read, shared in the same way. */
+    const readingWall = new Hono<WallEnv>()
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) => {
-            const entered = await visit(c, c.var.room.id);
+            const entered = await visit(c, c.var.way, c.var.room.id);
             if (entered.isErr()) return notOpen(c, entered.error);
             return c.html(
                 <WallPage
-                    {...(await shownOn(c.var.room, c.var.wall, { withCounts: false }))}
+                    {...(await shownOn(c.var.way, c.var.room, c.var.wall, { withCounts: false }))}
                     plausibleScriptUrl={plausibleScriptUrl}
                 />,
             );
@@ -751,10 +806,13 @@ export function webApp({
         // The Wall's poll: 204 while the fingerprint it sent is still that of what it shows, so
         // that htmx swaps nothing and no thumbnail is built again.
         .get("/models", async (c) => {
-            const shown = await shownOn(c.var.room, c.var.wall);
+            const shown = await shownOn(c.var.way, c.var.room, c.var.wall);
             if (c.req.query("fingerprint") === wallFingerprint(shown)) return c.body(null, 204);
             return c.html(<WallUpdate {...shown} />);
-        })
+        });
+
+    const wall = new Hono<WallEnv>()
+        .route("/", readingWall)
         // Sets the Wall's order for everyone in the Room, and answers with the Models in it.
         .post("/order", async (c) => {
             const set = await wallOrder(textOf((await c.req.formData()).get("order")))
@@ -772,7 +830,7 @@ export function webApp({
                 }
             }
             if (!c.req.header("HX-Request")) return c.redirect(wallUrl(wallRefOf(c)), 303);
-            return c.html(<WallUpdate {...(await shownOn(c.var.room, set.value))} />);
+            return c.html(<WallUpdate {...(await shownOn(c.var.way, c.var.room, set.value))} />);
         })
         // Renames the Wall from the Room dialog, and answers with the dialog's body.
         .post("/name", async (c) => {
@@ -792,13 +850,6 @@ export function webApp({
         });
 
     const room = new Hono<RoomEnv>()
-        // One check for every route under a Room: an ID that cannot be a Room's gets the 404.
-        .use(async (c, next) => {
-            const id = c.req.param("room") ?? "";
-            if (!isRoomId(id)) return notFound(c);
-            c.set("id", id);
-            await next();
-        })
         // The Room dialog's body, fetched fresh when the dialog opens.
         .get("/dialog", (c) => answerFromRoomDialog(c, c.var.id))
         // Renames the Room from the Room dialog, and answers with the dialog's body.
@@ -942,9 +993,9 @@ export function webApp({
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notOpen(c, found.error);
-                    const entered = await visit(c, id);
+                    const entered = await visit(c, c.var.way, id);
                     if (entered.isErr()) return notOpen(c, entered.error);
-                    const shown = await shownOn(found.value.room, found.value.wall, { withCounts: false });
+                    const shown = await shownOn(c.var.way, found.value.room, found.value.wall, { withCounts: false });
                     return c.html(
                         <WallPage {...shown} addWall={{ name, reason }} plausibleScriptUrl={plausibleScriptUrl} />,
                         400,
@@ -956,7 +1007,7 @@ export function webApp({
         });
 
     // Everything Dictastorm answers lives under APP; the routes here are relative to it.
-    const underApp = new Hono()
+    const underApp = new Hono<RoomEnv>()
         .get("/", (c) => landing(c))
         .post("/rooms", async (c) => {
             const name = textOf((await c.req.formData()).get("name"));
@@ -993,7 +1044,12 @@ export function webApp({
         .use("/rooms/:room/*", onlyWhoMayEnter)
         .route("/rooms/:room/models/:model", model)
         .route("/rooms/:room/walls/:wall", wall)
-        .route("/rooms/:room", room);
+        .route("/rooms/:room", room)
+        // Before every route below a read-only link. Only what reads may come here: no route that changes something.
+        .use("/read/:secret/*", onlyByReadOnlyLink)
+        .route("/read/:secret/models/:model", readingModel)
+        .route("/read/:secret/walls/:wall", readingWall)
+        .get("/read/:secret", (c) => c.redirect(wallBy(c.var.way, FIRST_WALL), 302));
 
     return (
         new Hono()

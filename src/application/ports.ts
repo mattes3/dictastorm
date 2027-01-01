@@ -12,6 +12,7 @@ import type {
     InvitationRepository,
     ModelRef,
     ModelRepository,
+    ReadOnlyLinkRepository,
     RoomOverviewRepository,
     RoomRepository,
     VisitRepository,
@@ -25,6 +26,7 @@ export interface InTransaction {
     apiKeys: ApiKeyRepository;
     visits: VisitRepository;
     invitations: InvitationRepository;
+    readOnlyLinks: ReadOnlyLinkRepository;
     eventBus: EventBus;
 }
 
@@ -36,6 +38,7 @@ export interface ForReading {
     overviews: RoomOverviewRepository;
     visits: Pick<VisitRepository, "ofLogin">;
     invitations: Pick<InvitationRepository, "roomOf" | "secretOf" | "isInvited" | "invited" | "visitorsNotInvited">;
+    readOnlyLinks: Pick<ReadOnlyLinkRepository, "roomOf" | "secretOf">;
 }
 
 export interface Transactions {

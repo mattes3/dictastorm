@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Some } from "ts-results-es";
-import { admitted, isInviteSecret, mayRemoveInvited } from "./invitations";
+import { admitted, isLinkSecret, mayRemoveInvited } from "./invitations";
 import { newRoom } from "./room";
 
 const { room: OPEN } = newRoom("AbCdEfGhIjKlMnOpQr-_09", "Pizza Shop");
@@ -25,8 +25,8 @@ describe("removing an invited Modeler", () => {
     });
 });
 
-test("the secret of an invite link has 22 base64url characters", () => {
-    expect(["AbCdEfGhIjKlMnOpQr-_09", "", "short", "AbCdEfGhIjKlMnOpQr-_0\0"].map(isInviteSecret)).toEqual([
+test("the secret of an invite link or a read-only link has 22 base64url characters", () => {
+    expect(["AbCdEfGhIjKlMnOpQr-_09", "", "short", "AbCdEfGhIjKlMnOpQr-_0\0"].map(isLinkSecret)).toEqual([
         true,
         false,
         false,

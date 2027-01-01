@@ -1,7 +1,8 @@
-// The Room dialog (#32): the Room's name, its invite link and who may enter, its API Key, its Walls and its Bounded Contexts with
+// The Room dialog (#32): the Room's name, its invite link and who may enter, its read-only link, its API Key, its Walls and its Bounded Contexts with
 // their Modules, in one dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
-// web adapter does the I/O. Its script, room.client.js, opens it and copies the invite link.
+// web adapter does the I/O. Its script, room.client.js, opens it and copies the links.
 
+import type { Option } from "ts-results-es";
 import type { InvitedModeler, RoomAccess } from "../../application/invitations";
 import type { ProposeError } from "../../application/ports";
 import {
@@ -32,6 +33,7 @@ import {
     boundedContextNameUrl,
     boundedContextRemoveUrl,
     boundedContextsUrl,
+    createReadOnlyLinkUrl,
     inviteUrl,
     liftRestrictionUrl,
     loginUrl,
@@ -39,7 +41,10 @@ import {
     moduleRemoveUrl,
     modulesUrl,
     newInviteLinkUrl,
+    readOnlyUrl,
     removeInvitedUrl,
+    removeReadOnlyLinkUrl,
+    replaceReadOnlyLinkUrl,
     restrictUrl,
     roomDialogUrl,
     roomNameUrl,
@@ -138,6 +143,8 @@ export interface RoomDialogProps {
     accessNotChanged?: AccessNotChanged;
     /** Whether the invite link was just replaced. Nothing else in the dialog would show it. */
     isInviteLinkNew?: boolean;
+    /** Whether the read-only link was just replaced, in the same way. */
+    isReadOnlyLinkNew?: boolean;
     /** Why a pasted API Key was not kept. The key is never shown again: it never goes back to a browser (ADR 0004). */
     notKept?: ApiKeyNotKept;
     /** Why a Bounded Context or a Module was not removed or renamed. */
@@ -219,7 +226,7 @@ export const RoomDialog = (props: RoomDialogProps) => (
 /** Each form in the dialog answers with the dialog's body again: with the new names, or saying why not. */
 const SWAPS_BODY = { "hx-target": "#room-dialog-body", "hx-swap": "outerHTML" };
 
-/** The dialog's sections: Name, Invite, API Key, Walls and Bounded Contexts. */
+/** The dialog's sections: Name, Invite, Read-only link, API Key, Walls and Bounded Contexts. */
 export const RoomDialogBody = ({
     room,
     walls,
@@ -227,6 +234,7 @@ export const RoomDialogBody = ({
     access,
     accessNotChanged,
     isInviteLinkNew,
+    isReadOnlyLinkNew,
     refused,
     notKept,
     notChanged,
@@ -258,6 +266,12 @@ export const RoomDialogBody = ({
                 <p class="note">Loading…</p>
             )}
         </section>
+        {access && (
+            <section>
+                <h3>Read-only link</h3>
+                <ReadOnlyLink room={room.id} secret={access.readOnlySecret} isNew={isReadOnlyLinkNew} />
+            </section>
+        )}
         <ApiKeySection room={room} notKept={notKept ? API_KEY_NOT_KEPT[notKept] : null} />
         <section>
             <h3>Walls</h3>
@@ -305,7 +319,7 @@ const NO_NAME = "Someone without a name";
 /** The invite link, and where login is switched on, who is invited, and restricting the Room or lifting that (#151). */
 const Access = ({
     room,
-    access: { isRestricted, inviteSecret, invited, wouldLoseAccess, login },
+    access: { isRestricted, inviteSecret, readOnlySecret, invited, wouldLoseAccess, login },
     notChanged,
     isInviteLinkNew,
 }: {
@@ -321,7 +335,7 @@ const Access = ({
                 : "Whoever has a link into this Room may enter."}
         </p>
         <form hx-post={newInviteLinkUrl(room)} {...SWAPS_BODY}>
-            <button type="button" data-copy-invite={inviteUrl(inviteSecret)}>
+            <button type="button" data-copy-link={inviteUrl(inviteSecret)}>
                 Copy invite link
             </button>
             <button type="submit" title="The old invite link stops working">
@@ -347,11 +361,17 @@ const Access = ({
                         </ul>
                     </>
                 )}
-                {isRestricted && <p class="note">Removing somebody also makes a new invite link.</p>}
+                {isRestricted && (
+                    <p class="note">
+                        Removing somebody also makes a new invite link
+                        {readOnlySecret.isSome() && " and removes the read-only link"}.
+                    </p>
+                )}
                 <Restriction
                     room={room}
                     isRestricted={isRestricted}
                     wouldLoseAccess={wouldLoseAccess}
+                    hasReadOnlyLink={readOnlySecret.isSome()}
                     isLoggedIn={login === "loggedIn"}
                 />
             </>
@@ -359,6 +379,40 @@ const Access = ({
         {notChanged && <p class="error">{ACCESS_NOT_CHANGED[notChanged]}</p>}
     </>
 );
+
+/** The read-only link, or that there is none, with what it allows (#159). Whoever may enter the Room can change it. */
+const ReadOnlyLink = ({ room, secret, isNew }: { room: string; secret: Option<string>; isNew?: boolean }) =>
+    secret.isNone() ? (
+        <>
+            <p>Whoever follows a read-only link sees all Walls and Models of this Room, but can't change anything.</p>
+            <form hx-post={createReadOnlyLinkUrl(room)} {...SWAPS_BODY}>
+                <button type="submit">Create read-only link</button>
+            </form>
+        </>
+    ) : (
+        <>
+            <p>
+                Anyone who has the read-only link can read this Room without being invited. They see all Walls and
+                Models, but can't change anything.
+            </p>
+            <form hx-post={replaceReadOnlyLinkUrl(room)} {...SWAPS_BODY}>
+                <button type="button" data-copy-link={readOnlyUrl(secret.value)}>
+                    Copy read-only link
+                </button>
+                <button type="submit" title="The old read-only link stops working">
+                    New read-only link
+                </button>
+                {isNew && (
+                    <p class="note" role="status">
+                        This is a new read-only link. The old one no longer works.
+                    </p>
+                )}
+            </form>
+            <form hx-post={removeReadOnlyLinkUrl(room)} {...SWAPS_BODY}>
+                <button type="submit">Remove read-only link</button>
+            </form>
+        </>
+    );
 
 /** An invited Modeler with the date of the invitation, which tells two of the same name apart. */
 const Invited = ({
@@ -390,8 +444,13 @@ const Restriction = ({
     room,
     isRestricted,
     wouldLoseAccess,
+    hasReadOnlyLink,
     isLoggedIn,
-}: Pick<RoomAccess, "isRestricted" | "wouldLoseAccess"> & { room: string; isLoggedIn: boolean }) => {
+}: Pick<RoomAccess, "isRestricted" | "wouldLoseAccess"> & {
+    room: string;
+    hasReadOnlyLink: boolean;
+    isLoggedIn: boolean;
+}) => {
     if (isRestricted)
         return (
             <form hx-post={liftRestrictionUrl(room)} {...SWAPS_BODY}>
@@ -417,6 +476,12 @@ const Restriction = ({
                 The invite link will be replaced, and the old one will stop working. Send the new one to whoever should
                 still get in.
             </p>
+            {hasReadOnlyLink && (
+                <p>
+                    The read-only link will be removed, because somebody who should stay out may have copied it. You can
+                    create a new one afterwards.
+                </p>
+            )}
             <button type="submit">Restrict this Room</button>
         </form>
     );
@@ -643,10 +708,10 @@ export const ROOM_DIALOG_STYLE = `
 #room-dialog .invited { flex: 1; }
 #room-dialog .note { color: #6b6b6b; font-size: .875rem; }
 #room-dialog form .note { flex-basis: 100%; }
-#room-dialog section > p + form, #room-dialog section > form + p, #room-dialog section > p + p { margin-top: 6px; }
+#room-dialog section > p + form, #room-dialog section > form + form, #room-dialog section > form + p, #room-dialog section > p + p { margin-top: 6px; }
 #room-dialog .count { color: #6b6b6b; font-size: .875rem; }
 #room-dialog .error { flex-basis: 100%; color: #b00020; font-size: .875rem; }
-[data-copy-invite].copied { color: #222; }
+[data-copy-link].copied { color: #222; }
 .no-api-key { font: inherit; font-size: .75rem; font-weight: 600; vertical-align: middle; padding: 2px 8px; border: none; border-radius: 10px; background: #b00020; color: #fff; cursor: pointer; }
 #room-dialog .no-api-key-text { color: #b00020; font-weight: 600; }
 `;

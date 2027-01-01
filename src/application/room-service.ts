@@ -1,6 +1,6 @@
 // The application service for Rooms: create and rename a Room, read it and its Walls, read what
 // hangs on a Wall and what was taken off it, add and rename a Wall, set a Wall's order, New, take
-// a Model off its Wall and hang it back, record which Rooms a Modeler visited, say who may enter a Room (in `invitations.ts`), add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
+// a Model off its Wall and hang it back, record which Rooms a Modeler visited, say who may enter a Room (in `invitations.ts`) or only read it (in `read-only-link.ts`), add, rename and remove a Bounded Context or a Module of one and choose the Bounded Context of a Model, set and remove the Room's API Key, delete API Keys unused
 // for 30 days, and move `state.json` into First Room Ever (ADR 0004, ADR 0007).
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
@@ -74,6 +74,7 @@ import { admit, admitInTurn, invitations } from "./invitations";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
 import type { ChangeProposer, EventBus, ProposeError, Transactions } from "./ports";
 import { randomId } from "./random-id";
+import { readOnlyLink } from "./read-only-link";
 
 /** How many Components, Gaps and Hot Spots a Model has. */
 export interface ModelCounts {
@@ -101,6 +102,8 @@ export interface RoomServiceDeps {
     newRoomId: () => string;
     /** A fresh secret for an invite link, of the same form. */
     newInviteSecret?: () => string;
+    /** A fresh secret for a read-only link, of the same form. */
+    newReadOnlySecret?: () => string;
     /** The time a Model is taken off its Wall, an API Key is pasted, a Statement is retried, a Room is visited, or a Modeler is invited. */
     now?: () => Date;
     /** Checks a pasted API Key before it is kept. */
@@ -113,6 +116,7 @@ export function roomService({
     transactions,
     newRoomId,
     newInviteSecret = randomId,
+    newReadOnlySecret = randomId,
     now = () => new Date(),
     changeProposer,
 }: RoomServiceDeps) {
@@ -191,6 +195,7 @@ export function roomService({
 
     return {
         ...invitations({ transactions, newInviteSecret, now }),
+        ...readOnlyLink({ transactions, newReadOnlySecret }),
 
         /**
          * Creates a Room with its first Wall, "default", empty; the Room opens there. `startedBy` is the Login of the

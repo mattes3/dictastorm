@@ -23,6 +23,7 @@ const BASE = `/app/rooms/${ROOM}/models/1`;
 const AT = {
     base: BASE,
     newModel: `/app/rooms/${ROOM}/walls/1/models`,
+    isReadOnly: false,
     wall: { url: `/app/rooms/${ROOM}/walls/1`, name: "default" },
     room: {
         id: ROOM,

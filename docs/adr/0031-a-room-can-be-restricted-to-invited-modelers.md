@@ -2,6 +2,8 @@
 
 Whoever has a Room's link may read its Models and spend its API Key, for ever. A group can't keep out somebody who found an old link. Since Modelers can log in ([ADR 0030](0030-modelers-may-log-in-with-a-mailed-code.md)), a Room can let in only certain people. We decided that Modelers can restrict a Room, and that then only invited Modelers may enter it. Decided in #151.
 
+_Amended by [ADR 0032](0032-a-room-can-be-read-by-a-link-of-its-own.md): "restricted" says who may enter and change a Room. Whoever has its read-only link may still read it._
+
 ## Visited and invited are two facts
 
 A visit says where a Modeler was. An invitation says where they may go. A Modeler is invited when they open the Room's invite link and are logged in, when they start the Room while logged in, or when they restrict it. If a visit gave access too, everybody who found an old link before would keep it.

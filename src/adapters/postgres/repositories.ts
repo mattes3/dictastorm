@@ -21,6 +21,7 @@ import {
     type ModelWithStatements,
     NOT_FOUND,
     type PlaceInRoom,
+    type ReadOnlyLinkRepository,
     type RoomOverviewRepository,
     type RoomRepository,
     type StoredDrawingOnWall,
@@ -709,6 +710,30 @@ export function invitationRepository(sql: SQL): InvitationRepository {
                   AND NOT EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login)
                 ORDER BY v.visited_at, v.login`;
             return new AsyncResult(rows.then((found) => Ok(found.map(withName))));
+        },
+    };
+}
+
+export function readOnlyLinkRepository(sql: SQL): ReadOnlyLinkRepository {
+    return {
+        roomOf(secret) {
+            const rows: Promise<{ room: string }[]> = sql`SELECT room FROM read_only_links WHERE secret = ${secret}`;
+            return first(rows, (row) => row.room);
+        },
+
+        secretOf(room) {
+            const rows: Promise<{ secret: string }[]> = sql`SELECT secret FROM read_only_links WHERE room = ${room}`;
+            return first(rows, (row) => row.secret);
+        },
+
+        async setSecret(room, secret) {
+            await sql`
+                INSERT INTO read_only_links (room, secret) VALUES (${room}, ${secret})
+                ON CONFLICT (room) DO UPDATE SET secret = excluded.secret`;
+        },
+
+        async remove(room) {
+            await sql`DELETE FROM read_only_links WHERE room = ${room}`;
         },
     };
 }

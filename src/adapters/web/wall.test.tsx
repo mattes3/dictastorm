@@ -5,6 +5,7 @@ import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import { applyChanges, emptyModel, type Model } from "../../domain/model";
 import type { DrawingOnWall, ModelTakenOff, WallInRoom } from "../../domain/repositories";
 import type { Room, Wall } from "../../domain/room";
+import { wayByRoom } from "./urls";
 import { ErrorPage, Landing, ModelsOnWall, WallPage, WallUpdate, wallFingerprint } from "./wall";
 
 describe("the landing page", () => {
@@ -47,6 +48,8 @@ const ROOM: Room = {
     nextModule: 1,
     apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
+/** By the Room's own URL, as a Modeler comes. */
+const WAY = wayByRoom(ROOM.id);
 const WALL: Wall = { number: 1, name: "default", position: 1, order: "alphabetic" };
 const WALLS: WallInRoom[] = [
     { ...WALL, modelCount: 2 },
@@ -75,10 +78,26 @@ const onWall = (over: Partial<ModelOnWall> = {}): ModelOnWall => ({
 const drawing = (hash: string | null, error: string | null = null): Option<DrawingOnWall> => Some({ hash, error });
 
 const wallHtml = (modelsOnWall: ModelOnWall[]) =>
-    String(<WallPage room={ROOM} wall={WALL} walls={WALLS} boundedContexts={CONTEXTS} modelsOnWall={modelsOnWall} />);
+    String(
+        <WallPage
+            way={WAY}
+            room={ROOM}
+            wall={WALL}
+            walls={WALLS}
+            boundedContexts={CONTEXTS}
+            modelsOnWall={modelsOnWall}
+        />,
+    );
 const modelsHtml = (modelsOnWall: ModelOnWall[]) =>
     String(
-        <ModelsOnWall room={ROOM} wall={WALL} walls={WALLS} boundedContexts={CONTEXTS} modelsOnWall={modelsOnWall} />,
+        <ModelsOnWall
+            way={WAY}
+            room={ROOM}
+            wall={WALL}
+            walls={WALLS}
+            boundedContexts={CONTEXTS}
+            modelsOnWall={modelsOnWall}
+        />,
     );
 
 /** The fingerprint of the Models on Wall 1, among the Room's Walls. */
@@ -105,6 +124,7 @@ describe("a Wall", () => {
         const url = "https://plausible.io/js/pa-test.js";
         const html = String(
             <WallPage
+                way={WAY}
                 room={ROOM}
                 wall={WALL}
                 walls={WALLS}
@@ -121,14 +141,21 @@ describe("a Wall", () => {
     test("without an API Key has the red badge beside the Room's name, also in what its poll brings", () => {
         const noKey = { ...ROOM, apiKey: { ...ROOM.apiKey, hint: null } };
         const html = String(
-            <WallPage room={noKey} wall={WALL} walls={WALLS} boundedContexts={CONTEXTS} modelsOnWall={[]} />,
+            <WallPage way={WAY} room={noKey} wall={WALL} walls={WALLS} boundedContexts={CONTEXTS} modelsOnWall={[]} />,
         );
         expect(html).toMatch(
             /<h1 id="room-heading"><button[^>]*>Pizza &lt;Shop&gt;<\/button> <button[^>]*class="no-api-key"/,
         );
         expect(wallHtml([])).not.toContain('class="no-api-key"');
         const update = String(
-            <WallUpdate room={noKey} wall={WALL} walls={WALLS} boundedContexts={CONTEXTS} modelsOnWall={[]} />,
+            <WallUpdate
+                way={WAY}
+                room={noKey}
+                wall={WALL}
+                walls={WALLS}
+                boundedContexts={CONTEXTS}
+                modelsOnWall={[]}
+            />,
         );
         expect(tagOf(update, "room-heading")).toContain(">No API Key</button>");
     });
@@ -189,6 +216,7 @@ describe("the Walls of a Room", () => {
     test("say why a Wall's name was refused, keep what was typed, and leave the + tab open", () => {
         const html = String(
             <WallPage
+                way={WAY}
                 room={ROOM}
                 wall={WALL}
                 walls={WALLS}
@@ -204,6 +232,7 @@ describe("the Walls of a Room", () => {
         const refused = (reason: "empty" | "tooLong") =>
             String(
                 <WallPage
+                    way={WAY}
                     room={ROOM}
                     wall={WALL}
                     walls={WALLS}
@@ -240,6 +269,7 @@ describe("what a Wall's poll brings", () => {
     test("is its Models, and its tabs and order for the Wall bar", () => {
         const html = String(
             <WallUpdate
+                way={WAY}
                 room={ROOM}
                 wall={{ ...WALL, order: "newestFirst" }}
                 walls={WALLS}
@@ -381,6 +411,7 @@ describe("taking a Model off its Wall", () => {
     test("afterwards says which Model was taken off which Wall, with Undo, which hangs it back", () => {
         const html = String(
             <ModelsOnWall
+                way={WAY}
                 room={ROOM}
                 wall={WALL}
                 walls={WALLS}
@@ -394,6 +425,7 @@ describe("taking a Model off its Wall", () => {
         expect(html).toMatch(new RegExp(`<button hx-post="${MODEL_URL}/hang-back"[^>]*>Undo</button>`));
         const untitled = String(
             <ModelsOnWall
+                way={WAY}
                 room={ROOM}
                 wall={WALL}
                 walls={WALLS}
@@ -408,6 +440,7 @@ describe("taking a Model off its Wall", () => {
     test("lists the Models taken off under one line, “Taken off”, at the foot of the Wall, closed", () => {
         const html = String(
             <ModelsOnWall
+                way={WAY}
                 room={ROOM}
                 wall={WALL}
                 walls={WALLS}
@@ -429,6 +462,7 @@ describe("taking a Model off its Wall", () => {
     test("is shown closed: the Wall's script keeps it open in the browser that opened it", () => {
         const html = String(
             <WallPage
+                way={WAY}
                 room={ROOM}
                 wall={WALL}
                 walls={WALLS}
@@ -523,12 +557,12 @@ describe("the Bounded Context of a Model on the Wall", () => {
     };
 
     test("stands under its Title", () => {
-        const html = String(<ModelsOnWall {...props(two("Ware <house>"))} />);
+        const html = String(<ModelsOnWall way={WAY} {...props(two("Ware <house>"))} />);
         expect(html).toMatch(/>Pizza Delivery<\/a><p class="bounded-context">Ware &lt;house&gt;<\/p>/);
     });
 
     test("isn't there while the Room has only one", () => {
-        expect(String(<ModelsOnWall {...props(CONTEXTS)} />)).not.toContain("bounded-context");
+        expect(String(<ModelsOnWall way={WAY} {...props(CONTEXTS)} />)).not.toContain("bounded-context");
     });
 
     test("reaches every browser when it is renamed, or when the Room gets a second one", () => {

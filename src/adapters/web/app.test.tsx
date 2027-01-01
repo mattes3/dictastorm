@@ -119,7 +119,7 @@ describe("every URL the server puts in a page", () => {
             }),
         );
         const urls = pages.flatMap((html) =>
-            [...html.matchAll(/\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-invite)="([^"]*)"/g)].map(
+            [...html.matchAll(/\b(?:href|src|action|hx-get|hx-post|hx-push-url|data-copy-link)="([^"]*)"/g)].map(
                 (m) => m[1],
             ),
         );
@@ -334,7 +334,7 @@ describe("the Room dialog", () => {
         const html = await dialogOf(app);
         expect(html).toStartWith('<div id="room-dialog-body"');
         expect(html).toContain('value="Pizza Shop"');
-        expect(html).toMatch(/data-copy-invite="\/app\/invite\/[\w-]{22}"/);
+        expect(html).toMatch(/data-copy-link="\/app\/invite\/[\w-]{22}"/);
         expect(html).toContain(`hx-post="/app/rooms/${ROOM}/walls/1/name"`);
         expect(html).toContain(`hx-post="/app/rooms/${ROOM}/walls/2/name"`);
     });
@@ -343,7 +343,7 @@ describe("the Room dialog", () => {
         const res = await setUp().app.request("/app/room.js");
         expect(res.status).toBe(200);
         expect(res.headers.get("Content-Type")).toBe("text/javascript");
-        expect(await res.text()).toContain("data-copy-invite");
+        expect(await res.text()).toContain("data-copy-link");
     });
 
     test("renames the Room, which every page of the Room shows on its next poll", async () => {
