@@ -19,6 +19,18 @@ export interface BoundedContextInRoom extends BoundedContext {
     modelCount: number;
 }
 
+/** A Model as its Bounded Context lists it. */
+export interface ModelInContext {
+    number: number;
+    title: string | null;
+    takenOff: boolean;
+}
+
+/** A Bounded Context with its Models, those taken off included, in the order of their numbers. */
+export interface BoundedContextWithModels extends BoundedContextInRoom {
+    models: ModelInContext[];
+}
+
 /** What every Room starts with. Modelers can rename it, and remove it once there is another one. */
 export const DEFAULT_CONTEXT: BoundedContext = { number: 1, name: "Default context" };
 
@@ -72,3 +84,23 @@ export function forNewModel<B extends BoundedContext>(inRoom: readonly B[]): B {
     if (!first) throw new Error("a Room always has a Bounded Context");
     return others.reduce((lowest, b) => (b.number < lowest.number ? b : lowest), first);
 }
+
+/**
+ * The Bounded Contexts with their Models, given all Models of the Room. How many belong to each is counted here again,
+ * so that the number fits the list.
+ */
+export const withTheirModels = (
+    inRoom: readonly BoundedContextInRoom[],
+    models: readonly {
+        number: number;
+        boundedContext: BoundedContext;
+        model: { title: string | null };
+        takenOff: boolean;
+    }[],
+): BoundedContextWithModels[] =>
+    inRoom.map((b) => {
+        const its = models
+            .filter((m) => m.boundedContext.number === b.number)
+            .map(({ number, model: { title }, takenOff }) => ({ number, title, takenOff }));
+        return { ...b, modelCount: its.length, models: its };
+    });

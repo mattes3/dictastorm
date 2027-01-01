@@ -1378,7 +1378,7 @@ function setModule(m: Model, c: Extract<Change, { op: "set_module" }>, applying:
         const context = ownContext(applying);
         throw new ValidationError(
             `there is no Module ${c.module} in the Bounded Context${context ? ` "${context.name}"` : ""} of this Model; ` +
-                `${leaveOut} and add a Hot Spot that says to add the Module in the Room dialog`,
+                `${leaveOut} and add a Hot Spot that says to add the Module on the Bounded Contexts page`,
         );
     }
     e.module = c.module;

@@ -5,6 +5,7 @@ import {
     boundedContextRename,
     forNewModel,
     mayRemove,
+    withTheirModels,
 } from "./bounded-contexts";
 
 const ORDERING: BoundedContextInRoom = { number: 2, name: "Ordering", modelCount: 3 };
@@ -46,4 +47,29 @@ describe("removing a Bounded Context", () => {
 
 test("a new Model belongs to the Bounded Context with the lowest number", () => {
     expect(forNewModel([WAREHOUSE, ORDERING])).toBe(ORDERING);
+});
+
+test("a Bounded Context is listed with its Models, those taken off too, which are the ones that count", () => {
+    const model = (number: number, boundedContext: number, title: string | null, takenOff = false) => ({
+        number,
+        boundedContext: { number: boundedContext, name: "as read with the Model" },
+        model: { title },
+        takenOff,
+    });
+    const listed = withTheirModels(
+        [ORDERING, WAREHOUSE],
+        [model(1, 5, "Restock"), model(2, 2, null), model(4, 5, "Count Stock", true)],
+    );
+    expect(listed).toEqual([
+        { number: 2, name: "Ordering", modelCount: 1, models: [{ number: 2, title: null, takenOff: false }] },
+        {
+            number: 5,
+            name: "Warehouse",
+            modelCount: 2,
+            models: [
+                { number: 1, title: "Restock", takenOff: false },
+                { number: 4, title: "Count Stock", takenOff: true },
+            ],
+        },
+    ]);
 });

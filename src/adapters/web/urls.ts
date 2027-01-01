@@ -11,7 +11,8 @@ import type { ActivityOrder } from "../../domain/room-overview";
 export const APP = "/app";
 
 /** One of the scripts the pages load. */
-export const scriptUrl = (file: "htmx.min.js" | "page.js" | "wall.js" | "room.js") => `${APP}/${file}`;
+export const scriptUrl = (file: "htmx.min.js" | "page.js" | "wall.js" | "room.js" | "bounded-contexts.js") =>
+    `${APP}/${file}`;
 
 /** Starting a Room posts here. */
 export const roomsUrl = `${APP}/rooms`;
@@ -109,7 +110,7 @@ export const modelsOnWallUrl = (ref: WallRef) => modelsOnWallBy(wayByRoom(ref.ro
 /** A Wall's order: the order select posts here. */
 export const wallOrderUrl = (ref: WallRef) => `${wallUrl(ref)}/order`;
 
-/** A Room's Bounded Contexts: adding one posts here. */
+/** The page of a Room's Bounded Contexts; adding one posts here. */
 export const boundedContextsUrl = (room: string) => `${roomUrl(room)}/bounded-contexts`;
 
 /** Renames a Bounded Context. */

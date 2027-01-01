@@ -82,7 +82,9 @@ describe("set_module", () => {
     test("is refused for a Module that isn't in the Bounded Context of the Model", () => {
         for (const number of [5, 9]) {
             expect(() => change(delivery, [put("stock", number)])).toThrow(
-                new RegExp(`no Module ${number} in the Bounded Context "Warehouse".*Hot Spot.*Room dialog`),
+                new RegExp(
+                    `no Module ${number} in the Bounded Context "Warehouse".*Hot Spot.*on the Bounded Contexts page`,
+                ),
             );
         }
         expect(() => applyChanges(delivery, [put("stock", 1)])).toThrow(/no Module 1/);

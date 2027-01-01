@@ -168,6 +168,14 @@ describe("a Wall", () => {
         expect(html).toContain('<script src="/app/room.js" defer=""></script>');
     });
 
+    test("leads to the Room's Bounded Contexts beside Room…, also while there is only one", () => {
+        expect(wallHtml([])).toMatch(
+            new RegExp(
+                `<a [^>]*href="/app/rooms/${ROOM.id}/bounded-contexts"[^>]*>Bounded Contexts</a><button[^>]*>Room…`,
+            ),
+        );
+    });
+
     test("has a New Model button that hangs a new Model on this Wall and opens it", () => {
         expect(wallHtml([])).toMatch(
             new RegExp(

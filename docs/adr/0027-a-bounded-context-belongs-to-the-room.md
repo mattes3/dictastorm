@@ -11,7 +11,7 @@ Modelers see a Component as a state machine: it takes Commands, changes its stat
 ## Bounded Contexts
 
 - In DDD, a model belongs to one Bounded Context. A Dictastorm Model describes one process, so a Bounded Context has several Models. Together they describe its domain model.
-- The Room keeps the list, and Modelers edit it in the Room dialog, like the Walls. They choose the Bounded Context of a Model on its page. Neither is dictated, because a Statement changes only the Model it was dictated in ([ADR 0015](0015-an-element-has-one-original-and-other-models-refer-to-it.md)).
+- The Room keeps the list, and Modelers edit it in the Room dialog, like the Walls. _The Room dialog is superseded by [ADR 0033](0033-the-bounded-contexts-of-a-room-have-a-page-of-their-own.md): they edit it on a page of its own._ They choose the Bounded Context of a Model on its page. Neither is dictated, because a Statement changes only the Model it was dictated in ([ADR 0015](0015-an-element-has-one-original-and-other-models-refer-to-it.md)).
 - Every Room starts with one, the "Default context", as it starts with a Wall "default". Rooms from before got it too, with all their Models in it. So no Model is ever without one, and a small application needn't care. Modelers can rename it.
 - If an Element has its original in another Bounded Context, Dictastorm draws that one as a System next to it. This is computed from the original and never stored, so two places can't contradict each other. ADR 0015 rejected a dictated System for that reason.
 - "From outside" is only a view. All Bounded Contexts of one export are still one application with one event bus ([ADR 0016](0016-one-export-is-one-application.md)).

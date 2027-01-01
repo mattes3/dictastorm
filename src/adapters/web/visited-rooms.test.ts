@@ -126,7 +126,7 @@ describe("entering a Room while logged in", () => {
             await ann.get(path, { htmx: true });
             expect([path, visits]).toEqual([path, []]);
         }
-        expect(pages.sort()).toEqual([`${SHOP_URL}/models/1`, `${SHOP_URL}/walls/1`]);
+        expect(pages.sort()).toEqual([`${SHOP_URL}/bounded-contexts`, `${SHOP_URL}/models/1`, `${SHOP_URL}/walls/1`]);
         // The Wall comes as a full page also when it says why a new Wall's name was refused.
         await ann.post(`${SHOP_URL}/walls`, { name: "", from: "1" });
         expect(visits).toEqual([SHOP]);

@@ -148,6 +148,7 @@ async function givesNothingAway(url: string, res: Response) {
         "data-open-room",
         'class="room-button"',
         "room.js",
+        "/bounded-contexts",
     ])
         expect([url, secret, all.includes(secret)]).toEqual([url, secret, false]);
     for (const change of ["hx-post", 'method="post"', "<input id=", 'id="dictation"', "data-new-model"]) {

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { None, Some } from "ts-results-es";
-import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { Room, Wall } from "../../domain/room";
 import { RoomButton, RoomDialog, RoomDialogBody, RoomName, type ShownAccess } from "./room-dialog";
 
@@ -19,10 +18,6 @@ const WALLS: Wall[] = [
     { number: 1, name: "default", position: 1, order: "alphabetic" },
     { number: 3, name: "Ideas &", position: 2, order: "newestFirst" },
 ];
-const CONTEXTS: BoundedContextInRoom[] = [
-    { number: 1, name: "Default context", modelCount: 3 },
-    { number: 2, name: "Ware <house>", modelCount: 0 },
-];
 
 /** An open Room, as a logged-in Modeler sees it. */
 const ACCESS: ShownAccess = {
@@ -35,7 +30,7 @@ const ACCESS: ShownAccess = {
 };
 
 const body = (props: Partial<Parameters<typeof RoomDialogBody>[0]> = {}) =>
-    String(<RoomDialogBody room={ROOM} walls={WALLS} boundedContexts={CONTEXTS} {...props} />);
+    String(<RoomDialogBody room={ROOM} walls={WALLS} {...props} />);
 
 /** The form that posts to `url`, cut out of the dialog. */
 const formFor = (html: string, url: string) =>
@@ -43,11 +38,23 @@ const formFor = (html: string, url: string) =>
 
 describe("the Room dialog", () => {
     test("is a dialog, closed, with a Close button and its sections in a body that requests swap", () => {
-        const html = String(<RoomDialog room={ROOM} walls={WALLS} boundedContexts={CONTEXTS} />);
+        const html = String(<RoomDialog room={ROOM} walls={WALLS} />);
         expect(html).toStartWith('<dialog id="room-dialog"');
         expect(html).not.toContain(" open");
         expect(html).toMatch(/<form method="dialog"[^>]*><button[^>]*aria-label="Close"/);
         expect(html).toContain('<div id="room-dialog-body"');
+    });
+
+    test("has nothing about Bounded Contexts and Modules, which have a page of their own", () => {
+        const html = body({ access: ACCESS });
+        expect([...html.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1])).toEqual([
+            "Name",
+            "Invite",
+            "Read-only link",
+            "API Key",
+            "Walls",
+        ]);
+        expect(html).not.toMatch(/Bounded Context|Module|bounded-context/);
     });
 
     test("renames the Room in its Name section, showing the name as it is, escaped", () => {
@@ -145,93 +152,6 @@ describe("the Room dialog", () => {
     test("says why a new Wall's name was refused", () => {
         const html = body({ refused: { what: "newWall", name: "x".repeat(81), reason: "tooLong" } });
         expect(formFor(html, `/app/rooms/${ROOM.id}/walls`)).toContain("A Wall name has at most 80 characters.");
-    });
-});
-
-describe("the Room dialog's Bounded Contexts", () => {
-    const URL = `/app/rooms/${ROOM.id}/bounded-contexts`;
-
-    test("come below the Walls, each with a form to rename it, and with one to add another", () => {
-        const html = body();
-        expect(html.indexOf("<h3>Bounded Contexts</h3>")).toBeGreaterThan(html.indexOf("<h3>Walls</h3>"));
-        expect(formFor(html, `${URL}/1/name`)).toMatch(/value="Default context"[^>]*maxlength="80"/);
-        expect(formFor(html, `${URL}/2/name`)).toContain('value="Ware &lt;house&gt;"');
-        expect(formFor(html, URL)).toContain(">Add Bounded Context</button>");
-    });
-
-    test("can be removed only without Models; otherwise the button is disabled, with their number beside it", () => {
-        const html = body();
-        const used = formFor(html, `${URL}/1/remove`);
-        expect(used).toMatch(/<button [^>]*disabled/);
-        expect(used).toContain("3 Models");
-        const free = formFor(html, `${URL}/2/remove`);
-        expect(free).not.toContain("disabled");
-        expect(free).not.toContain("Model");
-        const one = body({ boundedContexts: [{ ...CONTEXTS[0]!, modelCount: 1 }, CONTEXTS[1]!] });
-        expect(formFor(one, `${URL}/1/remove`)).toMatch(/1 Model\b/);
-    });
-
-    test("can't be removed down to none", () => {
-        const html = body({ boundedContexts: [CONTEXTS[1]!] });
-        expect(formFor(html, `${URL}/2/remove`)).toMatch(/<button [^>]*disabled/);
-    });
-
-    test.each([
-        ["empty", "Give the Bounded Context a name."],
-        ["tooLong", "The name of a Bounded Context has at most 80 characters."],
-        ["taken", "This Room has a Bounded Context of that name already."],
-    ] as const)("say why a name was refused (%s), beside it, and keep what was typed", (reason, text) => {
-        const renamed = body({ refused: { what: "boundedContext", boundedContext: 2, name: "Typed", reason } });
-        expect(formFor(renamed, `${URL}/2/name`)).toContain(text);
-        expect(formFor(renamed, `${URL}/2/name`)).toContain('value="Typed"');
-        expect(formFor(renamed, `${URL}/1/name`)).not.toContain("error");
-        const added = body({ refused: { what: "newBoundedContext", name: "Typed", reason } });
-        expect(formFor(added, URL)).toContain(text);
-    });
-
-    test.each([
-        ["hasModels", "A Bounded Context with Models can&#39;t be removed."],
-        ["last", "A Room has at least one Bounded Context, so the last one stays."],
-        ["gone", "Someone removed this Bounded Context at the same moment."],
-    ] as const)("say why a change was not made (%s)", (reason, text) => {
-        expect(body({ notChanged: reason })).toContain(text);
-    });
-});
-
-describe("the Room dialog's Modules", () => {
-    const URL = `/app/rooms/${ROOM.id}/bounded-contexts/2/modules`;
-    const modules = [
-        { number: 1, name: "Storage" },
-        { number: 4, name: "In & out" },
-    ];
-    const boundedContexts = [CONTEXTS[0]!, { ...CONTEXTS[1]!, modules }];
-
-    test("come below the name of their Bounded Context, each with forms to rename and remove it, and one to add another", () => {
-        const html = body({ boundedContexts });
-        expect(formFor(html, `${URL}/1/name`)).toMatch(/value="Storage"[^>]*maxlength="80"/);
-        expect(formFor(html, `${URL}/4/name`)).toContain('value="In &amp; out"');
-        expect(formFor(html, `${URL}/4/remove`)).toContain('aria-label="Remove Module In &amp; out"');
-        expect(formFor(html, URL)).toContain(">Add Module</button>");
-        const [first, storage] = ["bounded-contexts/1/modules", `${URL}/1/name`].map((url) => html.indexOf(url));
-        expect(first).toBeLessThan(html.indexOf("bounded-contexts/2/name"));
-        expect(storage).toBeGreaterThan(html.indexOf("bounded-contexts/2/name"));
-    });
-
-    test.each([
-        ["empty", "Give the Module a name."],
-        ["tooLong", "The name of a Module has at most 80 characters."],
-        ["taken", "This Bounded Context has a Module of that name already."],
-    ] as const)("say why a name was refused (%s), beside it, and keep what was typed", (reason, text) => {
-        const renamed = body({ boundedContexts, refused: { what: "module", module: 4, name: "Typed", reason } });
-        expect(formFor(renamed, `${URL}/4/name`)).toContain(text);
-        expect(formFor(renamed, `${URL}/4/name`)).toContain('value="Typed"');
-        expect(formFor(renamed, `${URL}/1/name`)).not.toContain("error");
-        const added = body({
-            boundedContexts,
-            refused: { what: "newModule", boundedContext: 2, name: "Typed", reason },
-        });
-        expect(formFor(added, URL)).toContain(text);
-        expect(formFor(added, URL.replace("/2/", "/1/"))).not.toContain("error");
     });
 });
 
