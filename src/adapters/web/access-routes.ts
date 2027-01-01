@@ -1,5 +1,5 @@
 // The routes that say who may enter a Room (#151, ADR 0031): its invite link, and from the Room dialog, a new one,
-// restricting the Room, lifting that and removing an invited Modeler. The check that lets only them into a restricted
+// restricting the Room, lifting that and removing an invited Modeler; and its read-only link (#159, ADR 0032). The check that lets only them into a restricted
 // Room is the middleware `onlyWhoMayEnter` in `app.tsx`, which comes before every URL below a Room's.
 
 import { type Context, Hono } from "hono";
@@ -8,7 +8,7 @@ import { type AsyncResult, Err, type Option } from "ts-results-es";
 import type { NotOpen } from "../../application/open-room";
 import type { RoomService } from "../../application/room-service";
 import {
-    isInviteSecret,
+    isLinkSecret,
     NOT_LOGGED_IN,
     type NotLoggedIn,
     type NotRemoved,
@@ -17,14 +17,14 @@ import {
 import { FIRST_WALL } from "../../domain/room";
 import { notFound, number, postedFromHere } from "./requests";
 import type { AccessNotChanged } from "./room-dialog";
-import { openInviteUrl, wallUrl } from "./urls";
+import { openInviteUrl, type WayIn, wallUrl } from "./urls";
 import { ClosedRoomPage, LogInToEnterPage, NoInviteLinkPage, RestrictedRoomPage } from "./wall";
 
 /** Why somebody doesn't get into a Room. */
 export type Refused = NotOpen | RoomRestricted;
 
-/** `id`: that of the Room. */
-export type RoomEnv = { Variables: { id: string } };
+/** `id`: that of the Room. `way`: how the request got into it. The check of who gets in sets both. */
+export type RoomEnv = { Variables: { id: string; way: WayIn } };
 
 /** The ID of the Login that a request comes with. */
 type LoginOf = (c: Context) => Promise<Option<string>>;
@@ -55,7 +55,7 @@ export function inviteRoutes({
      * cookie, and the way back leads to `openInviteUrl`.
      */
     async function openInviteLink(c: Context, secret: string) {
-        if (!isInviteSecret(secret)) return c.html(NoInviteLinkPage(), 404);
+        if (!isLinkSecret(secret)) return c.html(NoInviteLinkPage(), 404);
         const cookie = { path: openInviteUrl, httpOnly: true, sameSite: "Lax" } as const;
         const opened = await rooms.openInviteLink(secret, await loginOf(c));
         if (opened.isErr() && opened.error.kind === "roomRestricted" && isLoginOn) {
@@ -94,11 +94,12 @@ export function inviteRoutes({
 interface Saying {
     accessNotChanged?: AccessNotChanged;
     isInviteLinkNew?: boolean;
+    isReadOnlyLinkNew?: boolean;
 }
 
 /**
- * The routes below a Room's URL that change who may enter it. `answer` is the Room dialog's body, saying why if nothing
- * was changed or that the invite link is a new one, and `notOpen` tells whoever doesn't get into the Room.
+ * The routes below a Room's URL that change who may enter it, or read it by its read-only link. `answer` is the Room dialog's body, saying why if nothing
+ * was changed or that a link is a new one, and `notOpen` tells whoever doesn't get into the Room.
  */
 export function accessRoutes({
     rooms,
@@ -108,7 +109,16 @@ export function accessRoutes({
     answer,
     notOpen,
 }: {
-    rooms: Pick<RoomService, "newInviteLink" | "restrict" | "liftRestriction" | "removeInvited">;
+    rooms: Pick<
+        RoomService,
+        | "newInviteLink"
+        | "restrict"
+        | "liftRestriction"
+        | "removeInvited"
+        | "createReadOnlyLink"
+        | "replaceReadOnlyLink"
+        | "removeReadOnlyLink"
+    >;
     isLoginOn: boolean;
     loginOf: LoginOf;
     publicUrl: string;
@@ -150,6 +160,24 @@ export function accessRoutes({
             answerChanged(
                 c,
                 rooms.newInviteLink(c.var.id, await loginOf(c)).map(() => ({ isInviteLinkNew: true })),
+            ),
+        )
+        .post("/read-only-link", fromHere, async (c) =>
+            answerChanged(
+                c,
+                rooms.createReadOnlyLink(c.var.id, await loginOf(c)).map(() => ({})),
+            ),
+        )
+        .post("/read-only-link/replace", fromHere, async (c) =>
+            answerChanged(
+                c,
+                rooms.replaceReadOnlyLink(c.var.id, await loginOf(c)).map(() => ({ isReadOnlyLinkNew: true })),
+            ),
+        )
+        .post("/read-only-link/remove", fromHere, async (c) =>
+            answerChanged(
+                c,
+                rooms.removeReadOnlyLink(c.var.id, await loginOf(c)).map(() => ({})),
             ),
         )
         .post("/restrict", fromHere, (c) => asLoggedIn(c, (login) => rooms.restrict(c.var.id, login)))

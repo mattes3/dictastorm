@@ -1,7 +1,7 @@
 // The Room dialog's script, served as is on the Wall page and the Model page: no framework, no
 // build step (ARCHITECTURE.md, Frontend). The dialog's forms are htmx; this only opens the dialog,
 // puts the cursor into the API Key's field when the No API Key badge opened it, and copies the
-// invite link.
+// invite link and the read-only link.
 
 /** Whether the body htmx brings next should get the cursor in the API Key's field. */
 let toApiKey = false;
@@ -14,12 +14,12 @@ document.addEventListener("click", (event) => {
     document.getElementById("room-dialog")?.showModal();
 });
 
-// Copy invite link puts the Room's invite link on the clipboard, as an absolute URL, and says so for a
-// moment on the button.
+// Copy invite link and Copy read-only link put the link on the clipboard, as an absolute URL, and say so
+// for a moment on the button.
 document.addEventListener("click", (event) => {
-    const button = event.target.closest?.("[data-copy-invite]");
+    const button = event.target.closest?.("[data-copy-link]");
     if (!button) return;
-    const link = new URL(button.dataset.copyInvite, location.href).href;
+    const link = new URL(button.dataset.copyLink, location.href).href;
     navigator.clipboard.writeText(link).then(
         () => showCopied(button, "Copied"),
         () => showCopied(button, "Copy failed"),
@@ -27,10 +27,12 @@ document.addEventListener("click", (event) => {
 });
 
 function showCopied(button, message) {
+    // A second click comes while the button still says "Copied".
+    button.dataset.label ??= button.textContent;
     button.textContent = message;
     button.classList.add("copied");
     setTimeout(() => {
-        button.textContent = "Copy invite link";
+        button.textContent = button.dataset.label;
         button.classList.remove("copied");
     }, 1500);
 }

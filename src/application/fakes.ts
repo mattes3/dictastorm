@@ -16,6 +16,7 @@ import {
     type ModelRef,
     type ModelRepository,
     NOT_FOUND,
+    type ReadOnlyLinkRepository,
     type RoomOverviewRepository,
     type RoomRepository,
     type StoredModel,
@@ -54,6 +55,8 @@ interface Data {
     visits: Map<string, Map<string, { name: string }>>;
     /** The secret of each Room's invite link, kept apart from the Room, as in Postgres. */
     inviteSecrets: Map<string, string>;
+    /** The secret of the read-only link of each Room that has one. */
+    readOnlySecrets: Map<string, string>;
     /** Who is invited to each Room, by its ID, without their names. */
     invitations: Map<string, Omit<Invitation, "name">[]>;
     nextInvitation: number;
@@ -83,6 +86,7 @@ const copy = (data: Data): Data => ({
     apiKeys: new Map(data.apiKeys),
     visits: new Map([...data.visits].map(([login, visits]) => [login, new Map(visits)])),
     inviteSecrets: new Map(data.inviteSecrets),
+    readOnlySecrets: new Map(data.readOnlySecrets),
     invitations: new Map(data.invitations),
     nextInvitation: data.nextInvitation,
     stateFileMovedTo: data.stateFileMovedTo,
@@ -141,6 +145,7 @@ export function fakeDatabase(
         apiKeys: new Map(),
         visits: new Map(),
         inviteSecrets: new Map(),
+        readOnlySecrets: new Map(),
         invitations: new Map(),
         nextInvitation: 1,
         stateFileMovedTo: null,
@@ -323,6 +328,7 @@ export function fakeDatabase(
             d.created.delete(id);
             d.apiKeys.delete(id);
             d.inviteSecrets.delete(id);
+            d.readOnlySecrets.delete(id);
             d.invitations.delete(id);
             for (const visits of d.visits.values()) visits.delete(id);
             for (const kept of [d.walls, d.boundedContexts, d.models, d.drawings] as Map<string, unknown>[]) {
@@ -578,6 +584,17 @@ export function fakeDatabase(
             ).toAsyncResult(),
     });
 
+    const readOnlyLinksOf = (d: Data): ReadOnlyLinkRepository => ({
+        roomOf: (secret) => found([...d.readOnlySecrets].find(([, s]) => s === secret)?.[0]),
+        secretOf: (room) => found(d.readOnlySecrets.get(room)),
+        async setSecret(room, secret) {
+            d.readOnlySecrets.set(room, secret);
+        },
+        async remove(room) {
+            d.readOnlySecrets.delete(room);
+        },
+    });
+
     const transactions: Transactions = {
         run(work) {
             const draft = copy(data);
@@ -607,6 +624,7 @@ export function fakeDatabase(
                 apiKeys: apiKeysOf(draft),
                 visits: visitsOf(draft),
                 invitations: invitationsOf(draft),
+                readOnlyLinks: readOnlyLinksOf(draft),
                 eventBus,
             })
                 .map((value) => {
@@ -629,6 +647,7 @@ export function fakeDatabase(
                 overviews: overviewsOf(data),
                 visits: visitsOf(data),
                 invitations: invitationsOf(data),
+                readOnlyLinks: readOnlyLinksOf(data),
             }),
     };
 

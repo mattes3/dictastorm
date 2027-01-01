@@ -51,7 +51,7 @@ const IN_CONTEXT = {
     boundedContext: 1,
     boundedContexts: [{ number: 1, name: "Default context", modelCount: 2 }],
 };
-const AT = { base: BASE, newModel: NEW_MODEL, wall: WALL, room: ROOM, ...IN_CONTEXT };
+const AT = { base: BASE, newModel: NEW_MODEL, isReadOnly: false, wall: WALL, room: ROOM, ...IN_CONTEXT };
 
 let statementIds = 0;
 /** Dictates a Statement, as Modeler Ann unless another is named. */

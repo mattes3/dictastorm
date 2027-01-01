@@ -13,7 +13,7 @@ If you are new, read the first four sections, up to [Working as a small group](#
 
 Think of a building with exhibition rooms.
 
-- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has a link into it may enter, unless the Room is [restricted](#restrict-a-room). You need not log in, but on some installations [you can](#logging-in).
+- A **Room** is the place your group works in. It has a name, one API Key and an invite link. Whoever has a link into it may enter, unless the Room is [restricted](#restrict-a-room). With a [read-only link](#show-a-room-without-letting-anyone-change-it), others can look at it without changing anything. You need not log in, but on some installations [you can](#logging-in).
 - A **Wall** is a named place in the Room. Models hang on it side by side, like paintings in a museum. A Room starts with one Wall, called "default". Add more when you want to group Models, e.g. one Wall per workshop day.
 - A **Model** is one event storming model of one process. It hangs on exactly one Wall.
 - A **Bounded Context** is a part of the application in which each word has one meaning, e.g. Warehouse. Each Model belongs to exactly one, and several Models can share one. A Room starts with one, the "Default context". It has nothing to do with the Walls: Models of one Bounded Context may hang on different Walls.
@@ -95,7 +95,7 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
-**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, export the diagrams as [PlantUML](#exporting-plantuml), export a [Script](#exporting-a-script) if you recorded the call and want to transcribe it, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, create a [read-only link](#show-a-room-without-letting-anyone-change-it) for those who should only look at the Models, export the diagrams as [PlantUML](#exporting-plantuml), export a [Script](#exporting-a-script) if you recorded the call and want to transcribe it, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
 
 ## Logging in
 
@@ -192,7 +192,7 @@ As soon as the Room has more than one Bounded Context, each Model also shows the
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
 - **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. A [Component that it shares with other Models](#a-component-of-another-model) then lacks the Commands of this one there, until it hangs again. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
-The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
+The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, create a [read-only link](#show-a-room-without-letting-anyone-change-it), and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 
@@ -221,14 +221,14 @@ A Bounded Context can have Modules, the chapters of its story. The Warehouse has
 
 ### Restrict a Room
 
-At first, whoever has a link into a Room may enter it. If you want only certain people in it, restrict it. This needs the [login](#logging-in), so it works only on installations that have it.
+At first, whoever has a link into a Room may enter it and change it. If you want only certain people in it, restrict it. This needs the [login](#logging-in), so it works only on installations that have it.
 
 Open the **Room dialog** and look under "Invite":
 
 - **Copy invite link** copies the link for the people you want in the Room. Whoever opens it while they are logged in is invited, also while the Room is still open. The dialog lists everyone who is invited, by name and with the date.
-- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. It also replaces the invite link, so nobody can be invited with one they got earlier. Send the new link to whoever should still get in.
+- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. It also replaces the invite link, so nobody can be invited with one they got earlier. Send the new link to whoever should still get in. If the Room has a [read-only link](#show-a-room-without-letting-anyone-change-it), that is removed.
 - **New invite link** replaces the link, and the old one stops working. The dialog says so, and **Copy invite link** then copies the new one. Whoever is invited stays invited. Do this if the link got to people you don't want in the Room.
-- **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. You can't remove yourself.
+- **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. The [read-only link](#show-a-room-without-letting-anyone-change-it) is removed too. You can't remove yourself.
 - **Lift the restriction** opens the Room for everyone who has a link again. The invitations stay, for the next time you restrict it.
 
 Nobody owns a Room: every invited Modeler can do all of this. Statements that were waiting when the Room was restricted are still processed.
@@ -236,6 +236,24 @@ Nobody owns a Room: every invited Modeler can do all of this. Statements that we
 Whoever is not invited sees only that the Room is restricted and that they need an invite link, not even its name. From there, a link leads to the start page. If you are invited but not logged in, log in there. If you open the invite link of a restricted Room without being logged in, Dictastorm asks you to log in first and then takes you into the Room.
 
 If nobody can get in any more, the Admin can lift the restriction. If login is switched off later, a restricted Room stays shut until the Admin does that.
+
+### Show a Room without letting anyone change it
+
+To show your Models to somebody who shouldn't change them, such as a stakeholder, give them a **read-only link**. Open the **Room dialog** and look under "Read-only link":
+
+- **Create read-only link** makes one. Until then, the Room has none.
+- **Copy read-only link** copies it. Whoever opens it sees all Walls and Models of the Room, without a login.
+- **New read-only link** replaces it, and the old one stops working, for everyone who has it.
+- **Remove read-only link** takes it away.
+
+Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint or a Script. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. Opening the link doesn't put the Room on their list of [Rooms you visited](#rooms-you-visited), so they should bookmark it.
+
+The link also works while the Room is [restricted](#restrict-a-room): anyone who has it can read the Room without being invited. When you restrict an open Room, or remove somebody from a restricted one, the read-only link is removed, because somebody who should stay out may have copied it. The dialog says so before. Create a new one if you still need it.
+
+Keep in mind:
+
+- Give readers only the read-only link. Whoever has another link into an open Room can change it. Only restricting the Room stops that.
+- Readers can pass the link on. You can replace it for everyone, but you can't shut out one reader.
 
 ### If the Room is closed
 

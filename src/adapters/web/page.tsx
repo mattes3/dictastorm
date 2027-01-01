@@ -6,7 +6,7 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { Option } from "ts-results-es";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
-import type { FailureKind } from "../../domain/failure";
+import { type FailureKind, failureForReader } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
 import type { Element, ElementKind, Model } from "../../domain/model";
 import { boxesWithOffers } from "../../domain/offered-sentences";
@@ -55,6 +55,11 @@ export interface At {
     /** The Model's URL, e.g. `/app/rooms/<room>/models/3`, without a trailing slash. */
     base: string;
     newModel: string;
+    /**
+     * Whether a reader has the page, by the Room's read-only link (#159). Then it has nothing that changes the Room, no
+     * Room dialog, and nowhere the Room's ID.
+     */
+    isReadOnly: boolean;
 }
 
 /** Where the Model hangs, for the line above the field: its Wall's URL and name, and its Room. */
@@ -77,10 +82,13 @@ interface Props extends At {
     drawing: Option<Drawing>;
 }
 
-const RESPONSIBILITY_EMPTY =
-    "The Time-based View has no Components yet. Add Components there first, e.g. by dictating “the shopping cart is a component”.";
+const RESPONSIBILITY_EMPTY = "The Time-based View has no Components yet.";
 
-const MODEL_EMPTY = "The Model is empty. Dictate a first Statement.";
+const ADD_COMPONENTS = "Add Components there first, e.g. by dictating “the shopping cart is a component”.";
+
+const MODEL_EMPTY = "The Model is empty.";
+
+const DICTATE_FIRST = "Dictate a first Statement.";
 
 const SYSTEM_EMPTY = "No Command goes to this System yet.";
 
@@ -90,12 +98,18 @@ const goneHint = (kind?: ElementKind) =>
 
 /**
  * The hint the diagram area shows instead of a diagram, or null when there is a diagram to show. `kind`
- * is the kind of the Element whose inside is open, for when the Model doesn't have it any more.
+ * is the kind of the Element whose inside is open, for when the Model doesn't have it any more. A reader isn't told
+ * what to dictate.
  */
-export function diagramHint(model: Model, diagram: Diagram, kind?: ElementKind): string | null {
+export function diagramHint(
+    model: Model,
+    diagram: Diagram,
+    { kind, isReadOnly = false }: { kind?: ElementKind; isReadOnly?: boolean } = {},
+): string | null {
     if (!drawsNothing(model, diagram)) return null;
-    if (diagram === "time") return MODEL_EMPTY;
-    if (diagram === "responsibility") return RESPONSIBILITY_EMPTY;
+    if (diagram === "time") return isReadOnly ? MODEL_EMPTY : `${MODEL_EMPTY} ${DICTATE_FIRST}`;
+    if (diagram === "responsibility")
+        return isReadOnly ? RESPONSIBILITY_EMPTY : `${RESPONSIBILITY_EMPTY} ${ADD_COMPONENTS}`;
     return hasDiagram(model, diagram) ? SYSTEM_EMPTY : goneHint(kind);
 }
 
@@ -107,11 +121,12 @@ const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /**
  * The whole page, with the Room dialog, which lists the Room's Walls and Bounded Contexts; `modeler` is the name this
- * browser dictates as, if it has given one.
+ * browser dictates as, if it has given one. A reader gets neither the dialog nor the field.
  */
 export const Page = ({
     base,
     newModel,
+    isReadOnly,
     wall,
     room,
     walls,
@@ -132,14 +147,14 @@ export const Page = ({
                 <title>Dictastorm</title>
                 <script src={scriptUrl("htmx.min.js")}></script>
                 <script src={scriptUrl("page.js")} defer></script>
-                <script src={scriptUrl("room.js")} defer></script>
+                {!isReadOnly && <script src={scriptUrl("room.js")} defer></script>}
                 <style>
                     {raw(
                         STYLE +
                             FIELD_PANEL_STYLE +
                             SENTENCES_STYLE +
                             DIALOG_STYLE +
-                            ROOM_DIALOG_STYLE +
+                            (isReadOnly ? "" : ROOM_DIALOG_STYLE) +
                             EXPORT_MENU_STYLE +
                             EXPORT_FILE_STYLE +
                             SCRIPT_DIALOG_STYLE +
@@ -152,18 +167,23 @@ export const Page = ({
             <body>
                 <header>
                     <div class="where-bar">
-                        <WhereLine wall={wall} room={room} />
-                        <BoundedContextForm
+                        <WhereLine wall={wall} room={room} isReadOnly={isReadOnly} />
+                        <ItsBoundedContext
                             base={base}
+                            isReadOnly={isReadOnly}
                             boundedContext={boundedContext}
                             boundedContexts={boundedContexts}
                         />
                     </div>
-                    <RoomDialog room={room} walls={walls} boundedContexts={boundedContexts} />
-                    <Dictation base={base} modeler={modeler} />
-                    <ReplacedText />
-                    <StatusLine base={base} room={room.id} state={state} />
-                    <Toolbar base={base} newModel={newModel} state={state} open={open} />
+                    {!isReadOnly && (
+                        <>
+                            <RoomDialog room={room} walls={walls} boundedContexts={boundedContexts} />
+                            <Dictation base={base} modeler={modeler} />
+                            <ReplacedText />
+                        </>
+                    )}
+                    <StatusLine base={base} isReadOnly={isReadOnly} room={room.id} state={state} />
+                    <Toolbar base={base} newModel={newModel} isReadOnly={isReadOnly} state={state} open={open} />
                     <KeyPopover />
                     <SentencesBox gapsUrl={`${base}/gaps`} />
                     <Palette />
@@ -174,6 +194,7 @@ export const Page = ({
                 <Main
                     base={base}
                     newModel={newModel}
+                    isReadOnly={isReadOnly}
                     state={state}
                     version={version}
                     open={open}
@@ -187,13 +208,28 @@ export const Page = ({
 
 /**
  * The line above the field: `← <Wall>`, a link back to the Model's Wall, then "in", then the
- * Room's name, which opens the Room dialog. Polling brings it again, after a rename.
+ * Room's name, which opens the Room dialog, but not for a reader. Polling brings it again, after a rename.
  */
-const WhereLine = ({ wall, room, oob = false }: Where & { oob?: boolean }) => (
+const WhereLine = ({ wall, room, isReadOnly, oob = false }: Where & Pick<At, "isReadOnly"> & { oob?: boolean }) => (
     <p id="where" hx-swap-oob={oob ? "outerMorph" : undefined}>
-        <a href={wall.url}>← {wall.name}</a> in <RoomName room={room} />
+        <a href={wall.url}>← {wall.name}</a> in {isReadOnly ? room.name : <RoomName room={room} />}
     </p>
 );
+
+/** The Model's Bounded Context: the select, or for a reader, its name, also only once the Room has more than one. */
+const ItsBoundedContext = ({
+    isReadOnly,
+    ...props
+}: InContext & Pick<At, "base" | "isReadOnly"> & { oob?: boolean }) => {
+    if (!isReadOnly) return <BoundedContextForm {...props} />;
+    const { boundedContext, boundedContexts, oob } = props;
+    const name = boundedContexts.find((b) => b.number === boundedContext)?.name;
+    return (
+        <p id="bounded-context" hx-swap-oob={oob ? "outerMorph" : undefined}>
+            {boundedContexts.length > 1 && `Bounded Context: ${name}`}
+        </p>
+    );
+};
 
 /**
  * The select for the Model's Bounded Context, saved at once. While the Room has only one, the form is empty, and
@@ -242,6 +278,7 @@ export const BoundedContextForm = ({
 export const Main = ({
     base,
     newModel,
+    isReadOnly,
     state,
     version,
     open,
@@ -256,16 +293,16 @@ export const Main = ({
             {open.inside && <InsideBar base={base} model={state.model} open={open} />}
             <div id="workspace">
                 <div id="diagram">
-                    <Picture base={base} state={state} open={open} drawing={drawing} />
+                    <Picture base={base} isReadOnly={isReadOnly} state={state} open={open} drawing={drawing} />
                 </div>
-                <SidePanel base={base} state={state} open={open} openElement={openElement} />
+                <SidePanel base={base} isReadOnly={isReadOnly} state={state} open={open} openElement={openElement} />
             </div>
             <DiagramOpeners base={base} state={state} open={open} drawing={drawing} />
             <Outline state={state} version={version} open={open} drawing={drawing} over={outlineOver} />
         </main>
         {withToolbar && (
             <>
-                <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
+                <Toolbar base={base} newModel={newModel} isReadOnly={isReadOnly} state={state} open={open} oob />
                 <PlantUmlFile base={base} model={state.model} open={open} oob />
             </>
         )}
@@ -380,6 +417,7 @@ const ENDS_OUTLINE: ReadonlySet<Answered> = new Set(["statement", "undo"]);
 export const Fragment = ({
     base,
     newModel,
+    isReadOnly,
     wall,
     room,
     boundedContext,
@@ -393,11 +431,17 @@ export const Fragment = ({
     answers,
 }: Props & Where & InContext & { sentKey: string | null; openElement?: string | null; answers: Answered }) => (
     <>
-        <Statements base={base} state={state} />
-        <WhereLine wall={wall} room={room} oob />
-        <BoundedContextForm base={base} boundedContext={boundedContext} boundedContexts={boundedContexts} oob />
-        <StatusLine base={base} room={room.id} state={state} oob />
-        <Toolbar base={base} newModel={newModel} state={state} open={open} oob />
+        <Statements base={base} isReadOnly={isReadOnly} state={state} />
+        <WhereLine wall={wall} room={room} isReadOnly={isReadOnly} oob />
+        <ItsBoundedContext
+            base={base}
+            isReadOnly={isReadOnly}
+            boundedContext={boundedContext}
+            boundedContexts={boundedContexts}
+            oob
+        />
+        <StatusLine base={base} isReadOnly={isReadOnly} room={room.id} state={state} oob />
+        <Toolbar base={base} newModel={newModel} isReadOnly={isReadOnly} state={state} open={open} oob />
         <PlantUmlFile base={base} model={state.model} open={open} oob />
         <Tabs base={base} state={state} open={open} oob />
         {open.inside && <InsideBar base={base} model={state.model} open={open} oob />}
@@ -405,7 +449,7 @@ export const Fragment = ({
         <DiagramOpeners base={base} state={state} open={open} drawing={drawing} oob />
         <Outline state={state} version={version} open={open} drawing={drawing} over={ENDS_OUTLINE.has(answers)} oob />
         {diagramKey(state, diagramOf(open), drawing) !== sentKey && (
-            <Picture base={base} state={state} open={open} drawing={drawing} oob />
+            <Picture base={base} isReadOnly={isReadOnly} state={state} open={open} drawing={drawing} oob />
         )}
     </>
 );
@@ -521,13 +565,14 @@ const isEmpty = (state: State) => state.model.elements.length === 0 && !state.mo
  */
 const Picture = ({
     base,
+    isReadOnly,
     state,
     open,
     drawing,
     oob = false,
-}: Pick<Props, "base" | "state" | "open" | "drawing"> & { oob?: boolean }) => {
+}: Pick<Props, "base" | "isReadOnly" | "state" | "open" | "drawing"> & { oob?: boolean }) => {
     const diagram = diagramOf(open);
-    const hint = diagramHint(state.model, diagram, open.kind);
+    const hint = diagramHint(state.model, diagram, { kind: open.kind, isReadOnly });
     const shown = drawing.unwrapOr(null);
     return (
         <div
@@ -563,7 +608,7 @@ const Picture = ({
  * otherwise every 5 s while the page is visible, so that each Modeler sees what the others
  * dictate, and the diagram once it is drawn; and at once after a change in the Room dialog.
  */
-const Statements = ({ base, state }: { base: string; state: State }) => (
+const Statements = ({ base, isReadOnly, state }: Pick<Props, "base" | "isReadOnly" | "state">) => (
     <ol
         id="statements"
         hx-get={`${base}/statements`}
@@ -571,7 +616,7 @@ const Statements = ({ base, state }: { base: string; state: State }) => (
         hx-swap="outerMorph"
     >
         {state.statements.map((s) => (
-            <StatementItem base={base} statement={s} />
+            <StatementItem base={base} isReadOnly={isReadOnly} statement={s} />
         ))}
     </ol>
 );
@@ -583,51 +628,44 @@ const Statements = ({ base, state }: { base: string; state: State }) => (
  */
 const SidePanel = ({
     base,
+    isReadOnly,
     state,
     open,
     openElement,
-}: {
-    base: string;
-    state: State;
-    open: Open;
-    openElement: string | null;
-}) => (
+}: Pick<Props, "base" | "isReadOnly" | "state" | "open"> & { openElement: string | null }) => (
     <aside id="side-panel" aria-label="Statements">
         <button type="button" id="side-panel-toggle" aria-controls="side-panel" aria-expanded="true">
             Statements
         </button>
-        <Statements base={base} state={state} />
+        <Statements base={base} isReadOnly={isReadOnly} state={state} />
         <FieldPanel base={base} model={state.model} open={open} element={openElement} />
     </aside>
 );
 
 /**
  * One line under the field about the newest Statement: queued, processing, its summary, or its
- * error with Retry and Remove. A failed Statement blocks the queue, so the first failed one is
+ * error with Retry and Remove, which a reader doesn't get. A failed Statement blocks the queue, so the first failed one is
  * shown instead, with the number of Statements waiting behind it.
  */
-const StatusLine = ({
-    base,
-    room,
-    state,
-    oob = false,
-}: {
-    base: string;
-    room: string;
-    state: State;
-    oob?: boolean;
-}) => (
+const StatusLine = ({ oob = false, ...shown }: InStatusLine & { oob?: boolean }) => (
     <output id="status-line" aria-live="polite" hx-swap-oob={oob ? "outerMorph" : undefined}>
-        <StatusText base={base} room={room} state={state} />
+        <StatusText {...shown} />
     </output>
 );
 
 const count = (n: number, what: string) => `${n} Statement${n === 1 ? "" : "s"} ${what}`;
 
-const StatusText = ({ base, room, state }: { base: string; room: string; state: State }) => {
+type InStatusLine = Pick<Props, "base" | "isReadOnly" | "state"> & { room: string };
+
+const StatusText = ({ base, isReadOnly, room, state }: InStatusLine) => {
     const { statements } = state;
     const s = firstFailed(state) ?? statements.at(-1);
-    if (!s) return <span class="muted">Dictate a first Statement into the field above.</span>;
+    if (!s)
+        return (
+            <span class="muted">
+                {isReadOnly ? "No Statement yet." : "Dictate a first Statement into the field above."}
+            </span>
+        );
     switch (s.status) {
         // The queue is described by its newest Statement, whoever dictated it (#19): it is being
         // processed while any Statement is, with those ahead of the newest counted.
@@ -658,10 +696,11 @@ const StatusText = ({ base, room, state }: { base: string; room: string; state: 
                 <>
                     <StatusIcon status="failed" />
                     <span class="error">
-                        {s.modeler}'s Statement <q>{s.text}</q> failed: <FailureText room={room} statement={s} />
+                        {s.modeler}'s Statement <q>{s.text}</q> failed:{" "}
+                        {isReadOnly ? readersError(s) : <FailureText room={room} statement={s} />}
                         {waiting > 0 && `. ${count(waiting, "waiting")}`}
                     </span>
-                    <StatementActions base={base} id={s.id} />
+                    {!isReadOnly && <StatementActions base={base} id={s.id} />}
                 </>
             );
         }
@@ -676,6 +715,8 @@ const PASTE_LINK: Partial<Record<FailureKind, string>> = {
     noApiKey: "Paste one",
     apiKeyRefused: "Paste a new one",
 };
+
+const readersError = (s: Statement) => failureForReader(s.failure, s.error ?? "");
 
 /** A failed Statement's message, with the link its kind has, if it has one. */
 const FailureText = ({ room, statement }: { room: string; statement: Statement }) => {
@@ -718,37 +759,48 @@ const StatusIcon = ({ status }: { status: Statement["status"] }) => (
 
 /**
  * The button bar, with the menu of the exports and the key of the kinds in the open diagram. New stands apart: it opens a new, empty
- * Model on the same Wall.
+ * Model on the same Wall. A reader gets neither Undo nor New.
  */
-const Toolbar = ({ base, newModel, state, open, oob = false }: At & { state: State; open: Open; oob?: boolean }) => (
+const Toolbar = ({
+    base,
+    newModel,
+    isReadOnly,
+    state,
+    open,
+    oob = false,
+}: At & { state: State; open: Open; oob?: boolean }) => (
     <div id="toolbar" hx-swap-oob={oob ? "outerMorph" : undefined}>
         <ExportMenu base={base} model={state.model} open={open} />
-        <button
-            type="button"
-            hx-post={`${base}/undo`}
-            hx-target="#statements"
-            hx-swap="outerMorph"
-            disabled={!canUndo(state)}
-            {...shortcut("undo", "ctrl", "Z")}
-        >
-            Undo
-            <Keys mod="ctrl" keyName="Z" />
-        </button>
+        {!isReadOnly && (
+            <button
+                type="button"
+                hx-post={`${base}/undo`}
+                hx-target="#statements"
+                hx-swap="outerMorph"
+                disabled={!canUndo(state)}
+                {...shortcut("undo", "ctrl", "Z")}
+            >
+                Undo
+                <Keys mod="ctrl" keyName="Z" />
+            </button>
+        )}
         <Zoom />
         <button type="button" {...shortcut("palette", "ctrl", "K")}>
             Menu
             <Keys mod="ctrl" keyName="K" />
         </button>
-        <PaletteEntries base={base} state={state} open={open} />
+        <PaletteEntries base={base} isReadOnly={isReadOnly} state={state} open={open} />
         <Key id="key" kinds={kindsIn(state, diagramOf(open))} />
         <button type="button" popovertarget="key-all">
             Key
         </button>
-        <form method="post" action={newModel} class="new-model">
-            <button type="submit" class="danger" data-new-model>
-                New
-            </button>
-        </form>
+        {!isReadOnly && (
+            <form method="post" action={newModel} class="new-model">
+                <button type="submit" class="danger" data-new-model>
+                    New
+                </button>
+            </form>
+        )}
     </div>
 );
 
@@ -809,26 +861,28 @@ const Palette = () => (
     </dialog>
 );
 
+type InPalette = Pick<Props, "base" | "isReadOnly" | "state" | "open">;
+
 /**
  * The palette's entries, each with the control it runs, so that it sends the same HTMX request or
  * follows the same link. They travel with the button bar, so they follow the State; an action
- * whose button is disabled is left out.
+ * whose button is disabled or missing is left out.
  */
-const PaletteEntries = ({ base, state, open }: { base: string; state: State; open: Open }) => (
+const PaletteEntries = (props: InPalette) => (
     <ul id="palette-entries" hidden>
-        {paletteEntries(base, state, open).map(([label, runs]) => (
+        {paletteEntries(props).map(([label, runs]) => (
             <li data-runs={runs}>{label}</li>
         ))}
     </ul>
 );
 
-function paletteEntries(base: string, state: State, open: Open): [label: string, runs: string][] {
-    const failed = firstFailed(state);
+function paletteEntries({ base, isReadOnly, state, open }: InPalette): [label: string, runs: string][] {
+    const failed = isReadOnly ? undefined : firstFailed(state);
     const statementAction = (action: string) => `#status-line [hx-post="${base}/statements/${failed?.id}/${action}"]`;
     return [
         ...exportEntries(base, state.model, open),
-        ...(canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
-        ["New", "[data-new-model]"],
+        ...(!isReadOnly && canUndo(state) ? [["Undo", '[data-shortcut="undo"]'] as [string, string]] : []),
+        ...(isReadOnly ? [] : [["New", "[data-new-model]"] as [string, string]]),
         [VIEW_NAMES.time, '[data-shortcut="time"]'],
         [VIEW_NAMES.responsibility, '[data-shortcut="responsibility"]'],
         ["What can I say?", "#what-can-i-say"],
@@ -992,15 +1046,20 @@ const STATUS_ICON: Record<Statement["status"], string> = {
     failed: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M8 4.5v4.5M8 11v.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
 };
 
-const StatementItem = ({ base, statement: s }: { base: string; statement: Statement }) => {
-    const detail = s.status === "done" ? s.summary : s.status === "failed" ? s.error : null;
+const StatementItem = ({
+    base,
+    isReadOnly,
+    statement: s,
+}: Pick<At, "base" | "isReadOnly"> & { statement: Statement }) => {
+    const detail =
+        s.status === "done" ? s.summary : s.status === "failed" ? (isReadOnly ? readersError(s) : s.error) : null;
     return (
         <li class={s.status} data-statement-id={s.id}>
             <StatusIcon status={s.status} />
             <span class="text">{s.text}</span>
             <span class="modeler">{s.modeler}</span>
             {detail && <span class="detail">{detail}</span>}
-            {s.status === "failed" && <StatementActions base={base} id={s.id} />}
+            {s.status === "failed" && !isReadOnly && <StatementActions base={base} id={s.id} />}
         </li>
     );
 };
@@ -1020,7 +1079,7 @@ body { display: flex; flex-direction: column; overflow: hidden; margin: 0; font-
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 header { flex: none; background: var(--surface); padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
 .where-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 6px; }
-#bounded-context { display: flex; align-items: center; gap: 6px; font-size: .875rem; color: var(--muted); }
+#bounded-context { margin: 0; display: flex; align-items: center; gap: 6px; font-size: .875rem; color: var(--muted); }
 #bounded-context select { font: inherit; max-width: 20rem; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); }
 #bounded-context .error { color: var(--danger); }
 #where { margin: 0; font-size: .875rem; color: var(--muted); }

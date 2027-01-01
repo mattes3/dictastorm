@@ -46,6 +46,39 @@ export const inviteUrl = (secret: string) => `${openInviteUrl}/${secret}`;
 /** Replaces a Room's invite link. */
 export const newInviteLinkUrl = (room: string) => `${roomUrl(room)}/invite-link`;
 
+/** A Room's read-only link. It has a secret of its own, which stays in every URL below it, so that no reader gets the Room's ID. */
+export const readOnlyUrl = (secret: string) => `${APP}/read/${secret}`;
+
+/** Creates a Room's read-only link. */
+export const createReadOnlyLinkUrl = (room: string) => `${roomUrl(room)}/read-only-link`;
+
+/** Replaces a Room's read-only link. */
+export const replaceReadOnlyLinkUrl = (room: string) => `${createReadOnlyLinkUrl(room)}/replace`;
+
+/** Removes a Room's read-only link. */
+export const removeReadOnlyLinkUrl = (room: string) => `${createReadOnlyLinkUrl(room)}/remove`;
+
+/** The way by which a page got into its Room: every URL on the page that reads something is below `url`. */
+export interface WayIn {
+    /** The Room's own URL, or its read-only link. */
+    url: string;
+    /** Whether the page came by the read-only link. Then it has nothing that changes the Room, and not the Room's ID. */
+    isReadOnly: boolean;
+}
+
+export const wayByRoom = (room: string): WayIn => ({ url: roomUrl(room), isReadOnly: false });
+
+export const wayByReadOnlyLink = (secret: string): WayIn => ({ url: readOnlyUrl(secret), isReadOnly: true });
+
+/** A Wall's page, by this way into its Room. */
+export const wallBy = (way: WayIn, wall: number) => `${way.url}/walls/${wall}`;
+
+/** The Models on a Wall, by this way into its Room. */
+export const modelsOnWallBy = (way: WayIn, wall: number) => `${wallBy(way, wall)}/models`;
+
+/** A Model's page, by this way into its Room. */
+export const modelBy = (way: WayIn, model: number) => `${way.url}/models/${model}`;
+
 /** Restricts a Room to invited Modelers. */
 export const restrictUrl = (room: string) => `${roomUrl(room)}/restrict`;
 
@@ -65,13 +98,13 @@ export const apiKeyRemoveUrl = (room: string) => `${apiKeyUrl(room)}/remove`;
 export const wallsUrl = (room: string) => `${roomUrl(room)}/walls`;
 
 /** A Wall's page. */
-export const wallUrl = (ref: WallRef) => `${wallsUrl(ref.room)}/${ref.wall}`;
+export const wallUrl = (ref: WallRef) => wallBy(wayByRoom(ref.room), ref.wall);
 
 /** Renames a Wall. */
 export const wallNameUrl = (ref: WallRef) => `${wallUrl(ref)}/name`;
 
 /** The Models on a Wall: the Wall polls them here, and New posts here to hang a new one. */
-export const modelsOnWallUrl = (ref: WallRef) => `${wallUrl(ref)}/models`;
+export const modelsOnWallUrl = (ref: WallRef) => modelsOnWallBy(wayByRoom(ref.room), ref.wall);
 
 /** A Wall's order: the order select posts here. */
 export const wallOrderUrl = (ref: WallRef) => `${wallUrl(ref)}/order`;
@@ -97,7 +130,7 @@ export const moduleNameUrl = (ref: ModuleRef) => `${modulesUrl(ref)}/${ref.modul
 export const moduleRemoveUrl = (ref: ModuleRef) => `${modulesUrl(ref)}/${ref.module}/remove`;
 
 /** A Model's page; its requests, Views and Download hang below it. */
-export const modelUrl = (ref: ModelRef) => `${roomUrl(ref.room)}/models/${ref.model}`;
+export const modelUrl = (ref: ModelRef) => modelBy(wayByRoom(ref.room), ref.model);
 
 /** The page of another Model in the same Room, from the URL of a Model's page. */
 export const otherModelUrl = (base: string, model: number) => base.replace(/[^/]+$/, String(model));

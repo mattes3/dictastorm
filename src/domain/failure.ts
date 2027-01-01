@@ -56,3 +56,27 @@ export function failureMessage(failure: Failure): string {
             return failure satisfies never;
     }
 }
+
+/**
+ * What a reader is told of a failed Statement (#159): what happened, but neither what to do about it nor the hint of
+ * the API Key. `message` is what `failureMessage` said.
+ */
+export function failureForReader(kind: FailureKind | null, message: string): string {
+    switch (kind) {
+        case "noApiKey":
+            return "This Room has no API Key.";
+        case "apiKeyRefused":
+            return "Claude refused the Room's API Key.";
+        case "outOfCredit":
+            return "The organization behind the API Key can't pay for Claude right now.";
+        case "claudeBusy":
+            return "Claude is busy.";
+        case "roomClosed":
+            return "The Admin closed this Room while Claude was working on it.";
+        case "statement":
+        case null:
+            return message;
+        default:
+            return kind satisfies never;
+    }
+}

@@ -42,27 +42,30 @@ import {
     loginNameUrl,
     loginUrl,
     logoutUrl,
+    modelBy,
+    modelsOnWallBy,
     modelsOnWallUrl,
-    modelUrl,
     openInviteUrl,
     roomsUrl,
     roomUrl,
     scriptUrl,
     takeOffUrl,
     takeOffVisitedUrl,
+    type WayIn,
+    wallBy,
     wallOrderUrl,
     wallsUrl,
-    wallUrl,
 } from "./urls";
 
-/** A page; with `htmx`, it loads htmx, the Wall's own script and the Room dialog's. */
+/** A page; with `htmx`, it loads htmx and the Wall's own script, and with `hasRoomDialog`, the script and the look of that. */
 export const Shell = ({
     title,
     htmx = false,
+    hasRoomDialog = false,
     fitsPhone = false,
     plausibleScriptUrl,
     children,
-}: { title: string; htmx?: boolean; fitsPhone?: boolean; children: unknown } & Tracked) => (
+}: { title: string; htmx?: boolean; hasRoomDialog?: boolean; fitsPhone?: boolean; children: unknown } & Tracked) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -72,8 +75,8 @@ export const Shell = ({
                 <title>{title}</title>
                 {htmx && <script src={scriptUrl("htmx.min.js")}></script>}
                 {htmx && <script src={scriptUrl("wall.js")} defer></script>}
-                {htmx && <script src={scriptUrl("room.js")} defer></script>}
-                <style>{raw(STYLE + DIALOG_STYLE + ROOM_DIALOG_STYLE)}</style>
+                {hasRoomDialog && <script src={scriptUrl("room.js")} defer></script>}
+                <style>{raw(STYLE + (hasRoomDialog ? DIALOG_STYLE + ROOM_DIALOG_STYLE : ""))}</style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
             </head>
             <body>{children}</body>
@@ -288,7 +291,22 @@ export const NoInviteLinkPage = () => (
     </Shell>
 );
 
+/** What a read-only link shows that was replaced or removed, or whose Room was erased (#159). */
+export const NoReadOnlyLinkPage = ({ plausibleScriptUrl }: Tracked) => (
+    <Shell title="Read-only link – Dictastorm" fitsPhone plausibleScriptUrl={plausibleScriptUrl}>
+        <main class="narrow">
+            <h1>This read-only link doesn't work</h1>
+            <p>
+                It was replaced or removed, or the Room is gone. Ask whoever gave it to you for the link as it is now.
+            </p>
+            <ToStartPage />
+        </main>
+    </Shell>
+);
+
 interface WallProps {
+    /** How the page got into the Room. By the read-only link, it has nothing to change the Room with. */
+    way: WayIn;
     room: Room;
     wall: Wall;
     /** The Room's Walls, in the order they stand, each with how many Models hang on it. */
@@ -323,40 +341,29 @@ const ORDER_NAMES: Record<WallOrder, string> = {
 /**
  * A Wall: the Room's name as its heading, which opens the Room dialog, as does Room… at the right;
  * under it the Walls as tabs, the Wall's order and New
- * Model; then the Models hanging on it.
+ * Model; then the Models hanging on it. By the read-only link, only the name, the tabs and the Models are there.
  */
 export const WallPage = ({
     addWall,
     plausibleScriptUrl,
     ...props
 }: WallProps & Tracked & { addWall?: RefusedWallName }) => {
-    const { room, wall } = props;
+    const { way, room, wall } = props;
     return (
-        <Shell title={`${room.name} – Dictastorm`} htmx plausibleScriptUrl={plausibleScriptUrl}>
+        <Shell
+            title={`${room.name} – Dictastorm`}
+            htmx
+            hasRoomDialog={!way.isReadOnly}
+            plausibleScriptUrl={plausibleScriptUrl}
+        >
             <header>
-                <RoomHeading room={room} />
-                <RoomButton room={room}>Room…</RoomButton>
+                <RoomHeading way={way} room={room} />
+                {!way.isReadOnly && <RoomButton room={room}>Room…</RoomButton>}
             </header>
-            <RoomDialog room={room} walls={props.walls} boundedContexts={props.boundedContexts} />
+            {!way.isReadOnly && <RoomDialog room={room} walls={props.walls} boundedContexts={props.boundedContexts} />}
             <nav class="wall-bar" aria-label="Walls">
                 <WallTabs {...props} />
-                <AddWall room={room} wall={wall} refused={addWall} />
-                <form
-                    class="wall-order"
-                    method="post"
-                    action={wallOrderUrl(wallRef(room, wall))}
-                    hx-post={wallOrderUrl(wallRef(room, wall))}
-                    hx-trigger="change"
-                    hx-target="#models-on-wall"
-                    hx-swap="outerMorph"
-                >
-                    <label for="wall-order">Order</label>
-                    <OrderSelect wall={wall} />
-                </form>
-                {/* A plain form, so the browser follows the redirect to the new Model. */}
-                <form method="post" action={modelsOnWallUrl(wallRef(room, wall))}>
-                    <button type="submit">New Model</button>
-                </form>
+                {!way.isReadOnly && <ChangeWall room={room} wall={wall} addWall={addWall} />}
             </nav>
             <main>
                 <ModelsOnWall {...props} />
@@ -365,27 +372,42 @@ export const WallPage = ({
     );
 };
 
-/** The Room's name, which opens the Room dialog, with the badge when the Room has no API Key. */
-const RoomHeading = ({ room, oob = false }: { room: Room; oob?: boolean }) => (
+/** What changes the Wall, beside its tabs: adding another one, its order and New Model. */
+const ChangeWall = ({ room, wall, addWall }: { room: Room; wall: Wall; addWall?: RefusedWallName }) => (
+    <>
+        <AddWall room={room} wall={wall} refused={addWall} />
+        <form
+            class="wall-order"
+            method="post"
+            action={wallOrderUrl(wallRef(room, wall))}
+            hx-post={wallOrderUrl(wallRef(room, wall))}
+            hx-trigger="change"
+            hx-target="#models-on-wall"
+            hx-swap="outerMorph"
+        >
+            <label for="wall-order">Order</label>
+            <OrderSelect wall={wall} />
+        </form>
+        {/* A plain form, so the browser follows the redirect to the new Model. */}
+        <form method="post" action={modelsOnWallUrl(wallRef(room, wall))}>
+            <button type="submit">New Model</button>
+        </form>
+    </>
+);
+
+/** The Room's name, which opens the Room dialog, with the badge when the Room has no API Key. For a reader, only the name. */
+const RoomHeading = ({ way, room, oob = false }: Pick<WallProps, "way" | "room"> & { oob?: boolean }) => (
     <h1 id="room-heading" hx-swap-oob={oob ? "true" : undefined}>
-        <RoomName room={room} />
+        {way.isReadOnly ? room.name : <RoomName room={room} />}
     </h1>
 );
 
 /** The Room's Walls as tabs, this one marked, each with its number of Models. */
-const WallTabs = ({
-    room,
-    wall,
-    walls,
-    oob = false,
-}: Pick<WallProps, "room" | "wall" | "walls"> & { oob?: boolean }) => (
+const WallTabs = ({ way, wall, walls, oob = false }: Pick<WallProps, "way" | "wall" | "walls"> & { oob?: boolean }) => (
     <ul id="wall-tabs" class="tabs" hx-swap-oob={oob ? "true" : undefined}>
         {walls.map((w) => (
             <li>
-                <a
-                    href={wallUrl({ room: room.id, wall: w.number })}
-                    aria-current={w.number === wall.number ? "page" : undefined}
-                >
+                <a href={wallBy(way, w.number)} aria-current={w.number === wall.number ? "page" : undefined}>
                     {w.name} <span class="count">{w.modelCount}</span>
                 </a>
             </li>
@@ -440,9 +462,9 @@ const OrderSelect = ({ wall, oob = false }: { wall: Wall; oob?: boolean }) => (
 export const WallUpdate = (props: ModelsOnWallProps) => (
     <>
         <ModelsOnWall {...props} />
-        <RoomHeading room={props.room} oob />
+        <RoomHeading way={props.way} room={props.room} oob />
         <WallTabs {...props} oob />
-        <OrderSelect wall={props.wall} oob />
+        {!props.way.isReadOnly && <OrderSelect wall={props.wall} oob />}
     </>
 );
 
@@ -459,7 +481,7 @@ export function wallFingerprint({
     walls,
     boundedContexts,
     takenOff = [],
-}: WallProps): string {
+}: Omit<WallProps, "way">): string {
     const shown = modelsOnWall.map((m) => [
         m.number,
         m.version,
@@ -499,11 +521,11 @@ const countsLine = ({ counts }: { counts?: ModelCounts }): string =>
  * with its drawing's content, so after a change the browser fetches only the thumbnails that changed.
  */
 export const ModelsOnWall = ({ tookOff, ...shown }: ModelsOnWallProps) => {
-    const { room, wall, boundedContexts, modelsOnWall, takenOff = [] } = shown;
+    const { way, room, wall, boundedContexts, modelsOnWall, takenOff = [] } = shown;
     return (
         <div
             id="models-on-wall"
-            hx-get={modelsOnWallUrl(wallRef(room, wall))}
+            hx-get={modelsOnWallBy(way, wall.number)}
             hx-vals={JSON.stringify({ fingerprint: wallFingerprint(shown) })}
             hx-trigger={`${modelsOnWall.some((m) => !m.counts) ? "load, " : ""}every 5s [document.visibilityState === 'visible'], roomChanged from:body`}
             hx-swap="outerMorph"
@@ -521,7 +543,12 @@ export const ModelsOnWall = ({ tookOff, ...shown }: ModelsOnWallProps) => {
             ) : (
                 <ul>
                     {modelsOnWall.map((m) => (
-                        <ModelOnWall room={room} modelOnWall={m} boundedContext={shownContext(m, boundedContexts)} />
+                        <ModelOnWall
+                            way={way}
+                            room={room}
+                            modelOnWall={m}
+                            boundedContext={shownContext(m, boundedContexts)}
+                        />
                     ))}
                 </ul>
             )}
@@ -532,15 +559,14 @@ export const ModelsOnWall = ({ tookOff, ...shown }: ModelsOnWallProps) => {
                     <ul>
                         {takenOff.map((m) => (
                             <li>
-                                <a
-                                    class={m.title ? undefined : "untitled"}
-                                    href={modelUrl({ room: room.id, model: m.number })}
-                                >
+                                <a class={m.title ? undefined : "untitled"} href={modelBy(way, m.number)}>
                                     {m.title ?? "Untitled"}
                                 </a>{" "}
-                                <HangBack room={room} model={m.number}>
-                                    Hang back
-                                </HangBack>
+                                {!way.isReadOnly && (
+                                    <HangBack room={room} model={m.number}>
+                                        Hang back
+                                    </HangBack>
+                                )}
                             </li>
                         ))}
                     </ul>
@@ -564,15 +590,17 @@ const HangBack = ({ room, model, children }: { room: Room; model: number; childr
 
 /** One Model: its Title, its Bounded Context, how many Statements it has, its line of counts, and both Views in small. */
 const ModelOnWall = ({
+    way,
     room,
     modelOnWall,
     boundedContext,
 }: {
+    way: WayIn;
     room: Room;
     modelOnWall: ModelOnWallData;
     boundedContext: string | null;
 }) => {
-    const url = modelUrl({ room: room.id, model: modelOnWall.number });
+    const url = modelBy(way, modelOnWall.number);
     const title = modelOnWall.model.title;
     const count = modelOnWall.statementCount;
     const line = countsLine(modelOnWall);
@@ -589,18 +617,26 @@ const ModelOnWall = ({
             {line && <p class="counts">{line}</p>}
             <div class="views">
                 {VIEWS.map((view) => (
-                    <Thumbnail model={modelOnWall} url={url} view={view} drawing={modelOnWall.drawings[view]} />
+                    <Thumbnail
+                        model={modelOnWall}
+                        url={url}
+                        view={view}
+                        drawing={modelOnWall.drawings[view]}
+                        isReadOnly={way.isReadOnly}
+                    />
                 ))}
             </div>
-            <button
-                class="take-off"
-                hx-post={takeOffUrl({ room: room.id, model: modelOnWall.number })}
-                hx-target="#models-on-wall"
-                hx-swap="outerMorph"
-                type="button"
-            >
-                Take off
-            </button>
+            {!way.isReadOnly && (
+                <button
+                    class="take-off"
+                    hx-post={takeOffUrl({ room: room.id, model: modelOnWall.number })}
+                    hx-target="#models-on-wall"
+                    hx-swap="outerMorph"
+                    type="button"
+                >
+                    Take off
+                </button>
+            )}
         </li>
     );
 };
@@ -614,13 +650,15 @@ const Thumbnail = ({
     url,
     view,
     drawing,
+    isReadOnly,
 }: {
     model: ModelOnWallData;
     url: string;
     view: View;
     drawing: Option<DrawingOnWall>;
+    isReadOnly: boolean;
 }) => {
-    const hint = diagramHint(model.model, view);
+    const hint = diagramHint(model.model, view, { isReadOnly });
     const shown = drawing.unwrapOr(null);
     return (
         <a class="thumbnail" data-view={view} href={`${url}?view=${view}`} title={VIEW_NAMES[view]}>
