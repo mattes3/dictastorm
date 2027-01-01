@@ -115,7 +115,7 @@ There is no password, and you need not register. The start page says who is logg
 
 While you are logged in, the start page lists the **Rooms you visited**, on every device. Click one to go back to its Walls and Models.
 
-- A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls or Models, or when you start it. The Room you visited last comes first.
+- A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls, to one of its Models or to its [Bounded Contexts page](#bounded-contexts), or when you start it. The Room you visited last comes first.
 - Each Room has the name that it had at your last visit. If somebody renames it, you see the new name once you enter it again.
 - A Room that you opened by its [read-only link](#show-a-room-without-letting-anyone-change-it) while you were logged in is on the list too, marked "read-only". Click it to read the Room again by that link. Once you enter the Room by another link, it has its normal entry, and that stays when you later read it.
 - If the read-only link was replaced or removed, the entry says so and you can't click it. Ask for the new link. Once you open it, the entry works again.
@@ -194,7 +194,7 @@ As soon as the Room has more than one Bounded Context, each Model also shows the
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
 - **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. A [Component that it shares with other Models](#a-component-of-another-model) then lacks the Commands of this one there, until it hangs again. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
-The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on every page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, create a [read-only link](#show-a-room-without-letting-anyone-change-it), and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
+The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on a Wall or a Model page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, create a [read-only link](#show-a-room-without-letting-anyone-change-it), and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 

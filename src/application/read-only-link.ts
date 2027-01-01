@@ -2,10 +2,10 @@
 // restricted. RoomService has these. Whoever may enter the Room may create, replace and remove the link. Restricting the
 // Room and removing an invited Modeler, in `invitations.ts`, remove it too.
 
-import { type AsyncResult, Err, Ok, type Option } from "ts-results-es";
+import { type AsyncResult, Ok, type Option } from "ts-results-es";
 import { NO_READ_ONLY_LINK, type NoReadOnlyLink, type RoomRestricted } from "../domain/invitations";
 import type { Room, RoomClosed } from "../domain/room";
-import { admitInTurn } from "./invitations";
+import { admitInTurn, ifStillLinked } from "./invitations";
 import { enter, type NotOpen, openRoom } from "./open-room";
 import type { Transactions } from "./ports";
 
@@ -40,13 +40,7 @@ export function readOnlyLink({ transactions, newReadOnlySecret, now }: ReadOnlyL
                     .roomOf(secret)
                     .andThen((found) => found.toResult(NO_READ_ONLY_LINK))
                     .andThen((id) => enter(rooms, id))
-                    .andThen((room) =>
-                        readOnlyLinks
-                            .secretOf(room.id)
-                            .andThen((current) =>
-                                current.unwrapOr(null) === secret ? Ok(room) : Err(NO_READ_ONLY_LINK),
-                            ),
-                    )
+                    .andThen((room) => ifStillLinked(readOnlyLinks, room, secret, NO_READ_ONLY_LINK))
                     .map((room) => visits.recordReading(room, login, secret, now()))
                     .mapErr((error) => (error.kind === "notFound" ? NO_READ_ONLY_LINK : error)),
             );

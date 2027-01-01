@@ -67,6 +67,18 @@ export const admitInTurn = (
 ): AsyncResult<Room, NotOpen | RoomRestricted> =>
     enterInTurn(tx.rooms, room).andThen((found) => admit(tx.invitations, found, login));
 
+/**
+ * The Room, if its link still has this secret, or else `gone`. Asked once the Room is entered: the link may have been
+ * replaced or removed while that waited.
+ */
+export const ifStillLinked = <E>(
+    links: { secretOf(room: string): AsyncResult<Option<string>, never> },
+    room: Room,
+    secret: string,
+    gone: E,
+): AsyncResult<Room, E> =>
+    links.secretOf(room.id).andThen((current) => (current.unwrapOr(null) === secret ? Ok(room) : Err(gone)));
+
 export function invitations({ transactions, newInviteSecret, now }: InvitationsDeps) {
     const replaceSecret = (tx: InTransaction, room: string) => tx.invitations.setSecret(room, newInviteSecret());
 
@@ -130,14 +142,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
                 : transactions.run((tx) =>
                       roomOf(tx.invitations)
                           .andThen((id) => enterInTurn(tx.rooms, id))
-                          // The link may have been replaced while this waited for its turn.
-                          .andThen((room) =>
-                              tx.invitations
-                                  .secretOf(room.id)
-                                  .andThen((current) =>
-                                      current.unwrapOr(null) === secret ? Ok(room) : Err(NO_INVITE_LINK),
-                                  ),
-                          )
+                          .andThen((room) => ifStillLinked(tx.invitations, room, secret, NO_INVITE_LINK))
                           .andThen((room) =>
                               tx.invitations
                                   .invite(room.id, login.value, now())

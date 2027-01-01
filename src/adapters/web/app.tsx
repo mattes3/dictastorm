@@ -280,15 +280,16 @@ export function webApp({
      * A Room that was closed or restricted at this moment may not let them in: the error says so.
      * Whoever reads the Room by its read-only link doesn't enter it, so that is recorded with the link (#160).
      */
-    function visit(c: Context, way: WayIn, room: string): AsyncResult<void, Refused | NoReadOnlyLink> {
+    function visit<E extends RoomEnv>(c: Context<E>): AsyncResult<void, Refused | NoReadOnlyLink> {
         if (c.req.header("HX-Request")) return Ok.EMPTY.toAsyncResult();
+        const { id, way } = c.var;
         return Ok.EMPTY.toAsyncResult()
             .map(() => loginOf(c))
             .andThen((login): AsyncResult<void, Refused | NoReadOnlyLink> => {
                 if (login.isNone()) return Ok.EMPTY.toAsyncResult();
                 return way.isReadOnly
-                    ? rooms.visitByReadOnlyLink(c.req.param("secret") ?? "", login.value)
-                    : rooms.visit(room, login.value);
+                    ? rooms.visitByReadOnlyLink(way.secret, login.value)
+                    : rooms.visit(id, login.value);
             });
     }
 
@@ -439,6 +440,18 @@ export function webApp({
     }
 
     /**
+     * What the Bounded Contexts page shows, if the Modeler may still enter the Room. That is asked last: they may have
+     * been removed while this was read, or while their change waited for the Room's turn.
+     */
+    const shownToWhoMayEnter = (c: Context, id: string) =>
+        rooms.boundedContextsWithModels(id).andThen((shown) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => loginOf(c))
+                .andThen((login) => rooms.admit(id, login))
+                .map(() => shown),
+        );
+
+    /**
      * Answers a change on the Bounded Contexts page with what that shows now, and says at `at` why the change was not
      * made, if so. If another Modeler removed `at` meanwhile, the page sees that itself. After the change, the focus
      * goes to `next`, where `at` is gone by it.
@@ -453,24 +466,24 @@ export function webApp({
         { at, name = "", next = at }: { at: Place; name?: string; next?: Place },
     ) {
         const result = await change;
-        const answer = async (answer: Answer) => {
-            const found = await rooms.boundedContextsWithModels(id);
+        const answerWith = async (answer: Answer) => {
+            const found = await shownToWhoMayEnter(c, id);
             if (found.isErr()) return notOpen(c, found.error);
             return c.html(<BoundedContexts {...found.value} answer={answer} />, result.isOk() ? 200 : 400);
         };
-        if (result.isOk()) return answer({ at: next });
+        if (result.isOk()) return answerWith({ at: next });
         switch (result.error.kind) {
             case "notFound":
             case "roomClosed":
                 return notOpen(c, result.error);
             case "invalidBoundedContextName":
             case "invalidModuleName":
-                return answer({ at, refused: { name, reason: result.error.reason } });
+                return answerWith({ at, refused: { name, reason: result.error.reason } });
             case "notRemovable":
-                return answer({ at, notRemoved: result.error.reason });
+                return answerWith({ at, notRemoved: result.error.reason });
             case "noBoundedContext":
             case "noModule":
-                return answer({ at });
+                return answerWith({ at });
             default:
                 return result.error satisfies never;
         }
@@ -595,7 +608,7 @@ export function webApp({
         .get("/", async (c) => {
             const shown = open(c);
             const { stored, at, ref } = c.var;
-            const entered = await visit(c, c.var.way, ref.room);
+            const entered = await visit(c);
             if (entered.isErr()) return notOpen(c, entered.error);
             const [drawing, walls, boundedContexts, modeler] = await Promise.all([
                 drawingOf(ref, diagramOf(shown)),
@@ -804,7 +817,7 @@ export function webApp({
         // One lookup for every route under a Wall: anything unknown gets the same 404.
         .use(lookUpWall)
         .get("/", async (c) => {
-            const entered = await visit(c, c.var.way, c.var.room.id);
+            const entered = await visit(c);
             if (entered.isErr()) return notOpen(c, entered.error);
             return c.html(
                 <WallPage
@@ -904,10 +917,9 @@ export function webApp({
         })
         // The page of the Room's Bounded Contexts. What changes one of them or a Module answers with all it shows.
         .get("/bounded-contexts", async (c) => {
-            const { id, way } = c.var;
-            const found = await rooms.boundedContextsWithModels(id);
+            const found = await shownToWhoMayEnter(c, c.var.id);
             if (found.isErr()) return notOpen(c, found.error);
-            const entered = await visit(c, way, id);
+            const entered = await visit(c);
             if (entered.isErr()) return notOpen(c, entered.error);
             return c.html(<BoundedContextsPage {...found.value} plausibleScriptUrl={plausibleScriptUrl} />);
         })
@@ -978,7 +990,7 @@ export function webApp({
                     const from = number(textOf(form.get("from")));
                     const found = await rooms.wall({ room: id, wall: from ?? FIRST_WALL });
                     if (found.isErr()) return notOpen(c, found.error);
-                    const entered = await visit(c, c.var.way, id);
+                    const entered = await visit(c);
                     if (entered.isErr()) return notOpen(c, entered.error);
                     const shown = await shownOn(c.var.way, found.value.room, found.value.wall, { withCounts: false });
                     return c.html(

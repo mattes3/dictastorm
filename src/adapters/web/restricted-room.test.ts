@@ -283,6 +283,43 @@ describe("a Modeler who was removed", () => {
         expect(db.apiKey(SHOP)).toEqual(before);
     });
 
+    test("while their change to the Bounded Contexts waited for its turn gets none of them, made or refused", async () => {
+        for (const name of ["Cinema", ""]) {
+            const { ann, ben, rooms } = await restricted();
+            const { addModule } = rooms;
+            rooms.addModule = (ref, given) =>
+                Ok.EMPTY.toAsyncResult()
+                    .map(() => ann.post(`${SHOP_URL}/invited/1/remove`, {}, { htmx: true }))
+                    .andThen(() => addModule(ref, given));
+            const res = await ben.post(`${SHOP_URL}/bounded-contexts/1/modules`, { name }, { htmx: true });
+            expect([name, res.status, res.headers.get("HX-Refresh")]).toEqual([name, 403, "true"]);
+            await saysNothingAboutTheRoom(res);
+        }
+    });
+
+    test("while the page of the Bounded Contexts was read gets none of them, and neither does one without a login", async () => {
+        const { ann, ben, browser, rooms } = await restricted();
+        const { boundedContextsWithModels } = rooms;
+        /** What Ann does once the page is read, before it is answered. */
+        const meanwhile = (url: string) => {
+            rooms.boundedContextsWithModels = (id) =>
+                boundedContextsWithModels(id).map(async (found) => {
+                    expect((await ann.post(`${SHOP_URL}/${url}`, {}, { htmx: true })).status).toBe(200);
+                    return found;
+                });
+        };
+        meanwhile("invited/1/remove");
+        const removed = await ben.get(`${SHOP_URL}/bounded-contexts`);
+        expect(removed.status).toBe(403);
+        await saysNothingAboutTheRoom(removed);
+
+        await ann.post(`${SHOP_URL}/lift-restriction`, {}, { htmx: true });
+        meanwhile("restrict");
+        const notLoggedIn = await browser().get(`${SHOP_URL}/bounded-contexts`);
+        expect(notLoggedIn.status).toBe(403);
+        await saysNothingAboutTheRoom(notLoggedIn);
+    });
+
     test("gets nothing from a request that they began while they were invited", async () => {
         const { app, ann, ben, db } = await restricted();
         const body = new TransformStream<Uint8Array, Uint8Array>();
