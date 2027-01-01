@@ -172,12 +172,17 @@ describe("what a Modeler dictates about a field of a Command and an Actor", () =
         expect(() => shop(change)).toThrow(message);
     });
 
-    test("is about the outermost field, never about one in a group", () => {
+    test("may be about a field in a group", () => {
         const group: Change[] = [
             { op: "add_field", id: "buyer", of: "place", name: "buyer", type: "group" },
             { ...(id("inner", "place", "buyer ID") as Extract<Change, { op: "add_field" }>), parent: "buyer" },
         ];
-        expect(() => shop(...group, said("customer", "place", "inner", "entered"))).toThrow(/outermost/);
+        for (const named of ["inner", "buyer > inner", "buyer > buyer ID"]) {
+            expect(shop(...group, said("customer", "place", named, "entered")).ddd?.actorOrigins).toEqual([
+                { actor: "customer", of: "place", field: "inner", inside: ["buyer"], origin: "entered" },
+            ]);
+        }
+        expect(() => shop(...group, said("customer", "place", "seller > inner", "entered"))).toThrow(/has no field/);
     });
 
     test("shows the Command as changed", () => {

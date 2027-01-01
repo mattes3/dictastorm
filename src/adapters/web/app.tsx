@@ -26,6 +26,7 @@ import BLUEPRINT_SCHEMA_2 from "../../domain/schemas/blueprint/2.json";
 import BLUEPRINT_SCHEMA_3 from "../../domain/schemas/blueprint/3.json";
 import BLUEPRINT_SCHEMA_4 from "../../domain/schemas/blueprint/4.json";
 import BLUEPRINT_SCHEMA_5 from "../../domain/schemas/blueprint/5.json";
+import BLUEPRINT_SCHEMA_6 from "../../domain/schemas/blueprint/6.json";
 import { sentenceLanguage } from "../../domain/sentences";
 import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
@@ -155,6 +156,7 @@ const BLUEPRINT_SCHEMAS: Record<string, string> = {
     "3.json": `${JSON.stringify(BLUEPRINT_SCHEMA_3, null, 4)}\n`,
     "4.json": `${JSON.stringify(BLUEPRINT_SCHEMA_4, null, 4)}\n`,
     "5.json": `${JSON.stringify(BLUEPRINT_SCHEMA_5, null, 4)}\n`,
+    "6.json": `${JSON.stringify(BLUEPRINT_SCHEMA_6, null, 4)}\n`,
 };
 
 const BROKEN =
@@ -1065,7 +1067,7 @@ export function webApp({
         .get("/bounded-contexts.js", (c) => c.body(BOUNDED_CONTEXTS_SCRIPT, 200, { "Content-Type": "text/javascript" }))
         .get("/htmx.min.js", (c) => c.body(HTMX, 200, { "Content-Type": "text/javascript" }))
         // The Blueprint's schema, for readers that have no Room. The schemas of older versions stay here too.
-        .get("/schemas/blueprint/:file{[12345]\\.json}", (c) =>
+        .get("/schemas/blueprint/:file{[123456]\\.json}", (c) =>
             c.body(BLUEPRINT_SCHEMAS[c.req.param("file")]!, 200, { "Content-Type": "application/json; charset=utf-8" }),
         )
         .route("/invite", inviteRoutes({ rooms, isLoginOn, loginOf, publicUrl, now }))

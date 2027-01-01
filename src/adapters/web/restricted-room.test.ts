@@ -175,7 +175,7 @@ describe("every URL of a restricted Room", () => {
             "GET /app/invite/:secret",
             "GET /app/page.js",
             "GET /app/room.js",
-            "GET /app/schemas/blueprint/:file{[12345]\\.json}",
+            "GET /app/schemas/blueprint/:file{[123456]\\.json}",
             "GET /app/wall.js",
             "POST /app/rooms",
             "POST /app/visited-rooms/take-off",

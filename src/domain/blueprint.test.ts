@@ -7,7 +7,7 @@ import { FIELD_TYPES } from "./fields";
 import { applyChanges, type Change, emptyModel, type Model, typeTitle } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 
 /** The Blueprint of one Model that knows no other. */
 const alone = (number: number, model: Model) =>
@@ -75,8 +75,8 @@ test("a typed Title is in the Blueprint like a dictated one, without saying that
 describe("the Blueprint of a Model", () => {
     test("names its schema and version, and explains itself", () => {
         const blueprint = alone(7, ORDERING);
-        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/5.json");
-        expect(blueprint.schemaVersion).toBe(5);
+        expect(blueprint.$schema).toBe("https://dictastorm.de/app/schemas/blueprint/6.json");
+        expect(blueprint.schemaVersion).toBe(6);
         expect(blueprint.about).toContain("Ask, don't invent.");
         expect(blueprint.about).toContain("A call that reaches a gap fails with an error.");
         expect(blueprint.about).toContain("The code goes on there and is marked.");
@@ -479,7 +479,7 @@ describe("the Blueprint as a file", () => {
 
     test("is JSON, starting with the address of its schema and ending with a line break", () => {
         const text = blueprintText(alone(7, ORDERING));
-        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/5.json",\n');
+        expect(text).toStartWith('{\n  "$schema": "https://dictastorm.de/app/schemas/blueprint/6.json",\n');
         expect(text).toEndWith("}\n");
         expect(JSON.parse(text).models[0].id).toBe("m7");
     });

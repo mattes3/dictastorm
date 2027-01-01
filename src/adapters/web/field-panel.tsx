@@ -3,13 +3,7 @@
 // says which of its aliases open which Element (`Openers`), so it needn't know which one is open.
 
 import type { Child } from "hono/jsx";
-import {
-    askedSupplies,
-    type KnownElsewhere,
-    knownFields,
-    type SuppliedField,
-    suppliedByActors,
-} from "../../domain/actors";
+import { type KnownElsewhere, knownFields, type SuppliedField, suppliedName, suppliesOf } from "../../domain/actors";
 import { producerOf, shownFields, shownLookup } from "../../domain/ddd";
 import { eventOriginInWords } from "../../domain/event-origins";
 import { type Field, type IdReference, typeInWords } from "../../domain/fields";
@@ -297,18 +291,21 @@ const Fields = ({ fields, gaps, ...where }: Where & { fields: Field[] | undefine
 const Supplied = ({ of, ...where }: Where & { of: Element }) => {
     const { model, isRed } = where;
     const gaps = gapsInPanel(model, of).filter(isRed);
-    const asked = askedSupplies(model, of).flatMap(({ id, actor, supplied: { field } }) => {
-        const gap = gaps.find((g) => g.element === id && g.field === field.id);
-        return gap ? [{ gap, actor, field }] : [];
-    });
-    return suppliedByActors(model, of).map(({ actor, fields }) => {
-        const red = asked.filter((a) => a.actor.id === actor.id);
+    const supplies = suppliesOf(model, of).map(({ id, actor, supplied }) => ({
+        actor,
+        supplied,
+        gap: supplied.question && gaps.find((g) => g.element === id && g.field === supplied.field.id),
+    }));
+    return [...Map.groupBy(supplies, (s) => s.actor).entries()].map(([actor, its]) => {
+        const all = its.map((s) => s.supplied);
+        const inWords = (f: SuppliedField) => suppliedInWords(f, all);
+        const red = its.flatMap(({ gap, supplied }) => (gap ? [{ gap, supplied }] : []));
         const named = (isIt: (f: SuppliedField) => boolean) =>
-            fields.filter((f) => isIt(f) && !red.some((a) => a.field.id === f.field.id)).map(suppliedInWords);
+            its.filter(({ gap, supplied }) => isIt(supplied) && !gap).map(({ supplied }) => inWords(supplied));
         const lines = [
             { what: "From the Actor", names: named((f) => f.origin === "from_actor") },
             { what: "Entered", names: named((f) => f.origin === "entered") },
-            { what: "Left out", names: fields.filter((f) => f.origin === "left_out").map(suppliedInWords) },
+            { what: "Left out", names: all.filter((f) => f.origin === "left_out").map(inWords) },
             { what: "Origin unknown", names: named((f) => f.origin === "unknown" && !f.disputed) },
             // The Gap is at the Actor, and red in a View too.
             { what: "Origin unknown", names: named((f) => !!f.disputed), isRed: true },
@@ -325,11 +322,11 @@ const Supplied = ({ of, ...where }: Where & { of: Element }) => {
                             {what}: {names.join(", ")}
                         </p>
                     ))}
-                {red.map(({ gap, field }) => (
+                {red.map(({ gap, supplied }) => (
                     <details id={gapId(gap)}>
                         <summary>
                             <span class="gap">
-                                {capitalized(gap.reason)}: {field.name}
+                                {capitalized(gap.reason)}: {suppliedName(supplied)}
                             </span>
                         </summary>
                         <Explained base={where.base} model={model} gap={gap} />
@@ -340,9 +337,16 @@ const Supplied = ({ of, ...where }: Where & { of: Element }) => {
     });
 };
 
-/** "sender ID (their customer ID)", or only its name if the field of the Actor has the same one. */
-const suppliedInWords = ({ field, fromField }: SuppliedField): string =>
-    fromField && !sameWord(fromField.name, field.name) ? `${field.name} (their ${fromField.name})` : field.name;
+/**
+ * "sender ID (their customer ID)", or only its name if the field of the Actor has the same one. "the rest of recipient" if
+ * something else is said about a field inside.
+ */
+function suppliedInWords(supplied: SuppliedField, all: SuppliedField[]): string {
+    const { field, inside = [], origin, fromField } = supplied;
+    const isApart = (f: SuppliedField) => f.origin !== origin && f.inside?.[inside.length] === field;
+    const name = `${all.some(isApart) ? "the rest of " : ""}${suppliedName(supplied)}`;
+    return fromField && !sameWord(fromField.name, field.name) ? `${name} (their ${fromField.name})` : name;
+}
 
 /**
  * What a Command returns, once a Modeler said that it returns more than the ID. The values that nobody stores have their

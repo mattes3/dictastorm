@@ -300,6 +300,19 @@ function sameField(a: Field, b: Field): boolean {
 
 const trimmed = (text: unknown): string => (typeof text === "string" ? text.trim() : "");
 
+/** Every field at any depth, each after the fields it is in. One Value Object may be in two fields, so an ID may be there twice. */
+export const allWays = (fields: Field[], inside: Field[] = []): Field[][] =>
+    fields.flatMap((f) => [[...inside, f], ...allWays(f.fields ?? [], [...inside, f])]);
+
+/** The way to the field that these steps lead to, from the outermost one on; undefined if there is none. */
+export function wayAlong<T>(fields: Field[], steps: T[], isIt: (f: Field, step: T) => boolean): Field[] | undefined {
+    const [step, ...others] = steps;
+    const field = step === undefined ? undefined : fields.find((f) => isIt(f, step));
+    if (!field || others.length === 0) return field && [field];
+    const way = wayAlong(field.fields ?? [], others, isIt);
+    return way && [field, ...way];
+}
+
 /** The field with this ID, after the groups it is in. */
 export function wayTo(fields: Field[], id: string): Field[] | undefined {
     for (const field of fields) {

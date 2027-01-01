@@ -7,7 +7,7 @@ import { gapsOf } from "./gaps";
 
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import type { RoomModel } from "./references";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { undecidedIn, undecidedPlaces } from "./undecided";
 import { diagramPuml, insideDiagram } from "./views";
 

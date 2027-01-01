@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
     addField,
     allFields,
+    allWays,
     changeField,
     copyFields,
     countFields,
@@ -9,6 +10,7 @@ import {
     type FieldDescription,
     removeField,
     sameFields,
+    wayAlong,
 } from "./fields";
 
 const add = (fields: Field[], id: string, description: FieldDescription) => addField(fields, id, description).unwrap();
@@ -253,5 +255,30 @@ describe("the same fields", () => {
         ["it now carries no data", undefined, []],
     ])("are not, if %s", (_, a, b) => {
         expect(sameFields(a, b)).toBe(false);
+    });
+});
+
+describe("the way to a field", () => {
+    const text = (id: string, name: string, fields?: Field[]): Field => ({
+        id,
+        name,
+        type: fields ? "group" : "text",
+        ...(fields && { fields }),
+    });
+    const party = [text("name", "name")];
+    const fields = [text("from", "sender", party), text("to", "recipient", party)];
+    const ids = (way: Field[] | undefined) => way?.map((f) => f.id);
+
+    test("is there for each field, also twice for one that two fields hold", () => {
+        expect(allWays(fields).map(ids)).toEqual([["from"], ["from", "name"], ["to"], ["to", "name"]]);
+    });
+
+    test("is found by its steps from the outermost field on, and not if one of them leads nowhere", () => {
+        const along = (...steps: string[]) => ids(wayAlong(fields, steps, (f, name) => f.name === name));
+        expect(along("recipient", "name")).toEqual(["to", "name"]);
+        expect(along("recipient")).toEqual(["to"]);
+        expect(along("name")).toBeUndefined();
+        expect(along("recipient", "city")).toBeUndefined();
+        expect(along()).toBeUndefined();
     });
 });

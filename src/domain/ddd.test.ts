@@ -11,7 +11,7 @@ import { insidesOf } from "./insides";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { outlineOf } from "./outline";
 import { resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { complete, emptyState, startProcessing, submit, undo } from "./state";
 import { withNotes } from "./summary";
 

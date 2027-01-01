@@ -472,6 +472,61 @@ export const GAP_EXAMPLES: GapExample[] = [
         field("place", "customer ID", CUSTOMER_ID),
         supplies("visitor", "customer ID", "left_out"),
     ),
+    example(
+        "a field in a group that the Actor has too",
+        "origin unknown",
+        ...ORDER,
+        ...KNOWN,
+        field("place", "recipient", { type: "group" }),
+        field("place", "customer ID", { ...CUSTOMER_ID, parent: "place-recipient" }),
+    ),
+    example(
+        "an input of a Lookup in a group that the Actor has too",
+        "origin unknown",
+        ...ORDER,
+        ...KNOWN,
+        ...STATUS,
+        { op: "add_link", from: "status", to: "customer" },
+        ...["place", "placed"].flatMap((of) => [
+            field(of, "buyer", { type: "group" }),
+            field(of, "customer ID", { ...CUSTOMER_ID, parent: `${of}-buyer` }),
+        ]),
+        { op: "set_actor_origin", actor: "customer", of: "place", field: "place-buyer", origin: "entered" },
+        field("status", "buyer", { type: "group", part: "inputs" }),
+        field("status", "customer ID", { ...CUSTOMER_ID, part: "inputs", parent: "status-buyer" }),
+    ),
+    {
+        about: "a field that only an Actor of the Command in another Model has",
+        reason: "origin unknown",
+        number: NUMBER,
+        models: usedElsewhere("command", "place", "Support Agent"),
+    },
+    {
+        about: "an input of a Lookup that only an Actor of the Read Model in another Model has",
+        reason: "origin unknown",
+        number: NUMBER,
+        models: usedElsewhere("read_model", "status", "Support Agent"),
+    },
+    {
+        about: "a field that comes from the same Actor in another Model",
+        reason: "origin unknown",
+        number: NUMBER,
+        models: usedElsewhere(
+            "command",
+            "place",
+            "Customer",
+            field("customer", "company name"),
+            field("place", "payer name"),
+            {
+                op: "set_actor_origin",
+                actor: "customer",
+                of: "place",
+                field: "place-payer name",
+                origin: "from_actor",
+                fromField: "company name",
+            },
+        ),
+    },
     example("a Read Model that may show the Actor or somebody else", "origin unknown", ...EMPLOYEE_FILE),
     example("an input of a Lookup that only another Actor of the Read Model has", "origin unknown", ...SEEN),
     example("a required input of a Lookup that an Actor leaves out", "required, but left out", ...SEEN, {
@@ -506,6 +561,41 @@ export const GAP_EXAMPLES: GapExample[] = [
         ],
     },
 ];
+
+/** Two Models with the same Command or Read Model: the Customer uses it in the other one, where its original is, and this Actor here. */
+function usedElsewhere(
+    kind: "command" | "read_model",
+    original: string,
+    actor: string,
+    ...more: Change[]
+): RoomModel[] {
+    const other: RoomModel = {
+        number: OTHER,
+        boundedContext: DEFAULT_CONTEXT,
+        model: applyChanges(emptyModel(), [
+            { op: "set_title", title: "Ordering" },
+            ...SEEN.filter((c) => !("id" in c && c.id === "visitor") && !("to" in c && c.to === "visitor")),
+            ...more,
+        ]),
+    };
+    const link: Change =
+        kind === "command"
+            ? { op: "add_link", from: "actor", to: "used" }
+            : { op: "add_link", from: "used", to: "actor" };
+    const own = applyChanges(
+        emptyModel(),
+        [
+            { op: "add_element", id: "returns", kind: "component", label: "Return" },
+            quantity("returns"),
+            { op: "add_element", id: "actor", kind: "actor", label: actor },
+            { op: "add_element", id: "used", kind, label: "Used Here Too" },
+            link,
+            { op: "set_reference", id: "used", model: OTHER, original },
+        ],
+        { room: { number: NUMBER, models: [other] } },
+    );
+    return [{ number: NUMBER, boundedContext: DEFAULT_CONTEXT, model: own }, other];
+}
 
 /** Two Models with a Component "Stock Item": the other one is in this Bounded Context, and the first may refer to it. */
 function stockItems(boundedContext: BoundedContext, reference?: Reference): RoomModel[] {

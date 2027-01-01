@@ -9,7 +9,7 @@ import { DEFAULT_CONTEXT } from "../domain/bounded-contexts";
 import type { Change } from "../domain/model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "../domain/pizza-models";
 import type { Archetype } from "../domain/platform";
-import SCHEMA from "../domain/schemas/blueprint/5.json";
+import SCHEMA from "../domain/schemas/blueprint/6.json";
 import { blueprintService } from "./blueprint-service";
 import { fakeChangeProposer, fakeDatabase } from "./fakes";
 import { roomService } from "./room-service";

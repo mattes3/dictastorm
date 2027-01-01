@@ -157,6 +157,87 @@ describe("what a Model says about an Actor, in the other Models of the Room", ()
     });
 });
 
+describe("what the Actors of the same Command supply in different Models", () => {
+    /** In "CRM", the Support Agent issues Confirm Delivery too. */
+    const AGENT: Change[] = [
+        { op: "add_element", id: "own", kind: "component", label: "Customer File" },
+        { op: "add_element", id: "agent", kind: "actor", label: "Support Agent" },
+        { op: "add_element", id: "again", kind: "command", label: "Confirm Delivery" },
+        { op: "add_link", from: "agent", to: "again" },
+        { op: "set_reference", id: "again", model: 2, original: "confirm" },
+    ];
+    const says = (actor: string, of: string, field: string): Change => ({
+        op: "set_actor_origin",
+        actor,
+        of,
+        field,
+        origin: "entered",
+    });
+    const setUpAgent = async (...later: Change[][]) => {
+        const all = await setUp(AGENT, ...later);
+        await all.say(CRM);
+        all.drawnAgain();
+        const inCrm = async () => {
+            const { model } = (await all.models.read(CRM)).unwrap().state;
+            const command = model.elements.find((e) => e.id === "again")!;
+            return suppliedByActors(model, command).flatMap(({ actor, fields }) =>
+                fields.map((f) => `${actor.label} ${f.field.name}: ${f.origin} ${f.question?.why ?? "-"}`),
+            );
+        };
+        return { ...all, inCrm };
+    };
+    const ASKED = ["Support Agent customer ID: unknown not_known"];
+
+    test("are compared until the other Model is taken off or erased, and each Model is drawn again", async () => {
+        const { rooms, admin, inCrm, drawnAgain } = await setUpAgent();
+        expect(await inCrm()).toEqual(ASKED);
+        (await rooms.takeOff(DELIVERY)).unwrap();
+        expect(drawnAgain()).toContain(3);
+        expect(await inCrm()).toEqual([]);
+        (await rooms.hangBack(DELIVERY)).unwrap();
+        expect(drawnAgain()).toContain(3);
+        expect(await inCrm()).toEqual(ASKED);
+        // The open one counts for itself, also while it is taken off.
+        (await rooms.takeOff(CRM)).unwrap();
+        expect(await inCrm()).toEqual(ASKED);
+        (await rooms.hangBack(CRM)).unwrap();
+        (await rooms.takeOff(DELIVERY)).unwrap();
+        (await admin.eraseModel(1, 2, "Delivery")).unwrap();
+        expect(await inCrm()).toEqual([]);
+    });
+
+    test("close and open the Gap with a decision there and its Undo", async () => {
+        const { models, say, inCrm, drawnAgain } = await setUpAgent([says("c", "confirm", "by")]);
+        await say(DELIVERY);
+        expect(drawnAgain()).toContain(3);
+        expect(await inCrm()).toEqual([]);
+        (await models.undo(DELIVERY)).unwrap();
+        expect(drawnAgain()).toContain(3);
+        expect(await inCrm()).toEqual(ASKED);
+    });
+
+    test("are decided in one Model only, and stop its strict Blueprint until then, also if it is exported alone", async () => {
+        const { db, say, inCrm, transactions } = await setUpAgent([says("agent", "again", "customer ID")]);
+        const delivery = structuredClone(db.model(DELIVERY)!.state);
+        const isStopped = async () => {
+            const result = await blueprintService({ transactions }).exportBoundedContexts(CRM, {
+                boundedContexts: [],
+                models: [CRM.model],
+                archetypes: ["web application"],
+                strict: true,
+            });
+            return JSON.stringify(result.isErr() ? result.error : "").includes(
+                "issued by Actor “Support Agent”, field “customer ID”",
+            );
+        };
+        expect(await isStopped()).toBe(true);
+        await say(CRM);
+        expect(await inCrm()).toEqual(["Support Agent customer ID: entered -"]);
+        expect(await isStopped()).toBe(false);
+        expect(db.model(DELIVERY)!.state).toEqual(delivery);
+    });
+});
+
 describe("a strict Blueprint", () => {
     const EMPLOYEE_ID = { name: "employee ID", type: "id", identifies: "Employee" } as const;
     /** A Manager who is known by the employee ID promotes an employee, or sees the file of one. Everything else is decided. */
