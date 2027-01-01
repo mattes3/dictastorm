@@ -30,7 +30,7 @@ export function modelToErase(number: number, models: ModelInRoom[]): Result<Mode
     });
 }
 
-/** The Model's Title as the admin pages show it, and as the Admin types it to erase the Model. */
+/** The Model's Title as the admin pages and the Model page show it, and as the Admin types it to erase the Model. */
 export const shownTitle = (title: string | null): string => title ?? "Untitled";
 
 /** What was typed to erase a Model is not its Title, or not any more. */

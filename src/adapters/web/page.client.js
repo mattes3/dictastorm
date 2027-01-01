@@ -526,6 +526,46 @@ document.addEventListener("htmx:before:swap", (event) => {
     }
 });
 
+// The Title saves itself when it loses the focus after a change. Enter only leaves the field. Escape puts back the
+// Title that was there when the Modeler came into it, so there is nothing to save. Every other key but the shortcuts
+// belongs to the field, also Ctrl/⌘+Z.
+const TITLE = "#model-title";
+const titleField = () => document.querySelector(`input${TITLE}`);
+const isEditingTitle = () => titleField() !== null && document.activeElement === titleField();
+let titleBefore = "";
+
+document.addEventListener("focusin", (event) => {
+    if (event.target === titleField()) titleBefore = event.target.value;
+});
+
+/** Whether this key, pressed in the Title's field, is the field's own. */
+function isTitlesKey(event, mod) {
+    if (event.target !== titleField()) return false;
+    // While an input method composes a word, Enter and Escape are for that word.
+    if (event.isComposing) return true;
+    if (event.code === "Escape") titleField().value = titleBefore;
+    if (event.code === "Escape" || event.key === "Enter") {
+        // The browser's own Esc would stop a request that is just on its way.
+        event.preventDefault();
+        field()?.focus();
+        return true;
+    }
+    return mod && event.code === "KeyZ";
+}
+
+// An answer never brings the Title while a Modeler is editing it; the next one after that does. The answer to a typed
+// Title shows it as it is kept: trimmed, or the old one if it couldn't be saved. Nothing else would, because htmx
+// changes the text only when the Title is another one than before.
+document.addEventListener("htmx:before:swap", (event) => {
+    const { tasks, ctx } = event.detail;
+    if (isEditingTitle()) {
+        const at = tasks.findIndex(({ target }) => target === titleField());
+        if (at >= 0) tasks.splice(at, 1);
+    } else if (ctx.sourceElement === titleField() && titleField()) {
+        titleField().value = titleField().defaultValue;
+    }
+});
+
 // Submitting the next Statement clears the outline, and the text that a sentence replaced.
 document.addEventListener(
     "submit",
@@ -604,6 +644,7 @@ document.addEventListener("keydown", (event) => {
     }
     // While the palette is open, the keys belong to it; it closes itself on Esc.
     if (palette()?.open) return;
+    if (isTitlesKey(event, mod)) return;
     if (mod && plain && event.code === "KeyZ") {
         // With text in the field, Ctrl/⌘+Z keeps undoing the typing.
         if (field()?.value) return;

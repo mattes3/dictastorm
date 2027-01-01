@@ -286,7 +286,8 @@ Mark them explicitly with a role, based on what the modeler says ("this starts w
 
 # The Title
 
-Set the Title (set_title) from the Statements once the process is clear, as a short name of the process, in the dictation language. The modeler can change it by dictation.
+Set the Title (set_title) from the Statements once the process is clear, as a short name of the process, in the dictation language. The modeler can change it by dictation, e.g. "call it Ticket booking".
+The modeler can also type the Title on the page. Then the current Model has "titleTyped": true. Change or remove a typed Title only when the new Statement asks for it, not because another name would fit the process better.
 
 # The change format
 

@@ -4,7 +4,7 @@ import { type Blueprint, blueprintFileName, blueprintOf, blueprintText } from ".
 import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { choose } from "./chosen-models";
 import { FIELD_TYPES } from "./fields";
-import { applyChanges, type Change, emptyModel, type Model } from "./model";
+import { applyChanges, type Change, emptyModel, type Model, typeTitle } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { resolveReferences } from "./references";
 import SCHEMA from "./schemas/blueprint/5.json";
@@ -65,6 +65,12 @@ const PROCESS_LEVEL = build(
     { op: "add_element", id: "shop", kind: "system", label: "Pizza Shop", systemUnderDesign: true },
     { op: "add_link", from: "shop", to: "e1", command: "c1" },
 );
+
+test("a typed Title is in the Blueprint like a dictated one, without saying that it was typed", () => {
+    const dictated = build({ op: "set_title", title: "Order" });
+    const typed = alone(1, typeTitle(emptyModel(), "Order"));
+    expect(blueprintText(typed)).toBe(blueprintText(alone(1, dictated)));
+});
 
 describe("the Blueprint of a Model", () => {
     test("names its schema and version, and explains itself", () => {

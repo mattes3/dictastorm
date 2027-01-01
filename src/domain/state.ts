@@ -6,7 +6,7 @@ import { dddElementsOf, lookupOf, shownFields } from "./ddd";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
 import { sameFields } from "./fields";
 import { hasInside } from "./inside";
-import { type Element, emptyModel, type Model, sameLink } from "./model";
+import { type Element, emptyModel, type Model, sameLink, typeTitle, withTitle } from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
 
@@ -130,9 +130,22 @@ export function startProcessing(state: State, id: string): State {
     return update(state, id, { status: "processing", error: null, failure: null });
 }
 
-export function complete(state: State, id: string, model: Model, summary: string): State {
+/**
+ * Completes the Statement with the Model it gave. `claimed` is the Model as it was when Claude was asked: a Title typed
+ * since then is newer than the Statement, so it stays, whatever Title the Statement sets (ADR 0036).
+ */
+export function complete(state: State, id: string, model: Model, summary: string, claimed = state.model): State {
     const next = update(state, id, { status: "done", summary, error: null, failure: null, modelBefore: state.model });
-    return { ...next, model };
+    return { ...next, model: isTypedSince(claimed, state.model) ? withTitle(model, state.model) : model };
+}
+
+const isTypedSince = (claimed: Model, now: Model): boolean =>
+    !!now.titleTyped && !(claimed.titleTyped && claimed.title === now.title);
+
+/** The State with the Title that a Modeler typed. It is not a Statement, so Undo doesn't take it back. */
+export function typeTitleIn(state: State, typed: string): State {
+    const model = typeTitle(state.model, typed);
+    return model === state.model ? state : { ...state, model };
 }
 
 /** Fails the Statement, keeping the failure's kind and its message. */
@@ -166,11 +179,16 @@ export function canUndo(state: State): boolean {
     return state.statements.length > 0 && state.statements.every((s) => s.status === "done");
 }
 
-/** Takes back the last processed Statement and restores the Model from before it. */
+/**
+ * Takes back the last processed Statement and restores the Model from before it. A Title that was typed stays: no
+ * Statement set it, so none takes it back (ADR 0036).
+ */
 export function undo(state: State): State {
     if (!canUndo(state)) return state;
     const last = state.statements.at(-1)!;
-    return { ...state, model: last.modelBefore ?? emptyModel(), statements: state.statements.slice(0, -1) };
+    const before = last.modelBefore ?? emptyModel();
+    const model = state.model.titleTyped ? withTitle(before, state.model) : before;
+    return { ...state, model, statements: state.statements.slice(0, -1) };
 }
 
 /** Texts of the processed Statements, in order. */

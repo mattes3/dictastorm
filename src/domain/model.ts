@@ -241,6 +241,8 @@ export interface Link {
 
 export interface Model {
     title: string | null;
+    /** A Modeler typed the Title on the page, and no Statement has set it since (ADR 0036). */
+    titleTyped?: true;
     elements: Element[];
     links: Link[];
     /** The dictation language of the last Statement that changed a field, for the counts on the stickies. */
@@ -470,6 +472,24 @@ interface Applying {
     saidOrigins: Pick<FieldOrigin, "of" | "on" | "field">[];
     /** The Elements that got a name, each with the last change that gave it: whether it is taken is checked after all changes. */
     named: Map<string, Change>;
+}
+
+/** A Title as kept: trimmed, and null if nothing is left. */
+const keptTitle = (title: string | null): string | null => title?.trim() || null;
+
+/**
+ * The Model with the Title that a Modeler typed, marked as typed. An empty one takes the Title away, and with it the
+ * mark. The Title it already has changes nothing, so it isn't marked either.
+ */
+export function typeTitle(model: Model, typed: string): Model {
+    const title = keptTitle(typed);
+    return title === model.title ? model : withTitle(model, { title, ...(title !== null && { titleTyped: true }) });
+}
+
+/** The Model with this Title, typed or not. */
+export function withTitle(model: Model, { title, titleTyped }: Pick<Model, "title" | "titleTyped">): Model {
+    const { titleTyped: _, ...others } = model;
+    return { ...others, title, ...(titleTyped && { titleTyped }) };
 }
 
 /** `applyWithNotes` for a caller that needs only the new Model. */
@@ -939,8 +959,8 @@ function applyChange(m: Model, change: Change, applying: Applying): void {
         case "set_module":
             return setModule(m, change, applying);
         case "set_title": {
-            const title = change.title?.trim();
-            m.title = title ? title : null;
+            m.title = keptTitle(change.title);
+            delete m.titleTyped;
             return;
         }
         case "add_field": {

@@ -174,7 +174,7 @@ describe("every URL below a read-only link", () => {
         // Whatever exists below the Room's own URL, tried below the link with its method.
         const inRoom = app.routes.filter((r) => r.path.startsWith("/app/rooms/:room") && r.method !== "ALL");
         const reading = new Set(routes.map((r) => `${r.method} ${r.path.replace("/app/read/:secret", "")}`));
-        const form = { text: "x", name: "Cinema", order: "newestFirst", apiKey: KEY, boundedContext: "2" };
+        const form = { text: "x", title: "x", name: "Cinema", order: "newestFirst", apiKey: KEY, boundedContext: "2" };
         for (const r of inRoom) {
             const rest = r.path.replace("/app/rooms/:room", "");
             if (reading.has(`${r.method} ${rest}`)) continue;
@@ -188,6 +188,17 @@ describe("every URL below a read-only link", () => {
         }
         for (const url of below(app, link)) await ann.get(url);
         expect(await stateOf()).toEqual(before);
+    });
+
+    test("can't set a Model's Title, which a reader sees as plain text", async () => {
+        const { link, browser, db, ref } = await readable();
+        const reader = browser();
+        const url = `${link}/models/1`;
+        expect((await reader.post(`${url}/title`, { title: "Mine" }, { htmx: true })).status).toBe(404);
+        expect(db.model(ref)?.state.model.title).toBe("Order a Calzone");
+        for (const page of [url, `${url}/statements`]) {
+            expect(await (await reader.get(page)).text()).toMatch(/<h1 id="model-title"[^>]*>Order a Calzone<\/h1>/);
+        }
     });
 
     test("gives away neither the Room's ID nor an invite link nor the Room dialog", async () => {

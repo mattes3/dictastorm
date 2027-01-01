@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { applyChanges, type Change, emptyModel, type Model, SYSTEM_UNDER_DESIGN_LABEL, ValidationError } from "./model";
+import {
+    applyChanges,
+    type Change,
+    emptyModel,
+    type Model,
+    SYSTEM_UNDER_DESIGN_LABEL,
+    typeTitle,
+    ValidationError,
+} from "./model";
 
 const apply = (model: Model, changes: Change[], language = "en") => applyChanges(model, changes, { language });
 
@@ -608,6 +616,38 @@ describe("set title", () => {
         expect(m.title).toBe("Ticket Booking");
         m = apply(m, [{ op: "set_title", title: "  " }]);
         expect(m.title).toBeNull();
+    });
+});
+
+describe("typing a Title", () => {
+    test("sets it, trimmed, and marks it as typed", () => {
+        expect(typeTitle(emptyModel(), "  Ticket Booking ")).toEqual({
+            ...emptyModel(),
+            title: "Ticket Booking",
+            titleTyped: true,
+        });
+    });
+
+    test("clearing it makes it null and removes the mark", () => {
+        const typed = typeTitle(emptyModel(), "Ticket Booking");
+        expect(typeTitle(typed, "  ")).toStrictEqual(emptyModel());
+    });
+
+    test("the same Title again changes nothing, and is not marked as typed", () => {
+        const dictated = apply(emptyModel(), [{ op: "set_title", title: "Ticket Booking" }]);
+        expect(typeTitle(dictated, " Ticket Booking ")).toBe(dictated);
+        expect(dictated.titleTyped).toBeUndefined();
+        const untitled = emptyModel();
+        expect(typeTitle(untitled, " ")).toBe(untitled);
+    });
+
+    test("a Statement that sets the Title removes the mark, and any other keeps it", () => {
+        const typed = typeTitle(emptyModel(), "Ticket Booking");
+        const other = apply(typed, [{ op: "add_element", id: "b", kind: "domain_event", label: "Ticket Booked" }]);
+        expect(other).toMatchObject({ title: "Ticket Booking", titleTyped: true });
+        const dictated = apply(typed, [{ op: "set_title", title: "Booking" }]);
+        expect(dictated.title).toBe("Booking");
+        expect(dictated).not.toHaveProperty("titleTyped");
     });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Failure } from "./failure";
-import { applyChanges, type Element, emptyModel, type Model } from "./model";
+import { applyChanges, type Element, emptyModel, type Model, typeTitle } from "./model";
 import {
     canUndo,
     changedElements,
@@ -21,6 +21,7 @@ import {
     type State,
     startProcessing,
     submit,
+    typeTitleIn,
     undo,
 } from "./state";
 
@@ -414,5 +415,83 @@ describe("failing what is being processed", () => {
     test("changes nothing when no Statement is being processed", () => {
         const state = withStatements("first");
         expect(failInterrupted(state, { kind: "roomClosed" })).toBe(state);
+    });
+});
+
+describe("a typed Title", () => {
+    /** Processes a Statement that sets the Title. */
+    function dictateTitle(state: State, title: string): State {
+        const s = dictate(state, `call it ${title}`);
+        const { id } = nextToProcess(s)!;
+        return complete(startProcessing(s, id), id, applyChanges(s.model, [{ op: "set_title", title }]), "Set it");
+    }
+
+    test("is set in the Model, and is no Statement", () => {
+        const s = typeTitleIn(processNext(withStatements("first"), "A"), " Order ");
+        expect(s.model).toMatchObject({ title: "Order", titleTyped: true });
+        expect(s.statements).toHaveLength(1);
+        expect(s.statements[0]?.modelBefore).toEqual(emptyModel());
+        expect(typeTitleIn(s, "Order")).toBe(s);
+    });
+
+    test("stays when the last Statements are undone, one after another", () => {
+        let s = processNext(processNext(withStatements("first", "second"), "A"), "B");
+        s = undo(typeTitleIn(s, "Order"));
+        expect(s.model).toMatchObject({ title: "Order", titleTyped: true });
+        expect(s.model.elements.map((e) => e.id)).toEqual(["A"]);
+        s = undo(s);
+        expect(s.model).toEqual({ ...emptyModel(), title: "Order", titleTyped: true });
+    });
+
+    test("comes back when the Statement that replaced it is undone", () => {
+        const s = dictateTitle(typeTitleIn(emptyState(), "Order"), "Checkout");
+        expect(s.model.title).toBe("Checkout");
+        expect(undo(s).model).toMatchObject({ title: "Order", titleTyped: true });
+    });
+
+    test("that was cleared is not kept: Undo restores the Title from before the Statement", () => {
+        let s = processNext(dictate(dictateTitle(emptyState(), "Checkout"), "first"), "A");
+        s = typeTitleIn(typeTitleIn(s, "Order"), "");
+        expect(s.model.title).toBeNull();
+        expect(undo(s).model.title).toBe("Checkout");
+    });
+
+    test("a Title that isn't typed goes back with Undo, also in a Model stored without the mark", () => {
+        const s = dictateTitle(dictateTitle(emptyState(), "Order"), "Checkout");
+        expect(undo(s).model.title).toBe("Order");
+        expect(undo(undo(s)).model.title).toBeNull();
+    });
+
+    describe("typed while a Statement is being processed", () => {
+        const claimed = emptyModel();
+        const changes = [
+            { op: "set_title", title: "Checkout" },
+            { op: "add_element", id: "A", kind: "domain_event", label: "A" },
+        ] as const;
+        const completed = (now: Model) => {
+            const s = dictate({ ...emptyState(), model: now }, "first");
+            const { id } = nextToProcess(s)!;
+            return complete(startProcessing(s, id), id, applyChanges(now, [...changes]), "Done", claimed);
+        };
+
+        test("wins over the Title the Statement sets, and the other changes are kept", () => {
+            const s = completed(typeTitle(claimed, "Order"));
+            expect(s.model).toMatchObject({ title: "Order", titleTyped: true });
+            expect(s.model.elements.map((e) => e.id)).toEqual(["A"]);
+        });
+
+        test("doesn't win if it was typed before, or if it was cleared meanwhile", () => {
+            expect(completed(claimed).model.title).toBe("Checkout");
+            const typed = typeTitle(claimed, "Order");
+            const s = dictate({ ...emptyState(), model: typed }, "first");
+            const { id } = nextToProcess(s)!;
+            const done = (now: Model) =>
+                complete({ ...startProcessing(s, id), model: now }, id, applyChanges(now, [...changes]), "Done", typed)
+                    .model;
+            for (const now of [typed, typeTitle(typed, "")]) {
+                expect(done(now).title).toBe("Checkout");
+                expect(done(now).titleTyped).toBeUndefined();
+            }
+        });
     });
 });

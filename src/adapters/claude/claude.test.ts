@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ChangeProposer, ProposeInput } from "../../application/ports";
-import { applyChanges, type Change, emptyModel } from "../../domain/model";
+import { applyChanges, type Change, emptyModel, typeTitle } from "../../domain/model";
 import { claudeChangeProposer, INSTRUCTIONS } from "./claude";
 import { answerEvents, brokenOff, recordingFetch, sse, streamed } from "./fake-stream";
 
@@ -452,6 +452,14 @@ describe("proposing changes", () => {
         const inside = await said({ ...INPUT, model, inside: "cart" });
         expect(inside).toContain('Open diagram: the inside of the component "Shopping Cart" (ID "cart")');
         expect(await said({ ...INPUT, model })).toContain("Open diagram: a View");
+    });
+
+    test("tells Claude whether a Modeler typed the Title, and when to change a typed one", async () => {
+        const dictated = applyChanges(emptyModel(), [{ op: "set_title", title: "Booking" }]);
+        expect(await said({ ...INPUT, model: dictated })).not.toContain("titleTyped");
+        expect(await said({ ...INPUT, model: typeTitle(emptyModel(), "Booking") })).toContain('"titleTyped": true');
+        const aboutTitle = INSTRUCTIONS.split("\n# The Title\n")[1]!.split("\n# ")[0];
+        expect(aboutTitle).toContain("titleTyped");
     });
 
     test("shows Claude the Room's other Models, and only if there are any", async () => {
