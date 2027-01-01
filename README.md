@@ -63,7 +63,7 @@ The database and its backups hold every Room's API Key, in plain text. Guard the
 - [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md): how a Statement becomes a diagram, and where each part lives.
 - [`SPEC.md`](docs/outdated/SPEC.md): the original spec, kept for its reasons. New work is planned in GitHub issues.
 - [`docs/adr/`](docs/adr/): decisions and the options that lost.
-- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to work on Dictastorm, with or without a coding agent.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to propose a feature with a short spec, and how to work on the code.
 
 ## License
 
