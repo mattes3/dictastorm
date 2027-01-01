@@ -1,20 +1,12 @@
-// The Room dialog (#32): the Room's name, its invite link and who may enter, its read-only link, its API Key and its Walls,
-// in one dialog that the Wall page and the Model page both open. Pure, like page.tsx and wall.tsx: the
-// web adapter does the I/O. Its script, room.client.js, opens it and copies the links.
+// The Room dialog (#32), which the Wall page and the Model page both open. It has two tabs: General, with the Room's
+// name and its API Key, and Access, with its invite link, who may enter, and its read-only link. Pure, like page.tsx
+// and wall.tsx: the web adapter does the I/O. Its script, room.client.js, opens it, switches its tabs and copies the links.
 
 import type { Option } from "ts-results-es";
 import type { InvitedModeler, RoomAccess } from "../../application/invitations";
 import type { ProposeError } from "../../application/ports";
 import type { NotRemoved } from "../../domain/invitations";
-import {
-    type ApiKeyError,
-    ROOM_NAME_MAX,
-    type Room,
-    type RoomNameError,
-    WALL_NAME_MAX,
-    type Wall,
-    type WallNameError,
-} from "../../domain/room";
+import { type ApiKeyError, ROOM_NAME_MAX, type Room, type RoomNameError } from "../../domain/room";
 import { day } from "./dates";
 import { Dialog } from "./dialog";
 import type { LoginState } from "./login";
@@ -34,19 +26,11 @@ import {
     roomDialogUrl,
     roomNameUrl,
     roomUrl,
-    wallNameUrl,
-    wallsUrl,
 } from "./urls";
 
 export const ROOM_NAME_REFUSED: Record<RoomNameError["reason"], string> = {
     empty: "Give the Room a name.",
     tooLong: `A Room name has at most ${ROOM_NAME_MAX} characters.`,
-};
-
-export const WALL_NAME_REFUSED: Record<WallNameError["reason"], string> = {
-    empty: "Give the Wall a name.",
-    tooLong: `A Wall name has at most ${WALL_NAME_MAX} characters.`,
-    taken: "This Room has a Wall of that name already.",
 };
 
 /**
@@ -80,19 +64,24 @@ export interface ShownAccess extends RoomAccess {
     login: LoginState;
 }
 
-/** A name the dialog refused: whose it was, what was typed, and why. */
-export type RefusedName =
-    | { what: "room"; name: string; reason: RoomNameError["reason"] }
-    | { what: "wall"; wall: number; name: string; reason: WallNameError["reason"] }
-    | { what: "newWall"; name: string; reason: WallNameError["reason"] };
+/** A Room name that was refused: what was typed, and why. */
+export interface RefusedRoomName {
+    name: string;
+    reason: RoomNameError["reason"];
+}
+
+/** The dialog's tabs: "general" has the Room's name and API Key, "access" its links and who may enter. */
+export type RoomDialogTab = "general" | "access";
+
+const TAB_NAMES: Record<RoomDialogTab, string> = { general: "General", access: "Access" };
 
 export interface RoomDialogProps {
     room: Room;
-    /** The Room's Walls, in the order they stand. */
-    walls: Wall[];
+    /** The open tab. A change answers with the one it was made on. */
+    tab?: RoomDialogTab;
     /** Who may enter. A full page doesn't have it, because the dialog fetches its body when it opens. */
     access?: ShownAccess;
-    refused?: RefusedName;
+    refused?: RefusedRoomName;
     /** Why who may enter was not changed. */
     accessNotChanged?: AccessNotChanged;
     /** Whether the invite link was just replaced. Nothing else in the dialog would show it. */
@@ -178,10 +167,31 @@ export const RoomDialog = (props: RoomDialogProps) => (
 /** Each form in the dialog answers with the dialog's body again: with the new names, or saying why not. */
 const SWAPS_BODY = { "hx-target": "#room-dialog-body", "hx-swap": "outerHTML" };
 
-/** The dialog's sections: Name, Invite, Read-only link, API Key and Walls. */
+/** One tab of the dialog, which shows its panel. Only the open one is in the Tab order; the arrow keys reach the other. */
+const TabButton = ({ tab, open, disabled }: { tab: RoomDialogTab; open: RoomDialogTab; disabled?: boolean }) => (
+    <button
+        type="button"
+        role="tab"
+        id={`room-dialog-tab-${tab}`}
+        aria-controls={`room-dialog-${tab}`}
+        aria-selected={tab === open ? "true" : "false"}
+        tabindex={tab === open ? undefined : -1}
+        disabled={disabled}
+    >
+        {TAB_NAMES[tab]}
+    </button>
+);
+
+const TabPanel = ({ tab, open, children }: { tab: RoomDialogTab; open: RoomDialogTab; children: unknown }) => (
+    <div role="tabpanel" id={`room-dialog-${tab}`} aria-labelledby={`room-dialog-tab-${tab}`} hidden={tab !== open}>
+        {children}
+    </div>
+);
+
+/** The dialog's tabs: General with Name and API Key, and Access with Invite and Read-only link. */
 export const RoomDialogBody = ({
     room,
-    walls,
+    tab = "general",
     access,
     accessNotChanged,
     isInviteLinkNew,
@@ -191,69 +201,37 @@ export const RoomDialogBody = ({
 }: RoomDialogProps) => (
     <div id="room-dialog-body">
         <h2 id="room-dialog-title">Room</h2>
-        <section>
-            <h3>Name</h3>
-            <NameForm
-                id="room-dialog-name"
-                url={roomNameUrl(room.id)}
-                label="Room name"
-                name={room.name}
-                maxlength={ROOM_NAME_MAX}
-                button="Rename"
-                refused={refused?.what === "room" ? { ...refused, text: ROOM_NAME_REFUSED[refused.reason] } : null}
-            />
-        </section>
-        <section>
-            <h3>Invite</h3>
-            {access ? (
-                <Access
-                    room={room.id}
-                    access={access}
-                    notChanged={accessNotChanged}
-                    isInviteLinkNew={isInviteLinkNew}
-                />
-            ) : (
-                <p class="note">Loading…</p>
-            )}
-        </section>
-        {access && (
+        <div class="room-tabs" role="tablist" aria-labelledby="room-dialog-title">
+            <TabButton tab="general" open={tab} />
+            {/* Until the dialog's body is fetched, there is nothing to show on it. */}
+            <TabButton tab="access" open={tab} disabled={!access} />
+        </div>
+        <TabPanel tab="general" open={tab}>
             <section>
-                <h3>Read-only link</h3>
-                <ReadOnlyLink room={room.id} secret={access.readOnlySecret} isNew={isReadOnlyLinkNew} />
+                <h3>Name</h3>
+                <NameForm room={room} refused={refused} />
             </section>
-        )}
-        <ApiKeySection room={room} notKept={notKept ? API_KEY_NOT_KEPT[notKept] : null} />
-        <section>
-            <h3>Walls</h3>
-            <ul>
-                {walls.map((w) => (
-                    <li>
-                        <NameForm
-                            id={`room-dialog-wall-${w.number}`}
-                            url={wallNameUrl({ room: room.id, wall: w.number })}
-                            label={`Name of Wall ${w.name}`}
-                            name={w.name}
-                            maxlength={WALL_NAME_MAX}
-                            button="Rename"
-                            refused={
-                                refused?.what === "wall" && refused.wall === w.number
-                                    ? { ...refused, text: WALL_NAME_REFUSED[refused.reason] }
-                                    : null
-                            }
+            <ApiKeySection room={room} notKept={notKept ? API_KEY_NOT_KEPT[notKept] : null} />
+        </TabPanel>
+        <TabPanel tab="access" open={tab}>
+            {access && (
+                <>
+                    <section>
+                        <h3>Invite</h3>
+                        <Access
+                            room={room.id}
+                            access={access}
+                            notChanged={accessNotChanged}
+                            isInviteLinkNew={isInviteLinkNew}
                         />
-                    </li>
-                ))}
-            </ul>
-            <NameForm
-                id="room-dialog-new-wall"
-                url={wallsUrl(room.id)}
-                label="New Wall's name"
-                name=""
-                maxlength={WALL_NAME_MAX}
-                button="Add Wall"
-                refused={refused?.what === "newWall" ? { ...refused, text: WALL_NAME_REFUSED[refused.reason] } : null}
-            />
-        </section>
+                    </section>
+                    <section>
+                        <h3>Read-only link</h3>
+                        <ReadOnlyLink room={room.id} secret={access.readOnlySecret} isNew={isReadOnlyLinkNew} />
+                    </section>
+                </>
+            )}
+        </TabPanel>
     </div>
 );
 
@@ -473,41 +451,24 @@ const ApiKeySection = ({ room, notKept }: { room: Room; notKept: string | null }
     </section>
 );
 
-/** One name and its button. A refused name stays in the field, with why it was refused beside it. */
-const NameForm = ({
-    id,
-    url,
-    label,
-    name,
-    maxlength,
-    button,
-    refused,
-}: {
-    id: string;
-    url: string;
-    label: string;
-    name: string;
-    maxlength: number;
-    button: string;
-    refused: { name: string; text: string } | null;
-}) => (
-    <form hx-post={url} {...SWAPS_BODY}>
+/** The Room's name and its button. A refused name stays in the field, with why it was refused beside it. */
+const NameForm = ({ room, refused }: { room: Room; refused?: RefusedRoomName }) => (
+    <form hx-post={roomNameUrl(room.id)} {...SWAPS_BODY}>
         <input
-            id={id}
+            id="room-dialog-name"
             name="name"
-            value={refused ? refused.name : name}
+            value={refused ? refused.name : room.name}
             required
-            maxlength={maxlength}
+            maxlength={ROOM_NAME_MAX}
             autocomplete="off"
-            aria-label={label}
-            placeholder={name ? undefined : label}
+            aria-label="Room name"
             aria-invalid={refused ? "true" : undefined}
-            aria-describedby={refused ? `${id}-refused` : undefined}
+            aria-describedby={refused ? "room-dialog-name-refused" : undefined}
         />
-        <button type="submit">{button}</button>
+        <button type="submit">Rename</button>
         {refused && (
-            <p id={`${id}-refused`} class="error">
-                {refused.text}
+            <p id="room-dialog-name-refused" class="error">
+                {ROOM_NAME_REFUSED[refused.reason]}
             </p>
         )}
     </form>
@@ -518,6 +479,11 @@ export const ROOM_DIALOG_STYLE = `
 .room-button { font: inherit; padding: 0; border: none; background: none; color: inherit; cursor: pointer; text-align: left; }
 .room-button:hover { text-decoration: underline; }
 #room-dialog { width: min(520px, 92vw); }
+#room-dialog .room-tabs { display: flex; border-bottom: 1px solid #dcdcdc; }
+#room-dialog .room-tabs button { font: inherit; padding: 6px 12px; border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: inherit; cursor: pointer; }
+#room-dialog .room-tabs button:hover { border-bottom-color: #dcdcdc; }
+#room-dialog .room-tabs button[aria-selected="true"] { border-bottom-color: #5B8DB8; font-weight: 600; }
+#room-dialog .room-tabs button:disabled { color: #6b6b6b; cursor: default; }
 #room-dialog h3 { margin: 16px 0 6px; font-size: .9rem; }
 #room-dialog p { margin: 0; }
 #room-dialog ul { margin: 0 0 8px; padding: 0; list-style: none; }

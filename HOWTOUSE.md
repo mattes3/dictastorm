@@ -191,10 +191,16 @@ On the **Wall** you see each Model's Title, how many Statements it has, and both
 As soon as the Room has more than one Bounded Context, each Model also shows the name of its own below its Title.
 
 - **+** next to the Walls adds a Wall.
+- **✎** next to the Walls renames the one that you see.
 - **Order** hangs the Models alphabetically, oldest first or newest first, for everyone in the Room.
 - **Take off** moves a Model to the "Taken off" list at the foot of its Wall, and **Hang back** puts it back. A [Component that it shares with other Models](#a-component-of-another-model) then lacks the Commands of this one there, until it hangs again. Its link keeps working, unless the Admin erases the Model. Then the link says "Not found".
 
-The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on a Wall or a Model page. There you can rename the Room and its Walls, add a Wall, copy the invite link, make a new one, create a [read-only link](#show-a-room-without-letting-anyone-change-it), and save or remove the API Key. Anyone in the Room can do all of this. If you are logged in, you can also [restrict the Room](#restrict-a-room).
+The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on a Wall or a Model page. It has two tabs:
+
+- **General**: rename the Room, and save or remove the API Key.
+- **Access**: copy the invite link, make a new one, and create a [read-only link](#show-a-room-without-letting-anyone-change-it). If you are logged in, you can also [restrict the Room](#restrict-a-room). The tab lists who is invited.
+
+Anyone in the Room can do all of this, except restrict it without a login.
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 
@@ -229,7 +235,7 @@ A Bounded Context can have Modules, the chapters of its story. The Warehouse has
 
 At first, whoever has a link into a Room may enter it and change it. If you want only certain people in it, restrict it. This needs the [login](#logging-in), so it works only on installations that have it.
 
-Open the **Room dialog** and look under "Invite":
+Open the **Room dialog** and look on its **Access** tab, under "Invite":
 
 - **Copy invite link** copies the link for the people you want in the Room. Whoever opens it while they are logged in is invited, also while the Room is still open. The dialog lists everyone who is invited, by name and with the date.
 - **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. It also replaces the invite link, so nobody can be invited with one they got earlier. Send the new link to whoever should still get in. If the Room has a [read-only link](#show-a-room-without-letting-anyone-change-it), that is removed.
@@ -245,7 +251,7 @@ If nobody can get in any more, the Admin can lift the restriction. If login is s
 
 ### Show a Room without letting anyone change it
 
-To show your Models to somebody who shouldn't change them, such as a stakeholder, give them a **read-only link**. Open the **Room dialog** and look under "Read-only link":
+To show your Models to somebody who shouldn't change them, such as a stakeholder, give them a **read-only link**. Open the **Room dialog** and look on its **Access** tab, under "Read-only link":
 
 - **Create read-only link** makes one. Until then, the Room has none.
 - **Copy read-only link** copies it. Whoever opens it sees all Walls and Models of the Room, without a login.

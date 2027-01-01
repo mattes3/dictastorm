@@ -13,7 +13,7 @@ import { boxesWithOffers } from "../../domain/offered-sentences";
 import { outlineOf } from "../../domain/outline";
 import { isWithheld } from "../../domain/references";
 import type { Drawing } from "../../domain/repositories";
-import type { Room, Wall } from "../../domain/room";
+import type { Room } from "../../domain/room";
 import {
     canUndo,
     firstFailed,
@@ -120,7 +120,7 @@ export function diagramHint(
 const CLEAR_AFTER_SENDING = { "hx-on::before:request": "this.reset()" };
 
 /**
- * The whole page, with the Room dialog, which lists the Room's Walls; `modeler` is the name this
+ * The whole page, with the Room dialog; `modeler` is the name this
  * browser dictates as, if it has given one. A reader gets neither the dialog nor the field.
  */
 export const Page = ({
@@ -129,7 +129,6 @@ export const Page = ({
     isReadOnly,
     wall,
     room,
-    walls,
     boundedContext,
     boundedContexts,
     state,
@@ -138,7 +137,7 @@ export const Page = ({
     drawing,
     modeler,
     plausibleScriptUrl,
-}: Props & Where & InContext & Tracked & { walls: Wall[]; modeler: Option<string> }) => (
+}: Props & Where & InContext & Tracked & { modeler: Option<string> }) => (
     <>
         {raw("<!DOCTYPE html>")}
         <html lang="en">
@@ -180,7 +179,7 @@ export const Page = ({
                     </div>
                     {!isReadOnly && (
                         <>
-                            <RoomDialog room={room} walls={walls} />
+                            <RoomDialog room={room} />
                             <Dictation base={base} modeler={modeler} />
                             <ReplacedText />
                         </>

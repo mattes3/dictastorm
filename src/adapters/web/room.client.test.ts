@@ -91,3 +91,74 @@ describe("the Room dialog's script", () => {
         expect(page.copied).toEqual([]);
     });
 });
+
+/** A tab of the dialog and its panel, as far as the script looks at them. */
+interface Tab {
+    selected: string;
+    tabIndex: number;
+    disabled: boolean;
+    focused: boolean;
+    panel: { hidden: boolean };
+}
+
+/** The dialog with its two tabs, the first one open, in a browser that runs the script. */
+function twoTabs({ isSecondDisabled = false } = {}) {
+    const tab = (id: string, isOpen: boolean, disabled = false) => ({
+        selected: String(isOpen),
+        tabIndex: isOpen ? 0 : -1,
+        disabled,
+        focused: false,
+        panel: { hidden: !isOpen },
+        focus() {
+            this.focused = true;
+        },
+        getAttribute: () => id,
+        setAttribute(_: string, value: string) {
+            this.selected = value;
+        },
+        closest(selector: string) {
+            return selector.endsWith('[role="tab"]') ? this : null;
+        },
+    });
+    const general = tab("general", true);
+    const access = tab("access", false, isSecondDisabled);
+    const document = Object.assign(new EventTarget(), {
+        querySelectorAll: () => [general, access],
+        getElementById: (id: string) => (id === "general" ? general.panel : access.panel),
+    });
+    new Function("document", "navigator", "location", "setTimeout", SCRIPT)(document, {}, {}, () => 0);
+    const fire = (type: string, target: unknown, more = {}) => {
+        const event = Object.assign(new Event(type, { cancelable: true }), more);
+        Object.defineProperty(event, "target", { value: target });
+        document.dispatchEvent(event);
+    };
+    return { general: general as Tab, access: access as Tab, fire };
+}
+
+describe("the Room dialog's tabs", () => {
+    const isOpen = (tab: Tab) => tab.selected === "true" && tab.tabIndex === 0 && !tab.panel.hidden;
+    const isClosed = (tab: Tab) => tab.selected === "false" && tab.tabIndex === -1 && tab.panel.hidden;
+
+    test("show their panel when they are clicked, and hide the other one", () => {
+        const { general, access, fire } = twoTabs();
+        fire("click", access);
+        expect(isOpen(access) && isClosed(general)).toBe(true);
+        fire("click", general);
+        expect(isOpen(general) && isClosed(access)).toBe(true);
+    });
+
+    test("open with the arrow keys, which take the focus along", () => {
+        const { general, access, fire } = twoTabs();
+        fire("keydown", general, { key: "ArrowRight" });
+        expect(isOpen(access) && access.focused).toBe(true);
+        fire("keydown", access, { key: "ArrowLeft" });
+        expect(isOpen(general) && general.focused).toBe(true);
+    });
+
+    test("stay as they are on other keys, or while the other one can't be opened", () => {
+        const { general, access, fire } = twoTabs({ isSecondDisabled: true });
+        fire("keydown", general, { key: "ArrowRight" });
+        fire("keydown", general, { key: "a" });
+        expect(isOpen(general) && isClosed(access)).toBe(true);
+    });
+});
