@@ -570,6 +570,24 @@ describe("what each Actor of a Command supplies, in the field panel", () => {
         );
     });
 
+    test("names the group of a field inside it", () => {
+        const recipient = [
+            field("recipient", { type: "group" }),
+            field("whose", { ...customerId, name: "customer ID", parent: "recipient" }),
+        ];
+        const model = pizza([...recipient, known]);
+        const html = panel(model, "add");
+        expect(gaps(html)).toContain("Origin unknown: customer ID in the recipient");
+        expect(words(html)).toContain(
+            "Add Pizza: is the customer ID in the recipient that of the Customer, or does the Customer enter it?",
+        );
+        const from: Change = { ...leftOut, actor: "customer", field: "whose", origin: "from_actor" };
+        from.fromField = "customer ID";
+        expect(words(panel(pizza([...recipient, known, from]), "add"))).toContain(
+            "When Customer issues it From the Actor: customer ID in the recipient Entered: the rest of recipient",
+        );
+    });
+
     test("is left out while no Actor of the Command has fields and nothing is dictated", () => {
         expect(words(panel(pizza([...carried, ...visitor]), "add"))).not.toContain("issues it");
         expect(words(panel(pizza([...visitor, known]), "add"))).not.toContain("issues it");
@@ -706,7 +724,10 @@ test("the field panel shows no name that `shownNames` doesn't have, so a Script 
             ...all(/<span class="(?:type|gap)">(?:list of )?choice: ([^<]*)</g).flatMap((list) => list!.split(", ")),
             ...all(/<p>Takes ([^<,]*?) from (?:([^<,]*?) of )?([^<,]*)</g),
             ...all(/<p>(?:Reads|Returns|From the Actor:|Entered:|Left out:) ([^<]*)</g).flatMap((list) =>
-                list!.replace(/\(their (.*?)\)/g, ", $1").split(/ ?, | and /),
+                list!
+                    .replace(/\(their (.*?)\)/g, ", $1")
+                    .replace(/the rest of /g, "")
+                    .split(/ ?, | and | in the /),
             ),
         ].flatMap((name) => (name ? [plain(name)] : []));
     };

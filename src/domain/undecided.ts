@@ -1,7 +1,7 @@
 // What is still undecided in a Model: its Gaps and its Hot Spots, for whoever counts or lists them. The Gaps come from
 // `gaps.ts`. The Blueprint marks the same ones, so that the Blueprint dialog and the file always agree.
 
-import { contradict, knownFields, suppliesOf, supplyWith } from "./actors";
+import { contradictingIn, knownFields, type Supply, suppliesOf, supplyWith, wayOf } from "./actors";
 import { dictatedOn } from "./business-rules";
 import { applicationOf, type ChosenModels, idIn } from "./chosen-models";
 import {
@@ -22,7 +22,7 @@ import { type Element, isDesignLevel, type Model } from "./model";
 import { dictatedOperations } from "./operations";
 import { reactionWith } from "./policies";
 import { isWithheld, modelName, type RoomModel } from "./references";
-import { kindName, sameWord } from "./words";
+import { kindName } from "./words";
 
 export interface Undecided {
     gaps: Gap[];
@@ -72,23 +72,28 @@ export function undecidedInExport(models: ChosenModels): (RoomModel & { undecide
  * Model has this Gap on its own, so it is only in the export, once in each of the Models that say it.
  */
 function contradictionsIn(chosen: RoomModel[]): { model: number; gap: Gap }[] {
-    const dictated = chosen.flatMap(({ number, model }) =>
-        model.elements
-            .filter((e) => !isWithheld(e.original))
-            .flatMap((e) => suppliesOf(model, e))
-            .filter(({ supplied }) => supplied.dictated)
-            .map(({ id, actor, of: { id: own, original }, supplied }) => ({
-                model: number,
-                of: original ? idIn(original.model)(original.element) : idIn(number)(own),
-                actor: actor.label,
-                supplied,
-                gap: { element: id, field: supplied.field.id, reason: "origin unknown" as const },
-            })),
-    );
-    type Dictated = (typeof dictated)[number];
-    const isSame = (a: Dictated, b: Dictated) =>
-        a.of === b.of && sameWord(a.actor, b.actor) && sameWord(a.supplied.field.name, b.supplied.field.name);
-    return dictated.filter((d) => contradict(dictated.filter((o) => isSame(o, d)).map((o) => o.supplied)));
+    /** What each Actor supplies for each Command or Read Model, in each Model where they use it. */
+    const used = new Map<string, { model: number; supplies: Supply[] }[]>();
+    for (const { number, model } of chosen) {
+        for (const e of model.elements.filter((e) => !isWithheld(e.original))) {
+            const { model: its, element } = e.original ?? { model: number, element: e.id };
+            for (const supplies of Map.groupBy(suppliesOf(model, e), ({ actor }) => actor.id).values()) {
+                const key = JSON.stringify([idIn(its)(element), supplies[0]!.actor.label.toLowerCase()]);
+                used.set(key, [...(used.get(key) ?? []), { model: number, supplies }]);
+            }
+        }
+    }
+    return [...used.values()].flatMap((places) => {
+        const contradicting = contradictingIn(places.map(({ supplies }) => supplies.map((s) => s.supplied)));
+        return places.flatMap(({ model, supplies }, i) =>
+            supplies
+                .filter(({ supplied }) => contradicting[i]!.includes(supplied))
+                .map(({ id: element, supplied: { field } }) => ({
+                    model,
+                    gap: { element, field: field.id, reason: "origin unknown" as const },
+                })),
+        );
+    });
 }
 
 /** One Gap or Hot Spot, in words. */
@@ -114,19 +119,21 @@ const named = (e: Element) =>
 
 /** Where the Gap is: the Element, and the field or the Business Rule if only that is undecided. */
 export function placeOfGap(model: Model, gap: Gap): string {
-    const { name, fields = [], rulesOf } = ownerOf(model, gap);
+    const { name, fields = [], rulesOf, way } = ownerOf(model, gap);
     const path =
-        gap.field === undefined
-            ? undefined
-            : wayTo(fields, gap.field)
-                  ?.map((f) => f.name)
-                  .join(" › ");
+        gap.field === undefined ? undefined : (way ?? wayTo(fields, gap.field))?.map((f) => f.name).join(" › ");
     const rule = rulesOf && dictatedOn(model, { of: rulesOf }).rules?.find((r) => r.id === gap.rule);
     return [name, path && `field ${quoted(path)}`, rule && `rule ${quoted(rule.text)}`].filter(Boolean).join(", ");
 }
 
-/** What a Gap names by this ID, with its fields. `rulesOf` is the ID its Business Rules are dictated on. */
-function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fields?: Field[]; rulesOf?: string } {
+/**
+ * What a Gap names by this ID, with its fields. `rulesOf` is the ID its Business Rules are dictated on, and `way` leads to
+ * the field where its ID may be there twice.
+ */
+function ownerOf(
+    model: Model,
+    { element: id, field }: Gap,
+): { name: string; fields?: Field[]; rulesOf?: string; way?: Field[] } {
     for (const e of model.elements) {
         if (e.id === id && e.kind === "actor") {
             const known = knownFields(model, e);
@@ -157,7 +164,7 @@ function ownerOf(model: Model, { element: id, field }: Gap): { name: string; fie
     if (supply) {
         const { actor, of, supplied } = supply;
         const used = of.kind === "read_model" ? `Lookup of ${named(of)} seen by` : `${named(of)} issued by`;
-        return { name: `${used} ${inWords(actor)}`, fields: [supplied.field] };
+        return { name: `${used} ${inWords(actor)}`, way: wayOf(supplied) };
     }
     const missing = missingInputsWith(model, id);
     if (missing) {

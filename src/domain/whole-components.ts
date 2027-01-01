@@ -231,9 +231,12 @@ function together(places: ComponentPlace[], models: RoomModel[], resolved: (numb
     };
 }
 
-/** What `together` turns the IDs in. What leads into other Models, or is computed there, is handled apart. */
+/**
+ * What `together` turns the IDs in. What leads into other Models, or is computed there, is handled apart. The Models here
+ * have no `suppliedElsewhere`, because the inside of a Component doesn't show what an Actor supplies.
+ */
 type Turned =
-    | Omit<Element, "reference" | "original" | "boundedContext" | "whole">
+    | Omit<Element, "reference" | "original" | "boundedContext" | "whole" | "suppliedElsewhere">
     | NonNullable<Original["lookup"]>
     | OriginalAggregate
     | Link
@@ -275,6 +278,7 @@ const HOLDS_ID: Record<TextProperty<Turned>, boolean> = {
     domainEvent: true,
     field: true,
     fromField: true,
+    inside: true,
     holds: true,
     of: true,
     on: true,

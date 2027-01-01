@@ -7,7 +7,7 @@ import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { outlineOf } from "./outline";
 import { type RoomModel, resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { explainGap, sentenceText } from "./sentences";
 import { complete, emptyState, startProcessing, submit } from "./state";
 import { placeOfGap } from "./undecided";

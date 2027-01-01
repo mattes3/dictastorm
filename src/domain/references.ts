@@ -8,7 +8,7 @@
 // A reference holds no Room. Its number is only ever looked up among the Models of the same Room, which
 // the caller passes in, so it can't lead into another Room, whatever Claude returns.
 
-import type { KnownElsewhere } from "./actors";
+import { actorsAt, type KnownElsewhere, suppliedForOthers } from "./actors";
 import type { BoundedContext } from "./bounded-contexts";
 import {
     aggregateDetails,
@@ -223,7 +223,7 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
         theirs.set(number, its);
         return its;
     };
-    const elements = shown.elements.map((e) => {
+    const atOriginals = (e: Element): Element => {
         if (!e.original || isWithheld(e.original)) return e;
         const { model: number, element: id } = e.original;
         const its = modelWith(number);
@@ -239,14 +239,21 @@ export function resolveReferences(model: Model, models: RoomModel[], own: number
                 ...(ownIds.length > 0 && { ownIds }),
             },
         };
-    });
-    const withOrigins = elements.some((e, i) => e !== shown.elements[i]) ? { ...shown, elements } : shown;
-    return withWholeComponents(
-        withDescribedTwice(withActorsElsewhere(withOrigins, models, own), models, own),
-        models,
-        own,
-        (number) => withDescribedTwice(modelWith(number), models, number),
+    };
+    const withOrigins = (its: Model, number: number) =>
+        withActorsElsewhere(mapElements(its, atOriginals), models, number);
+    const withActors = withSuppliedElsewhere(withOrigins(shown, own), models, own, (number) =>
+        withOrigins(modelWith(number), number),
     );
+    return withWholeComponents(withDescribedTwice(withActors, models, own), models, own, (number) =>
+        withDescribedTwice(modelWith(number), models, number),
+    );
+}
+
+/** The Model with each Element turned into another; the same one if none changes. */
+function mapElements(model: Model, turn: (e: Element) => Element): Model {
+    const elements = model.elements.map(turn);
+    return elements.some((e, i) => e !== model.elements[i]) ? { ...model, elements } : model;
 }
 
 /** The Model with only those Modules at its Components and Policies that its Bounded Context has now. */
@@ -318,14 +325,13 @@ function withDescribedTwice(model: Model, models: RoomModel[], own: number): Mod
     const others = models.filter(
         (m) => m.number !== own && !m.outsideThisExport && inSameContext(own, m.number, models),
     );
-    const elements = model.elements.map((e) => {
+    return mapElements(model, (e) => {
         if (!isOriginal(e)) return e;
         const alsoDescribedIn = others
             .filter((m) => m.model.elements.some((x) => isOriginal(x) && sameWord(x.label.trim(), e.label.trim())))
             .map(({ number, model: { title } }) => ({ model: number, title }));
         return alsoDescribedIn.length > 0 ? { ...e, alsoDescribedIn } : e;
     });
-    return elements.some((e, i) => e !== model.elements[i]) ? { ...model, elements } : model;
 }
 
 /**
@@ -360,7 +366,7 @@ function knownIn({ number, model: its }: RoomModel, actor: Element, model: Model
     );
 }
 
-/** The other Models that count for what an Actor is known by: those on a Wall, also if an export doesn't have them. */
+/** The other Models that count for what an Actor is known by and supplies: those on a Wall, also if an export doesn't have them. */
 const countingForActors = (models: RoomModel[], own: number): RoomModel[] =>
     models.filter((m) => m.number !== own && !m.takenOff).toSorted((a, b) => a.number - b.number);
 
@@ -371,7 +377,7 @@ const countingForActors = (models: RoomModel[], own: number): RoomModel[] =>
 export function withActorsElsewhere(model: Model, models: RoomModel[], own: number | null): Model {
     if (own === null) return model;
     const counting = countingForActors(models, own);
-    const elements = model.elements.map((e) => {
+    return mapElements(model, (e) => {
         if (e.kind !== "actor") return e;
         const knownElsewhere = counting.flatMap((m): KnownElsewhere[] => {
             const its = m.model.elements.find((x) => x.kind === "actor" && sameWord(x.label, e.label));
@@ -386,7 +392,40 @@ export function withActorsElsewhere(model: Model, models: RoomModel[], own: numb
             ...(formerlyKnownBy.length > 0 && { formerlyKnownBy }),
         };
     });
-    return elements.some((e, i) => e !== model.elements[i]) ? { ...model, elements } : model;
+}
+
+/**
+ * The Model with what the Actors of the Room's other Models supply, at each Command and Read Model that has an Actor here:
+ * those of every Model that shows the same original, across Bounded Contexts (ADR 0028). `withOrigins` gives another Model
+ * with all that decides where its fields come from.
+ */
+function withSuppliedElsewhere(
+    model: Model,
+    models: RoomModel[],
+    own: number,
+    withOrigins: (number: number) => Model,
+): Model {
+    const counting = countingForActors(models, own);
+    return mapElements(model, (e) => {
+        if ((e.kind !== "command" && e.kind !== "read_model") || isWithheld(e.original)) return e;
+        if (actorsAt(model, e).length === 0) return e;
+        const { model: number, element } = e.original ?? { model: own, element: e.id };
+        const isShown = (m: RoomModel, x: Element) => {
+            if (x.kind !== e.kind) return false;
+            if (!x.reference) return m.number === number && x.id === element;
+            const original = originalOf(x.reference, x.kind, models);
+            return original?.model.number === number && original.element.id === element;
+        };
+        const suppliedElsewhere = counting.flatMap((m) =>
+            m.model.elements
+                .filter((x) => isShown(m, x) && actorsAt(m.model, x).length > 0)
+                .flatMap(({ id }) => {
+                    const its = withOrigins(m.number);
+                    return suppliedForOthers(its, its.elements.find((x) => x.id === id)!);
+                }),
+        );
+        return suppliedElsewhere.length > 0 ? { ...e, suppliedElsewhere } : e;
+    });
 }
 
 /** The names of the fields that the dictated origins of this Actor take from Models that don't count now. */

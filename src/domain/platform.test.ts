@@ -8,7 +8,7 @@ import { applyChanges, type Change, emptyModel } from "./model";
 import { DELIVERY, MENU, ORDER, pizzaRoomWithDelivery } from "./pizza-models";
 import { type Adapter, type Crossing, crossingsOf, type Platform, platformOf } from "./platform";
 import type { RoomModel } from "./references";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { undecidedIn } from "./undecided";
 
 const ROOM = pizzaRoomWithDelivery();

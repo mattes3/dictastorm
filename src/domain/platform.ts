@@ -6,7 +6,7 @@
 // Nothing is computed for what is undecided or whose original was removed or is private: that is a Gap, and it
 // stands at the Element.
 
-import { actorsAt, suppliedBy, suppliedInExport } from "./actors";
+import { actorsAt, type SuppliedField, spelledOut, suppliedBy, suppliedInExport } from "./actors";
 import { applicationOf, type ChosenModels, idIn, type Referrer, referrer } from "./chosen-models";
 import { componentShowing, isLinked } from "./ddd";
 import { eventOriginOf } from "./event-origins";
@@ -76,10 +76,22 @@ interface Supplied {
      * The fields that come from a field of the Actor. Those with a mark don't: nobody knows it yet, or two Models
      * contradict each other, or the Actor leaves out what the Command requires. Left out while there are none.
      */
-    origins?: { field: string; from?: string; fromField?: string; marks?: Mark[] }[];
-    /** The names of the fields that this Actor doesn't give at all; left out while there are none. */
+    origins?: (NamedField & { from?: string; fromField?: string; marks?: Mark[] })[];
+    /** The names of the outermost fields that this Actor doesn't give at all; left out while there are none. */
     leavesOut?: string[];
+    /** The same for fields inside others. */
+    leavesOutInside?: NamedField[];
 }
+
+/** A field by its name, with the names of the fields it is in, from the outermost one on; left out for an outermost field. */
+interface NamedField {
+    field: string;
+    inside?: string[];
+}
+const namedField = ({ field, inside }: SuppliedField): NamedField => ({
+    field: field.name,
+    ...(inside && { inside: inside.map((f) => f.name) }),
+});
 
 /** The sorts of application, in the order in which the Blueprint and the Blueprint dialog have them. */
 export const ARCHETYPES = ["web application", "CLI"] as const;
@@ -392,16 +404,26 @@ export function crossingsOf(models: ChosenModels): Crossing[] {
             ),
         );
         const origins = fields.flatMap((supplied): SuppliedOrigins => {
-            const { actor, origin, fromField } = supplied;
-            const field = supplied.field.name;
-            const reasons = reasonsInSupply(supplied);
-            if (reasons.length > 0) return [{ field, marks: reasons.map((reason) => ({ mark: "gap", reason })) }];
-            return origin === "from_actor"
-                ? [{ field, from: actor, ...(fromField && { fromField: fromField.name }) }]
-                : [];
+            const marks = reasonsInSupply(supplied).map((reason) => ({ mark: "gap" as const, reason }));
+            if (marks.length > 0) return [{ ...namedField(supplied), marks }];
+            if (supplied.origin !== "from_actor") return [];
+            return spelledOut(supplied, fields).map((f) => ({
+                ...namedField(f),
+                from: supplied.actor,
+                ...(f.fromField && { fromField: f.fromField.name }),
+            }));
         });
-        const leavesOut = fields.flatMap((f) => (f.origin === "left_out" ? [f.field.name] : []));
-        return { ...(origins.length > 0 && { origins }), ...(leavesOut.length > 0 && { leavesOut }) };
+        const leftOut = fields
+            .filter((f) => f.origin === "left_out")
+            .flatMap((f) => spelledOut(f, fields))
+            .map(namedField);
+        const leavesOut = leftOut.flatMap(({ field, inside }) => (inside ? [] : [field]));
+        const leavesOutInside = leftOut.filter(({ inside }) => inside);
+        return {
+            ...(origins.length > 0 && { origins }),
+            ...(leavesOut.length > 0 && { leavesOut }),
+            ...(leavesOutInside.length > 0 && { leavesOutInside }),
+        };
     };
 
     const events = domainEvents.flatMap((event) => {

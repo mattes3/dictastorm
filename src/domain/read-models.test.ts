@@ -7,7 +7,7 @@ import { GAP_REASONS, gapsOf } from "./gaps";
 import { generateInsidePuml } from "./inside";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { MENU, ORDER, pizzaRoom, resolvedIn } from "./pizza-models";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { changedElements, complete, emptyState, startProcessing, submit, undo } from "./state";
 
 const element = (kind: Extract<Change, { op: "add_element" }>["kind"], id: string, label: string): Change => ({

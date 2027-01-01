@@ -10,7 +10,7 @@ import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } fro
 import { offeredInDiagram, offeredInPanel } from "./offered-sentences";
 import { crossingsOf } from "./platform";
 import { modelsReferringTo, otherModels, type RoomModel, resolveReferences } from "./references";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { changedElements, complete, emptyState, startProcessing, submit } from "./state";
 import { undecidedIn } from "./undecided";
 

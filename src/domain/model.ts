@@ -7,6 +7,7 @@ import {
     actorFieldProblems,
     type InvalidActorOrigin,
     type KnownElsewhere,
+    type SuppliedElsewhere,
     setActorOrigin,
     settleActorOrigins,
     withActorOriginsMoved,
@@ -218,6 +219,8 @@ export interface Element {
      * Another Model may say the same field.
      */
     formerlyKnownBy?: Pick<Field, "id" | "name">[];
+    /** Command and Read Model only, never stored: what the Actors of the Room's other Models supply for it (ADR 0028). */
+    suppliedElsewhere?: SuppliedElsewhere[];
     /** Component only, never stored: all of it, if other Models of its Bounded Context describe a part of it. */
     whole?: WholeComponent;
 }
@@ -1318,7 +1321,7 @@ function setReference(m: Model, c: Extract<Change, { op: "set_reference" }>, app
     const sameField = withSameName(shownBefore, outermostFirst(there));
     const followed = withOtherFields({ ...m, ddd: removeDddElementsOf(m, e.id) }, e.id, sameField);
     const neededThere = neededFrom(original.model.model, original.element) ?? [];
-    m.ddd = withActorOriginsMoved(followed.layer, e.id, withSameName(neededBefore, neededThere));
+    m.ddd = withActorOriginsMoved(followed.layer, e.id, neededBefore, neededThere);
     lostOrigins.push(...followed.lost);
     tidyDddLayer(m);
     e.reference = reference;
@@ -1462,12 +1465,13 @@ function endReference(m: Model, id: string, applying: Applying): void {
     const label = labelOf(e, others);
     if (e.kind === "component") return endReferenceOfComponent(m, e, label, applying);
     const fields = fieldsForOwn(m, e, applying);
+    const neededBefore = neededAnywhere(m, e, applying) ?? [];
     delete e.reference;
     e.label = label;
     const copies = fields && copyInto(m, { id, name: label, is: "element", part: "fields" }, fields);
     const copyOf = (field: string) => copies?.get(field);
     const followed = withOtherFields(m, id, copyOf);
-    m.ddd = withActorOriginsMoved(followed.layer, id, copyOf);
+    m.ddd = withActorOriginsMoved(followed.layer, id, neededBefore, neededAnywhere(m, e, applying) ?? []);
     tidyDddLayer(m);
     applying.lostOrigins.push(...followed.lost);
 }

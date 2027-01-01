@@ -4,7 +4,7 @@
 //
 // Every sentence is said in both languages at once (`Both`), so none can be forgotten.
 
-import { type AskedSupply, askedSupplyWith, knownFields } from "./actors";
+import { type AskedSupply, askedSupplyWith, knownFields, suppliedName } from "./actors";
 import { eventsAt } from "./business-rules";
 import {
     aggregateDetails,
@@ -223,17 +223,26 @@ export function de({ noun, name, of }: Thing, grammaticalCase: keyof typeof ARTI
     return `${article} ${noun.de}${ending} ${name}${of ? ` ${de(of, "genitive")}` : ""}`;
 }
 
+/** " inside “address” inside “recipient”", given the names of the groups from the outermost one on. */
+const insideGroups = (groups: string[]): Record<SentenceLanguage, string> => ({
+    en: [...groups]
+        .reverse()
+        .map((g) => ` inside “${g}”`)
+        .join(""),
+    de: [...groups]
+        .reverse()
+        .map((g) => ` in „${g}“`)
+        .join(""),
+});
+
 /** The field in words that also say where it is: "the field “size” inside “lines” of the command Add Pizza". */
 function fieldWords({ thing, owner, field, groups }: Place): Record<SentenceLanguage, string> {
     const name = oneLine(field?.name ?? "");
-    const inside = {
-        en: [...groups].reverse().map((g) => ` inside “${g}”`),
-        de: [...groups].reverse().map((g) => ` in „${g}“`),
-    };
+    const inside = insideGroups(groups);
     if (owner?.is === "lookup") {
         return {
-            en: `the field “${name}”${inside.en.join("")}, by which ${en(thing)} is found,`,
-            de: `das Feld „${name}“${inside.de.join("")}, über das ${de(thing)} gefunden wird,`,
+            en: `the field “${name}”${inside.en}, by which ${en(thing)} is found,`,
+            de: `das Feld „${name}“${inside.de}, über das ${de(thing)} gefunden wird,`,
         };
     }
     const isOutermost = groups.length === 0;
@@ -245,8 +254,8 @@ function fieldWords({ thing, owner, field, groups }: Place): Record<SentenceLang
     }
     const isResult = owner?.part === "result" && isOutermost;
     return {
-        en: `the ${isResult ? "result" : "field"} “${name}”${inside.en.join("")} of ${en(thing)}`,
-        de: `das ${isResult ? "Ergebnis" : "Feld"} „${name}“${inside.de.join("")} ${de(thing, "genitive")}`,
+        en: `the ${isResult ? "result" : "field"} “${name}”${inside.en} of ${en(thing)}`,
+        de: `das ${isResult ? "Ergebnis" : "Feld"} „${name}“${inside.de} ${de(thing, "genitive")}`,
     };
 }
 
@@ -448,15 +457,19 @@ const CLOSING: Record<GapReason, (model: Model, gap: Gap, place: Place) => Both[
 };
 
 /** What Dictastorm asks about a field of a Command that an Actor issues, or an input of a Read Model that they see. */
-function questionAbout({ actor, of, supplied: { field, question } }: AskedSupply): string {
-    const [by, name] = [`the ${oneLine(actor.label)}`, `the ${oneLine(field.name)}`];
+function questionAbout({ actor, of, supplied }: AskedSupply): string {
+    const [by, name] = [`the ${oneLine(actor.label)}`, `the ${oneLine(suppliedName(supplied))}`];
+    const { field, question } = supplied;
     const { theirs, why } = question;
     const isTheirs =
         theirs && !sameWord(theirs.name, field.name) ? `the ${oneLine(theirs.name)} of ${by}` : `that of ${by}`;
+    const isIt = `is ${name} ${isTheirs}, or does ${by} enter it?`;
     const asked = {
-        own_id: `is ${name} ${isTheirs}, or does ${by} enter it?`,
-        other_id: `is ${name} ${isTheirs}, or does ${by} enter it?`,
-        other_name: `is ${name} ${isTheirs}, or does ${by} enter it?`,
+        own_id: isIt,
+        other_id: isIt,
+        other_name: isIt,
+        in_group: isIt,
+        said_elsewhere: isIt,
         not_known: `does ${by} enter ${name}, or leave it out?`,
         said_nowhere: `${name} comes from ${by}, but no Model on a Wall says any more that ${by} is known by it. Does ${by} enter it, or leave it out?`,
         required: `${by} leaves out ${name}, but the ${of.kind === "read_model" ? "Lookup" : "Command"} requires it. Is it optional, or does ${by} enter it?`,
@@ -465,7 +478,7 @@ function questionAbout({ actor, of, supplied: { field, question } }: AskedSupply
 }
 
 /** The two answers to that question. What the original of the Element says can't be changed here. */
-function decisionsOn({ actor, of: element, supplied: { field, question } }: AskedSupply): Both[] {
+function decisionsOn({ actor, of: element, supplied: { field, inside = [], question } }: AskedSupply): Both[] {
     const [by, of] = [thingOf(actor), thingOf(element)];
     // The Read Model itself may show a field of the same name.
     const isInLookup = element.kind === "read_model";
@@ -473,16 +486,18 @@ function decisionsOn({ actor, of: element, supplied: { field, question } }: Aske
         ? { en: `in the lookup of ${en(of)}`, de: `im Lookup ${de(of, "genitive")}` }
         : { en: `in ${en(of)}`, de: `im ${of.noun.de} ${of.name}` };
     const name = oneLine(field.name);
+    const around = insideGroups(inside.map((f) => oneLine(f.name)));
+    const its = { en: `the field “${name}”${around.en}`, de: `das Feld „${name}“${around.de}` };
     const enters: Both = {
-        en: say`${inIt.en}, ${en(by)} enters the field “${name}”.`,
-        de: say`${inIt.de} gibt ${de(by)} das Feld „${name}“ ein.`,
+        en: say`${inIt.en}, ${en(by)} enters ${its.en}.`,
+        de: say`${inIt.de} gibt ${de(by)} ${its.de} ein.`,
     };
     const { theirs, why } = question;
     if (theirs) {
         const other = sameWord(theirs.name, name) ? undefined : oneLine(theirs.name);
         const isTheirs: Both = {
-            en: say`${inIt.en}, the field “${name}” is ${other ? `the field “${other}”` : "that"} of ${en(by)}.`,
-            de: say`${inIt.de} ist das Feld „${name}“ das ${other ? `Feld „${other}“ ` : ""}${de(by, "genitive")}.`,
+            en: say`${inIt.en}, ${its.en} is ${other ? `the field “${other}”` : "that"} of ${en(by)}.`,
+            de: say`${inIt.de} ist ${its.de} das ${other ? `Feld „${other}“ ` : ""}${de(by, "genitive")}.`,
         };
         return [isTheirs, enters];
     }
@@ -490,23 +505,23 @@ function decisionsOn({ actor, of: element, supplied: { field, question } }: Aske
     if (why === "required") {
         const isOptional: Both = isInLookup
             ? {
-                  en: say`${inIt.en}, the field “${name}” is optional.`,
-                  de: say`${inIt.de} ist das Feld „${name}“ optional.`,
+                  en: say`${inIt.en}, ${its.en} is optional.`,
+                  de: say`${inIt.de} ist ${its.de} optional.`,
               }
             : {
-                  en: say`the field “${name}” of ${en(of)} is optional.`,
-                  de: say`das Feld „${name}“ ${de(of, "genitive")} ist optional.`,
+                  en: say`${its.en} of ${en(of)} is optional.`,
+                  de: say`${its.de} ${de(of, "genitive")} ist optional.`,
               };
         return [...(mayBecomeOptional ? [isOptional] : []), enters];
     }
     const leavesOut: Both = mayBecomeOptional
         ? {
-              en: say`${inIt.en}, the field “${name}” is optional, and ${en(by)} leaves it out.`,
-              de: say`${inIt.de} ist das Feld „${name}“ optional, und ${de(by)} lässt es weg.`,
+              en: say`${inIt.en}, ${its.en} is optional, and ${en(by)} leaves it out.`,
+              de: say`${inIt.de} ist ${its.de} optional, und ${de(by)} lässt es weg.`,
           }
         : {
-              en: say`${inIt.en}, ${en(by)} leaves out the field “${name}”.`,
-              de: say`${inIt.de} lässt ${de(by)} das Feld „${name}“ weg.`,
+              en: say`${inIt.en}, ${en(by)} leaves out ${its.en}.`,
+              de: say`${inIt.de} lässt ${de(by)} ${its.de} weg.`,
           };
     return [enters, leavesOut];
 }

@@ -7,7 +7,7 @@ import { generateInsidePuml } from "./inside";
 import { insidesOf } from "./insides";
 import { applyChanges, applyWithNotes, type Change, emptyModel, type Model } from "./model";
 import { outlineOf } from "./outline";
-import SCHEMA from "./schemas/blueprint/5.json";
+import SCHEMA from "./schemas/blueprint/6.json";
 import { complete, emptyState, startProcessing, submit } from "./state";
 
 const link = (from: string, to: string, command?: string): Change => ({ op: "add_link", from, to, command });
