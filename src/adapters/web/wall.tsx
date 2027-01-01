@@ -28,14 +28,7 @@ import { DIALOG_STYLE } from "./dialog";
 import type { LoginState } from "./login";
 import { diagramHint } from "./page";
 import { Plausible, type Tracked } from "./plausible";
-import {
-    ROOM_DIALOG_STYLE,
-    ROOM_NAME_REFUSED,
-    RoomButton,
-    RoomDialog,
-    RoomName,
-    WALL_NAME_REFUSED,
-} from "./room-dialog";
+import { ROOM_DIALOG_STYLE, ROOM_NAME_REFUSED, RoomButton, RoomDialog, RoomName } from "./room-dialog";
 import {
     APP,
     boundedContextsUrl,
@@ -56,6 +49,7 @@ import {
     takeOffVisitedUrl,
     type WayIn,
     wallBy,
+    wallNameUrl,
     wallOrderUrl,
     wallsUrl,
 } from "./urls";
@@ -358,8 +352,15 @@ interface ModelsOnWallProps extends WallProps {
     tookOff?: Pick<ModelTakenOff, "number" | "title">;
 }
 
-/** A Wall name that was refused: what was typed, and why. */
+const WALL_NAME_REFUSED: Record<WallNameError["reason"], string> = {
+    empty: "Give the Wall a name.",
+    tooLong: `A Wall name has at most ${WALL_NAME_MAX} characters.`,
+    taken: "This Room has a Wall of that name already.",
+};
+
+/** A Wall name that was refused: whether for this Wall or a new one, what was typed, and why. */
 export interface RefusedWallName {
+    what: "wall" | "newWall";
     name: string;
     reason: WallNameError["reason"];
 }
@@ -378,10 +379,10 @@ const ORDER_NAMES: Record<WallOrder, string> = {
  * Model; then the Models hanging on it. By the read-only link, only the name, the tabs and the Models are there.
  */
 export const WallPage = ({
-    addWall,
+    refused,
     plausibleScriptUrl,
     ...props
-}: WallProps & Tracked & { addWall?: RefusedWallName }) => {
+}: WallProps & Tracked & { refused?: RefusedWallName }) => {
     const { way, room, wall } = props;
     return (
         <Shell
@@ -401,10 +402,10 @@ export const WallPage = ({
                     </>
                 )}
             </header>
-            {!way.isReadOnly && <RoomDialog room={room} walls={props.walls} />}
+            {!way.isReadOnly && <RoomDialog room={room} />}
             <nav class="wall-bar" aria-label="Walls">
                 <WallTabs {...props} />
-                {!way.isReadOnly && <ChangeWall room={room} wall={wall} addWall={addWall} />}
+                {!way.isReadOnly && <ChangeWall room={room} wall={wall} refused={refused} />}
             </nav>
             <main>
                 <ModelsOnWall {...props} />
@@ -413,10 +414,30 @@ export const WallPage = ({
     );
 };
 
-/** What changes the Wall, beside its tabs: adding another one, its order and New Model. */
-const ChangeWall = ({ room, wall, addWall }: { room: Room; wall: Wall; addWall?: RefusedWallName }) => (
+/** What changes the Wall, beside its tabs: its name, adding another one, its order and New Model. */
+const ChangeWall = ({ room, wall, refused }: { room: Room; wall: Wall; refused?: RefusedWallName }) => (
     <>
-        <AddWall room={room} wall={wall} refused={addWall} />
+        <AsksWallName
+            id="rename-wall"
+            icon="✎"
+            label="Rename this Wall"
+            action={wallNameUrl(wallRef(room, wall))}
+            name={wall.name}
+            button="Rename"
+            refused={refused?.what === "wall" ? refused : undefined}
+        />
+        <AsksWallName
+            id="add-wall"
+            icon="+"
+            label="Add a Wall"
+            action={wallsUrl(room.id)}
+            name=""
+            button="Add Wall"
+            refused={refused?.what === "newWall" ? refused : undefined}
+        >
+            {/* The Wall to show again if the name is refused. */}
+            <input type="hidden" name="from" value={String(wall.number)} />
+        </AsksWallName>
         <form
             class="wall-order"
             method="post"
@@ -456,29 +477,49 @@ const WallTabs = ({ way, wall, walls, oob = false }: Pick<WallProps, "way" | "wa
     </ul>
 );
 
-/** The + tab: asks for a name, then adds the Wall with a plain form post and opens it. */
-const AddWall = ({ room, wall, refused }: { room: Room; wall: Wall; refused?: RefusedWallName }) => (
-    <details class="add-wall" open={refused !== undefined}>
-        <summary title="Add a Wall" aria-label="Add a Wall">
-            +
+/**
+ * ✎ and the + tab: each opens a field for a Wall's name, a plain form post that leads to that Wall. They share a
+ * `name`, so that the browser closes one when the other opens.
+ */
+const AsksWallName = ({
+    id,
+    icon,
+    label,
+    action,
+    name,
+    button,
+    refused,
+    children,
+}: {
+    id: string;
+    icon: string;
+    label: string;
+    action: string;
+    name: string;
+    button: string;
+    refused?: RefusedWallName;
+    children?: unknown;
+}) => (
+    <details class="asks-wall-name" name="asks-wall-name" open={refused !== undefined}>
+        <summary title={label} aria-label={label}>
+            {icon}
         </summary>
-        <form method="post" action={wallsUrl(room.id)}>
-            {/* The Wall to show again if the name is refused. */}
-            <input type="hidden" name="from" value={String(wall.number)} />
+        <form method="post" action={action}>
+            {children}
             <input
-                id="wall-name"
+                id={id}
                 name="name"
-                value={refused?.name ?? ""}
+                value={refused?.name ?? name}
                 required
                 maxlength={WALL_NAME_MAX}
                 autocomplete="off"
                 aria-label="Wall name"
                 aria-invalid={refused ? "true" : undefined}
-                aria-describedby={refused ? "wall-name-refused" : undefined}
+                aria-describedby={refused ? `${id}-refused` : undefined}
             />
-            <button type="submit">Add Wall</button>
+            <button type="submit">{button}</button>
             {refused && (
-                <p id="wall-name-refused" class="error">
+                <p id={`${id}-refused`} class="error">
                     {WALL_NAME_REFUSED[refused.reason]}
                 </p>
             )}
@@ -747,10 +788,10 @@ header > .bounded-contexts:hover { text-decoration: underline; }
 .tabs a:hover { border-bottom-color: #dcdcdc; }
 .tabs a[aria-current="page"] { border-bottom-color: #5B8DB8; font-weight: 600; }
 .tabs .count { padding: 0 6px; border-radius: 8px; background: #eee; color: #6b6b6b; font-size: .75rem; font-weight: normal; }
-.add-wall { position: relative; }
-.add-wall summary { padding: 8px 12px; list-style: none; cursor: pointer; font-weight: 600; }
-.add-wall summary::-webkit-details-marker { display: none; }
-.add-wall form { position: absolute; z-index: 1; top: 100%; left: 0; width: 22rem; padding: 12px; border: 1px solid #dcdcdc; border-radius: 6px; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.asks-wall-name { position: relative; }
+.asks-wall-name summary { padding: 8px 12px; list-style: none; cursor: pointer; font-weight: 600; }
+.asks-wall-name summary::-webkit-details-marker { display: none; }
+.asks-wall-name form { position: absolute; z-index: 1; top: 100%; left: 0; width: 22rem; padding: 12px; border: 1px solid #dcdcdc; border-radius: 6px; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
 .wall-order { margin-left: auto; flex-wrap: nowrap; }
 .wall-order label { flex-basis: auto; }
 select { font: inherit; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; }

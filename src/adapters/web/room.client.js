@@ -1,7 +1,7 @@
 // The Room dialog's script, served as is on the Wall page and the Model page: no framework, no
 // build step (ARCHITECTURE.md, Frontend). The dialog's forms are htmx; this only opens the dialog,
-// puts the cursor into the API Key's field when the No API Key badge opened it, and copies the
-// invite link and the read-only link.
+// switches its tabs, puts the cursor into the API Key's field when the No API Key badge opened it, and copies
+// the invite link and the read-only link.
 
 /** Whether the body htmx brings next should get the cursor in the API Key's field. */
 let toApiKey = false;
@@ -13,6 +13,34 @@ document.addEventListener("click", (event) => {
     toApiKey = Boolean(event.target.closest("[data-open-api-key]"));
     document.getElementById("room-dialog")?.showModal();
 });
+
+// A tab shows its panel and hides the other one. The server says which tab is open in a body it sends.
+document.addEventListener("click", (event) => {
+    const tab = event.target.closest?.('#room-dialog [role="tab"]');
+    if (tab) openTab(tab);
+});
+
+// The arrow keys go from one tab to the other, as in every list of tabs, and open it.
+document.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const tab = event.target.closest?.('#room-dialog [role="tab"]');
+    const other = tab && tabs().find((it) => it !== tab && !it.disabled);
+    if (!other) return;
+    event.preventDefault();
+    openTab(other);
+    other.focus();
+});
+
+const tabs = () => [...document.querySelectorAll('#room-dialog [role="tab"]')];
+
+function openTab(opened) {
+    for (const tab of tabs()) {
+        const isOpen = tab === opened;
+        tab.setAttribute("aria-selected", String(isOpen));
+        tab.tabIndex = isOpen ? 0 : -1;
+        document.getElementById(tab.getAttribute("aria-controls")).hidden = !isOpen;
+    }
+}
 
 // Copy invite link and Copy read-only link put the link on the clipboard, as an absolute URL, and say so
 // for a moment on the button.

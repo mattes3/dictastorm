@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
-import type { Room, Wall } from "../../domain/room";
+import type { Room } from "../../domain/room";
 import {
     complete,
     emptyState,
@@ -42,10 +42,6 @@ const ROOM: Room = {
     nextModule: 1,
     apiKey: { hint: "sk-ant-api03-R2D…igAA", deletedAt: null, refused: false },
 };
-const WALLS: Wall[] = [
-    { number: 1, name: "default", position: 1, order: "alphabetic" },
-    { number: 2, name: "Ideas", position: 2, order: "alphabetic" },
-];
 /** The Room's only Bounded Context, which the Model belongs to. */
 const IN_CONTEXT = {
     boundedContext: 1,
@@ -60,17 +56,7 @@ const submit = (state: State, text: string, modeler = "Ann") =>
 
 /** The whole page, as the server sends it to a browser whose Modeler is Ann, unless another or none is given. */
 const pageHtml = (state: State, view: View, drawing: Option<Drawing>, modeler: Option<string> = Some("Ann")) =>
-    String(
-        <Page
-            {...AT}
-            walls={WALLS}
-            state={state}
-            version={VERSION}
-            open={{ view }}
-            drawing={drawing}
-            modeler={modeler}
-        />,
-    );
+    String(<Page {...AT} state={state} version={VERSION} open={{ view }} drawing={drawing} modeler={modeler} />);
 
 /** The main area, and with `withToolbar` the button bar, as a fragment response sends them. */
 const mainHtml = (state: State, view: View, drawing: Option<Drawing>, withToolbar: boolean) =>
@@ -133,7 +119,6 @@ describe("Plausible on the Model page", () => {
         const html = String(
             <Page
                 {...AT}
-                walls={WALLS}
                 state={emptyState()}
                 version={VERSION}
                 open={{ view: "time" }}
@@ -381,10 +366,9 @@ describe("the line above the field", () => {
         expect(pageHtml(emptyState(), "time", None)).not.toContain('class="no-api-key"');
     });
 
-    test("comes with the Room dialog, with the Room's Walls, and its script", () => {
+    test("comes with the Room dialog and its script", () => {
         const html = pageHtml(emptyState(), "time", None);
         expect(html).toContain('<dialog id="room-dialog"');
-        expect(html).toContain(`hx-post="/app/rooms/${ROOM.id}/walls/2/name"`);
         expect(html).toContain('<script src="/app/room.js" defer=""></script>');
     });
 
@@ -1256,7 +1240,6 @@ describe("the Bounded Context of the Model", () => {
         String(
             <Page
                 {...at}
-                walls={WALLS}
                 state={emptyState()}
                 version={VERSION}
                 open={{ view: "time" }}

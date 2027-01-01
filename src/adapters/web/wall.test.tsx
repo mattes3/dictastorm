@@ -160,11 +160,10 @@ describe("a Wall", () => {
         expect(tagOf(update, "room-heading")).toContain(">No API Key</button>");
     });
 
-    test("opens the Room dialog with a Room… button too, and has the dialog with the Room's Walls", () => {
+    test("opens the Room dialog with a Room… button too, and has the dialog", () => {
         const html = wallHtml([]);
         expect(html).toMatch(/<button type="button" class="room-button" data-open-room[^>]*>Room…<\/button>/);
         expect(html).toContain('<dialog id="room-dialog"');
-        expect(html).toContain(`hx-post="/app/rooms/${ROOM.id}/walls/3/name"`);
         expect(html).toContain('<script src="/app/room.js" defer=""></script>');
     });
 
@@ -221,6 +220,35 @@ describe("the Walls of a Room", () => {
         expect(html).toContain('<input type="hidden" name="from" value="1"/>');
     });
 
+    test("have ✎ beside them, which renames the one that is shown", () => {
+        const html = wallHtml([]);
+        expect(html).toMatch(/<summary[^>]*aria-label="Rename this Wall"[^>]*>✎<\/summary>/);
+        const form = html.match(
+            new RegExp(`<form method="post" action="/app/rooms/${ROOM.id}/walls/1/name">.*?</form>`),
+        );
+        expect(form?.[0]).toMatch(/<input [^>]*name="name"[^>]*value="default"[^>]*required[^>]*maxlength="80"/);
+        expect(html).not.toContain("/walls/3/name");
+    });
+
+    test("say why a new name for the Wall was refused, and leave only ✎ open", () => {
+        const html = String(
+            <WallPage
+                way={WAY}
+                room={ROOM}
+                wall={WALL}
+                walls={WALLS}
+                boundedContexts={CONTEXTS}
+                modelsOnWall={[]}
+                refused={{ what: "wall", name: "ideas", reason: "taken" }}
+            />,
+        );
+        const open = [...html.matchAll(/<details[^>]* open.*?<\/details>/g)].map((m) => m[0]);
+        expect(open).toHaveLength(1);
+        expect(open[0]).toContain("/walls/1/name");
+        expect(open[0]).toContain("This Room has a Wall of that name already.");
+        expect(open[0]).toContain('value="ideas"');
+    });
+
     test("say why a Wall's name was refused, keep what was typed, and leave the + tab open", () => {
         const html = String(
             <WallPage
@@ -230,7 +258,7 @@ describe("the Walls of a Room", () => {
                 walls={WALLS}
                 boundedContexts={CONTEXTS}
                 modelsOnWall={[]}
-                addWall={{ name: "ideas", reason: "taken" }}
+                refused={{ what: "newWall", name: "ideas", reason: "taken" }}
             />,
         );
         expect(html).toContain("This Room has a Wall of that name already.");
@@ -246,7 +274,7 @@ describe("the Walls of a Room", () => {
                     walls={WALLS}
                     boundedContexts={CONTEXTS}
                     modelsOnWall={[]}
-                    addWall={{ name: "", reason }}
+                    refused={{ what: "newWall", name: "", reason }}
                 />,
             );
         expect(refused("empty")).toContain("Give the Wall a name.");
