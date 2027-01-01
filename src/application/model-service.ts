@@ -1,4 +1,4 @@
-// The application service for a Model: dictate, Retry, Remove, Undo, read, processing the queued
+// The application service for a Model: dictate, Retry, Remove, Undo, type its Title, read, processing the queued
 // Statements, and drawing the diagrams (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
@@ -241,27 +241,27 @@ export function modelService({
      * Writes the outcome for a Statement claimed from `claimed`. It is dropped if the Statement is
      * no longer being processed, e.g. because the Admin closed the Room, which failed it. If the Model changed meanwhile, the Statement is queued again,
      * because Claude's changes were made for the old Model. A Statement dictated meanwhile
-     * changes neither.
+     * changes neither, and a Title typed meanwhile doesn't count: Claude's changes still fit (ADR 0036).
      */
     function settle(id: string, claimed: Model, outcome: Outcome): Outcome {
         return (state, models) => {
             if (state.statements.find((s) => s.id === id)?.status !== "processing") return state;
-            if (!Bun.deepEquals(state.model, claimed)) return S.requeueInterrupted(state);
+            if (!S.stillFits(claimed, state.model)) return S.requeueInterrupted(state);
             return outcome(state, models);
         };
     }
 
     /**
-     * Completes the Statement with Claude's changes, applied to the Room's Models as they are now: another Model may
-     * have changed while Claude was thinking. If the changes no longer fit, because an original is gone, the
+     * Completes the Statement with Claude's changes, applied to the Room's Models as they are now: another Model, or the
+     * Title of this one, may have changed while Claude was thinking. If the changes no longer fit, because an original is gone, the
      * Statement is queued again.
      */
     const completeWith =
         (ref: ModelRef, id: string, claimed: Model, proposal: Proposal): Outcome =>
         (state, models) => {
-            const applied = apply(claimed, proposal, { number: ref.model, models });
+            const applied = apply(state.model, proposal, { number: ref.model, models });
             if (applied.isErr()) return S.requeueInterrupted(state);
-            return S.complete(state, id, applied.value.model, applied.value.summary);
+            return S.complete(state, id, applied.value.model, applied.value.summary, claimed);
         };
 
     /**
@@ -285,7 +285,7 @@ export function modelService({
                 return Ok((s) => S.fail(s, statement.id, failure));
             })
             .andThen((outcome) =>
-                change(ref, settle(statement.id, model, outcome), firedOnDone(ref, statement.id, model), {
+                change(ref, settle(statement.id, model, outcome), firedOnDone(ref, statement.id), {
                     inTurn: true,
                     holding: true,
                 }),
@@ -309,16 +309,16 @@ export function modelService({
     const fireNothing = async () => {};
 
     /**
-     * Fires that the Model changed when the Statement got done and changed the Model it was claimed from;
+     * Fires that the Model changed when the Statement got done and changed the Model it was applied to;
      * not when it failed, was queued again, or changed nothing.
      */
-    const firedOnDone =
-        (ref: ModelRef, id: string, claimed: Model) => async (bus: EventBus, next: S.State, models: RoomModel[]) => {
-            const done = next.statements.find((s) => s.id === id)?.status === "done";
-            // The dictation language alone changes no diagram and nothing that another Model shows.
-            const isSame = Bun.deepEquals({ ...next.model, dictationLanguage: claimed.dictationLanguage }, claimed);
-            if (done && !isSame) await fireChanged(ref, bus, next, models);
-        };
+    const firedOnDone = (ref: ModelRef, id: string) => async (bus: EventBus, next: S.State, models: RoomModel[]) => {
+        const statement = next.statements.find((s) => s.id === id);
+        const before = statement?.status === "done" ? statement.modelBefore : null;
+        // The dictation language alone changes no diagram and nothing that another Model shows.
+        const isSame = before && Bun.deepEquals({ ...next.model, dictationLanguage: before.dictationLanguage }, before);
+        if (before && !isSame) await fireChanged(ref, bus, next, models);
+    };
 
     /**
      * Draws one diagram. PlantUML is asked only when the stored drawing is of another content or
@@ -420,6 +420,16 @@ export function modelService({
             return change(ref, S.undo, (bus, next, models) => fireChanged(ref, bus, next, models), {
                 inTurn: true,
             }).andThen(shown);
+        },
+
+        /** Sets the Title that a Modeler typed; an empty one takes it away. The Title it has already changes nothing. */
+        typeTitle(ref: ModelRef, typed: string) {
+            return change(
+                ref,
+                (state) => S.typeTitleIn(state, typed),
+                (bus, next, models) => fireChanged(ref, bus, next, models),
+                { inTurn: true },
+            ).andThen(shown);
         },
 
         /**

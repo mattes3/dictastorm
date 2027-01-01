@@ -5,8 +5,8 @@
 
 import { raw } from "hono/html";
 import type { ErasingAsked } from "../../application/admin-service";
-import { shownTitle } from "../../domain/erasing-models";
 import type { FailedOrStuck } from "../../domain/failed-and-stuck";
+import { shownTitle } from "../../domain/model";
 import { dueAt, ERASED_AFTER_DAYS, erasedAt, isDue } from "../../domain/room";
 import { type ActivityOrder, closedRooms, type ModelOverview, type RoomOverview } from "../../domain/room-overview";
 import {
