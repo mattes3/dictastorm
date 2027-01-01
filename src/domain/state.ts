@@ -199,8 +199,19 @@ export function undo(state: State): State {
 
 /** Texts of the processed Statements, in order. */
 export function processedStatements(state: State): string[] {
-    return state.statements.filter((s) => s.status === "done").map((s) => s.text);
+    return processedOf(state.statements).map((s) => s.text);
 }
+
+/** What an export says about a processed Statement. */
+export type ProcessedStatement = Pick<Statement, "text" | "modeler" | "summary">;
+
+export const isProcessed = ({ status }: Pick<Statement, "status">): boolean => status === "done";
+
+/** The processed ones of the Statements, in their order, with nothing but what an export says about them. */
+export const processedOf = (statements: readonly (ProcessedStatement & Pick<Statement, "status">)[]) =>
+    statements
+        .filter(isProcessed)
+        .map(({ text, modeler, summary }): ProcessedStatement => ({ text, modeler, summary }));
 
 export function hasWork(state: State): boolean {
     return state.statements.some((s) => isQueued(s.status));

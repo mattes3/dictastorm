@@ -3,9 +3,17 @@
 import { describe, expect, test } from "bun:test";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fakeMailer } from "../../application/fakes";
+import {
+    fakeChangeProposer,
+    fakeDatabase,
+    fakeDiagramRenderer,
+    fakeLogins,
+    fakeMailer,
+    fakePdfWriter,
+} from "../../application/fakes";
 import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { webApp } from "./app";
@@ -47,6 +55,7 @@ async function setUp({ login = true } = {}) {
         },
         blueprints: blueprintService({ transactions }),
         scripts: scriptService({ transactions }),
+        pdfs: pdfService({ transactions, pdfWriter: fakePdfWriter() }),
         login: login
             ? {
                   service: loginService({ logins: fakeLogins().logins, mailer: mailer.mailer }),

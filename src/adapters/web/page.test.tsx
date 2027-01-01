@@ -549,6 +549,24 @@ describe("the menu under Export…", () => {
         expect(entry(html, "Script")).toContain(
             "Every name and Statement of the Models you choose, to read or to help transcribe a video.",
         );
+        expect(entry(html, "PDF")).toContain(
+            "Both Views and the Statements of this Model, to pass on to people who weren&#39;t in the Room.",
+        );
+    });
+
+    test("opens a dialog with PDF, which has Download but no Copy, and a place to say why there is none", () => {
+        const html = pageHtml(oneEvent, "time", SVG);
+        expect(entry(html, "PDF")).toContain('data-open-dialog="pdf-dialog"');
+        const dialog = html.match(/<dialog id="pdf-dialog".*?<\/dialog>/)?.[0] ?? "";
+        expect(dialog).toContain(`<a href="${BASE}/pdf" download="event-storming.pdf" data-export-file`);
+        expect(dialog).not.toContain("Copy");
+        expect(dialog).toMatch(/<p class="stopped" role="alert" hidden="" data-says-why[^>]*>[^<]+<\/p>/);
+    });
+
+    test("switches PDF off while the Model is empty, whatever View is open, also with polling", () => {
+        expect(isOff(pageHtml(emptyState(), "time", None), "PDF")).toBe(true);
+        expect(isOff(fragmentHtml(emptyState(), "time", null), "PDF")).toBe(true);
+        expect(isOff(pageHtml(oneEvent, "responsibility", None), "PDF")).toBe(false);
     });
 
     test("opens the Script dialog with Script, which fetches its body fresh each time", () => {
@@ -941,8 +959,8 @@ describe("the menu", () => {
         "Fit",
         "100%",
     ];
-    /** With something to draw, there is PlantUML too. */
-    const drawn = ["Export Blueprint", "Export PlantUML", ...always.slice(1)];
+    /** With something to draw, there are PlantUML and PDF too. */
+    const drawn = ["Export Blueprint", "Export PlantUML", "Export Script", "Export PDF", ...always.slice(2)];
 
     test("comes with the page, as a dialog with a filter field", () => {
         const html = pageHtml(emptyState(), "time", None);
@@ -951,13 +969,13 @@ describe("the menu", () => {
         expect(button(html, "Menu")).toContain('data-shortcut="palette"');
     });
 
-    test("for an empty Model lists every action except Undo and PlantUML", () => {
+    test("for an empty Model lists every action except Undo, PlantUML and PDF", () => {
         expect(paletteLabels(pageHtml(emptyState(), "time", None))).toEqual([...always, "Show or hide the side panel"]);
     });
 
     test("lists the exports so that typing “export” finds them, and PlantUML only while there is something to draw", () => {
         const labels = paletteLabels(fragmentHtml(oneEvent, "time", null));
-        expect(labels.slice(0, 3)).toEqual(["Export Blueprint", "Export PlantUML", "Export Script"]);
+        expect(labels.slice(0, 4)).toEqual(["Export Blueprint", "Export PlantUML", "Export Script", "Export PDF"]);
         expect(paletteLabels(fragmentHtml(oneEvent, "responsibility", null))).not.toContain("Export PlantUML");
     });
 
@@ -999,6 +1017,7 @@ describe("the menu", () => {
             "Export Blueprint": '[data-open-dialog="blueprint-dialog"]',
             "Export PlantUML": '[data-open-dialog="plantuml-dialog"]',
             "Export Script": '[data-open-dialog="script-dialog"]',
+            "Export PDF": '[data-open-dialog="pdf-dialog"]',
             New: "[data-new-model]",
             "Time-based View": '[data-shortcut="time"]',
             "Responsibility-based View": '[data-shortcut="responsibility"]',

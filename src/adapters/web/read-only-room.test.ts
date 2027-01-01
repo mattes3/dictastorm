@@ -2,15 +2,18 @@
 
 import { describe, expect, spyOn, test } from "bun:test";
 import { None, Ok } from "ts-results-es";
+import { extractText, getDocumentProxy, getMeta } from "unpdf";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fakeMailer } from "../../application/fakes";
+import { fakeChangeProposer, fakeDatabase, fakeLogins, fakeMailer } from "../../application/fakes";
 import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { newLogin } from "../../domain/admin-login";
 import type { Change } from "../../domain/model";
+import { pdfWriter } from "../pdf/pdf";
 import { webApp } from "./app";
 import { OPEN_ELEMENT } from "./field-panel";
 import { type TestBrowser, testBrowser } from "./test-browser";
@@ -58,7 +61,11 @@ async function setUp() {
     const models = modelService({
         transactions,
         changeProposer,
-        diagramRenderer: fakeDiagramRenderer(),
+        // A drawing that the PDF can show.
+        diagramRenderer: {
+            render: () =>
+                Ok('<svg viewBox="0 0 90 20"><text x="1" y="9" font-size="9">Calzone</text></svg>').toAsyncResult(),
+        },
         newStatementId: () => `s${++statements}`,
     });
     const wall = (await rooms.create("Pizza Shop")).unwrap();
@@ -80,6 +87,7 @@ async function setUp() {
         rooms,
         blueprints: blueprintService({ transactions }),
         scripts: scriptService({ transactions }),
+        pdfs: pdfService({ transactions, pdfWriter: pdfWriter() }),
         admin: { service: admin, secret: ADMIN_SECRET, isHttps: false },
         plausibleScriptUrl: PLAUSIBLE,
         publicUrl: "http://localhost",
@@ -354,6 +362,25 @@ describe("what a reader sees", () => {
             expect([url, file.status]).toEqual([url, 200]);
             expect(file.headers.get("Content-Disposition")).toContain("attachment");
             expect(await file.text()).toContain(contents[i]!);
+        }
+    });
+
+    test("can be exported as a PDF, with no secret of the Room and no failure in its text or metadata", async () => {
+        const { link, browser, db } = await readable();
+        const reader = browser();
+        const model = `${link}/models/1`;
+        expect(await (await reader.get(model)).text()).toContain(`href="${model}/pdf"`);
+        const file = await reader.get(`${model}/pdf`);
+        expect(file.status).toBe(200);
+        const pdf = await getDocumentProxy(new Uint8Array(await file.arrayBuffer()));
+        const { text } = await extractText(pdf, { mergePages: true });
+        expect(text).toContain("Calzone");
+        expect(text).toContain("the customer orders a calzone");
+        const all = text.replace(/\s+/g, " ") + JSON.stringify(await getMeta(pdf));
+        const failed = db.model({ room: SHOP, model: 1 })!.state.statements.find((s) => s.status === "failed")!;
+        expect(failed.error).toBeTruthy();
+        for (const secret of [SHOP, inviteSecret(1), readSecret(1), failed.error!, failed.text, "it is eaten"]) {
+            expect(all).not.toContain(secret);
         }
     });
 

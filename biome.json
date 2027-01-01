@@ -12,6 +12,7 @@
             "!data",
             "!dist",
             "!docs/examples",
+            "!src/adapters/pdf/examples",
             "!.github/ISSUE_TEMPLATE",
             "!.claude/skills",
             "!.claude/worktrees"

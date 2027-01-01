@@ -3,6 +3,7 @@
 // script moves the focus in it.
 
 import type { Model } from "../../domain/model";
+import { hasPdf } from "../../domain/pdf";
 import { drawsNothing } from "../../domain/views";
 import { diagramOf, type Open } from "./diagram-link";
 
@@ -35,6 +36,12 @@ const exportsOf = (base: string, model: Model, open: Open): Export[] => [
         sentence: "Every name and Statement of the Models you choose, to read or to help transcribe a video.",
         dialog: "script-dialog",
         body: `${base}/script-dialog`,
+    },
+    {
+        name: "PDF",
+        sentence: "Both Views and the Statements of this Model, to pass on to people who weren't in the Room.",
+        dialog: "pdf-dialog",
+        isOff: !hasPdf(model),
     },
 ];
 

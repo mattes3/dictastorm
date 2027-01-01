@@ -5,6 +5,7 @@ import type { Failure } from "../domain/failure";
 import type { CodeRefused, TooManyCodes } from "../domain/login";
 import type { Change, Model } from "../domain/model";
 import type { Module } from "../domain/modules";
+import type { PdfContent } from "../domain/pdf";
 import type { OtherModel } from "../domain/references";
 import type {
     ApiKeyRepository,
@@ -106,6 +107,14 @@ export type RenderError = { kind: "renderFailed"; message: string };
 export interface DiagramRenderer {
     /** Draws `.puml` as SVG. */
     render(puml: string): AsyncResult<string, RenderError>;
+}
+
+/** A diagram has something that the PDF can't show. `message` names it, for the Modeler. */
+export type PdfNotWritten = { kind: "pdfNotWritten"; message: string };
+
+export interface PdfWriter {
+    /** Writes the Views, each on a page of its own size, and the Statements on A4 pages, as the bytes of one PDF. */
+    write(content: PdfContent): AsyncResult<Uint8Array<ArrayBuffer>, PdfNotWritten>;
 }
 
 /** A Modeler who is logged in. */

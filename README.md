@@ -16,7 +16,7 @@ You speak a Statement into a text field ("the customer books a ticket") with you
 
 You start at process level and can go on to design level by bringing in Components. Step inside a Component to see its service, aggregate and repository, and dictate its data, its Business Rules and how its operations work. Models in the same Room can refer to each other. Whatever is still undecided is red, and one click shows what you can say about it.
 
-When you're done, export the PlantUML source of a diagram, or one or more Bounded Contexts as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent. Or export a Script: every name and Statement of the Models you choose, to read or to help transcribe a video.
+When you're done, export the PlantUML source of a diagram, or one or more Bounded Contexts as a [Blueprint](#hand-a-model-to-a-coding-agent), a JSON file for a coding agent. Or export a Script: every name and Statement of the Models you choose, to read or to help transcribe a video. To pass a Model on to people who weren't there, export it as a PDF with its diagrams and Statements.
 
 ![Dictastorm with the Model “Order a Pizza” in the Time-based View: the Statement field and the button bar on top, the diagram below, and the list of Statements on the right.](docs/images/dictastorm-screenshot.png)
 
@@ -63,7 +63,7 @@ Modelers can log in, if you want that. Set `LOGIN_SECRET` in `.env` to another s
 
 To count visits with [Plausible](https://plausible.io), set `PLAUSIBLE_SCRIPT_URL` in `.env` to the script URL from your site's snippet. Every full page but the admin pages and those for logging in then loads it. Without it, Dictastorm tracks nothing.
 
-docker compose runs three containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary, htmx and the database migrations included), a stock `postgres:19` keeps the data, and a stock `plantuml/plantuml-server` renders the diagrams. The app creates its tables when it starts. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
+docker compose runs three containers: the stock `oven/bun` image runs `dist/server.js`, a single self-contained bundle (dependencies, the glossary, htmx, the fonts for the PDF and the database migrations included), a stock `postgres:19` keeps the data, and a stock `plantuml/plantuml-server` renders the diagrams. The app creates its tables when it starts. To use another PlantUML server, set `PLANTUML_SERVER_URL` in `.env`. Every Model is sent to that server. After changing the code, run `bun run build` and `docker compose restart app`.
 
 The database and its backups hold every Room's API Key, in plain text. Guard them as you would the keys themselves. An API Key unused for 30 days is deleted, and a leaked one can be revoked in the Claude Console.
 

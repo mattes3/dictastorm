@@ -4,9 +4,17 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { AsyncResult, None, Ok } from "ts-results-es";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fakeMailer } from "../../application/fakes";
+import {
+    fakeChangeProposer,
+    fakeDatabase,
+    fakeDiagramRenderer,
+    fakeLogins,
+    fakeMailer,
+    fakePdfWriter,
+} from "../../application/fakes";
 import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { newLogin } from "../../domain/admin-login";
@@ -59,6 +67,7 @@ async function setUp() {
         rooms,
         blueprints: blueprintService({ transactions }),
         scripts: scriptService({ transactions }),
+        pdfs: pdfService({ transactions, pdfWriter: fakePdfWriter() }),
         admin: { service: admin, secret: ADMIN_SECRET, isHttps: false },
         plausibleScriptUrl: PLAUSIBLE,
     };
@@ -594,6 +603,7 @@ describe("when Postgres is gone", () => {
             models: {} as Parameters<typeof webApp>[0]["models"],
             blueprints: {} as Parameters<typeof webApp>[0]["blueprints"],
             scripts: {} as Parameters<typeof webApp>[0]["scripts"],
+            pdfs: {} as Parameters<typeof webApp>[0]["pdfs"],
             publicUrl: "http://localhost",
             plausibleScriptUrl: PLAUSIBLE,
         });

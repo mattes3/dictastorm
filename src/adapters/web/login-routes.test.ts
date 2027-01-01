@@ -1,9 +1,17 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { AsyncResult } from "ts-results-es";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakeLogins, fakeMailer } from "../../application/fakes";
+import {
+    fakeChangeProposer,
+    fakeDatabase,
+    fakeDiagramRenderer,
+    fakeLogins,
+    fakeMailer,
+    fakePdfWriter,
+} from "../../application/fakes";
 import { type LoginService, loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { CODES_PER_ADDRESS } from "../../domain/login";
@@ -35,6 +43,7 @@ async function setUp({ login = true, override = {} as Partial<LoginService> } = 
         rooms,
         blueprints: blueprintService({ transactions: db.transactions }),
         scripts: scriptService({ transactions: db.transactions }),
+        pdfs: pdfService({ transactions: db.transactions, pdfWriter: fakePdfWriter() }),
         publicUrl: "https://dictastorm.example.org/",
         plausibleScriptUrl: "https://plausible.example/js/x.js",
         login: login

@@ -10,6 +10,7 @@ import { type AsyncResult, Err, None, Ok, type Option, Some } from "ts-results-e
 import type { BlueprintService, ExportChoice } from "../../application/blueprint-service";
 import type { ModelError, ModelService } from "../../application/model-service";
 import type { NotOpen } from "../../application/open-room";
+import type { PdfService } from "../../application/pdf-service";
 import type { RoomService } from "../../application/room-service";
 import type { ScriptService } from "../../application/script-service";
 import type { BoundedContextNameError, NoBoundedContext, NotRemovable } from "../../domain/bounded-contexts";
@@ -59,6 +60,7 @@ import {
     type Where,
 } from "./page";
 import SCRIPT from "./page.client.js" with { type: "text" };
+import { notDrawnText } from "./pdf-dialog";
 import { notFound, number, postedFromHere, routeOf, textOf } from "./requests";
 import ROOM_SCRIPT from "./room.client.js" with { type: "text" };
 import {
@@ -104,6 +106,7 @@ export interface WebDeps {
     rooms: RoomService;
     blueprints: BlueprintService;
     scripts: ScriptService;
+    pdfs: PdfService;
     /** The admin pages; without them, every URL under /app/admin is not found. */
     admin?: AdminDeps;
     /** Logging in; without it, no page speaks of a login, and every URL under /app/login is not found. */
@@ -238,6 +241,7 @@ export function webApp({
     rooms,
     blueprints,
     scripts,
+    pdfs,
     admin,
     login,
     publicUrl,
@@ -736,6 +740,25 @@ export function webApp({
                 "Content-Type": "text/markdown; charset=utf-8",
                 ...contentDisposition(name, c.req.query("inline") !== undefined),
             });
+        })
+        // The open Model as a PDF. The dialog shows the text of a 409.
+        .get("/pdf", async (c) => {
+            const file = await pdfs.exportModel(c.var.ref);
+            if (file.isOk()) {
+                const { name, bytes } = file.value;
+                return c.body(bytes, 200, { "Content-Type": "application/pdf", ...contentDisposition(name, false) });
+            }
+            switch (file.error.kind) {
+                case "viewNotDrawn":
+                    return c.text(notDrawnText(file.error), 409);
+                case "pdfNotWritten":
+                    return c.text(file.error.message, 409);
+                case "notFound":
+                case "roomClosed":
+                    return notOpen(c, file.error);
+                default:
+                    return file.error satisfies never;
+            }
         });
 
     const model = new Hono<ModelEnv>()

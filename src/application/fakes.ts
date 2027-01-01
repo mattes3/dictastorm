@@ -35,6 +35,8 @@ import type {
     LoggedInModeler,
     Logins,
     Mailer,
+    PdfNotWritten,
+    PdfWriter,
     Proposal,
     ProposeError,
     ProposeInput,
@@ -735,6 +737,13 @@ export function fakeChangeProposer(answers: Result<Proposal, ProposeError>[]) {
 export function fakeDiagramRenderer(fail: RenderError | null = null): DiagramRenderer {
     return {
         render: (puml) => (fail ? Err(fail) : Ok(`<svg>${puml.length}</svg>`)).toAsyncResult(),
+    };
+}
+
+/** Writes what is in the PDF as JSON, so that a test can read it. */
+export function fakePdfWriter(fail: PdfNotWritten | null = null): PdfWriter {
+    return {
+        write: (content) => (fail ? Err(fail) : Ok(new TextEncoder().encode(JSON.stringify(content)))).toAsyncResult(),
     };
 }
 
