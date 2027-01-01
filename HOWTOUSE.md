@@ -216,13 +216,14 @@ You export [whole Bounded Contexts](#exporting-a-blueprint). If another System i
 
 A Bounded Context can have Modules, the chapters of its story. The Warehouse has Inbound, Storage and Outbound. A Module groups the Components and Policies that belong together. It has no rules of its own, and no Module is inside another one. You needn't use any.
 
-- **Add, rename or remove one** on the [Bounded Contexts page](#bounded-contexts), with **+ Module**, ✎ and 🗑 below its Bounded Context. Each needs a name of its own there. You can always remove a Module. What belonged to it then belongs to none.
+- **Add, rename or remove one** on the [Bounded Contexts page](#bounded-contexts), with **+ Module**, ✎ and 🗑 below its Bounded Context. Each needs a name of its own there. You can always remove a Module, and the page doesn't ask first. What belonged to it then belongs to none.
 - **Say what belongs to it:** "Stock Item belongs to the module Storage". That works for Components and Policies, and each belongs to at most one Module. A later Statement replaces an earlier one, and "Stock Item belongs to no module" takes it back.
 - "Stock Item belongs to Storage" is enough, unless a Component is called Storage too. Then a Hot Spot asks which one you mean.
 - If you name a Module that isn't there, a Hot Spot asks you to add it on the Bounded Contexts page. Then say the sentence again. The AI never guesses a Module, and a Component or Policy without one is no Gap.
 - For a [Component of another Model](#a-component-of-another-model), say it in the Model with the Original. All Models then show it.
 - If you give a Model another Bounded Context, its Components and Policies belong to no Module there. The Model remembers the old ones: they show again if you give it the old Bounded Context back.
-- The two Views don't show Modules. You see one when you [step inside](#step-inside) a Component or a Policy.
+- **See what belongs to it** on the [Bounded Contexts page](#bounded-contexts), below each Module. "Nothing yet" means that nothing does. As soon as the Bounded Context has a Module, the list "In no Module" shows the Components and Policies that belong to none. A click on one opens its inside. A Component of several Models is listed once, from the Model with the Original. Models that are taken off are left out. The page only shows all this: you change it by dictating.
+- The two Views don't show Modules. You also see the one of a Component or a Policy when you [step inside](#step-inside).
 
 ### Restrict a Room
 

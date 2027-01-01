@@ -25,11 +25,26 @@ const OWNERS: BoundedContextWithModels = {
         { number: 4, title: null, takenOff: false },
     ],
     modules: [
-        { number: 1, name: "Onboarding" },
-        { number: 4, name: "In & out" },
+        {
+            number: 1,
+            name: "Onboarding",
+            elements: [
+                { model: 1, id: "k ü", kind: "component", name: "Cart <new>" },
+                { model: 4, id: "greet", kind: "policy", name: "Greet" },
+            ],
+        },
+        { number: 4, name: "In & out", elements: [] },
     ],
+    inNoModule: [{ model: 4, id: "c", kind: "component", name: "Component" }],
 };
-const WALLETS: BoundedContextWithModels = { number: 3, name: "Wal<lets>", modelCount: 0, models: [] };
+const WALLETS: BoundedContextWithModels = {
+    number: 3,
+    name: "Wal<lets>",
+    modelCount: 0,
+    models: [],
+    modules: [],
+    inNoModule: [],
+};
 const BOTH = [OWNERS, WALLETS];
 
 type Props = Parameters<typeof BoundedContexts>[0];
@@ -81,6 +96,33 @@ describe("the page of a Room's Bounded Contexts", () => {
     test("lists the Modules of each by name, and leaves the list out without any", () => {
         expect(contextIn(shown(), 1)).toMatch(/<ul[^>]*aria-label="Modules of Owners".*Onboarding.*In &amp; out/);
         expect(contextIn(shown(), 3)).not.toContain("Modules of");
+    });
+
+    test("lists the Components and Policies of each Module, each with its kind and a link to its inside", () => {
+        const owners = contextIn(shown(), 1);
+        const inModule = owners.match(/<ul aria-label="In Module Onboarding">.*?<\/ul>/)?.[0];
+        const models = `/app/rooms/${ROOM.id}/models`;
+        expect(inModule).toContain(
+            `<a href="${models}/1?view=time&amp;inside=k%20%C3%BC&amp;kind=component">Cart &lt;new&gt;</a> <span class="note">Component</span>`,
+        );
+        expect(inModule).toContain(
+            `<a href="${models}/4?view=time&amp;inside=greet&amp;kind=policy">Greet</a> <span class="note">Policy</span>`,
+        );
+        expect(owners).not.toContain('aria-label="In Module In &amp; out"');
+        expect(owners.match(/Nothing yet/g)).toHaveLength(1);
+    });
+
+    test("lists what is in no Module after the Modules, and only if something is", () => {
+        const owners = contextIn(shown(), 1);
+        expect(owners).toMatch(
+            /In &amp; out.*<h3>In no Module<\/h3><ul aria-label="In no Module of Owners">.*inside=c&amp;kind=component">Component<\/a>/,
+        );
+        expect(shown({ boundedContexts: [{ ...OWNERS, inNoModule: [] }, WALLETS] })).not.toContain("In no Module");
+        expect(contextIn(shown(), 3)).not.toContain("In no Module");
+    });
+
+    test("says once that what belongs to a Module is dictated, with an example", () => {
+        expect(shown().match(/“Stock Item belongs to the module Storage”/g)).toHaveLength(1);
     });
 
     test("has plain names: each field is hidden until its button is pressed", () => {
