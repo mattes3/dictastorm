@@ -439,6 +439,18 @@ export function webApp({
     }
 
     /**
+     * What the Bounded Contexts page shows, if the Modeler may still enter the Room. That is asked last: they may have
+     * been removed while this was read, or while their change waited for the Room's turn.
+     */
+    const shownToWhoMayEnter = (c: Context, id: string) =>
+        rooms.boundedContextsWithModels(id).andThen((shown) =>
+            Ok.EMPTY.toAsyncResult()
+                .map(() => loginOf(c))
+                .andThen((login) => rooms.admit(id, login))
+                .map(() => shown),
+        );
+
+    /**
      * Answers a change on the Bounded Contexts page with what that shows now, and says at `at` why the change was not
      * made, if so. If another Modeler removed `at` meanwhile, the page sees that itself. After the change, the focus
      * goes to `next`, where `at` is gone by it.
@@ -453,24 +465,24 @@ export function webApp({
         { at, name = "", next = at }: { at: Place; name?: string; next?: Place },
     ) {
         const result = await change;
-        const answer = async (answer: Answer) => {
-            const found = await rooms.boundedContextsWithModels(id);
+        const answerWith = async (answer: Answer) => {
+            const found = await shownToWhoMayEnter(c, id);
             if (found.isErr()) return notOpen(c, found.error);
             return c.html(<BoundedContexts {...found.value} answer={answer} />, result.isOk() ? 200 : 400);
         };
-        if (result.isOk()) return answer({ at: next });
+        if (result.isOk()) return answerWith({ at: next });
         switch (result.error.kind) {
             case "notFound":
             case "roomClosed":
                 return notOpen(c, result.error);
             case "invalidBoundedContextName":
             case "invalidModuleName":
-                return answer({ at, refused: { name, reason: result.error.reason } });
+                return answerWith({ at, refused: { name, reason: result.error.reason } });
             case "notRemovable":
-                return answer({ at, notRemoved: result.error.reason });
+                return answerWith({ at, notRemoved: result.error.reason });
             case "noBoundedContext":
             case "noModule":
-                return answer({ at });
+                return answerWith({ at });
             default:
                 return result.error satisfies never;
         }
@@ -905,7 +917,7 @@ export function webApp({
         // The page of the Room's Bounded Contexts. What changes one of them or a Module answers with all it shows.
         .get("/bounded-contexts", async (c) => {
             const { id, way } = c.var;
-            const found = await rooms.boundedContextsWithModels(id);
+            const found = await shownToWhoMayEnter(c, id);
             if (found.isErr()) return notOpen(c, found.error);
             const entered = await visit(c, way, id);
             if (entered.isErr()) return notOpen(c, entered.error);
