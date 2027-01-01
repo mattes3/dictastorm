@@ -13,22 +13,26 @@ interface Props {
     /** Set if polling brings the block. */
     id?: string;
     oob?: boolean;
+    /** False for a file that is no text. */
+    hasCopy?: boolean;
 }
 
 /**
  * Download and Copy, which give the same text: Copy takes the link of Download. In a form, the page script puts each
  * change of the choice into that link at once, so it never gives an earlier choice.
  */
-export const ExportFile = ({ url, name, children, id, oob = false }: Props) => (
+export const ExportFile = ({ url, name, children, id, oob = false, hasCopy = true }: Props) => (
     <p id={id} class="actions" hx-swap-oob={oob ? "outerMorph" : undefined}>
         {url === null ? (
             <>
                 <button type="button" disabled>
                     Download
                 </button>
-                <button type="button" disabled>
-                    Copy
-                </button>{" "}
+                {hasCopy && (
+                    <button type="button" disabled>
+                        Copy
+                    </button>
+                )}{" "}
                 {children}
             </>
         ) : (
@@ -36,17 +40,22 @@ export const ExportFile = ({ url, name, children, id, oob = false }: Props) => (
                 <a href={url} download={name} data-export-file>
                     Download
                 </a>
-                <button type="button" data-copy-export>
-                    Copy
-                </button>
+                {hasCopy && (
+                    <button type="button" data-copy-export>
+                        Copy
+                    </button>
+                )}
             </>
         )}
     </p>
 );
 
-/** The message, hidden at first, with which the page script says in the dialog that there is no file. */
-export const NoFile = ({ children }: { children: Child }) => (
-    <p class="stopped" role="alert" hidden>
+/**
+ * The message, hidden at first, with which the page script says in the dialog that there is no file. With `saysWhy`, the
+ * answer's own reason takes its place, if it has one.
+ */
+export const NoFile = ({ children, saysWhy }: { children: Child; saysWhy?: boolean }) => (
+    <p class="stopped" role="alert" hidden data-says-why={saysWhy}>
         {children}
     </p>
 );

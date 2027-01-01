@@ -2,8 +2,9 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Err, None } from "ts-results-es";
 import { adminService } from "../../application/admin-service";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
+import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakePdfWriter } from "../../application/fakes";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { newLogin } from "../../domain/admin-login";
@@ -36,6 +37,7 @@ async function setUp({ time = { now: NOW }, admin = true, isHttps = false, dicta
         rooms,
         blueprints: blueprintService({ transactions }),
         scripts: scriptService({ transactions }),
+        pdfs: pdfService({ transactions, pdfWriter: fakePdfWriter() }),
         publicUrl: "http://localhost",
         plausibleScriptUrl: "https://plausible.example/js/x.js",
         admin: admin

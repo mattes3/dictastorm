@@ -1,6 +1,6 @@
 # Dictastorm
 
-Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source or exported as a Blueprint.
+Turns dictated sentences, one at a time, into a growing event storming model, process-level first and then design-level, that can be downloaded as PlantUML source or as a PDF, or exported as a Blueprint.
 
 Dictastorm has two models, and this file has a part for each. **Dictastorm** is the language its own code is built from: Rooms, Walls, Bounded Contexts, Models, Statements. **The notation** is what a Model consists of: Elements and Links, on three Layers. The two are separate, so the same word may mean different things in each. Dictastorm's own design uses the DDD archetypes (event, command, entity, aggregate, repository) in their usual sense. Where a sentence could mean either, name the Element kind in full: "a Command Element", "a Domain Event". The _Avoid_ lists of the notation apply to its Elements, not to Dictastorm's design ([ADR 0008](docs/adr/0008-dictastorm-and-the-notation-it-edits-are-two-models.md)).
 
@@ -11,7 +11,7 @@ One dictated line the modeler submits; it either adds to the Model or corrects i
 _Avoid_: Prompt, input, command (Command is an Element kind)
 
 **Model**:
-The event storming model of one process, built up from all Statements so far. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source, and can be exported as a Blueprint. It belongs to exactly one Bounded Context of its Room.
+The event storming model of one process, built up from all Statements so far. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source or as a PDF with both Views and its processed Statements, and can be exported as a Blueprint. It belongs to exactly one Bounded Context of its Room.
 _Avoid_: Diagram, board
 
 **Room**:

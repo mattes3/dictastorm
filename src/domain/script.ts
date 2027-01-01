@@ -7,9 +7,10 @@ import { fileSlug } from "./file-name";
 import { oneLine } from "./generator";
 import type { Model } from "./model";
 import { modelName, resolveReferences } from "./references";
-import type { ModelWithCounts, ModelWithStatements, StatementInScript } from "./repositories";
+import type { ModelWithCounts, ModelWithStatements } from "./repositories";
 import { inWallOrder, type Wall } from "./room";
 import { type NameKind, type ShownName, shownNames } from "./shown-names";
+import { type ProcessedStatement, processedOf } from "./state";
 
 /** What each kind of name is called in the Script, in this order. */
 const HEADINGS: Record<NameKind | "modeler", string> = {
@@ -50,12 +51,10 @@ export interface ScriptFile {
     text: string;
 }
 
-const processed = (statements: StatementInScript[]) => statements.filter((s) => s.status === "done");
-
 /** The chosen Models that have a processed Statement, the oldest first. A Model's number tells how old it is. */
 const inScript = (numbers: readonly number[], room: ModelWithStatements[]): ModelWithStatements[] =>
     room
-        .filter((m) => numbers.includes(m.number) && processed(m.statements).length > 0)
+        .filter((m) => numbers.includes(m.number) && processedOf(m.statements).length > 0)
         .toSorted((a, b) => a.number - b.number);
 
 /**
@@ -63,7 +62,8 @@ const inScript = (numbers: readonly number[], room: ModelWithStatements[]): Mode
  * was before any of them, and the last state is the Model as it is now.
  */
 const statesOf = ({ model, statements }: ModelWithStatements): Model[] => [
-    ...processed(statements)
+    ...statements
+        .filter((s) => s.status === "done")
         .slice(1)
         .flatMap((s) => s.modelBefore ?? []),
     model,
@@ -99,7 +99,7 @@ function textOf(models: ModelWithStatements[], room: ModelWithStatements[]): str
     const names = [
         ...models.flatMap((m) => namesOf(m, room)),
         ...models.flatMap((m) =>
-            processed(m.statements).map(({ modeler }) => ({ kind: "modeler" as const, name: modeler })),
+            processedOf(m.statements).map(({ modeler }) => ({ kind: "modeler" as const, name: modeler })),
         ),
     ];
     const titles = models.map((m) => modelName(m.number, m.model.title));
@@ -112,7 +112,7 @@ function textOf(models: ModelWithStatements[], room: ModelWithStatements[]): str
             .filter(({ its }) => its.length > 0)
             .map(({ kind, its }) => `- **${HEADINGS[kind]}:** ${its.map(inline).join(", ")}`)
             .join("\n"),
-        ...models.flatMap((m, i) => [heading("##", titles[i]!), processed(m.statements).map(item).join("\n")]),
+        ...models.flatMap((m, i) => [heading("##", titles[i]!), processedOf(m.statements).map(item).join("\n")]),
     ]
         .join("\n\n")
         .concat("\n");
@@ -125,7 +125,7 @@ const sorted = (names: string[]): string[] =>
     [...new Set(names)].toSorted((a, b) => alphabetic.compare(a, b) || (a < b ? -1 : 1));
 
 /** "1. the customer books a ticket (Ada)", and its summary below. */
-function item({ text, modeler, summary }: StatementInScript, index: number): string {
+function item({ text, modeler, summary }: ProcessedStatement, index: number): string {
     const number = `${index + 1}. `;
     const statement = `${number}${atStart(inline(text))} (${inline(modeler)})`;
     return summary ? `${statement}\n${" ".repeat(number.length)}→ ${inline(summary)}` : statement;

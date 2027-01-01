@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AsyncResult, Err, Ok } from "ts-results-es";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
+import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakePdfWriter } from "../../application/fakes";
 import { type ModelService, modelService } from "../../application/model-service";
-import type { DiagramRenderer } from "../../application/ports";
+import { pdfService } from "../../application/pdf-service";
+import type { DiagramRenderer, PdfNotWritten } from "../../application/ports";
 import { type RoomService, roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { DEFAULT_CONTEXT } from "../../domain/bounded-contexts";
@@ -19,7 +20,9 @@ const HTMX = { "HX-Request": "true" };
 /** An HTMX request from a browser whose Modeler goes by `name`. */
 const AS = (name: string) => ({ ...HTMX, Cookie: `modeler=${encodeURIComponent(name)}` });
 
-function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomService> } = {}) {
+function setUp(
+    override: { models?: Partial<ModelService>; rooms?: Partial<RoomService>; pdfNotWritten?: PdfNotWritten } = {},
+) {
     const db = fakeDatabase();
     // Processing and drawing may call PlantUML; a page request never may (ADR 0009).
     let mayRender = true;
@@ -54,6 +57,7 @@ function setUp(override: { models?: Partial<ModelService>; rooms?: Partial<RoomS
         rooms: { ...rooms, ...override.rooms },
         blueprints: blueprintService({ transactions: db.transactions }),
         scripts: scriptService({ transactions: db.transactions }),
+        pdfs: pdfService({ transactions: db.transactions, pdfWriter: fakePdfWriter(override.pdfNotWritten) }),
         publicUrl: "http://localhost",
     });
     const post = (path: string, form: Record<string, string> = {}, headers: Record<string, string> = HTMX) =>
@@ -669,8 +673,8 @@ describe("the Model page", () => {
 const hashOf = async (models: ModelService) => (await models.drawing(REF, "time")).unwrap().unwrap().hash;
 
 /** A Model with one processed Statement and its drawing. */
-async function withDrawing() {
-    const setup = await withRoom();
+async function withDrawing(override: Parameters<typeof setUp>[0] = {}) {
+    const setup = await withRoom(override);
     await setup.models.dictate(REF, "a pizza gets ordered", "Ann");
     await setup.models.processModel(REF);
     await setup.models.drawModel(REF, { lastAttempt: false });
@@ -1170,6 +1174,53 @@ describe("exporting Models as a Script", () => {
         expect(ticked(now)).toEqual(["2"]);
         expect(now).toContain("“Order” is taken off its Wall");
         expect((await app.request(`/app/rooms/${ROOM}/models/9/script-dialog`)).status).toBe(404);
+    });
+});
+
+describe("exporting a Model as a PDF", () => {
+    const pdfOf = async (app: Awaited<ReturnType<typeof withRoom>>["app"]) => {
+        const res = await app.request(`${MODEL_URL}/pdf`, { headers: HTMX });
+        return { res, status: res.status, text: await res.text() };
+    };
+
+    test("Download gives it as a file called after the Model, from the stored drawings, also when it is taken off", async () => {
+        const { app, post, forbidRendering } = await withDrawing();
+        forbidRendering();
+        const { res, status, text } = await pdfOf(app);
+        expect(status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("application/pdf");
+        expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="event-storming.pdf"');
+        expect(JSON.parse(text).statements).toHaveLength(1);
+        await post(`${MODEL_URL}/take-off`);
+        expect((await pdfOf(app)).status).toBe(200);
+    });
+
+    test("says which View is still being drawn, and which could not be drawn", async () => {
+        const { app, db, models } = await withRoom();
+        await models.dictate(REF, "a pizza gets ordered", "Ann");
+        await models.processModel(REF);
+        const waiting = await pdfOf(app);
+        expect(waiting.status).toBe(409);
+        expect(waiting.res.headers.get("Content-Type")).toStartWith("text/plain");
+        expect(waiting.text).toBe("The Time-based View is still being drawn. Try again in a moment.");
+        await db.transactions.run(({ drawings }) =>
+            Ok.EMPTY.toAsyncResult().map(() => drawings.save(REF, "time", 99, { error: "PlantUML server: timeout" })),
+        );
+        const failed = await pdfOf(app);
+        expect(failed.status).toBe(409);
+        expect(failed.text).toBe("The Time-based View could not be drawn, so there is no PDF.");
+    });
+
+    test("says what of a drawing can't be in a PDF", async () => {
+        const message = "The Time-based View contains <image>, which Dictastorm can't put into a PDF.";
+        const { app } = await withDrawing({ pdfNotWritten: { kind: "pdfNotWritten", message } });
+        expect(await pdfOf(app)).toMatchObject({ status: 409, text: message });
+    });
+
+    test("of an empty or an unknown Model is a 404", async () => {
+        const { app } = await withRoom();
+        expect((await pdfOf(app)).status).toBe(404);
+        expect((await app.request(`/app/rooms/${ROOM}/models/9/pdf`)).status).toBe(404);
     });
 });
 

@@ -6,6 +6,7 @@
 import { SQL } from "bun";
 import { betterAuthLogins } from "./adapters/better-auth/better-auth";
 import { claudeChangeProposer } from "./adapters/claude/claude";
+import { pdfWriter } from "./adapters/pdf/pdf";
 import {
     deleteUnusedApiKeysDaily,
     drawModels,
@@ -28,6 +29,7 @@ import { adminService } from "./application/admin-service";
 import { blueprintService } from "./application/blueprint-service";
 import { loginService } from "./application/login-service";
 import { modelService } from "./application/model-service";
+import { pdfService } from "./application/pdf-service";
 import { randomId } from "./application/random-id";
 import { roomService } from "./application/room-service";
 import { scriptService } from "./application/script-service";
@@ -91,6 +93,7 @@ export async function main(): Promise<void> {
             rooms,
             blueprints: blueprintService({ transactions }),
             scripts: scriptService({ transactions }),
+            pdfs: pdfService({ transactions, pdfWriter: pdfWriter() }),
             admin: secret.value
                 .map((secret) => ({
                     service: admin,

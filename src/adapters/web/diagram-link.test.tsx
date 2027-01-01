@@ -3,8 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer } from "../../application/fakes";
+import { fakeChangeProposer, fakeDatabase, fakeDiagramRenderer, fakePdfWriter } from "../../application/fakes";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
 import { applyChanges, type Change, emptyModel } from "../../domain/model";
@@ -341,6 +342,7 @@ describe("the inside of a Component, served", () => {
                 rooms,
                 blueprints: blueprintService({ transactions }),
                 scripts: scriptService({ transactions }),
+                pdfs: pdfService({ transactions, pdfWriter: fakePdfWriter() }),
                 publicUrl: "http://localhost",
             }),
         };

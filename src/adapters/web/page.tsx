@@ -43,6 +43,7 @@ import { DIALOG_STYLE } from "./dialog";
 import { EXPORT_FILE_STYLE } from "./export-file";
 import { EXPORT_MENU_STYLE, ExportMenu, exportEntries } from "./export-menu";
 import { FIELD_PANEL_STYLE, FieldPanel, Openers, OpenersElsewhere, OriginalInside } from "./field-panel";
+import { PDF_DIALOG_STYLE, PdfDialog } from "./pdf-dialog";
 import { PLANTUML_DIALOG_STYLE, PlantUmlDialog, PlantUmlFile } from "./plantuml-dialog";
 import { Plausible, type Tracked } from "./plausible";
 import { OpensApiKey, ROOM_DIALOG_STYLE, RoomDialog, RoomName } from "./room-dialog";
@@ -158,7 +159,8 @@ export const Page = ({
                             EXPORT_FILE_STYLE +
                             SCRIPT_DIALOG_STYLE +
                             BLUEPRINT_DIALOG_STYLE +
-                            PLANTUML_DIALOG_STYLE,
+                            PLANTUML_DIALOG_STYLE +
+                            PDF_DIALOG_STYLE,
                     )}
                 </style>
                 <Plausible scriptUrl={plausibleScriptUrl} />
@@ -192,6 +194,7 @@ export const Page = ({
                     <BlueprintDialog />
                     <PlantUmlDialog base={base} model={state.model} open={open} />
                     <ScriptDialog />
+                    <PdfDialog base={base} />
                 </header>
                 <Main
                     base={base}

@@ -68,7 +68,7 @@ Go from rough to fine, just like on a paper wall.
 5. **Go to design level, if you want.** Bring in Components: "the Order component handles Place Order". Then switch to the Responsibility-based View.
 6. **Describe the data and the inside.** "Place Order carries a delivery address." Then step inside a Component and say what it consists of and which rules hold.
 7. **Close the Gaps.** Everything red is still undecided. Click it to see what you can say.
-8. **Take it with you.** **Export…** opens a menu: a [Blueprint](#exporting-a-blueprint) for a coding agent, the [PlantUML source](#exporting-plantuml) of the open diagram, or a [Script](#exporting-a-script) to read.
+8. **Take it with you.** **Export…** opens a menu: a [Blueprint](#exporting-a-blueprint) for a coding agent, the [PlantUML source](#exporting-plantuml) of the open diagram, a [Script](#exporting-a-script) to read, or a [PDF](#exporting-a-pdf) to pass on.
 
 Tips:
 
@@ -95,7 +95,7 @@ Dictastorm works best with about two to six people. Everyone joins the call, and
 
 **Use Hot Spots for disagreements.** When the group can't agree, dictate a Hot Spot and move on. Come back to the Hot Spots at the end.
 
-**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, create a [read-only link](#show-a-room-without-letting-anyone-change-it) for those who should only look at the Models, export the diagrams as [PlantUML](#exporting-plantuml), export a [Script](#exporting-a-script) if you recorded the call and want to transcribe it, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
+**After the call**, the Room stays as it is. Share the invite link with whoever wasn't there, create a [read-only link](#show-a-room-without-letting-anyone-change-it) for those who should only look at the Models, export the diagrams as [PlantUML](#exporting-plantuml), pass on a Model as a [PDF](#exporting-a-pdf), export a [Script](#exporting-a-script) if you recorded the call and want to transcribe it, or take off Models you no longer need. Remove the API Key in **Room…** if no one should spend it anymore.
 
 ## Logging in
 
@@ -258,7 +258,7 @@ To show your Models to somebody who shouldn't change them, such as a stakeholder
 - **New read-only link** replaces it, and the old one stops working, for everyone who has it.
 - **Remove read-only link** takes it away.
 
-Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint or a Script. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
+Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint, a Script or a PDF. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
 
 The link also works while the Room is [restricted](#restrict-a-room): anyone who has it can read the Room without being invited. When you restrict an open Room, or remove somebody from a restricted one, the read-only link is removed, because somebody who should stay out may have copied it. The dialog says so before. Create a new one if you still need it.
 
@@ -629,8 +629,9 @@ You only get sentences that are allowed there, e.g. no Entity for a Policy. They
 - **Blueprint**: One JSON file from which a coding agent builds the application.
 - **PlantUML**: The source of the open diagram, to draw or edit it elsewhere.
 - **Script**: Every name and Statement of the Models you choose, to read or to help transcribe a video.
+- **PDF**: Both Views and the Statements of this Model, to pass on to people who weren't in the Room.
 
-Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K has them too, as "Export Blueprint", "Export PlantUML" and "Export Script". When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
+Click one, or choose it with the arrow keys and press Enter. Esc closes the menu. The menu of Ctrl+K has them too, as "Export Blueprint", "Export PlantUML", "Export Script" and "Export PDF". When the menu or the dialog closes, the cursor is back in the field, so you can go on dictating.
 
 ### Exporting PlantUML
 
@@ -680,3 +681,24 @@ Good to know:
 - Hot Spots, Business Rules and steps aren't listed as names, because they are sentences. What a Statement said about them is in its text.
 - Names from a Statement that you took back with Undo are missing. Of Modules, Bounded Contexts and Elements described in another Model, you get only the present name. If you also tick that other Model, the earlier names of such an Element are there too.
 - If a ticked Model was taken off after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
+
+### Exporting a PDF
+
+A PDF shows a Model to people who weren't in the Room. You can mail it or attach it to a ticket, and nobody needs PlantUML to read it.
+
+To get one, press **Export…** in a Model, choose **PDF**, then press **Download**. The PDF has the open Model only, in this order:
+
+1. the **Time-based View**,
+2. the **Responsibility-based View**, if the Model has a Component,
+3. the **Statements**, each with its text, its Modeler and the summary from the side panel.
+
+Good to know:
+
+- **The file contains the names of the Modelers.** Think of that before you pass it on. It has no link to the Room.
+- Each View has a page as large as the View itself, so nothing is too small to read. On the screen, you zoom and scroll. To print a wide View, you need large paper, or the poster printing of your PDF program, which splits it across several sheets.
+- You can search the text of the diagrams and copy it.
+- Only processed Statements are in it. Those that are waiting, being processed or failed are left out.
+- The Views are in it as they are now. While one is still being drawn, or if it could not be drawn, you get no file, and the dialog says which. Wait a moment and press **Download** again.
+- If a dictated name contains something that the PDF can't show, such as an image, you get no file either, and the dialog names it.
+- Chinese, Japanese and Korean characters are missing: you see empty boxes in their place.
+- You can also export a Model that is taken off. While a Model is empty, **PDF** is switched off.

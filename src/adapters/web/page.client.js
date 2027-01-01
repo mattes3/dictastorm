@@ -140,7 +140,7 @@ document.addEventListener("click", (event) => {
     const link = dialog.querySelector("[data-export-file]");
     sayFailed(dialog, false);
     const done = button === link ? download(link) : copy(`${link.href}&inline`, dialog);
-    done.catch(() => showChoiceAgain(dialog));
+    done.catch((error) => showChoiceAgain(dialog, error.reason));
 });
 
 // The link follows the choice at once, before the server's answer brings the dialog's body for it, so that nobody gets a
@@ -162,18 +162,27 @@ document.addEventListener("click", (event) => {
 /** The dialog in which the event happened. */
 const dialogOf = (event) => event.target.closest?.(DIALOGS);
 
-/** Shows or hides the message of an export's dialog that there is no file; the Room dialog has none. */
-function sayFailed(dialog, failed) {
+/**
+ * Shows or hides the message of an export's dialog that there is no file; the Room dialog has none. In the PDF dialog, the
+ * server's reason stands in its place.
+ */
+function sayFailed(dialog, failed, reason) {
     const message = dialog?.querySelector(":scope > .stopped[role=alert]");
-    if (message) message.hidden = !failed;
+    if (!message) return;
+    if (message.hasAttribute("data-says-why")) {
+        message.dataset.otherwise ??= message.textContent;
+        message.textContent = reason ?? message.dataset.otherwise;
+    }
+    message.hidden = !failed;
 }
 
 /**
  * Says that there is no file, and fetches the dialog's body again for the same choice, which says what is no longer there
- * and what is undecided. The PlantUML dialog has nothing to choose, and polling brings its links.
+ * and what is undecided. The PlantUML dialog and the PDF dialog have nothing to choose, and polling brings the links of the
+ * first.
  */
-function showChoiceAgain(dialog) {
-    sayFailed(dialog, true);
+function showChoiceAgain(dialog, reason) {
+    sayFailed(dialog, true, reason);
     document.getElementById(`${dialog?.id}-body`)?.dispatchEvent(new Event("change"));
 }
 
@@ -211,10 +220,13 @@ function copy(url, dialog) {
     return text;
 }
 
+/** The file at the URL. If there is none and the server says why, the error has that as its `reason`. */
 async function fetchFile(url) {
     const response = await fetchFromRoom(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response;
+    if (response.ok) return response;
+    const error = new Error(`HTTP ${response.status}`);
+    if (response.status === 409) error.reason = await response.text();
+    throw error;
 }
 
 /**

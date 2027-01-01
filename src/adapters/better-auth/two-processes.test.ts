@@ -4,9 +4,10 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { blueprintService } from "../../application/blueprint-service";
-import { fakeChangeProposer, fakeDiagramRenderer } from "../../application/fakes";
+import { fakeChangeProposer, fakeDiagramRenderer, fakePdfWriter } from "../../application/fakes";
 import { loginService } from "../../application/login-service";
 import { modelService } from "../../application/model-service";
+import { pdfService } from "../../application/pdf-service";
 import type { EventBus } from "../../application/ports";
 import { roomService } from "../../application/room-service";
 import { scriptService } from "../../application/script-service";
@@ -72,6 +73,7 @@ function newProcess() {
         rooms: roomService({ transactions, changeProposer, newRoomId: () => ROOM }),
         blueprints: blueprintService({ transactions }),
         scripts: scriptService({ transactions }),
+        pdfs: pdfService({ transactions, pdfWriter: fakePdfWriter() }),
         login: {
             service: loginService({
                 logins: store.logins,

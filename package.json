@@ -16,6 +16,8 @@
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^1.17.0",
+        "@cantoo/pdf-lib": "2.11.1",
+        "@pdf-lib/fontkit": "1.1.1",
         "better-auth": "^1.7.32",
         "hono": "^4.13.23",
         "htmx.org": "^4.0.2",
@@ -29,6 +31,7 @@
         "@types/bun": "^1.4.5",
         "@types/pg": "^8.23.1",
         "ajv": "^8.21.0",
-        "typescript": "^7.0.2"
+        "typescript": "^7.0.2",
+        "unpdf": "^3.1.1"
     }
 }
