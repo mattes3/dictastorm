@@ -555,6 +555,24 @@ describe("the Bounded Contexts of a Room", () => {
         }
     });
 
+    test("show what belongs to a Module, and after that one is removed, that it is in none", async () => {
+        const { db, post } = await withWarehouse();
+        for (const name of ["Storage", "Inbound"]) await post(`${URL}/1/modules`, { name });
+        db.writeBehindTheBack(REF, (s) => ({
+            ...s,
+            model: {
+                ...s.model,
+                elements: [{ id: "stock", kind: "component", label: "Stock Item", role: null, module: 1 }],
+            },
+        }));
+        const link = `<a href="${MODEL_URL}?view=time&amp;inside=stock&amp;kind=component">Stock Item</a>`;
+        const renamed = await (await post(`${URL}/1/modules/1/name`, { name: "Shelves" })).text();
+        expect(renamed).toContain(`<ul aria-label="In Module Shelves"><li>${link}`);
+        expect(renamed).not.toContain("In no Module");
+        const removed = await (await post(`${URL}/1/modules/1/remove`)).text();
+        expect(removed).toContain(`<ul aria-label="In no Module of Default context"><li>${link}`);
+    });
+
     test("are chosen for a Model on its page, and again", async () => {
         const { db, app, post } = await withWarehouse();
         const chosen = await post(`${MODEL_URL}/bounded-context`, { boundedContext: "2" });

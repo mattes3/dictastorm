@@ -1,18 +1,22 @@
-// The page of a Room's Bounded Contexts (#157, ADR 0033): each with its Models and its Modules, side by side. Modelers
-// add, rename and remove Bounded Contexts and Modules here. Pure, like wall.tsx: the web adapter does the I/O. Its
+// The page of a Room's Bounded Contexts (#157, ADR 0033): each with its Models and its Modules, side by side, and
+// with the Components and Policies of each Module (#158). Modelers add, rename and remove Bounded Contexts and Modules
+// here. What belongs to a Module is only shown: that is dictated. Pure, like wall.tsx: the web adapter does the I/O. Its
 // script, bounded-contexts.client.js, opens and closes the fields.
 
 import type { Result } from "ts-results-es";
 import {
     BOUNDED_CONTEXT_NAME_MAX,
     type BoundedContextWithModels,
+    type ElementInContext,
+    type ModuleWithElements,
     mayRemove,
     type NameProblem,
     type NotRemovable,
 } from "../../domain/bounded-contexts";
-import type { Module } from "../../domain/modules";
 import { modelName } from "../../domain/references";
 import type { Room } from "../../domain/room";
+import { kindName } from "../../domain/words";
+import { openQuery, stepInside } from "./diagram-link";
 import type { Tracked } from "./plausible";
 import {
     boundedContextNameUrl,
@@ -89,7 +93,7 @@ function goneText(at: Place, boundedContexts: BoundedContextWithModels[]): strin
     if (at.what === "newBoundedContext") return null;
     const context = boundedContexts.find((b) => b.number === at.boundedContext);
     if (!context) return BOUNDED_CONTEXT_GONE;
-    return at.what === "module" && !context.modules?.some((m) => m.number === at.module) ? MODULE_GONE : null;
+    return at.what === "module" && !context.modules.some((m) => m.number === at.module) ? MODULE_GONE : null;
 }
 
 /** Each form answers with all of this again. While one is sent, no other one is: its answer would replace both. */
@@ -123,6 +127,10 @@ export const BoundedContexts = ({ room, boundedContexts, answer }: Props) => {
                 {gone !== null && <Refusal>{gone}</Refusal>}
                 {/* Where the web adapter says that something broke. */}
                 <p id="status-line" role="status"></p>
+                <p class="note">
+                    To put a Component or a Policy into a Module, dictate it in its Model, e.g. “Stock Item belongs to
+                    the module Storage”.
+                </p>
                 <ul class="contexts">
                     {boundedContexts.map((b) => (
                         <Context
@@ -151,7 +159,7 @@ const Refusal = ({ children }: { children: string }) => (
     </p>
 );
 
-/** One Bounded Context: its name, its Models and its Modules. `answer` is that of a change to it or to a Module of it. */
+/** One Bounded Context: its name, its Models, its Modules, and what is in none of them. `answer` is that of a change to it or to a Module of it. */
 const Context = ({
     room,
     boundedContext: b,
@@ -165,7 +173,7 @@ const Context = ({
 }) => {
     const ref = { room, boundedContext: b.number };
     const id = `bounded-context-${b.number}`;
-    const { modules = [] } = b;
+    const { modules, inNoModule } = b;
     return (
         <li id={id}>
             <section aria-labelledby={`${id}-heading`}>
@@ -235,20 +243,39 @@ const Context = ({
                     answer={answer?.at.what === "newModule" ? answer : undefined}
                     texts={MODULE_NAME_REFUSED}
                 />
+                {inNoModule.length > 0 && (
+                    <>
+                        <h3>In no Module</h3>
+                        <Elements room={room} elements={inNoModule} label={`In no Module of ${b.name}`} />
+                    </>
+                )}
             </section>
         </li>
     );
 };
 
+/** Components and Policies by name, each with a link to its inside. */
+const Elements = ({ room, elements, label }: { room: string; elements: ElementInContext[]; label: string }) => (
+    <ul aria-label={label}>
+        {elements.map((e) => (
+            <li>
+                <a href={`${modelUrl({ room, model: e.model })}?${openQuery(stepInside("time", e))}`}>{e.name}</a>{" "}
+                <span class="note">{kindName(e.kind)}</span>
+            </li>
+        ))}
+    </ul>
+);
+
+/** One Module: its name, and what belongs to it. */
 const ModuleOfContext = ({
     room,
     boundedContext,
-    module: { number, name },
+    module: { number, name, elements },
     answer,
 }: {
     room: string;
     boundedContext: number;
-    module: Module;
+    module: ModuleWithElements;
     answer?: Answer;
 }) => {
     const ref = { room, boundedContext, module: number };
@@ -268,6 +295,13 @@ const ModuleOfContext = ({
             >
                 <span class="name">{name}</span>
             </Editable>
+            <div class="in-module">
+                {elements.length === 0 ? (
+                    <p class="note">Nothing yet</p>
+                ) : (
+                    <Elements room={room} elements={elements} label={`In Module ${name}`} />
+                )}
+            </div>
         </li>
     );
 };
@@ -379,6 +413,7 @@ main ul { margin: 0; padding: 0; list-style: none; }
 .contexts h3 { margin: 16px 0 4px; font-size: .9rem; }
 .contexts section li { padding: 2px 0; overflow-wrap: anywhere; }
 .contexts .name { flex: 1; min-width: 0; }
+.in-module { padding-left: 16px; }
 .closed { display: flex; align-items: center; gap: 4px; min-height: 2rem; }
 .contexts button { padding: 4px 10px; background: #fff; color: #5B8DB8; font-size: .875rem; }
 .contexts button.icon { display: flex; align-items: center; min-height: 1.75rem; padding: 2px 6px; border-color: transparent; color: #444; }
