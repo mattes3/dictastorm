@@ -1,4 +1,4 @@
-// A Room read through its read-only link, through the routes (#159).
+// A Room read through its read-only link, through the routes (#159), and how it is listed on the start page (#160).
 
 import { describe, expect, spyOn, test } from "bun:test";
 import { None, Ok } from "ts-results-es";
@@ -367,11 +367,12 @@ describe("the three secrets of a Room", () => {
 });
 
 describe("opening a read-only link", () => {
-    test("invites nobody and records no visit, also of a logged-in Modeler", async () => {
-        const { app, link, loggedIn, rooms } = await readable();
+    test("invites nobody, also not a logged-in Modeler, and the Room dialog doesn't say they would lose access", async () => {
+        const { app, link, loggedIn, rooms, ann } = await readable();
         const ben = await loggedIn(BEN);
         for (const url of [link, ...below(app, link)]) await ben.get(url);
-        expect(await (await ben.get("/app")).text()).not.toContain("Pizza Shop");
+        expect(await listed(ben)).toEqual(["Pizza Shop read-only"]);
+        expect(await (await ann.get(DIALOG)).text()).not.toContain("Ben");
         const access = (await rooms.access(SHOP, None)).unwrap();
         expect([access.invited, access.wouldLoseAccess]).toEqual([[], []]);
     });
@@ -388,6 +389,137 @@ describe("opening a read-only link", () => {
         }
         (await admin.reopenRoom(1, NOW)).unwrap();
         expect((await browser().get(`${link}/walls/1`)).status).toBe(200);
+    });
+});
+
+const startPage = async (device: TestBrowser) => (await device.get("/app")).text();
+
+/** The Rooms on the start page's list, as the Modeler reads them. */
+const listed = async (device: TestBrowser) =>
+    [...(await startPage(device)).matchAll(/<li>(.*?)<form/gs)].map((m) => m[1]!.replaceAll(/<[^>]*>/g, "").trim());
+
+/** Where the only Room on the list leads, or undefined if it can't be clicked. */
+const leadsTo = async (device: TestBrowser) =>
+    (await startPage(device)).match(/<li>(?:(?!<\/li>).)*?<a href="([^"]*)"/s)?.[1];
+
+const READ_ONLY = "Pizza Shop read-only";
+const GONE = "Pizza Shop Read-only: the link that you used was replaced or removed";
+const NEEDS_INVITE = "Pizza Shop Restricted: you need an invite link";
+
+describe("the Rooms a Modeler visited", () => {
+    test("have one that they read, on every device, and it leads back to the link without the Room's ID", async () => {
+        const { link, loggedIn } = await readable();
+        const [phone, laptop] = [await loggedIn(BEN), await loggedIn(BEN)];
+        for (const url of [
+            link,
+            `${link}/walls/1`,
+            `${link}/walls/2`,
+            `${link}/models/1`,
+            `${link}/models/1${INSIDE}`,
+        ]) {
+            let res = await phone.get(url);
+            if (res.status === 302) res = await phone.get(res.headers.get("Location")!);
+            expect([url, res.status]).toEqual([url, 200]);
+            for (const device of [phone, laptop]) {
+                expect([url, await listed(device)]).toEqual([url, [READ_ONLY]]);
+                expect(await leadsTo(device)).toBe(link);
+                expect(await startPage(device)).not.toContain(SHOP);
+                const refused = await device.post("/app/rooms", { name: "" });
+                expect(await refused.text()).not.toContain(SHOP);
+            }
+            const entry = (await startPage(phone)).match(/name="entry" value="([^"]*)"/)?.[1] ?? "";
+            expect((await phone.post("/app/visited-rooms/take-off", { entry })).status).toBe(303);
+            expect(await listed(laptop)).toEqual([]);
+        }
+    });
+
+    test("have none that was read without a login, where login is switched off, or by a poll", async () => {
+        const { app, appWithoutLogin, link, browser, loggedIn } = await readable();
+        for (const device of [browser(), browser(appWithoutLogin)]) {
+            for (const url of below(app, link)) await device.get(url);
+            expect(await startPage(device)).not.toContain("Pizza Shop");
+        }
+        const ben = await loggedIn(BEN);
+        for (const url of below(app, link)) await ben.get(url, { htmx: true });
+        for (const url of [`${link}/walls/1/models`, `${link}/models/1/statements`, `${link}/models/9`])
+            await ben.get(url);
+        expect(await listed(ben)).toEqual([]);
+    });
+
+    test("lead into the Room itself once they entered it, before or after they read it", async () => {
+        const { link, loggedIn } = await readable();
+        const ben = await loggedIn(BEN);
+        for (const url of [`${link}/walls/1`, `${SHOP_URL}/walls/1`, `${link}/models/1`]) {
+            await ben.get(url);
+            const isEntered = url !== `${link}/walls/1`;
+            expect([url, await leadsTo(ben)]).toEqual([url, isEntered ? SHOP_URL : link]);
+            expect([url, await listed(ben)]).toEqual([url, [isEntered ? "Pizza Shop" : READ_ONLY]]);
+        }
+    });
+
+    test.each(["replace", "remove"])(
+        "can't be clicked once the link is gone (%s), and give away neither the new link nor a new name",
+        async (how) => {
+            const { ann, link, loggedIn } = await readable();
+            const ben = await loggedIn(BEN);
+            await ben.get(`${link}/walls/1`);
+            await press(ann, `read-only-link/${how}`);
+            const newLink = readLinkIn(await press(ann, "read-only-link"))!;
+            await ann.post(`${SHOP_URL}/name`, { name: "Secret Plans" }, { htmx: true });
+            await ben.get(`${link}/walls/1`);
+            expect([await listed(ben), await leadsTo(ben)]).toEqual([[GONE], undefined]);
+            for (const secret of [SHOP, "readsecret", "Secret Plans"])
+                expect(await startPage(ben)).not.toContain(secret);
+            await ben.get(`${newLink}/walls/1`);
+            expect([await listed(ben), await leadsTo(ben)]).toEqual([["Secret Plans read-only"], newLink]);
+        },
+    );
+
+    test("lead back read-only while the Room is restricted without them, and into it once they can enter", async () => {
+        const { ann, link, loggedIn } = await readable();
+        const [ben, eve] = [await loggedIn(BEN), await loggedIn("eve@example.org")];
+        await ben.get(`${SHOP_URL}/walls/1`);
+        for (const device of [ben, eve]) await device.get(`${link}/walls/1`);
+        await press(ann, "restrict");
+        const restricted = readLinkIn(await press(ann, "read-only-link"))!;
+        expect([await listed(ben), await listed(eve)]).toEqual([[NEEDS_INVITE], [GONE]]);
+        for (const device of [ben, eve]) {
+            expect(await leadsTo(device)).toBeUndefined();
+            await device.get(`${restricted}/walls/1`);
+            expect([await listed(device), await leadsTo(device)]).toEqual([[READ_ONLY], restricted]);
+            expect(await startPage(device)).not.toContain(SHOP);
+            expect((await device.get(`${SHOP_URL}/walls/1`)).status).toBe(403);
+        }
+        const replaced = await press(ann, "read-only-link/replace");
+        expect([await listed(ben), await listed(eve)]).toEqual([[NEEDS_INVITE], [GONE]]);
+        for (const device of [ben, eve]) {
+            expect(await startPage(device)).not.toContain("readsecret");
+            await device.get(`${readLinkIn(replaced)}/walls/1`);
+        }
+        await press(ann, "lift-restriction");
+        expect([await leadsTo(ben), await leadsTo(eve)]).toEqual([SHOP_URL, readLinkIn(replaced)]);
+        expect(await startPage(eve)).not.toContain(SHOP);
+    });
+
+    test("lead an invited Modeler into the restricted Room, also after they read it", async () => {
+        const { ann, link } = await readable({ restricted: true });
+        await ann.get(`${SHOP_URL}/walls/1`);
+        await ann.get(`${link}/walls/1`);
+        expect([await listed(ann), await leadsTo(ann)]).toEqual([["Pizza Shop"], SHOP_URL]);
+    });
+
+    test("mark a closed one that they read, whether its link works or not, and lose it when it is erased", async () => {
+        const { admin, ann, link, loggedIn } = await readable();
+        const [ben, eve] = [await loggedIn(BEN), await loggedIn("eve@example.org")];
+        await eve.get(`${link}/walls/1`);
+        const newLink = readLinkIn(await press(ann, "read-only-link/replace"))!;
+        await ben.get(`${newLink}/walls/1`);
+        (await admin.closeRoom(1, NOW)).unwrap();
+        expect([await listed(ben), await leadsTo(ben)]).toEqual([["Pizza Shop (closed) read-only"], newLink]);
+        expect(await listed(eve)).toEqual([GONE.replace("Shop", "Shop (closed)")]);
+        for (const device of [ben, eve]) expect(await startPage(device)).not.toContain(SHOP);
+        (await admin.eraseRoom(1, "Pizza Shop")).unwrap();
+        expect([await listed(ben), await listed(eve)]).toEqual([[], []]);
     });
 });
 

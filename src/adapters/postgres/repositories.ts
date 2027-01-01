@@ -27,7 +27,6 @@ import {
     type StoredDrawingOnWall,
     type StoredModel,
     type StoredModelOnWall,
-    type VisitedRoom,
     type VisitRepository,
     type WallInRoom,
     type WallRef,
@@ -43,6 +42,7 @@ import {
 import type { ModelOverview, RoomOverview } from "../../domain/room-overview";
 import type { State, Statement } from "../../domain/state";
 import { VIEWS, type View } from "../../domain/views";
+import { type Visit, type VisitedRoom, wayBack } from "../../domain/visits";
 
 interface ModelRow {
     room: string;
@@ -617,29 +617,54 @@ export function visitRepository(sql: SQL): VisitRepository {
         async record(room, login, at) {
             // The lock keeps the Login until the visit is stored. Without a Login, there is no row to insert.
             await sql`
-                INSERT INTO visits (login, room, room_name, visited_at)
-                SELECT id, ${room.id}, ${room.name}, ${at} FROM logins WHERE id = ${login} FOR KEY SHARE
+                INSERT INTO visits (login, room, room_name, visited_at, entered)
+                SELECT id, ${room.id}, ${room.name}, ${at}, true FROM logins WHERE id = ${login} FOR KEY SHARE
                 ON CONFLICT (login, room) DO UPDATE SET
-                    room_name = excluded.room_name, visited_at = excluded.visited_at`;
+                    room_name = excluded.room_name, visited_at = excluded.visited_at, entered = true`;
         },
 
-        async forget(room, login) {
-            await sql`DELETE FROM visits WHERE login = ${login} AND room = ${room}`;
+        async recordReading(room, login, secret, at) {
+            await sql`
+                INSERT INTO visits (login, room, room_name, visited_at, entered, read_only_secret)
+                SELECT id, ${room.id}, ${room.name}, ${at}, false, ${secret}
+                FROM logins WHERE id = ${login} FOR KEY SHARE
+                ON CONFLICT (login, room) DO UPDATE SET
+                    room_name = excluded.room_name, visited_at = excluded.visited_at,
+                    read_only_secret = excluded.read_only_secret`;
+        },
+
+        async forget(entry, login) {
+            await sql`DELETE FROM visits WHERE login = ${login} AND entry = ${entry}`;
         },
 
         ofLogin(login) {
-            type Row = Omit<VisitedRoom, "needsInvite"> & { restricted: boolean; isInvited: boolean };
+            type Row = Omit<VisitedRoom, "wayBack"> &
+                Pick<Visit, "room" | "hasEntered"> & {
+                    secret: string | null;
+                    restricted: boolean;
+                    isInvited: boolean;
+                };
+            // Only the secret that the Modeler used themselves is read, never the one that the Room has now.
             const rows: Promise<Row[]> = sql`
-                SELECT v.room, v.room_name AS name, r.closed_at IS NOT NULL AS closed, r.restricted,
+                SELECT v.entry, v.room, v.room_name AS name, r.closed_at IS NOT NULL AS closed, r.restricted,
+                       v.entered AS "hasEntered",
+                       CASE WHEN EXISTS (
+                           SELECT 1 FROM read_only_links l WHERE l.room = v.room AND l.secret = v.read_only_secret
+                       ) THEN v.read_only_secret END AS secret,
                        EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login) AS "isInvited"
                 FROM visits v JOIN rooms r ON r.id = v.room
                 WHERE v.login = ${login} ORDER BY v.visited_at DESC, v.room`;
             return new AsyncResult(
                 rows.then((found) =>
                     Ok(
-                        found.map(({ restricted, isInvited, ...visited }) => ({
-                            ...visited,
-                            needsInvite: admitted({ restricted }, isInvited).isErr(),
+                        found.map(({ entry, name, closed, room, hasEntered, secret, restricted, isInvited }) => ({
+                            entry,
+                            name,
+                            closed,
+                            wayBack: wayBack(
+                                { room, hasEntered, readOnlySecret: secret === null ? None : Some(secret) },
+                                admitted({ restricted }, isInvited).isOk(),
+                            ),
                         })),
                     ),
                 ),
@@ -706,7 +731,7 @@ export function invitationRepository(sql: SQL): InvitationRepository {
             const rows: Promise<{ login: string; name: string }[]> = sql`
                 SELECT v.login, l.name
                 FROM visits v JOIN logins l ON l.id = v.login
-                WHERE v.room = ${room}
+                WHERE v.room = ${room} AND v.entered
                   AND NOT EXISTS (SELECT 1 FROM invitations i WHERE i.room = v.room AND i.login = v.login)
                 ORDER BY v.visited_at, v.login`;
             return new AsyncResult(rows.then((found) => Ok(found.map(withName))));

@@ -11,6 +11,7 @@ import type { Hanging, Room, Wall, WallNameTaken, WallOrder } from "./room";
 import type { ModelOverview, RoomOverview } from "./room-overview";
 import type { State, Statement } from "./state";
 import type { Diagram, View } from "./views";
+import type { VisitedRoom } from "./visits";
 
 /** Where a Model is: its Room and its number in that Room. */
 export interface ModelRef {
@@ -225,17 +226,6 @@ export interface RoomRepository {
     markStateFileMoved(room: string): Promise<void>;
 }
 
-/** A Room on the list of a Modeler who visited it. That it is there says nothing about whether they may enter it. */
-export interface VisitedRoom {
-    room: string;
-    /** The Room's name at their last visit. It may have another one by now. */
-    name: string;
-    /** Whether the Admin closed the Room. */
-    closed: boolean;
-    /** Whether the Room is restricted and the Modeler is not invited: then it lets them in no more. */
-    needsInvite: boolean;
-}
-
 /**
  * Which Rooms the Modelers with a Login visited (#150). `login` is the ID of the Login, and always comes after the
  * Room. A visit records where a
@@ -243,10 +233,18 @@ export interface VisitedRoom {
  * are erased with it, and those of a Login with the Login.
  */
 export interface VisitRepository {
-    /** Records a visit to the Room, which is called `name` now, in place of an earlier one. A Login that is gone has none. */
+    /**
+     * Records that the Modeler entered the Room, which is called `name` now. There is one entry for each Room, so this
+     * goes in place of an earlier visit. A Login that is gone has none.
+     */
     record(room: Pick<Room, "id" | "name">, login: string, at: Date): Promise<void>;
-    /** Forgets that the Modeler visited the Room. */
-    forget(room: string, login: string): Promise<void>;
+    /**
+     * Records that the Modeler read the Room by the read-only link with this secret (#160), in the same way. Whether
+     * they ever entered it stays as it is.
+     */
+    recordReading(room: Pick<Room, "id" | "name">, login: string, secret: string, at: Date): Promise<void>;
+    /** Takes this entry off the Modeler's list, and forgets how they visited the Room. Does nothing with one of somebody else. */
+    forget(entry: string, login: string): Promise<void>;
     /** The Rooms that the Modeler visited, the one visited last coming first. */
     ofLogin(login: string): AsyncResult<VisitedRoom[], never>;
 }
@@ -271,7 +269,7 @@ export interface InvitationRepository {
     remove(room: string, number: number): Promise<void>;
     /** Who is invited to the Room, the one invited first coming first. */
     invited(room: string): AsyncResult<Invitation[], never>;
-    /** Who visited the Room and is not invited, by name. */
+    /** Who entered the Room and is not invited, by name. Whoever only read it is not among them. */
     visitorsNotInvited(room: string): AsyncResult<Pick<Invitation, "login" | "name">[], never>;
 }
 

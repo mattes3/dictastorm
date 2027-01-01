@@ -1,10 +1,12 @@
-// The Rooms that Modelers visited, against a real database (#150).
+// The Rooms that Modelers visited, against a real database (#150), also by a read-only link (#160).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SQL } from "bun";
-import { Ok } from "ts-results-es";
+import { None, Ok, Some } from "ts-results-es";
 import { newRoom } from "../../domain/room";
-import { roomRepository, visitRepository } from "./repositories";
+import { isVisitEntry } from "../../domain/visits";
+import { migrate } from "./migrate";
+import { invitationRepository, readOnlyLinkRepository, roomRepository, visitRepository } from "./repositories";
 import { testDatabase } from "./test-database";
 
 let sql: SQL;
@@ -37,8 +39,8 @@ describe("the Rooms a Modeler visited", () => {
         await roomRepository(sql).rename(shop.id, "Secret Plans");
         await roomRepository(sql).setClosedAt(bank.id, minute(4));
         expect(await visited(ann)).toEqual([
-            { room: bank.id, name: "Bank", closed: true, needsInvite: false },
-            { room: shop.id, name: "Pizza Shop", closed: false, needsInvite: false },
+            { entry: expect.any(String), name: "Bank", closed: true, wayBack: { kind: "room", room: bank.id } },
+            { entry: expect.any(String), name: "Pizza Shop", closed: false, wayBack: { kind: "room", room: shop.id } },
         ]);
         await visits.record({ id: shop.id, name: "Secret Plans" }, ann, minute(5));
         expect(await names(ann)).toEqual(["Secret Plans", "Bank"]);
@@ -49,7 +51,10 @@ describe("the Rooms a Modeler visited", () => {
         const [ann, ben, shop, bank] = [await aLogin(), await aLogin(), await aRoom("Pizza Shop"), await aRoom("Bank")];
         const visits = visitRepository(sql);
         for (const login of [ann, ben]) for (const room of [shop, bank]) await visits.record(room, login, minute(1));
-        await visits.forget(shop.id, ann);
+        const entry = (await visited(ann)).find((r) => r.name === "Pizza Shop")!.entry;
+        expect(isVisitEntry(entry)).toBe(true);
+        await visits.forget(entry, ben);
+        await visits.forget(entry, ann);
         expect(await names(ann)).toEqual(["Bank"]);
         expect((await names(ben)).sort()).toEqual(["Bank", "Pizza Shop"]);
     });
@@ -81,4 +86,71 @@ describe("the Rooms a Modeler visited", () => {
         expect((await recording).isOk()).toBe(true);
         expect(await visited(ann)).toEqual([]);
     });
+});
+
+describe("the Rooms a Modeler read by a read-only link", () => {
+    /** The Room "Pizza Shop" with the read-only link `secret`, which the Modeler used. */
+    async function aRoomRead() {
+        const [ben, shop] = [await aLogin(), await aRoom("Pizza Shop")];
+        const secret = `secret${shop.id}`;
+        await readOnlyLinkRepository(sql).setSecret(shop.id, secret);
+        await visitRepository(sql).recordReading(shop, ben, secret, minute(1));
+        const wayBack = async () => (await visited(ben)).map((r) => r.wayBack);
+        return { ben, shop, secret, wayBack, visits: visitRepository(sql), links: readOnlyLinkRepository(sql) };
+    }
+    const losing = async (room: string) => (await invitationRepository(sql).visitorsNotInvited(room)).unwrap();
+
+    test("lead back by that link only, until it is replaced or removed or they use the new one", async () => {
+        const { ben, shop, secret, wayBack, visits, links } = await aRoomRead();
+        expect(await wayBack()).toEqual([{ kind: "readOnlyLink", secret }]);
+        await links.setSecret(shop.id, `new${secret}`);
+        expect(await wayBack()).toEqual([{ kind: "readOnlyLinkGone" }]);
+        await visits.recordReading({ id: shop.id, name: "Secret Plans" }, ben, `new${secret}`, minute(2));
+        expect(await wayBack()).toEqual([{ kind: "readOnlyLink", secret: `new${secret}` }]);
+        expect(await names(ben)).toEqual(["Secret Plans"]);
+        await links.remove(shop.id);
+        expect(await wayBack()).toEqual([{ kind: "readOnlyLinkGone" }]);
+    });
+
+    test("lead back into the Room once they entered it, also after they read it again", async () => {
+        const { ben, shop, secret, wayBack, visits } = await aRoomRead();
+        expect(await losing(shop.id)).toEqual([]);
+        await visits.record(shop, ben, minute(2));
+        expect(await wayBack()).toEqual([{ kind: "room", room: shop.id }]);
+        await visits.recordReading(shop, ben, secret, minute(3));
+        expect(await wayBack()).toEqual([{ kind: "room", room: shop.id }]);
+        expect(await losing(shop.id)).toEqual([{ login: ben, name: None }]);
+        await roomRepository(sql).setRestricted(shop.id, true);
+        expect(await wayBack()).toEqual([{ kind: "readOnlyLink", secret }]);
+        (await invitationRepository(sql).invite(shop.id, ben, minute(4))).unwrap();
+        expect(await wayBack()).toEqual([{ kind: "room", room: shop.id }]);
+    });
+
+    test("go with an erased Room, and are not recorded for a Login that is gone", async () => {
+        const { ben, shop, secret, visits } = await aRoomRead();
+        await visits.recordReading(shop, "nobody", secret, minute(2));
+        expect(await visited("nobody")).toEqual([]);
+        await roomRepository(sql).erase(shop.id);
+        expect(await visited(ben)).toEqual([]);
+    });
+});
+
+test("visits from before read-only visits were recorded still lead back into the Room", async () => {
+    const old = await testDatabase({ upTo: 15 });
+    try {
+        const { sql } = old;
+        await sql`INSERT INTO rooms (id, name, next_wall, next_model, next_bounded_context, next_module)
+                  VALUES ('r', 'Pizza Shop', 2, 1, 2, 1)`;
+        await sql`INSERT INTO logins (id, name, email, "emailVerified") VALUES ('ann', 'Ann', 'ann@example.org', true)`;
+        await sql`INSERT INTO visits (login, room, room_name, visited_at) VALUES ('ann', 'r', 'Pizza Shop', now())`;
+        await migrate(sql);
+        expect((await visitRepository(sql).ofLogin("ann")).unwrap()).toEqual([
+            { entry: expect.any(String), name: "Pizza Shop", closed: false, wayBack: { kind: "room", room: "r" } },
+        ]);
+        expect((await invitationRepository(sql).visitorsNotInvited("r")).unwrap()).toEqual([
+            { login: "ann", name: Some("Ann") },
+        ]);
+    } finally {
+        await old.drop();
+    }
 });

@@ -117,9 +117,11 @@ While you are logged in, the start page lists the **Rooms you visited**, on ever
 
 - A Room gets on the list when you enter it while you are logged in, by its invite link or by a link to one of its Walls or Models, or when you start it. The Room you visited last comes first.
 - Each Room has the name that it had at your last visit. If somebody renames it, you see the new name once you enter it again.
+- A Room that you opened by its [read-only link](#show-a-room-without-letting-anyone-change-it) while you were logged in is on the list too, marked "read-only". Click it to read the Room again by that link. Once you enter the Room by another link, it has its normal entry, and that stays when you later read it.
+- If the read-only link was replaced or removed, the entry says so and you can't click it. Ask for the new link. Once you open it, the entry works again.
 - A Room that the Admin closed stays on the list, marked "(closed)". A Room that was erased disappears.
-- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit. While the Admin has closed it too, it is marked "(closed)" and "Restricted", because an invite link wouldn't help then.
-- **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter it again.
+- A Room that was [restricted](#restrict-a-room) without you being invited is marked "Restricted: you need an invite link". You can't click it, and it keeps the name from your last visit. If you then open its read-only link, the entry is marked "read-only" and leads there, until you can enter the Room again. While the Admin has closed it too, it is marked "(closed)" and "Restricted", because an invite link wouldn't help then.
+- **Take off the list** removes a Room from your own list. Nothing else changes, and the Room comes back when you enter or read it again.
 
 Only you see your list. It says where you were, not where you may go: a Room on it may let you in no more, because it is closed or restricted.
 
@@ -246,7 +248,7 @@ To show your Models to somebody who shouldn't change them, such as a stakeholder
 - **New read-only link** replaces it, and the old one stops working, for everyone who has it.
 - **Remove read-only link** takes it away.
 
-Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint or a Script. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. Opening the link doesn't put the Room on their list of [Rooms you visited](#rooms-you-visited), so they should bookmark it.
+Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint or a Script. They can't dictate, undo, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
 
 The link also works while the Room is [restricted](#restrict-a-room): anyone who has it can read the Room without being invited. When you restrict an open Room, or remove somebody from a restricted one, the read-only link is removed, because somebody who should stay out may have copied it. The dialog says so before. Create a new one if you still need it.
 
