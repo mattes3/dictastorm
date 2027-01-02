@@ -300,7 +300,7 @@ You never see or copy a secret. The Agent address isn't one: only you can allow 
 
 **Which agents can be connected:** those that say what they are with a document that their maker publishes (a "Client ID Metadata Document"). Claude Code does. So do recent versions of Codex, GitHub Copilot, VS Code, Zed and opencode, but only Claude Code has been tried. If yours asks for a client ID, or its login fails, install its newest version first. In January 2027, we found no such document for Gemini CLI, Cline and Cursor, so they probably can't be connected yet.
 
-- **It stays connected** until somebody removes it, also if you log out.
+- **It stays connected** until somebody removes it, also if you log out. There is one exception: when an old secret of the agent is used again, somebody may have copied it, so Dictastorm ends the connection. That can also happen when you use the same agent in several sessions at once. Then connect it again and press **Allow**.
 - **Several devices:** add an agent for each, with a name of its own. If you connect the same one again, the page says that the earlier connection ends.
 - **Another Room:** add the agent there too. Each Agent address leads to one Room.
 - **Remove** next to a name ends an agent at its next step. Whoever may enter the Room can do that, also without a login. The others keep working, and the name can be used again. Its [questions](#questions-of-a-coding-agent) stay, with its name.

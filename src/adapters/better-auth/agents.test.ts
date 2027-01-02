@@ -565,6 +565,34 @@ describe("a connection", () => {
         expect((await refresh(onDesktop.refresh_token)).status).toBe(200);
     });
 
+    test("ends when an old OAuth token is used again after the agent got in with the newer one, whoever of them is a copy", async () => {
+        const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+        // Somebody with a copy is faster than the agent.
+        const copy = (await (await refresh(onLaptop.refresh_token, two)).json()) as Tokens;
+        expect(await call(laptop, copy.access_token, two)).toBe(IN);
+        await age(REUSE_SECONDS + 1);
+        expect((await refresh(onLaptop.refresh_token)).status).toBe(400);
+        expect(await call(laptop, copy.access_token, two)).toBe(NOT_CONNECTED);
+        for (const { refresh_token } of [onLaptop, copy]) expect((await refresh(refresh_token, two)).status).toBe(400);
+        expect(await dialog(ann, room)).toContain("not connected yet");
+        expect(await call(desktop, onDesktop.access_token)).toBe(IN);
+    });
+
+    test("ends when an old OAuth token and its successor were used at the same moment, and each got new ones", async () => {
+        const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+        const first = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+        const renewed = (await (await refresh(first.refresh_token)).json()) as Tokens;
+        // So the database looks when the old one was allowed again just before Better Auth replaced its successor.
+        await database.sql`UPDATE agent_refresh_tokens SET revoked = NULL, "rotatedAt" = NULL,
+            "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL
+            WHERE token = ${createHash("sha256").update(onLaptop.refresh_token).digest("base64url")}`;
+        expect((await refresh(onLaptop.refresh_token, two)).status).toBe(400);
+        expect(await call(laptop, renewed.access_token)).toBe(NOT_CONNECTED);
+        expect((await refresh(renewed.refresh_token)).status).toBe(400);
+        expect(await dialog(ann, room)).toContain("not connected yet");
+        expect(await call(desktop, onDesktop.access_token)).toBe(IN);
+    });
+
     test("is replaced by a new one, which the page says before, and the agent stays the same", async () => {
         const { ann, room, laptop, onLaptop } = await twoAgents();
         const { verifier, url } = wish(laptop);
