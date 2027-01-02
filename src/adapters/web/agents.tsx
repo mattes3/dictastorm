@@ -136,7 +136,7 @@ export const AllowAgentPage = ({
                 </ul>
                 <p>It can't change anything else, and it can't enter any other Room.</p>
                 <p>
-                    The program that asks calls itself one of <strong>{vouchedFor}</strong>, and the connection goes to{" "}
+                    The program that asks says that it comes from <strong>{vouchedFor}</strong>. The connection goes to{" "}
                     <strong>{placeOf(goesTo)}</strong>. Allow it only if you have just started this yourself.
                 </p>
                 {isConnected && (

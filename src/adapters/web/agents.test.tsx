@@ -17,5 +17,5 @@ test.each([
         vouchedFor: "agent.example",
         goesTo: new URL(goesTo),
     });
-    expect(String(page).replace(/\s+/g, " ")).toContain(`the connection goes to <strong>${place}</strong>`);
+    expect(String(page).replace(/\s+/g, " ")).toContain(`The connection goes to <strong>${place}</strong>`);
 });
