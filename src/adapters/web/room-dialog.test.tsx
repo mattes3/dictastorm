@@ -217,3 +217,52 @@ describe("the Room's name as a button", () => {
         expect(html).toContain(">Pizza &lt;Shop&gt;</button>");
     });
 });
+
+describe("the agents on the Access tab", () => {
+    const AGENTS = [
+        {
+            id: "a1",
+            name: "Anna's <laptop>",
+            isConnected: true,
+            isYours: true,
+            address: "https://d.example/app/agents/a1",
+        },
+        {
+            id: "a2",
+            name: "Ben's Claude",
+            isConnected: false,
+            isYours: false,
+            address: "https://d.example/app/agents/a2",
+        },
+    ];
+    const shown = (agents: Partial<NonNullable<ShownAccess["agents"]>> = {}, access: Partial<ShownAccess> = {}) =>
+        body({ tab: "access", access: { ...ACCESS, agents: { agents: AGENTS, ...agents }, ...access } });
+    const removeUrl = (agent: string) => `/app/rooms/${ROOM.id}/agents/${agent}/remove`;
+
+    test("are listed with Remove, and marked if they aren't connected yet", () => {
+        const html = shown();
+        expect(html).toContain("<h3>Agents</h3>");
+        expect(formFor(html, removeUrl("a1"))).toContain("Anna&#39;s &lt;laptop&gt;");
+        expect(formFor(html, removeUrl("a1"))).not.toContain("not connected yet");
+        expect(formFor(html, removeUrl("a2"))).toContain("not connected yet");
+    });
+
+    test("have their Agent address to copy, for the Modeler who added them", () => {
+        const html = shown();
+        expect(formFor(html, removeUrl("a1"))).toContain(`data-copy-link="${AGENTS[0]?.address}"`);
+        expect(formFor(html, removeUrl("a2"))).not.toContain("data-copy-link");
+    });
+
+    test("can be removed but not added without a login", () => {
+        const html = shown({}, { login: "loggedOut" });
+        expect(formFor(html, removeUrl("a2"))).toContain("Remove");
+        expect(formFor(html, `/app/rooms/${ROOM.id}/agents`)).toBe("");
+        expect(html).toContain("to add an agent");
+    });
+
+    test("are in what the dialog says before the Room is restricted, if there are any", () => {
+        const warning = "The agents of Modelers who aren&#39;t invited will be removed.";
+        expect(shown()).toContain(warning);
+        expect(shown({ agents: [] })).not.toContain(warning);
+    });
+});

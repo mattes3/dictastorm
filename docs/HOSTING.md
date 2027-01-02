@@ -52,9 +52,14 @@ All settings are in `.env`. The comments in [`.env.example`](../.env.example) sh
 
 ## Behind a reverse proxy
 
-Every URL of Dictastorm starts with `/app`, so the proxy only needs to forward `/app`. The rest of the site, such as a homepage, can live elsewhere.
+Every page of Dictastorm starts with `/app`, so the proxy needs to forward `/app`. The rest of the site, such as a homepage, can live elsewhere.
 
-Set `PUBLIC_URL` to the address a browser reaches Dictastorm at. It is the origin, without `/app`, e.g. `https://dictastorm.example.org`. With an HTTPS address, browsers send the logins of the Admin and the Modelers over HTTPS only.
+If [login is switched on](#login-for-modelers), coding agents also need two paths at the root of the site, which standards fix. Forward everything below them, without changing the path:
+
+- `/.well-known/oauth-protected-resource/app/`
+- `/.well-known/oauth-authorization-server/app/`
+
+Set `PUBLIC_URL` to the address a browser reaches Dictastorm at. It is the origin, without `/app`, e.g. `https://dictastorm.example.org`. With an HTTPS address, browsers send the logins of the Admin and the Modelers over HTTPS only. Each Agent address starts with it, so after a change, Modelers have to connect their [agents](#coding-agents) again.
 
 ## The Claude model
 
@@ -102,13 +107,24 @@ To switch it on, set three settings:
 
 If the secret is too short or the mail service is missing, Dictastorm refuses to start. Otherwise the start page offers **Log in**: Dictastorm mails a code, and the Modeler types it in ([ADR 0030](adr/0030-modelers-may-log-in-with-a-mailed-code.md)). It mails at most 5 codes an hour to one address, and 300 an hour in all.
 
-A new secret ends every login on every device, but keeps names and email addresses. If you switch login off again, a restricted Room stays shut until the Admin lifts the restriction.
+A new secret ends every login on every device, but keeps names and email addresses. [Agents](#coding-agents) stay connected. If you switch login off again, a restricted Room stays shut until the Admin lifts the restriction.
+
+### Coding agents
+
+Modelers can connect coding agents, such as Claude Code, to a Room ([ADR 0038](adr/0038-agents-are-connected-through-oauth-with-an-address-of-their-own.md)). That needs login to be switched on. Without `LOGIN_SECRET`, no page speaks of agents, and none can get in.
+
+- Behind a reverse proxy, forward [two more paths](#behind-a-reverse-proxy).
+- When a Modeler connects an agent, Dictastorm loads a document that says what program it is, e.g. from `https://claude.ai`. So it has to reach the internet over HTTPS. It loads nothing from addresses inside your network.
+- A new `LOGIN_SECRET` doesn't end the connections of agents, and doesn't make them unsafe. To end one, remove the agent in the Room dialog.
+- If you switch login off, no agent gets in. Once it is on again, those that were connected still are.
 
 ## Data and backups
 
 **API Keys are in the database and its backups, in plain text.** Guard both as you would the keys themselves. An API Key unused for 30 days is deleted, and a leaked one can be revoked in the Claude Console.
 
-**Personal data:** for each Modeler who logged in, the database holds the email address, the name, which Rooms they visited and which ones they are invited to, until they delete their login.
+**Personal data:** for each Modeler who logged in, the database holds the email address, the name, which Rooms they visited, which ones they are invited to and which agents they added, until they delete their login.
+
+**Agents:** the database holds only hashes of the secrets with which they get in.
 
 **Backups** keep all that was erased or deleted until they expire. The file `state.json.moved-to-<room>` isn't part of the database: if you erase First Room Ever, delete that file too.
 
@@ -120,7 +136,7 @@ Besides errors and the progress of its work, the log records:
 - each Room that was closed, reopened or erased, and each erased Model
 - each restriction the Admin lifted, and each API Key they removed
 
-It never holds an email address or a login code. It never holds a Room's link or its invite link either, because they would let its reader in. There is one exception: when `state.json` is moved, the log prints the link of First Room Ever, because nobody else knows it.
+It never holds an email address, a login code or a secret of an agent. It never holds a Room's link or its invite link either, because they would let its reader in. There is one exception: when `state.json` is moved, the log prints the link of First Room Ever, because nobody else knows it.
 
 ## Counting visits
 

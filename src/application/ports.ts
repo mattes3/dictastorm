@@ -8,6 +8,7 @@ import type { Module } from "../domain/modules";
 import type { PdfContent } from "../domain/pdf";
 import type { OtherModel } from "../domain/references";
 import type {
+    AgentRepository,
     ApiKeyRepository,
     DrawingRepository,
     InvitationRepository,
@@ -28,6 +29,7 @@ export interface InTransaction {
     visits: VisitRepository;
     invitations: InvitationRepository;
     readOnlyLinks: ReadOnlyLinkRepository;
+    agents: AgentRepository;
     eventBus: EventBus;
 }
 
@@ -40,6 +42,7 @@ export interface ForReading {
     visits: Pick<VisitRepository, "ofLogin">;
     invitations: Pick<InvitationRepository, "roomOf" | "secretOf" | "isInvited" | "invited" | "visitorsNotInvited">;
     readOnlyLinks: Pick<ReadOnlyLinkRepository, "roomOf" | "secretOf">;
+    agents: Pick<AgentRepository, "find" | "inRoom">;
 }
 
 export interface Transactions {
@@ -166,4 +169,13 @@ export type MailNotSent = { kind: "mailNotSent" };
 
 export interface Mailer {
     mailLoginCode(to: string, code: string): AsyncResult<void, MailNotSent>;
+}
+
+/** The connections of the agents, valid in every process. An agent has at most one. */
+export interface AgentConnections {
+    /**
+     * Whether `credentials` belong to the connection that this agent has now. They are what a request brings to prove
+     * who it is. Only the web adapter and the adapter behind this port know their form.
+     */
+    isOf(agent: string, credentials: string): AsyncResult<boolean, never>;
 }

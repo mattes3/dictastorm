@@ -19,7 +19,13 @@ let one: Logins;
 let two: Logins;
 
 const newProcess = (publicUrl = "http://localhost:3000") => {
-    const store = betterAuthLogins({ databaseUrl: url, secret: SECRET, publicUrl, path: "/app" });
+    const store = betterAuthLogins({
+        databaseUrl: url,
+        secret: SECRET,
+        publicUrl,
+        path: "/app",
+        connectPath: "/app/connect",
+    });
     stores.push(store);
     return store.logins;
 };
@@ -343,6 +349,7 @@ test("a broken database throws, so that nobody is told that they are logged out"
         secret: SECRET,
         publicUrl: "http://localhost:3000",
         path: "/app",
+        connectPath: "/app/connect",
     });
     stores.push(broken);
     await expect((async () => await broken.logins.find(cookies))()).rejects.toThrow();

@@ -2,6 +2,8 @@
 
 Dictastorm didn't know who a Modeler is: a browser only remembered a name. So it can't show a Modeler their Rooms on another device, and a Room can't let in only certain people. We decided that a Modeler can log in with their email address and a code that Dictastorm mails to it. [Better Auth](https://better-auth.com/) keeps the logins. Decided in #149.
 
+_Amended by [ADR 0038](0038-agents-are-connected-through-oauth-with-an-address-of-their-own.md): Better Auth also keeps the connections of coding agents. Still none of its own endpoints has a URL, and ADR 0038 lists the ones that we have for agents._
+
 ## Login is optional, twice
 
 - **For an installation.** Login is on when `LOGIN_SECRET` is set. It needs a mail service, which not everyone who runs Dictastorm has. Without the secret, no page speaks of a login and its URLs don't exist.
