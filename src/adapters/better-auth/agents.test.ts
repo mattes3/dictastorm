@@ -338,7 +338,7 @@ describe("connecting an agent", () => {
         expect((await ann.get(without)).headers.get("Location") ?? "").not.toContain("code=");
     });
 
-    test("loads no document for somebody who only fetches tokens", async () => {
+    test("loads no document for somebody who only fetches OAuth tokens", async () => {
         const before = loaded.length;
         const asked = await fetchToken(one, {
             client_id: "https://unknown.example/x.json",
@@ -408,7 +408,7 @@ describe("a connection", () => {
         expect(await call(laptop, tokens[0]?.access_token)).toBe(IN);
     });
 
-    test("goes on if the answer with the new tokens never arrived, however late the agent asks again", async () => {
+    test("goes on if the answer with the new OAuth tokens never arrived, however late the agent asks again", async () => {
         const { laptop, onLaptop } = await twoAgents();
         const lost = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
         await age(8 * 60 * 60);
@@ -464,7 +464,7 @@ describe("a connection", () => {
         ["scope", "openid", "invalid_scope"],
         ["resource", `${HOST}/app/agents/another`, "invalid_target"],
         ["client_id", "https://other.example/client.json", "invalid_grant"],
-    ])("loses nothing by a request with an old token and a wrong %s", async (field, value, error) => {
+    ])("loses nothing by a request with an old OAuth token and a wrong %s", async (field, value, error) => {
         const { ann, laptop, desktop, onLaptop } = await twoAgents();
         if (field === "client_id") await allow(ann, wish(desktop, { client_id: value }).url);
         const renewed = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
@@ -492,7 +492,7 @@ describe("a connection", () => {
         }
     });
 
-    test("leaves no answer with tokens in the database, not even an encrypted one, once the next agent was there", async () => {
+    test("leaves no answer with OAuth tokens in the database, not even an encrypted one, once the next agent was there", async () => {
         const { onLaptop, onDesktop } = await twoAgents();
         const renewed = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
         for (const secret of [renewed.access_token, renewed.refresh_token])
@@ -515,7 +515,7 @@ describe("a connection", () => {
         expect(await dialog(ann, room)).toContain("not connected yet");
     });
 
-    test("ends when an old token is used again although the agent went on with a newer one, and the Modeler's other agents go on", async () => {
+    test("ends when an old OAuth token is used again although the agent went on with a newer one, and the Modeler's other agents go on", async () => {
         const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
         const first = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
         await age(REUSE_SECONDS + 1);
@@ -545,7 +545,7 @@ describe("a connection", () => {
         expect((await dialog(ann, room)).match(/Remove Anna&#39;s laptop/g)?.length).toBe(1);
     });
 
-    test("is one, also if two programs fetch their tokens at the same moment", async () => {
+    test("is one, also if two programs fetch their OAuth tokens at the same moment", async () => {
         const { ann, laptop } = await twoAgents();
         const wishes = [wish(laptop), wish(laptop)];
         const codes: string[] = [];
@@ -606,7 +606,7 @@ describe("an agent is refused at its next call, in the other process too,", () =
         expect(await leftOf(address)).toEqual([0, 0, 0, 0]);
     });
 
-    test("once it was removed between allowing it and fetching its tokens", async () => {
+    test("once it was removed between allowing it and fetching its OAuth tokens", async () => {
         const { ben, room, address } = await connected();
         const { verifier, url } = wish(address);
         const { to } = await allow(ben, url);
@@ -649,7 +649,7 @@ describe("an agent is refused at its next call, in the other process too,", () =
     });
 });
 
-test("when Postgres fails, the log has no token", async () => {
+test("when Postgres fails, the log has no OAuth token", async () => {
     const ann = await aModeler("Ann");
     const address = await add(ann, await aRoom(ann), "Anna's laptop");
     const tokens = await connect(ann, address);

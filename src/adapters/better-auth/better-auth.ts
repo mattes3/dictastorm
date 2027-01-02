@@ -50,22 +50,22 @@ interface Options {
 
 /**
  * What Better Auth knows of programs. One says what it is by the address of a document, which is loaded while a Modeler
- * connects an agent, and only then. For the tokens of an agent, a program is what the database has of it: no failure to
- * load the document may keep a connected agent out, and nobody but a Modeler can have one loaded.
+ * connects an agent, and only then. For the OAuth tokens of an agent, a program is what the database has of it: no
+ * failure to load the document may keep a connected agent out, and nobody but a Modeler can have one loaded.
  */
-function programs(given: { documents: ClientMetadataResourceFetch; isForTokens: boolean }): ClientDiscovery {
+function programs(given: { documents: ClientMetadataResourceFetch; isForOAuthTokens: boolean }): ClientDiscovery {
     const byDocument = createCimdClientDiscovery({
         fetchClientMetadataResource: given.documents,
         metadataProfile: "mcp-2026-07-28",
         // So long a program is known without its document, if that can't be loaded for now.
         metadataStaleIfError: "24h",
     });
-    return given.isForTokens ? { ...byDocument, resolve: (_, _address, known) => known } : byDocument;
+    return given.isForOAuthTokens ? { ...byDocument, resolve: (_, _address, known) => known } : byDocument;
 }
 
 /**
- * Better Auth as Dictastorm uses it, once for the tokens of agents and once for everything else. Exported for its CLI,
- * which writes the SQL for a migration from it; how to run that is in migration 012.
+ * Better Auth as Dictastorm uses it, once for the OAuth tokens of agents and once for everything else. Exported for its
+ * CLI, which writes the SQL for a migration from it; how to run that is in migration 012.
  */
 export function auth({
     pool,
@@ -74,8 +74,8 @@ export function auth({
     path,
     connectPath,
     fetchDocument = fetchClientMetadataResource,
-    isForTokens = false,
-}: Omit<Options, "databaseUrl"> & { pool: Pool; isForTokens?: boolean }) {
+    isForOAuthTokens = false,
+}: Omit<Options, "databaseUrl"> & { pool: Pool; isForOAuthTokens?: boolean }) {
     const hidden = async (text: string) => hide(secret, text);
     return betterAuth({
         database: pool,
@@ -119,8 +119,8 @@ export function auth({
                 consentPage: connectPath,
                 scopes: [SCOPE],
                 grantTypes: ["authorization_code", "refresh_token"],
-                extensions: [{ clientDiscovery: programs({ documents: fetchDocument, isForTokens }) }],
-                // So tokens are random texts that only the database can check, and one that was deleted counts nowhere.
+                extensions: [{ clientDiscovery: programs({ documents: fetchDocument, isForOAuthTokens }) }],
+                // So OAuth tokens are random texts that only the database can check, and one that was deleted counts nowhere.
                 disableJwtPlugin: true,
                 // Any program may ask for any address: the Modeler who added the agent decides.
                 enforcePerClientResources: false,
@@ -295,7 +295,7 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
     const agents = agentsOf({
         pool,
         api: better.api,
-        handler: auth({ pool, ...options, isForTokens: true }).handler,
+        handler: auth({ pool, ...options, isForOAuthTokens: true }).handler,
         inTransaction,
         baseUrl: new URL(options.connectPath, options.publicUrl).href,
         askPath: options.connectPath,

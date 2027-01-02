@@ -38,8 +38,8 @@ export interface AgentAuthorization {
     /** Gives where the browser takes the Modeler's answer. */
     answer(answer: { request: string; isAllowed: boolean; cookies: string }): AsyncResult<string, BrokenRequest>;
     /**
-     * The token endpoint. A new connection replaces the one that the agent had. A token that is used again long after
-     * it was replaced ends the connection, because somebody may have copied it.
+     * The endpoint for OAuth tokens. A new connection replaces the one that the agent had. An OAuth token that is used
+     * again long after it was replaced ends the connection, because somebody may have copied it.
      */
     exchange(form: URLSearchParams): Promise<Response>;
 }

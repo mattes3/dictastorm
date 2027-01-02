@@ -227,7 +227,7 @@ export function ownPage(given: string | null | undefined): string {
 /** Where a coding agent is connected (#172). Without `LOGIN_SECRET`, this and every other URL for agents doesn't exist. */
 export const connectAgentUrl = `${APP}/connect`;
 
-/** Where an agent fetches its tokens. */
+/** Where an agent fetches its OAuth tokens. */
 export const agentTokenUrl = `${connectAgentUrl}/token`;
 
 /** The name by which agents know Dictastorm when they are connected. */

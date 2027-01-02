@@ -6,7 +6,7 @@ CREATE TABLE agents (
     login text NOT NULL REFERENCES logins (id) ON DELETE CASCADE,
     name text NOT NULL,
     added_at timestamptz NOT NULL,
-    -- The `authorizationCodeId` of the tokens that count. Null while the agent isn't connected.
+    -- The `authorizationCodeId` of the OAuth tokens that count. Null while the agent isn't connected.
     connection text
 );
 
@@ -16,7 +16,7 @@ CREATE UNIQUE INDEX agents_name_idx ON agents (room, lower(name));
 CREATE INDEX agents_login_idx ON agents (login);
 
 -- Better Auth's tables for its OAuth provider, as its CLI would generate them (see migration 012), with our names for the
--- tables. A token is there only as its hash.
+-- tables. An OAuth token is there only as its hash.
 
 create table "agent_clients" (
     "id" text not null primary key,
@@ -155,7 +155,7 @@ create index "agent_consents_clientId_idx" on "agent_consents" ("clientId");
 create index "agent_consents_userId_idx" on "agent_consents" ("userId");
 create unique index "agent_client_resources_clientId_resourceId_uidx" on "agent_client_resources" ("clientId", "resourceId");
 
--- What belongs to an agent goes with it. Its address is in `agent_resources`, under the agent's own ID. Its tokens get
+-- What belongs to an agent goes with it. Its address is in `agent_resources`, under the agent's own ID. Its OAuth tokens get
 -- their `referenceId` once the agent is connected.
 ALTER TABLE agent_resources ADD FOREIGN KEY (id) REFERENCES agents (id) ON DELETE CASCADE;
 ALTER TABLE agent_refresh_tokens ADD FOREIGN KEY ("referenceId") REFERENCES agents (id) ON DELETE CASCADE;

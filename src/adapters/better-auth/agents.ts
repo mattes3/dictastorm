@@ -1,6 +1,8 @@
 // The connections of agents (#172, ADR 0038), kept by Better Auth's OAuth provider in Postgres. Each Agent address is a
-// "resource" there, and a program such as Claude Code a "client", which all its copies share. Tokens are random texts,
-// and the database has only their hashes.
+// "resource" there, and a program such as Claude Code a "client", which all its copies share.
+//
+// A "token" in this file is an OAuth token, never one of an LLM. OAuth tokens are random texts, and the database has only
+// their hashes.
 //
 // What is ours here: a token belongs to an agent by `referenceId`, and it counts only while its `authorizationCodeId`,
 // which all tokens of one connection share, is the agent's `connection`.
@@ -52,7 +54,7 @@ const PASSED_ON = [
     "code_challenge_method",
 ] as const;
 
-/** What the form of an agent that fetches tokens may say. Better Auth gets nothing else, which it might refuse. */
+/** What the form of an agent that fetches OAuth tokens may say. Better Auth gets nothing else, which it might refuse. */
 const IN_FORM = [
     "grant_type",
     "client_id",
@@ -83,7 +85,7 @@ interface OAuthApi {
 interface Options {
     pool: Pool;
     api: OAuthApi;
-    /** Takes a request to Better Auth's token endpoint. It loads no document. */
+    /** Takes a request to Better Auth's endpoint for OAuth tokens. It loads no document. */
     handler: (request: Request) => Promise<Response>;
     inTransaction: <T>(work: (client: PoolClient) => Promise<T>) => Promise<T>;
     /** Where Better Auth thinks that its endpoints are. */
@@ -92,7 +94,7 @@ interface Options {
     askPath: string;
 }
 
-/** The hash under which Better Auth keeps a token. */
+/** The hash under which Better Auth keeps an OAuth token. */
 const hashOf = (token: string) => createHash("sha256").update(token).digest("base64url");
 
 type Refusal = "invalid_grant" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type";
@@ -257,7 +259,7 @@ export function agentsOf({
             [new Date()],
         );
 
-    /** Better Auth deletes the tokens of a code that comes a second time. Then its connection has ended. */
+    /** Better Auth deletes the OAuth tokens of a code that comes a second time. Then its connection has ended. */
     const endIfWithoutTokens = (connection: string) =>
         pool.query(
             `UPDATE agents SET connection = NULL WHERE connection = $1
@@ -271,7 +273,7 @@ export function agentsOf({
         query,
         cookies,
     }: Parameters<AgentAuthorization["check"]>[0]): Promise<Result<AskedFor, SendBack | BrokenRequest>> => {
-        // Better Auth gives tokens only for an address that it knows. It goes with the agent.
+        // Better Auth gives OAuth tokens only for an address that it knows. It goes with the agent.
         await pool.query(
             `INSERT INTO agent_resources (id, identifier, name) SELECT $1, $2, id FROM agents WHERE id = $1
                  ON CONFLICT (id) DO UPDATE SET identifier = excluded.identifier`,

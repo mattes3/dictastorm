@@ -1,6 +1,6 @@
 // The routes for coding agents (#172, ADR 0038): adding and removing one from the Room dialog, connecting it, and the
 // Agent address. `app.tsx` mounts them only when login is switched on. An agent is connected with OAuth, and what that
-// needs is behind `AgentAuthorization`. No log line here has a token.
+// needs is behind `AgentAuthorization`. No log line here has an OAuth token.
 
 import { type Context, Hono } from "hono";
 import type { AgentService } from "../../application/agent-service";
