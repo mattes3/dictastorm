@@ -99,6 +99,13 @@ export const Agents = ({ room, agents, login, added, refused, swaps }: AgentsPro
     );
 };
 
+/** Where a connection goes to, in words that say whether it leaves the computer. */
+function placeOf(goesTo: URL): string {
+    // A link of an app's own, such as `github-app://oauth/callback`. What follows in it is no host.
+    if (!["http:", "https:"].includes(goesTo.protocol)) return `an app on this computer (${goesTo.protocol}//)`;
+    return ["localhost", "127.0.0.1", "[::1]"].includes(goesTo.hostname) ? "this computer" : goesTo.host;
+}
+
 /** Asks the Modeler who added the agent whether to connect it. */
 export const AllowAgentPage = ({
     agent,
@@ -115,7 +122,6 @@ export const AllowAgentPage = ({
     vouchedFor: string;
     goesTo: URL;
 }) => {
-    const staysHere = ["localhost", "127.0.0.1", "[::1]"].includes(goesTo.hostname);
     return (
         <Shell title="Connect an agent – Dictastorm" fitsPhone>
             <main class="narrow">
@@ -131,8 +137,7 @@ export const AllowAgentPage = ({
                 <p>It can't change anything else, and it can't enter any other Room.</p>
                 <p>
                     The program that asks calls itself one of <strong>{vouchedFor}</strong>, and the connection goes to{" "}
-                    <strong>{staysHere ? "this computer" : goesTo.host || goesTo.protocol}</strong>. Allow it only if
-                    you have just started this yourself.
+                    <strong>{placeOf(goesTo)}</strong>. Allow it only if you have just started this yourself.
                 </p>
                 {isConnected && (
                     <p>

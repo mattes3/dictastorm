@@ -288,6 +288,8 @@ You can connect your own coding agent, such as Claude Code, to a Room. This need
 
 You never see or copy a secret. The Agent address isn't one: only you can allow your agent.
 
+**Which agents can be connected:** those that say what they are with a document that their maker publishes (a "Client ID Metadata Document"). Claude Code does. So do recent versions of Codex, GitHub Copilot, VS Code, Zed and opencode, but only Claude Code has been tried. If yours asks for a client ID, or its login fails, install its newest version first. In January 2027, we found no such document for Gemini CLI, Cline and Cursor, so they probably can't be connected yet.
+
 - **It stays connected** until somebody removes it, also if you log out.
 - **Several devices:** add an agent for each, with a name of its own. If you connect the same one again, the page says that the earlier connection ends.
 - **Another Room:** add the agent there too. Each Agent address leads to one Room.
