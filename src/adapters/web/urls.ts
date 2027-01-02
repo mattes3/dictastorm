@@ -223,3 +223,30 @@ export function ownPage(given: string | null | undefined): string {
     const isIn = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
     return origin === HERE && isIn(APP) && !isIn(loginRoot) ? pathname + search : APP;
 }
+
+/** Where a coding agent is connected (#172). Without `LOGIN_SECRET`, this and every other URL for agents doesn't exist. */
+export const connectAgentUrl = `${APP}/connect`;
+
+/** Where an agent fetches its OAuth tokens. */
+export const agentTokenUrl = `${connectAgentUrl}/token`;
+
+/** The name by which agents know Dictastorm when they are connected. */
+export const connectsAgents = (base: string) => new URL(connectAgentUrl, base).href;
+
+/** The path of an Agent address. */
+export const agentUrl = (agent: string) => `${APP}/agents/${agent}`;
+
+/** The Agent address: what a Modeler gives to a coding agent. It is no secret, and doesn't give away the Room's ID. */
+export const agentAddress = (base: string, agent: string) => new URL(agentUrl(agent), base).href;
+
+/** What an agent reads first about its address. Standards fix the start of this path and of the next one. */
+export const aboutAgentUrl = (agent: string) => `/.well-known/oauth-protected-resource${agentUrl(agent)}`;
+
+/** What an agent reads about how to get connected. */
+export const aboutConnectingUrl = `/.well-known/oauth-authorization-server${connectAgentUrl}`;
+
+/** The agents of a Room: adding one posts here. */
+export const agentsUrl = (room: string) => `${roomUrl(room)}/agents`;
+
+/** Removes an agent from its Room. */
+export const removeAgentUrl = (room: string, agent: string) => `${agentsUrl(room)}/${agent}/remove`;

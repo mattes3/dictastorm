@@ -95,7 +95,7 @@ const Login = ({ modeler }: { modeler: Option<LoggedInModeler> }) =>
         <section class="login">
             <p>
                 <a href={loginUrl()}>Log in</a> to have your name on every device. You need no login, except to restrict
-                a Room or to enter a restricted one.
+                a Room, to enter a restricted one or to add an agent.
             </p>
         </section>
     ) : (

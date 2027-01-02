@@ -1,5 +1,5 @@
 // The Room dialog (#32), which the Wall page and the Model page both open. It has two tabs: General, with the Room's
-// name and its API Key, and Access, with its invite link, who may enter, and its read-only link. Pure, like page.tsx
+// name and its API Key, and Access, with its invite link, who may enter, its read-only link and its agents. Pure, like page.tsx
 // and wall.tsx: the web adapter does the I/O. Its script, room.client.js, opens it, switches its tabs and copies the links.
 
 import type { Option } from "ts-results-es";
@@ -7,6 +7,7 @@ import type { InvitedModeler, RoomAccess } from "../../application/invitations";
 import type { ProposeError } from "../../application/ports";
 import type { NotRemoved } from "../../domain/invitations";
 import { type ApiKeyError, ROOM_NAME_MAX, type Room, type RoomNameError } from "../../domain/room";
+import { Agents, type AgentsProps } from "./agents";
 import { day } from "./dates";
 import { Dialog } from "./dialog";
 import type { LoginState } from "./login";
@@ -60,8 +61,9 @@ const ACCESS_NOT_CHANGED: Record<AccessNotChanged, string> = {
 
 /** Who may enter the Room, as the Modeler who opened the dialog may see and change it. */
 export interface ShownAccess extends RoomAccess {
-    /** Where login is switched off, nothing speaks of restricting. */
+    /** Where login is switched off, nothing speaks of restricting or of agents. */
     login: LoginState;
+    agents?: Omit<AgentsProps, "room" | "login">;
 }
 
 /** A Room name that was refused: what was typed, and why. */
@@ -188,7 +190,7 @@ const TabPanel = ({ tab, open, children }: { tab: RoomDialogTab; open: RoomDialo
     </div>
 );
 
-/** The dialog's tabs: General with Name and API Key, and Access with Invite and Read-only link. */
+/** The dialog's tabs: General with Name and API Key, and Access with Invite, Read-only link and Agents. */
 export const RoomDialogBody = ({
     room,
     tab = "general",
@@ -229,6 +231,12 @@ export const RoomDialogBody = ({
                         <h3>Read-only link</h3>
                         <ReadOnlyLink room={room.id} secret={access.readOnlySecret} isNew={isReadOnlyLinkNew} />
                     </section>
+                    {access.agents && access.login !== "switchedOff" && (
+                        <section>
+                            <h3>Agents</h3>
+                            <Agents room={room.id} login={access.login} {...access.agents} swaps={SWAPS_BODY} />
+                        </section>
+                    )}
                 </>
             )}
         </TabPanel>
@@ -241,7 +249,7 @@ const NO_NAME = "Someone without a name";
 /** The invite link, and where login is switched on, who is invited, and restricting the Room or lifting that (#151). */
 const Access = ({
     room,
-    access: { isRestricted, inviteSecret, readOnlySecret, invited, wouldLoseAccess, login },
+    access: { isRestricted, inviteSecret, readOnlySecret, invited, wouldLoseAccess, login, agents },
     notChanged,
     isInviteLinkNew,
 }: {
@@ -286,7 +294,8 @@ const Access = ({
                 {isRestricted && (
                     <p class="note">
                         Removing somebody also makes a new invite link
-                        {readOnlySecret.isSome() && " and removes the read-only link"}.
+                        {readOnlySecret.isSome() && " and removes the read-only link"}.{" "}
+                        {agents && "Their agents are removed too."}
                     </p>
                 )}
                 <Restriction
@@ -294,6 +303,7 @@ const Access = ({
                     isRestricted={isRestricted}
                     wouldLoseAccess={wouldLoseAccess}
                     hasReadOnlyLink={readOnlySecret.isSome()}
+                    hasAgents={agents !== undefined && agents.agents.length > 0}
                     isLoggedIn={login === "loggedIn"}
                 />
             </>
@@ -367,10 +377,12 @@ const Restriction = ({
     isRestricted,
     wouldLoseAccess,
     hasReadOnlyLink,
+    hasAgents,
     isLoggedIn,
 }: Pick<RoomAccess, "isRestricted" | "wouldLoseAccess"> & {
     room: string;
     hasReadOnlyLink: boolean;
+    hasAgents: boolean;
     isLoggedIn: boolean;
 }) => {
     if (isRestricted)
@@ -404,6 +416,7 @@ const Restriction = ({
                     create a new one afterwards.
                 </p>
             )}
+            {hasAgents && <p>The agents of Modelers who aren't invited will be removed.</p>}
             <button type="submit">Restrict this Room</button>
         </form>
     );
@@ -493,6 +506,7 @@ export const ROOM_DIALOG_STYLE = `
 #room-dialog form:not(.close) button { font: inherit; font-size: .875rem; padding: 4px 10px; border: 1px solid #5B8DB8; border-radius: 4px; background: #fff; color: #5B8DB8; cursor: pointer; }
 #room-dialog form:not(.close) button:disabled { border-color: #ccc; color: #6b6b6b; cursor: default; }
 #room-dialog .invited { flex: 1; }
+#room-dialog code { overflow-wrap: anywhere; }
 #room-dialog .note { color: #6b6b6b; font-size: .875rem; }
 #room-dialog form .note { flex-basis: 100%; }
 #room-dialog section > p + form, #room-dialog section > form + form, #room-dialog section > form + p, #room-dialog section > p + p { margin-top: 6px; }

@@ -1,14 +1,17 @@
-// The logins of Modelers, kept by Better Auth in Postgres (#149, ADR 0030). Its words "user", "account" and
-// "session" stay in this file. None of its own endpoints is mounted: the routes in `web/login-routes.ts` come
-// here through the port `Logins`, and this file calls Better Auth's API on the server.
+// The logins of Modelers, kept by Better Auth in Postgres (#149, ADR 0030), and what it needs for the connections of
+// agents (#172), which are in `agents.ts`. Its words "user", "account" and "session" stay in this folder. None of its own
+// endpoints is mounted: the routes in `web/login-routes.ts` and `web/agent-routes.ts` come here through interfaces.
 
 import { createHmac } from "node:crypto";
+import { createCimdClientDiscovery } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { type ClientDiscovery, type ClientMetadataResourceFetch, oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { Pool, type PoolClient } from "pg";
 import { AsyncResult, Err, None, Ok, type Result, Some } from "ts-results-es";
-import type { LoggedInModeler, Logins } from "../../application/ports";
+import type { AgentConnections, LoggedInModeler, Logins } from "../../application/ports";
 import {
     CODE_DIGITS,
     CODE_MINUTES,
@@ -18,12 +21,15 @@ import {
     mayMailCode,
     type TooManyCodes,
 } from "../../domain/login";
+import { type AgentAuthorization, SCOPE } from "../agent-authorization";
+import { ACCESS_SECONDS, agentsOf, REUSE_SECONDS_OF_BETTER_AUTH, UNUSED_SECONDS } from "./agents";
 
 const DAY = 24 * 60 * 60;
 const HOUR = 60 * 60;
 
 export interface LoginStore {
     logins: Logins;
+    agents: AgentConnections & AgentAuthorization;
     /** Ends the connections to Postgres. */
     close(): Promise<void>;
 }
@@ -36,18 +42,48 @@ interface Options {
     publicUrl: string;
     /** The only path that browsers send the login to. */
     path: string;
+    /** The path below which agents are connected. With `publicUrl`, it is the name by which they know Dictastorm. */
+    connectPath: string;
+    /** Loads the document that says what an agent is. By default from the internet, and from no address inside a network. */
+    fetchDocument?: ClientMetadataResourceFetch;
 }
 
 /**
- * Better Auth as Dictastorm uses it. Exported for its CLI, which writes the SQL for a migration from it; how to
- * run that is in migration 012.
+ * What Better Auth knows of programs. One says what it is by the address of a document, which is loaded while a Modeler
+ * connects an agent, and only then. For the OAuth tokens of an agent, a program is what the database has of it: no
+ * failure to load the document may keep a connected agent out, and nobody but a Modeler can have one loaded.
  */
-export function auth({ pool, secret, publicUrl, path }: Omit<Options, "databaseUrl"> & { pool: Pool }) {
+function programs(given: { documents: ClientMetadataResourceFetch; isForOAuthTokens: boolean }): ClientDiscovery {
+    const byDocument = createCimdClientDiscovery({
+        fetchClientMetadataResource: given.documents,
+        metadataProfile: "mcp-2026-07-28",
+        // So long a program is known without its document, if that can't be loaded for now.
+        metadataStaleIfError: "24h",
+    });
+    return given.isForOAuthTokens ? { ...byDocument, resolve: (_, _address, known) => known } : byDocument;
+}
+
+/**
+ * Better Auth as Dictastorm uses it, once for the OAuth tokens of agents and once for everything else. Exported for its
+ * CLI, which writes the SQL for a migration from it; how to run that is in migration 012.
+ */
+export function auth({
+    pool,
+    secret,
+    publicUrl,
+    path,
+    connectPath,
+    fetchDocument = fetchClientMetadataResource,
+    isForOAuthTokens = false,
+}: Omit<Options, "databaseUrl"> & { pool: Pool; isForOAuthTokens?: boolean }) {
     const hidden = async (text: string) => hide(secret, text);
     return betterAuth({
         database: pool,
         secret,
         baseURL: publicUrl,
+        basePath: connectPath,
+        // It counts by IP address, which a reverse proxy hides.
+        rateLimit: { enabled: false },
         // Its messages may quote what it refused. What matters to us is thrown, and logged by the web adapter.
         logger: { disabled: true },
         telemetry: { enabled: false },
@@ -76,6 +112,30 @@ export function auth({ pool, secret, publicUrl, path }: Omit<Options, "databaseU
                 storeOTP: { hash: hidden },
                 sendVerificationOTP: async () => {
                     throw new Error("Codes are mailed through the port Mailer");
+                },
+            }),
+            oauthProvider({
+                loginPage: path,
+                consentPage: connectPath,
+                scopes: [SCOPE],
+                grantTypes: ["authorization_code", "refresh_token"],
+                extensions: [{ clientDiscovery: programs({ documents: fetchDocument, isForOAuthTokens }) }],
+                // So OAuth tokens are random texts that only the database can check, and one that was deleted counts nowhere.
+                disableJwtPlugin: true,
+                // Any program may ask for any address: the Modeler who added the agent decides.
+                enforcePerClientResources: false,
+                accessTokenExpiresIn: ACCESS_SECONDS,
+                refreshTokenExpiresIn: UNUSED_SECONDS,
+                refreshTokenReuseInterval: REUSE_SECONDS_OF_BETTER_AUTH,
+                silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
+                schema: {
+                    oauthClient: { modelName: "agent_clients" },
+                    oauthResource: { modelName: "agent_resources" },
+                    oauthClientResource: { modelName: "agent_client_resources" },
+                    oauthRefreshToken: { modelName: "agent_refresh_tokens" },
+                    oauthAccessToken: { modelName: "agent_access_tokens" },
+                    oauthConsent: { modelName: "agent_consents" },
+                    oauthClientAssertion: { modelName: "agent_client_assertions" },
                 },
             }),
         ],
@@ -232,7 +292,15 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
                 await pool.query("DELETE FROM login_code_mails WHERE address = $1", [address(email)]);
             }),
     };
-    return { logins, close: () => pool.end() };
+    const agents = agentsOf({
+        pool,
+        api: better.api,
+        handler: auth({ pool, ...options, isForOAuthTokens: true }).handler,
+        inTransaction,
+        baseUrl: new URL(options.connectPath, options.publicUrl).href,
+        askPath: options.connectPath,
+    });
+    return { logins, agents, close: () => pool.end() };
 }
 
 /** Runs something that can only fail because something is broken, which throws (ADR 0010). */

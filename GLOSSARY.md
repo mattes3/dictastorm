@@ -62,6 +62,14 @@ _Avoid_: Delete, purge, destroy
 Lets Modelers enter a closed Room again, with every Wall and Model as it was. A Modeler then pastes an API Key again. Only the Admin can do it, and only for 30 days after the Room was closed.
 _Avoid_: Restore, unlock, reactivate, recover
 
+**Agent**:
+A coding agent, such as Claude Code, that a logged-in Modeler added to a Room. It belongs to that Modeler and to that Room, and has a name that no other agent in the Room has. It works with the Room once it is connected: it opens Dictastorm in the browser, and the Modeler who added it allows it. It stays connected until it is removed, and it may enter only as long as its Modeler may. Whoever may enter the Room may remove it. Has nothing to do with an Actor, or with a System, in the application that is modeled.
+_Avoid_: Bot, assistant, client, integration, app, AI
+
+**Agent address**:
+The address at which one Agent reaches its Room. The Modeler who added the Agent copies it into their coding agent. It is no secret, and no link into the Room: it only says which Agent is meant, and it works only once the Modeler who added the Agent has allowed it.
+_Avoid_: Agent link, MCP URL, endpoint, token
+
 **API Key**:
 The Anthropic key a Room pays for Claude with; a Modeler pastes it, and every Model on the Room's Walls uses it. Pages show only its hint, as the Claude Console does. Unused for 30 days, it is deleted.
 _Avoid_: Token, credential, secret, host key
@@ -79,7 +87,7 @@ A person who dictates Statements into a Model; several Modelers may work on the 
 _Avoid_: User, participant, member (Actor is an Element kind)
 
 **Login**:
-What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address, the name, the list of the Rooms they visited and their invitations are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
+What lets Dictastorm recognise a Modeler on every device: their email address and their name. The first time a Modeler logs in creates it, and only they can delete it. Then the email address, the name, the list of the Rooms they visited, their invitations and their Agents are erased, and their Statements stay. The Admin logs in with a secret instead, and has no Login. Has nothing to do with an Actor who is logged in to the application that is modeled.
 _Avoid_: Account, user, profile, registration, sign-in, session
 
 **Visited**:

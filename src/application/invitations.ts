@@ -164,6 +164,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
          * Restricts the Room to invited Modelers, whoever does it being one of them, and replaces the invite link,
          * which anybody in the open Room could copy. In a Room that is restricted already, the link stays: others may
          * just have got it. The read-only link goes in the same way, for the same reason.
+         * So do the agents of Modelers who aren't invited.
          */
         restrict(
             room: string,
@@ -181,6 +182,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
                         await tx.rooms.setRestricted(room, true);
                         await replaceSecret(tx, room);
                         await tx.readOnlyLinks.remove(room);
+                        await tx.agents.removeOfNotInvited(room);
                         return { isInviteLinkNew: true };
                     }),
             );
@@ -195,7 +197,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
 
         /**
          * Removes the invited Modeler with this number from the restricted Room, and replaces the invite link, so that
-         * they can't come back with it. The read-only link goes too, because they may have copied it. If they are not invited any more, nothing changes.
+         * they can't come back with it. The read-only link goes too, because they may have copied it, and so do their agents. If they are not invited any more, nothing changes.
          */
         removeInvited(
             room: string,
@@ -213,6 +215,7 @@ export function invitations({ transactions, newInviteSecret, now }: InvitationsD
                                 await tx.invitations.remove(room, number);
                                 await replaceSecret(tx, room);
                                 await tx.readOnlyLinks.remove(room);
+                                await tx.agents.removeOfLogin(room, invitation.login);
                             });
                     }),
                 ),

@@ -59,6 +59,7 @@ function newProcess() {
         secret: "correct-horse-battery-staple-0005",
         publicUrl: "http://localhost",
         path: "/app",
+        connectPath: "/app/connect",
     });
     toClose.push(store.close, () => sql.close());
     const transactions = postgresTransactions(sql, () => NO_EVENTS);

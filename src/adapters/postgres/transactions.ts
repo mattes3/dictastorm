@@ -5,6 +5,7 @@ import type { SQL } from "bun";
 import { AsyncResult, Err } from "ts-results-es";
 import type { EventBus, InTransaction, Transactions } from "../../application/ports";
 import {
+    agentRepository,
     apiKeyRepository,
     drawingRepository,
     invitationRepository,
@@ -35,6 +36,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                     visits: visitRepository(tx),
                     invitations: invitationRepository(tx),
                     readOnlyLinks: readOnlyLinkRepository(tx),
+                    agents: agentRepository(tx),
                     eventBus: eventBusFor(tx),
                 }).mapErr((error): never => {
                     throw new RollBack(error);
@@ -57,6 +59,7 @@ export function postgresTransactions(sql: SQL, eventBusFor: EventBusFor): Transa
                 visits: visitRepository(sql),
                 invitations: invitationRepository(sql),
                 readOnlyLinks: readOnlyLinkRepository(sql),
+                agents: agentRepository(sql),
             });
         },
     };
