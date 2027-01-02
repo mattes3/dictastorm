@@ -34,7 +34,7 @@ There is no endpoint to register a program, to look into a token or to revoke on
 
 ## Consequences
 
-- A new `LOGIN_SECRET` ends the logins, but not the connections: the hashes of tokens don't depend on it. To end a connection, remove the agent.
+- A new `LOGIN_SECRET` ends the logins, but not the connections: the hashes of tokens don't depend on it. To end a connection, remove the agent. Who has the old secret and a copy of the database can still read the last answers in it, so after a leak the agents have to be connected again.
 - Another `PUBLIC_URL` changes every Agent address, so the agents have to be connected again.
 - Dictastorm has to reach the host of a program's document over HTTPS, e.g. `claude.ai`, when a Modeler connects an agent. It doesn't load the document again when a connected agent fetches tokens, so no failure there ends a connection.
 - An agent that can only register itself dynamically can't be connected.

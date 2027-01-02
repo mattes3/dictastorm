@@ -115,7 +115,8 @@ Modelers can connect coding agents, such as Claude Code, to a Room ([ADR 0038](a
 
 - Behind a reverse proxy, forward [two more paths](#behind-a-reverse-proxy).
 - When a Modeler connects an agent, Dictastorm loads a document that says what program it is, e.g. from `https://claude.ai`. So it has to reach the internet over HTTPS. It loads nothing from addresses inside your network. Agents that are connected don't need it any more.
-- A new `LOGIN_SECRET` doesn't end the connections of agents, and doesn't make them unsafe. To end one, remove the agent in the Room dialog.
+- A new `LOGIN_SECRET` doesn't end the connections of agents. To end one, remove the agent in the Room dialog.
+- If you change `LOGIN_SECRET` because somebody else got hold of it, and they may have a copy of the database too, the new secret doesn't shut them out: with the old one, they can read [the last answers to agents](#data-and-backups) in that copy, and get in as those agents. So ask the Modelers to connect their agents again, which ends the earlier connections, or to remove them.
 - If you switch login off, no agent gets in. Once it is on again, those that were connected still are.
 
 ## Data and backups
