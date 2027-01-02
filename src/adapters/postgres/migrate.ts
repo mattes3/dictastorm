@@ -20,6 +20,7 @@ import m015 from "./migrations/015-read-only-links.sql" with { type: "text" };
 import m016 from "./migrations/016-read-only-visits.sql" with { type: "text" };
 import m017 from "./migrations/017-agents.sql" with { type: "text" };
 import m018 from "./migrations/018-agent-questions.sql" with { type: "text" };
+import m019 from "./migrations/019-arrived-agent-tokens.sql" with { type: "text" };
 
 /** In order. A migration, once released, is never changed: add a new one. */
 const MIGRATIONS: [version: number, sql: string][] = [
@@ -41,6 +42,7 @@ const MIGRATIONS: [version: number, sql: string][] = [
     [16, m016],
     [17, m017],
     [18, m018],
+    [19, m019],
 ];
 
 /** Any constant: every process takes this lock, so only one migrates at a time. */

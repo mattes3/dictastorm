@@ -1,7 +1,7 @@
 // Connecting agents with everything real but the program's document and the mail service's network (#172): two web apps,
 // each with connections of its own to one Postgres.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import { agentService } from "../../application/agent-service";
@@ -42,16 +42,23 @@ const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =
 type Process = ReturnType<typeof newProcess>;
 let one: Process;
 let two: Process;
+/** How many of `toClose` belong to those two, which all tests share. */
+let ofAll = 0;
 
 beforeAll(async () => {
     database = await testDatabase();
     mail = await testMailService();
     one = newProcess();
     two = newProcess();
+    ofAll = toClose.length;
 });
 beforeEach(() => {
     logged.splice(0);
     host = { status: 200, redirectUris: ["http://localhost/callback"] };
+});
+// A test may start a process of its own. Together, they would take all connections that Postgres has.
+afterEach(async () => {
+    for (const close of toClose.splice(ofAll)) await close();
 });
 afterAll(async () => {
     for (const close of toClose) await close();
@@ -476,6 +483,36 @@ describe("a connection", () => {
         expect((await refresh(renewed.refresh_token)).status).toBe(200);
     });
 
+    test.each(["grant_type", "refresh_token"])(
+        "loses nothing by a request with an old OAuth token that has its %s twice, nor do the Modeler's other agents",
+        async (field) => {
+            const { laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+            const eve = await aModeler("Eve");
+            const onEves = await connect(eve, await add(eve, await aRoom(eve), "Eve's laptop"));
+            const first = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+            await age(60 * 60);
+            const renewed = (await (await refresh(first.refresh_token)).json()) as Tokens;
+            await age(60 * 60);
+            // Ours would look at the first value, and Better Auth at the last.
+            const before = { grant_type: "authorization_code", refresh_token: onEves.refresh_token }[field] ?? "";
+            const asked = await one.request("/app/connect/token", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams([
+                    [field, before],
+                    ["grant_type", "refresh_token"],
+                    ["client_id", PROGRAM],
+                    ["refresh_token", onLaptop.refresh_token],
+                ]).toString(),
+            });
+            expect([asked.status, ((await asked.json()) as { error: string }).error]).toEqual([400, "invalid_request"]);
+            expect(await call(laptop, renewed.access_token)).toBe(IN);
+            expect(await call(desktop, onDesktop.access_token)).toBe(IN);
+            expect((await refresh(renewed.refresh_token)).status).toBe(200);
+            expect((await refresh(onDesktop.refresh_token)).status).toBe(200);
+        },
+    );
+
     test("ends alone also if the clock of Postgres is ten minutes behind", async () => {
         const { laptop, desktop, onLaptop, onDesktop } = await twoAgents();
         try {
@@ -526,6 +563,34 @@ describe("a connection", () => {
         expect(await dialog(ann, room)).toContain("not connected yet");
         expect(await call(desktop, onDesktop.access_token)).toBe(IN);
         expect((await refresh(onDesktop.refresh_token)).status).toBe(200);
+    });
+
+    test("ends when an old OAuth token is used again after the agent got in with the newer one, whoever of them is a copy", async () => {
+        const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+        // Somebody with a copy is faster than the agent.
+        const copy = (await (await refresh(onLaptop.refresh_token, two)).json()) as Tokens;
+        expect(await call(laptop, copy.access_token, two)).toBe(IN);
+        await age(REUSE_SECONDS + 1);
+        expect((await refresh(onLaptop.refresh_token)).status).toBe(400);
+        expect(await call(laptop, copy.access_token, two)).toBe(NOT_CONNECTED);
+        for (const { refresh_token } of [onLaptop, copy]) expect((await refresh(refresh_token, two)).status).toBe(400);
+        expect(await dialog(ann, room)).toContain("not connected yet");
+        expect(await call(desktop, onDesktop.access_token)).toBe(IN);
+    });
+
+    test("ends when an old OAuth token and its successor were used at the same moment, and each got new ones", async () => {
+        const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+        const first = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+        const renewed = (await (await refresh(first.refresh_token)).json()) as Tokens;
+        // So the database looks when the old one was allowed again just before Better Auth replaced its successor.
+        await database.sql`UPDATE agent_refresh_tokens SET revoked = NULL, "rotatedAt" = NULL,
+            "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL
+            WHERE token = ${createHash("sha256").update(onLaptop.refresh_token).digest("base64url")}`;
+        expect((await refresh(onLaptop.refresh_token, two)).status).toBe(400);
+        expect(await call(laptop, renewed.access_token)).toBe(NOT_CONNECTED);
+        expect((await refresh(renewed.refresh_token)).status).toBe(400);
+        expect(await dialog(ann, room)).toContain("not connected yet");
+        expect(await call(desktop, onDesktop.access_token)).toBe(IN);
     });
 
     test("is replaced by a new one, which the page says before, and the agent stays the same", async () => {

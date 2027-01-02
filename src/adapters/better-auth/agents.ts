@@ -97,7 +97,13 @@ interface Options {
 /** The hash under which Better Auth keeps an OAuth token. */
 const hashOf = (token: string) => createHash("sha256").update(token).digest("base64url");
 
-type Refusal = "invalid_grant" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type";
+type Refusal =
+    | "invalid_request"
+    | "invalid_grant"
+    | "invalid_client"
+    | "invalid_scope"
+    | "invalid_target"
+    | "unsupported_grant_type";
 
 const refused = (error: Refusal) =>
     Response.json(
@@ -130,6 +136,23 @@ export function agentsOf({
         await client.query(`DELETE FROM agent_refresh_tokens WHERE "authorizationCodeId" = $1`, [connection]);
     };
 
+    /** Ends this connection, and the agent is not connected any more, unless it has a newer one. */
+    const disconnect = async (client: PoolClient, connection: string) => {
+        await endConnection(client, connection);
+        await client.query("UPDATE agents SET connection = NULL WHERE connection = $1", [connection]);
+    };
+
+    /**
+     * Makes what changes the connection of this refresh token's agent come one after the other. Not `FOR UPDATE`: that
+     * would also wait for Better Auth, which may be adding an OAuth token that we are about to delete.
+     */
+    const takeTurn = (client: PoolClient, hash: string) =>
+        client.query(
+            `SELECT 1 FROM agents WHERE id = (SELECT "referenceId" FROM agent_refresh_tokens WHERE token = $1)
+             FOR NO KEY UPDATE`,
+            [hash],
+        );
+
     /**
      * Makes the connection that this new refresh token begins the agent's only one, or says that there is no agent any
      * more. Two that begin at the same moment come one after the other, and the last one counts.
@@ -145,7 +168,7 @@ export function agentsOf({
             const [began] = found.rows;
             if (!began) return false;
             const agents = await client.query<{ connection: string | null }>(
-                "SELECT connection FROM agents WHERE id = $1 AND login = $2 FOR UPDATE",
+                "SELECT connection FROM agents WHERE id = $1 AND login = $2 FOR NO KEY UPDATE",
                 [began.agent, began.login],
             );
             const [agent] = agents.rows;
@@ -168,19 +191,16 @@ export function agentsOf({
      * Why a refresh token may not be replaced now, if so. What is wrong with the request itself is found first, because
      * Better Auth checks it only after this, and such a request must change nothing.
      *
-     * If the token was replaced a while ago and no newer one was used since, the agent never got the answer, e.g. because
-     * its laptop went to sleep: then it starts from this token again, and what it missed is gone. If a newer one was
-     * used, somebody may have copied this one: that ends the connection, and the agent has to be allowed again.
+     * If the token was replaced a while ago and nothing newer was used since, the agent never got the answer, e.g. because
+     * its laptop went to sleep: then it starts from this token again, and what it missed is gone. If something newer was
+     * used, be it a refresh token or an access token, somebody may have copied this one: that ends the connection, and the
+     * agent has to be allowed again. It may also have been a late session of the same agent, but we can't tell.
      */
     const mayRefresh = (form: URLSearchParams): Promise<Result<void, Refusal>> =>
         inTransaction(async (client) => {
             const hash = hashOf(form.get("refresh_token") ?? "");
-            // Locked before the token is read, so that who had to wait sees what the one before did to it.
-            await client.query(
-                `SELECT 1 FROM agents WHERE id = (SELECT "referenceId" FROM agent_refresh_tokens WHERE token = $1)
-                 FOR UPDATE`,
-                [hash],
-            );
+            // Before the token is read, so that who had to wait sees what the one before did to it.
+            await takeTurn(client, hash);
             const found = await client.query<{
                 id: string;
                 program: string;
@@ -211,27 +231,33 @@ export function agentsOf({
                 await client.query(`DELETE FROM agent_access_tokens WHERE "authorizationCodeId" = $1`, [
                     token.connection,
                 ]);
-                await client.query(
-                    `DELETE FROM agent_refresh_tokens WHERE "authorizationCodeId" = $1 AND revoked IS NULL`,
+                // Asked while deleting, so that an access token can't get in unseen in between.
+                const missed = await client.query<{ arrived: boolean }>(
+                    `DELETE FROM agent_refresh_tokens WHERE "authorizationCodeId" = $1 AND revoked IS NULL
+                     RETURNING arrived`,
                     [token.connection],
                 );
-                await client.query(
-                    `UPDATE agent_refresh_tokens SET revoked = NULL, "rotatedAt" = NULL,
-                        "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL WHERE id = $1`,
-                    [token.id],
-                );
-                return Ok.EMPTY;
+                if (!missed.rows.some(({ arrived }) => arrived)) {
+                    await client.query(
+                        `UPDATE agent_refresh_tokens SET revoked = NULL, "rotatedAt" = NULL,
+                            "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL WHERE id = $1`,
+                        [token.id],
+                    );
+                    return Ok.EMPTY;
+                }
             }
-            await endConnection(client, token.connection);
-            await client.query("UPDATE agents SET connection = NULL WHERE connection = $1", [token.connection]);
+            await disconnect(client, token.connection);
             return Err("invalid_grant");
         });
 
     /** Forgets what no longer works, of the connection with this refresh token, and whether that one still counts. */
     const tidyUp = (hash: string) =>
         inTransaction(async (client) => {
-            const found = await client.query<{ connection: string; counts: boolean }>(
-                `SELECT t."authorizationCodeId" AS connection, a.connection = t."authorizationCodeId" AS counts
+            await takeTurn(client, hash);
+            const found = await client.query<{ connection: string; counts: boolean; isSplit: boolean }>(
+                `SELECT t."authorizationCodeId" AS connection, a.connection = t."authorizationCodeId" AS counts,
+                        1 < (SELECT count(*) FROM agent_refresh_tokens o
+                            WHERE o."authorizationCodeId" = t."authorizationCodeId" AND o.revoked IS NULL) AS "isSplit"
                  FROM agent_refresh_tokens t JOIN agents a ON a.id = t."referenceId" WHERE t.token = $1`,
                 [hash],
             );
@@ -240,6 +266,12 @@ export function agentsOf({
             // The agent was connected again while this one was being refreshed.
             if (!token.counts) {
                 await endConnection(client, token.connection);
+                return false;
+            }
+            // An old token and its successor were used at the same moment, and each got new ones. Better Auth replaces a
+            // token after `mayRefresh`, so only now it shows. One of the two may be a copy.
+            if (token.isSplit) {
+                await disconnect(client, token.connection);
                 return false;
             }
             await client.query(
@@ -266,6 +298,22 @@ export function agentsOf({
                 AND NOT EXISTS (SELECT 1 FROM agent_refresh_tokens WHERE "authorizationCodeId" = $1)`,
             [connection],
         );
+
+    /** Whether this access token gets this agent in. The first time, it is kept that the agent has it. */
+    const getsIn = async (token: string, agent: string) => {
+        const found = await pool.query<{ refresh: string; arrived: boolean }>(
+            `SELECT r.id AS refresh, r.arrived FROM agent_access_tokens t
+             JOIN agents a ON a.id = t."referenceId" AND a.connection = t."authorizationCodeId"
+             JOIN agent_refresh_tokens r ON r.id = t."refreshId"
+             WHERE t.token = $1 AND a.id = $2 AND t."expiresAt" > now()`,
+            [hashOf(token), agent],
+        );
+        const [access] = found.rows;
+        if (!access || access.arrived) return access !== undefined;
+        // If it was deleted meanwhile, the agent is out.
+        const kept = await pool.query("UPDATE agent_refresh_tokens SET arrived = true WHERE id = $1", [access.refresh]);
+        return kept.rowCount === 1;
+    };
 
     const check = async ({
         agent,
@@ -323,16 +371,7 @@ export function agentsOf({
         isOf: (agent, credentials) => {
             const token = /^Bearer +([A-Za-z0-9._~+/-]+=*)$/i.exec(credentials)?.[1];
             if (!token) return Ok(false).toAsyncResult();
-            return new AsyncResult(
-                pool
-                    .query(
-                        `SELECT 1 FROM agent_access_tokens t
-                         JOIN agents a ON a.id = t."referenceId" AND a.connection = t."authorizationCodeId"
-                         WHERE t.token = $1 AND a.id = $2 AND t."expiresAt" > now()`,
-                        [hashOf(token), agent],
-                    )
-                    .then(({ rows }) => Ok(rows.length > 0)),
-            );
+            return new AsyncResult(getsIn(token, agent).then((isIn) => Ok(isIn)));
         },
 
         check: (asked) => new AsyncResult(check(asked)),
@@ -342,6 +381,10 @@ export function agentsOf({
             const form = new URLSearchParams(
                 IN_FORM.flatMap((name) => given.getAll(name).map((value) => [name, value])),
             );
+            // We read the first value of a field and Better Auth the last, so a second one would get past our checks.
+            // Only `resource` may be repeated, and both read all of it.
+            if (IN_FORM.some((name) => name !== "resource" && form.getAll(name).length > 1))
+                return refused("invalid_request");
             const grant = form.get("grant_type");
             if (grant !== "authorization_code" && grant !== "refresh_token") return refused("unsupported_grant_type");
             const client = await pool.query(`SELECT 1 FROM agent_clients WHERE "clientId" = $1`, [
