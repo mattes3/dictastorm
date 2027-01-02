@@ -2,6 +2,7 @@
 // agents (#172), which are in `agents.ts`. Its words "user", "account" and "session" stay in this folder. None of its own
 // endpoints is mounted: the routes in `web/login-routes.ts` and `web/agent-routes.ts` come here through interfaces.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac } from "node:crypto";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
@@ -26,6 +27,9 @@ import { ACCESS_SECONDS, agentsOf, REUSE_SECONDS_OF_BETTER_AUTH, UNUSED_SECONDS 
 
 const DAY = 24 * 60 * 60;
 const HOUR = 60 * 60;
+
+/** Set while an agent fetches tokens. Then no document is loaded: only a Modeler who connects an agent has that done. */
+const withoutDocuments = new AsyncLocalStorage<true>();
 
 export interface LoginStore {
     logins: Logins;
@@ -121,9 +125,10 @@ export function auth({
                     oauthClientAssertion: { modelName: "agent_client_assertions" },
                 },
             }),
-            // An agent says what it is by the address of a document. Connected agents go on for a day when that can't be loaded.
+            // An agent says what it is by the address of a document. With a 503, Better Auth takes what it knows of it.
             cimd({
-                fetchClientMetadataResource: fetchDocument,
+                fetchClientMetadataResource: async (...asked) =>
+                    withoutDocuments.getStore() ? new Response(null, { status: 503 }) : fetchDocument(...asked),
                 metadataProfile: "mcp-2026-07-28",
                 metadataStaleIfError: "24h",
             }),
@@ -284,7 +289,7 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
     const agents = agentsOf({
         pool,
         api: better.api,
-        handler: better.handler,
+        handler: (request) => withoutDocuments.run(true, () => better.handler(request)),
         inTransaction,
         baseUrl: new URL(options.connectPath, options.publicUrl).href,
         askPath: options.connectPath,

@@ -114,7 +114,7 @@ A new secret ends every login on every device, but keeps names and email address
 Modelers can connect coding agents, such as Claude Code, to a Room ([ADR 0038](adr/0038-agents-are-connected-through-oauth-with-an-address-of-their-own.md)). That needs login to be switched on. Without `LOGIN_SECRET`, no page speaks of agents, and none can get in.
 
 - Behind a reverse proxy, forward [two more paths](#behind-a-reverse-proxy).
-- When a Modeler connects an agent, Dictastorm loads a document that says what program it is, e.g. from `https://claude.ai`. So it has to reach the internet over HTTPS. It loads nothing from addresses inside your network.
+- When a Modeler connects an agent, Dictastorm loads a document that says what program it is, e.g. from `https://claude.ai`. So it has to reach the internet over HTTPS. It loads nothing from addresses inside your network. Agents that are connected don't need it any more.
 - A new `LOGIN_SECRET` doesn't end the connections of agents, and doesn't make them unsafe. To end one, remove the agent in the Room dialog.
 - If you switch login off, no agent gets in. Once it is on again, those that were connected still are.
 
@@ -124,7 +124,7 @@ Modelers can connect coding agents, such as Claude Code, to a Room ([ADR 0038](a
 
 **Personal data:** for each Modeler who logged in, the database holds the email address, the name, which Rooms they visited, which ones they are invited to and which agents they added, until they delete their login.
 
-**Agents:** the database holds only hashes of the secrets with which they get in.
+**Agents:** the database holds only hashes of the secrets with which they get in. Its last answers to agents that fetched new ones are kept too, encrypted with `LOGIN_SECRET`, until the next agent does. So keep `LOGIN_SECRET` out of the backups of the database.
 
 **Backups** keep all that was erased or deleted until they expire. The file `state.json.moved-to-<room>` isn't part of the database: if you erase First Room Ever, delete that file too.
 

@@ -73,7 +73,7 @@ async function setUp() {
         plausibleScriptUrl: PLAUSIBLE,
     };
     /** No agent ever gets connected here. */
-    const notHere = async () => {
+    const notHere = (): never => {
         throw new Error("nobody may get this far");
     };
     const login = {

@@ -396,18 +396,62 @@ describe("a connection", () => {
     test("is shared by several sessions, which may renew it at the same moment", async () => {
         const { laptop, onLaptop } = await twoAgents();
         const all = await Promise.all([one, two, one, two].map((app) => refresh(onLaptop.refresh_token, app)));
-        // Who comes at the very same moment may be refused once, and succeeds when it tries again.
-        const again = await Promise.all([one, two].map((app) => refresh(onLaptop.refresh_token, app)));
-        expect(all.some((r) => r.ok)).toBe(true);
-        expect(again.every((r) => r.ok)).toBe(true);
-        const { access_token } = (await again[0]!.json()) as Tokens;
-        expect(await call(laptop, access_token)).toBe(IN);
+        expect(all.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+        const tokens = (await Promise.all(all.map((r) => r.json()))) as Tokens[];
+        expect(new Set(tokens.map((t) => t.refresh_token)).size).toBe(1);
+        expect(await call(laptop, tokens[0]?.access_token)).toBe(IN);
     });
 
-    test("ends when an old token is used again later, and the Modeler's other agents go on", async () => {
-        const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+    test("goes on if the answer with the new tokens never arrived, however late the agent asks again", async () => {
+        const { laptop, onLaptop } = await twoAgents();
+        const lost = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+        await age(8 * 60 * 60);
+        const again = await Promise.all([one, two].map((app) => refresh(onLaptop.refresh_token, app)));
+        expect(again.map((r) => r.status)).toEqual([200, 200]);
+        const { access_token, refresh_token } = (await again[0]!.json()) as Tokens;
+        expect(await call(laptop, access_token)).toBe(IN);
+        // Nobody else can go on with what was lost.
+        expect(await call(laptop, lost.access_token)).toBe(NOT_CONNECTED);
+        expect((await refresh(lost.refresh_token)).status).toBe(400);
+        expect((await refresh(refresh_token)).status).toBe(200);
+    });
+
+    test("is renewed without the program's document, also after days and a restart", async () => {
+        const { onLaptop } = await twoAgents();
+        await database.sql`UPDATE agent_clients SET "updatedAt" = now() - interval '5 days'`;
+        const before = loaded.length;
+        expect((await refresh(onLaptop.refresh_token, newProcess())).status).toBe(200);
+        expect(loaded.length).toBe(before);
+    });
+
+    test("leaves no answer with tokens in the database, not even an encrypted one, once the next agent was there", async () => {
+        const { onLaptop, onDesktop } = await twoAgents();
         const renewed = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+        for (const secret of [renewed.access_token, renewed.refresh_token])
+            expect(await databaseHas(secret)).toBe(false);
+        await age(2 * REUSE_SECONDS + 1);
+        await refresh(onDesktop.refresh_token);
+        const kept = await database.sql`SELECT 1 FROM agent_refresh_tokens
+            WHERE "rotationReplayResponse" IS NOT NULL AND "rotationReplayExpiresAt" < now()`;
+        expect(kept.length).toBe(0);
+    });
+
+    test("ends when its code comes a second time, and the tab says so", async () => {
+        const { ann, room, laptop } = await twoAgents();
+        const { verifier, url } = wish(laptop);
+        const code = (await allow(ann, url)).to.searchParams.get("code") ?? "";
+        const tokens = (await (await redeem(code, verifier)).json()) as Tokens;
+        expect(await dialog(ann, room)).not.toContain("not connected yet");
+        expect((await redeem(code, verifier, two)).status).toBe(400);
+        expect(await call(laptop, tokens.access_token)).toBe(NOT_CONNECTED);
+        expect(await dialog(ann, room)).toContain("not connected yet");
+    });
+
+    test("ends when an old token is used again although the agent went on with a newer one, and the Modeler's other agents go on", async () => {
+        const { ann, room, laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+        const first = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
         await age(REUSE_SECONDS + 1);
+        const renewed = (await (await refresh(first.refresh_token)).json()) as Tokens;
         expect((await refresh(onLaptop.refresh_token)).status).toBe(400);
         expect(await call(laptop, renewed.access_token)).toBe(NOT_CONNECTED);
         expect((await refresh(renewed.refresh_token)).status).toBe(400);

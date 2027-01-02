@@ -2,13 +2,11 @@
 
 import { Err, Ok, type Result } from "ts-results-es";
 import { isRoomId } from "./room";
+import { sameWord } from "./words";
 
 export const AGENT_NAME_MAX = 40;
 
 export type AgentNameError = { kind: "invalidAgentName"; reason: "empty" | "tooLong" | "taken" };
-
-/** Another agent of the Room has the name. */
-export const AGENT_NAME_TAKEN: AgentNameError = { kind: "invalidAgentName", reason: "taken" };
 
 /** No Room has this agent, or not any more. */
 export type NoAgent = { kind: "noAgent" };
@@ -43,8 +41,7 @@ export function agentName(raw: string, agents: Pick<Agent, "name">[]): Result<st
     const name = raw.trim();
     if (!name) return Err({ kind: "invalidAgentName", reason: "empty" });
     if (name.length > AGENT_NAME_MAX) return Err({ kind: "invalidAgentName", reason: "tooLong" });
-    const lower = name.toLowerCase();
-    if (agents.some((a) => a.name.toLowerCase() === lower)) return Err(AGENT_NAME_TAKEN);
+    if (agents.some((a) => sameWord(a.name, name))) return Err({ kind: "invalidAgentName", reason: "taken" });
     return Ok(name);
 }
 

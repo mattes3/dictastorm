@@ -8,9 +8,16 @@
 import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
 import type { Pool, PoolClient } from "pg";
-import { AsyncResult, None, Ok, Some } from "ts-results-es";
+import { AsyncResult, Err, Ok, type Result } from "ts-results-es";
 import type { AgentConnections } from "../../application/ports";
-import { type AgentAuthorization, type AskedFor, SCOPE } from "../agent-authorization";
+import {
+    type AgentAuthorization,
+    type AskedFor,
+    BROKEN_REQUEST,
+    type BrokenRequest,
+    SCOPE,
+    type SendBack,
+} from "../agent-authorization";
 
 const DAY = 24 * 60 * 60;
 
@@ -25,6 +32,9 @@ export const UNUSED_SECONDS = 10 * 365 * DAY;
  * share one, and may use it at the same moment.
  */
 export const REUSE_SECONDS = 30;
+
+/** How often, and after how many milliseconds, to ask again for a session that refreshed just after another one. */
+const AGAIN = { times: 5, after: 100 };
 
 /**
  * What Better Auth is told. After that time it would end every connection of the Modeler with the same program, in every
@@ -139,22 +149,53 @@ export function agentsOf({
         });
 
     /**
-     * Whether a refresh token may be replaced now. One that was replaced a while ago ends its connection, and the agent
-     * has to be allowed again.
+     * Whether a refresh token may be replaced now. If it was replaced a while ago and no newer one was used since, the
+     * agent never got the answer, e.g. because its laptop went to sleep: then it starts from this token again, and what
+     * it missed is gone. If a newer one was used, somebody may have copied this one: that ends the connection, and the
+     * agent has to be allowed again.
      */
     const mayRefresh = (hash: string) =>
         inTransaction(async (client) => {
-            const found = await client.query<{ connection: string; isReused: boolean; counts: boolean }>(
-                `SELECT t."authorizationCodeId" AS connection,
+            // Locked before the token is read, so that who had to wait sees what the one before did to it.
+            await client.query(
+                `SELECT 1 FROM agents WHERE id = (SELECT "referenceId" FROM agent_refresh_tokens WHERE token = $1)
+                 FOR UPDATE`,
+                [hash],
+            );
+            const found = await client.query<{
+                id: string;
+                connection: string;
+                isReused: boolean;
+                isNewest: boolean;
+                counts: boolean;
+            }>(
+                `SELECT t.id, t."authorizationCodeId" AS connection,
+                        NOT EXISTS (SELECT 1 FROM agent_refresh_tokens o WHERE o.id <> t.id
+                            AND o."authorizationCodeId" = t."authorizationCodeId" AND o.revoked >= t.revoked) AS "isNewest",
                         t.revoked IS NOT NULL AND t.revoked < now() - make_interval(secs => $2) AS "isReused",
                         a.connection = t."authorizationCodeId" AS counts
                  FROM agent_refresh_tokens t JOIN agents a ON a.id = t."referenceId"
-                 WHERE t.token = $1 FOR UPDATE OF a`,
+                 WHERE t.token = $1`,
                 [hash, REUSE_SECONDS],
             );
             const [token] = found.rows;
             if (!token) return false;
             if (token.counts && !token.isReused) return true;
+            if (token.counts && token.isNewest) {
+                await client.query(`DELETE FROM agent_access_tokens WHERE "authorizationCodeId" = $1`, [
+                    token.connection,
+                ]);
+                await client.query(
+                    `DELETE FROM agent_refresh_tokens WHERE "authorizationCodeId" = $1 AND revoked IS NULL`,
+                    [token.connection],
+                );
+                await client.query(
+                    `UPDATE agent_refresh_tokens SET revoked = NULL, "rotatedAt" = NULL,
+                        "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL WHERE id = $1`,
+                    [token.id],
+                );
+                return true;
+            }
             await endConnection(client, token.connection);
             await client.query("UPDATE agents SET connection = NULL WHERE connection = $1", [token.connection]);
             return false;
@@ -182,6 +223,75 @@ export function agentsOf({
             return true;
         });
 
+    /** Better Auth keeps its last answers, encrypted, for who asks again. This deletes those that don't count any more. */
+    const forgetAnswers = () =>
+        pool.query(
+            `UPDATE agent_refresh_tokens SET "rotationReplayResponse" = NULL WHERE id IN (
+                SELECT id FROM agent_refresh_tokens
+                WHERE "rotationReplayResponse" IS NOT NULL AND "rotationReplayExpiresAt" < now()
+                FOR UPDATE SKIP LOCKED)`,
+        );
+
+    /** Better Auth deletes the tokens of a code that comes a second time. Then its connection has ended. */
+    const endIfWithoutTokens = (connection: string) =>
+        pool.query(
+            `UPDATE agents SET connection = NULL WHERE connection = $1
+                AND NOT EXISTS (SELECT 1 FROM agent_refresh_tokens WHERE "authorizationCodeId" = $1)`,
+            [connection],
+        );
+
+    const check = async ({
+        agent,
+        address,
+        query,
+        cookies,
+    }: Parameters<AgentAuthorization["check"]>[0]): Promise<Result<AskedFor, SendBack | BrokenRequest>> => {
+        // Better Auth gives tokens only for an address that it knows. It goes with the agent.
+        await pool.query(
+            `INSERT INTO agent_resources (id, identifier, name) SELECT $1, $2, id FROM agents WHERE id = $1
+                 ON CONFLICT (id) DO UPDATE SET identifier = excluded.identifier`,
+            [agent, address],
+        );
+        const passedOn = PASSED_ON.flatMap((name) => {
+            const value = query.get(name);
+            return value === null ? [] : [[name, value] as const];
+        });
+        const asked = api.oauth2Authorize({
+            method: "GET",
+            body: {},
+            // With `consent`, the Modeler is asked each time, also if they allowed the same program before.
+            query: { ...Object.fromEntries(passedOn), scope: SCOPE, prompt: "consent", resource: address },
+            headers: new Headers({ Cookie: cookies }),
+            asResponse: true,
+        });
+        const location = (await answerOf(asked))?.headers.get("Location");
+        if (!location || !URL.canParse(location, baseUrl)) return Err(BROKEN_REQUEST);
+        const to = new URL(location, baseUrl);
+        if (to.origin !== new URL(baseUrl).origin) return Err({ kind: "sendBack" as const, to: location });
+        if (to.pathname !== askPath) return Err(BROKEN_REQUEST);
+        return Ok({
+            request: to.search.slice(1),
+            vouchedFor: new URL(to.searchParams.get("client_id") ?? "").host,
+            goesTo: new URL(to.searchParams.get("redirect_uri") ?? ""),
+        });
+    };
+
+    const answer = async ({
+        request,
+        isAllowed,
+        cookies,
+    }: Parameters<AgentAuthorization["answer"]>[0]): Promise<Result<string, BrokenRequest>> => {
+        const asked = api.oauth2Consent({
+            body: { accept: isAllowed, oauth_query: request },
+            headers: new Headers({ Cookie: cookies }),
+            asResponse: true,
+        });
+        const response = await answerOf(asked);
+        if (!response) return Err(BROKEN_REQUEST);
+        const { url } = (await response.json()) as { url?: string };
+        return url && new URL(url, baseUrl).origin !== new URL(baseUrl).origin ? Ok(url) : Err(BROKEN_REQUEST);
+    };
+
     return {
         isOf: (agent, credentials) => {
             const token = /^Bearer +([A-Za-z0-9._~+/-]+=*)$/i.exec(credentials)?.[1];
@@ -198,69 +308,41 @@ export function agentsOf({
             );
         },
 
-        async check({ agent, address, query, cookies }): Promise<AskedFor> {
-            // Better Auth gives tokens only for an address that it knows. It goes with the agent.
-            await pool.query(
-                `INSERT INTO agent_resources (id, identifier, name) SELECT $1, $2, id FROM agents WHERE id = $1
-                 ON CONFLICT (id) DO UPDATE SET identifier = excluded.identifier`,
-                [agent, address],
-            );
-            const passedOn = PASSED_ON.flatMap((name) => {
-                const value = query.get(name);
-                return value === null ? [] : [[name, value] as const];
-            });
-            const asked = api.oauth2Authorize({
-                method: "GET",
-                body: {},
-                // With `consent`, the Modeler is asked each time, also if they allowed the same program before.
-                query: { ...Object.fromEntries(passedOn), scope: SCOPE, prompt: "consent", resource: address },
-                headers: new Headers({ Cookie: cookies }),
-                asResponse: true,
-            });
-            const location = (await answerOf(asked))?.headers.get("Location");
-            if (!location || !URL.canParse(location, baseUrl)) return { kind: "broken" };
-            const to = new URL(location, baseUrl);
-            if (to.origin !== new URL(baseUrl).origin) return { kind: "sendBack", to: location };
-            if (to.pathname !== askPath) return { kind: "broken" };
-            return {
-                kind: "toAllow",
-                request: to.search.slice(1),
-                vouchedFor: new URL(to.searchParams.get("client_id") ?? "").host,
-                goesTo: new URL(to.searchParams.get("redirect_uri") ?? ""),
-            };
-        },
-
-        async answer({ request, isAllowed, cookies }) {
-            const asked = api.oauth2Consent({
-                body: { accept: isAllowed, oauth_query: request },
-                headers: new Headers({ Cookie: cookies }),
-                asResponse: true,
-            });
-            const response = await answerOf(asked);
-            if (!response) return None;
-            const { url } = (await response.json()) as { url?: string };
-            return url && new URL(url, baseUrl).origin !== new URL(baseUrl).origin ? Some(url) : None;
-        },
+        check: (asked) => new AsyncResult(check(asked)),
+        answer: (given) => new AsyncResult(answer(given)),
 
         async exchange(form) {
             const grant = form.get("grant_type");
             if (grant !== "authorization_code" && grant !== "refresh_token") return refused("unsupported_grant_type");
-            // Better Auth would load the document of a program that it doesn't know. Only a Modeler can have that done.
-            const client = await pool.query(`SELECT 1 FROM agent_clients WHERE "clientId" = $1`, [
-                form.get("client_id") ?? "",
-            ]);
+            // No document is loaded here (see `better-auth.ts`), so the program has to be known. Better Auth takes what it
+            // knows for a day only. A connection lasts longer than that, so the day starts anew.
+            const client = await pool.query(
+                `UPDATE agent_clients SET "updatedAt" = now() WHERE "clientId" = $1 RETURNING 1`,
+                [form.get("client_id") ?? ""],
+            );
             if (client.rows.length === 0) return refused("invalid_client");
             const given = form.get("refresh_token") ?? "";
             if (grant === "refresh_token" && !(await mayRefresh(hashOf(given)))) return refused("invalid_grant");
 
-            const response = await handler(
-                new Request(`${baseUrl}/oauth2/token`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-                    body: form.toString(),
-                }),
-            );
-            if (!response.ok) return response;
+            const ask = () =>
+                handler(
+                    new Request(`${baseUrl}/oauth2/token`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        body: form.toString(),
+                    }),
+                );
+            let response = await ask();
+            // Another session may have used the token at the same moment. Its answer is there for this one in no time.
+            for (let i = 0; grant === "refresh_token" && response.status === 400 && i < AGAIN.times; i++) {
+                await Bun.sleep(AGAIN.after);
+                response = await ask();
+            }
+            if (!response.ok) {
+                if (grant === "authorization_code") await endIfWithoutTokens(hashOf(form.get("code") ?? ""));
+                return response;
+            }
+            await forgetAnswers();
             const { refresh_token } = (await response.clone().json()) as { refresh_token?: string };
             const hash = hashOf(refresh_token ?? "");
             const counts = await (grant === "authorization_code" ? begin(hash) : tidyUp(hash));

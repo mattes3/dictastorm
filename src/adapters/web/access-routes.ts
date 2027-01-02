@@ -27,7 +27,7 @@ export type Refused = NotOpen | RoomRestricted;
 export type RoomEnv = { Variables: { id: string; way: WayIn } };
 
 /** The ID of the Login that a request comes with. */
-type LoginOf = (c: Context) => Promise<Option<string>>;
+export type LoginOf = (c: Context) => Promise<Option<string>>;
 
 /**
  * The cookie that keeps the secret of an invite link while a Modeler logs in: no other URL than the link itself has it,

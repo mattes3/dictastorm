@@ -26,17 +26,17 @@ There is no endpoint to register a program, to look into a token or to revoke on
 
 ## What connected means
 
-- **Tokens are random texts.** The database has only their hashes, and each call asks it. So an agent that was removed is refused at its next call, in every process.
+- **Tokens are random texts.** The database has only their hashes, and each call asks it. One thing more: Better Auth keeps its last answer to a refresh, encrypted with `LOGIN_SECRET`, for a session that asks at the same moment. It counts for a minute, and is deleted when the next agent fetches tokens. So an agent that was removed is refused at its next call, in every process.
 - **Each agent has one connection.** All its tokens carry the ID of that connection, and only those of the current one count. Connecting the agent again makes a new one and ends the old one once the agent has fetched its tokens.
 - **It outlives the login in the browser.** Every connection has the scope `offline_access`. A refresh token lasts 10 years without use, because an agent stays connected until it is removed.
-- **A token that is used again long after it was replaced ends the connection,** because somebody may have copied it. For 30 seconds it still works, since several sessions of one agent share it. Better Auth would end every connection of the Modeler with the same program here, in every Room, and all copies of Claude Code are the same program. So our code looks first, and ends only the one.
+- **A refresh token that is used again although the agent went on with a newer one ends the connection,** because somebody may have copied it. For 30 seconds after it was replaced it gives the same answer, since several sessions of one agent share it. If no newer one was used, the agent may have missed the answer, e.g. because the laptop went to sleep. Then it starts again from the old one, and the tokens it missed are deleted. The price: a copy of the last token before the current one works until the agent refreshes again. The agent is then refused, and connecting it again ends the copy. Better Auth would end every connection of the Modeler with the same program here, in every Room, and all copies of Claude Code are the same program. So our code looks first, and ends only the one.
 - **An agent may enter only as long as its Modeler may.** Restricting the Room and removing an invited Modeler remove agents in the same transaction. Each call also checks this again.
 
 ## Consequences
 
 - A new `LOGIN_SECRET` ends the logins, but not the connections: the hashes of tokens don't depend on it. To end a connection, remove the agent.
 - Another `PUBLIC_URL` changes every Agent address, so the agents have to be connected again.
-- Dictastorm has to reach the host of a program's document over HTTPS, e.g. `claude.ai`. Connected agents go on for up to a day when it can't.
+- Dictastorm has to reach the host of a program's document over HTTPS, e.g. `claude.ai`, when a Modeler connects an agent. It doesn't load the document again when a connected agent fetches tokens, so no failure there ends a connection.
 - An agent that can only register itself dynamically can't be connected.
 - What belongs to an agent, such as its tokens, refers to `agents (id)` with `ON DELETE CASCADE`.
 

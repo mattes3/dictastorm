@@ -3,11 +3,10 @@
 // needs is behind `AgentAuthorization`. No log line here has a token.
 
 import { type Context, Hono } from "hono";
-import type { Option } from "ts-results-es";
 import type { AgentService } from "../../application/agent-service";
 import { isAgentId } from "../../domain/agents";
 import { type AgentAuthorization, SCOPE } from "../agent-authorization";
-import type { Refused, RoomEnv } from "./access-routes";
+import type { LoginOf, Refused, RoomEnv } from "./access-routes";
 import { type AgentNotAdded, AllowAgentPage, BrokenRequestPage, NoAgentPage, NotYourAgentPage } from "./agents";
 import { notFound, postedFromHere, textOf } from "./requests";
 import {
@@ -26,9 +25,6 @@ export interface AgentDeps {
     service: AgentService;
     authorization: AgentAuthorization;
 }
-
-/** The ID of the Login that a request comes with. */
-type LoginOf = (c: Context) => Promise<Option<string>>;
 
 /** What the Room dialog says after an agent was to be added. */
 export interface SayingOfAgents {
@@ -130,24 +126,24 @@ export function agentRoutes({
                 query: searchParams,
                 cookies: c.req.header("Cookie") ?? "",
             });
-            switch (asked.kind) {
-                case "toAllow":
-                    return c.html(
-                        AllowAgentPage({
-                            agent: allowable.agent.name,
-                            room: allowable.roomName,
-                            isConnected: allowable.agent.isConnected,
-                            request: asked.request,
-                            vouchedFor: asked.vouchedFor,
-                            goesTo: asked.goesTo,
-                        }),
-                    );
+            if (asked.isOk()) {
+                const { agent, roomName } = allowable;
+                return c.html(
+                    AllowAgentPage({
+                        ...asked.value,
+                        agent: agent.name,
+                        room: roomName,
+                        isConnected: agent.isConnected,
+                    }),
+                );
+            }
+            switch (asked.error.kind) {
                 case "sendBack":
-                    return c.redirect(asked.to, 303);
-                case "broken":
+                    return c.redirect(asked.error.to, 303);
+                case "brokenRequest":
                     return c.html(BrokenRequestPage(), 400);
                 default:
-                    return asked satisfies never;
+                    return asked.error satisfies never;
             }
         })
         .post("/", postedFromHere(publicUrl), async (c) => {
@@ -162,7 +158,7 @@ export function agentRoutes({
                 isAllowed: textOf(form.get("answer")) === "allow",
                 cookies: c.req.header("Cookie") ?? "",
             });
-            return to.isSome() ? c.redirect(to.value, 303) : c.html(BrokenRequestPage(), 400);
+            return to.isOk() ? c.redirect(to.value, 303) : c.html(BrokenRequestPage(), 400);
         });
 
     return (
