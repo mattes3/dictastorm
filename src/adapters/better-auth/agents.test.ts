@@ -1,7 +1,7 @@
 // Connecting agents with everything real but the program's document and the mail service's network (#172): two web apps,
 // each with connections of its own to one Postgres.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import { agentService } from "../../application/agent-service";
@@ -42,16 +42,23 @@ const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =
 type Process = ReturnType<typeof newProcess>;
 let one: Process;
 let two: Process;
+/** How many of `toClose` belong to those two, which all tests share. */
+let ofAll = 0;
 
 beforeAll(async () => {
     database = await testDatabase();
     mail = await testMailService();
     one = newProcess();
     two = newProcess();
+    ofAll = toClose.length;
 });
 beforeEach(() => {
     logged.splice(0);
     host = { status: 200, redirectUris: ["http://localhost/callback"] };
+});
+// A test may start a process of its own. Together, they would take all connections that Postgres has.
+afterEach(async () => {
+    for (const close of toClose.splice(ofAll)) await close();
 });
 afterAll(async () => {
     for (const close of toClose) await close();
