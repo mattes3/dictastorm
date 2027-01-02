@@ -2,11 +2,23 @@
 // here are pure: IDs come in as arguments.
 
 import { Err, Ok, type Result } from "ts-results-es";
-import { dddElementsOf, lookupOf, shownFields } from "./ddd";
+import { type AgentQuestion, type AskingAgent, hasHotSpot } from "./agent-questions";
+import { dddElementsOf, isDictated, lookupOf, shownFields } from "./ddd";
 import { type Failure, type FailureKind, failureMessage, isKeyFailure } from "./failure";
 import { sameFields } from "./fields";
 import { hasInside } from "./inside";
-import { type Element, emptyModel, type Model, sameLink, typeTitle, withTitle } from "./model";
+import {
+    type Element,
+    emptyModel,
+    firstFree,
+    type Model,
+    sameLink,
+    typeTitle,
+    withHotSpot,
+    withHotSpotsKept,
+    withoutHotSpots,
+    withTitle,
+} from "./model";
 
 export type StatementStatus = "pending" | "processing" | "done" | "failed";
 
@@ -40,6 +52,8 @@ export interface Statement {
 export interface State {
     model: Model;
     statements: Statement[];
+    /** In the order in which they were asked. Each says where it stands among the Statements (ADR 0039). */
+    agentQuestions: AgentQuestion[];
 }
 
 export type ModelerNameError = { kind: "invalidModelerName"; reason: "empty" | "tooLong" };
@@ -58,7 +72,7 @@ export function modelerName(raw: string): Result<string, ModelerNameError> {
 }
 
 export function emptyState(): State {
-    return { model: emptyModel(), statements: [] };
+    return { model: emptyModel(), statements: [], agentQuestions: [] };
 }
 
 /**
@@ -132,18 +146,141 @@ export function startProcessing(state: State, id: string): State {
 
 /**
  * Completes the Statement with the Model it gave. `claimed` is the Model as it was when Claude was asked: a Title typed
- * since then is newer than the Statement, so it stays, whatever Title the Statement sets (ADR 0036).
+ * since then is newer than the Statement, so it stays, whatever Title the Statement sets (ADR 0036). So is the removal of
+ * an Agent Question's Hot Spot (ADR 0039).
  */
 export function complete(state: State, id: string, model: Model, summary: string, claimed = state.model): State {
     const next = update(state, id, { status: "done", summary, error: null, failure: null, modelBefore: state.model });
-    return { ...next, model: isTypedSince(claimed, state.model) ? withTitle(model, state.model) : model };
+    const titled = isTypedSince(claimed, state.model) ? withTitle(model, state.model) : model;
+    const changed = modelToChange(claimed, state);
+    const askedSince = agentHotSpots(state).filter((h) => !changed.elements.some((e) => e.id === h.id));
+    const kept = withHotSpotsKept(withNewHotSpotIds(titled, changed, state), askedSince);
+    return { ...next, model: withoutHotSpots(kept, removedHotSpots(state)) };
 }
 
 /**
- * Whether changes made for the Model `claimed` still fit the Model as it is now: nothing but its Title changed since
- * (ADR 0036).
+ * The Model that a Statement made of `changed`, in which no Hot Spot that it added has the ID of an Agent
+ * Question's. Claude doesn't know those that are gone or were asked meanwhile, and its own would be taken for one of them.
  */
-export const stillFits = (claimed: Model, now: Model): boolean => Bun.deepEquals(withTitle(now, claimed), claimed);
+function withNewHotSpotIds(model: Model, changed: Model, state: State): Model {
+    const before = new Set(changed.elements.map((e) => e.id));
+    const isMistaken = ({ id, kind }: Element) => kind === "hot_spot" && !before.has(id) && isOfAgent(state, id);
+    if (!model.elements.some(isMistaken)) return model;
+    const withNewId = (e: Element): Element => ({ ...e, id: freeHotSpotId({ ...state, model }, e.id) });
+    return { ...model, elements: model.elements.map((e) => (isMistaken(e) ? withNewId(e) : e)) };
+}
+
+/**
+ * Whether changes made for the Model `claimed` still fit the Model as it is now: nothing changed since but its Title
+ * (ADR 0036), and Hot Spots of Agent Questions that were added or removed (ADR 0039).
+ */
+export function stillFits(claimed: Model, { model, agentQuestions }: State): boolean {
+    const has = (m: Model, id: string) => m.elements.some((e) => e.id === id);
+    const onlyIn = (a: Model, b: Model) =>
+        new Set(agentQuestions.map((q) => q.hotSpot).filter((id) => !has(b, id) && has(a, id)));
+    const now = withTitle(withoutHotSpots(model, onlyIn(model, claimed)), claimed);
+    return Bun.deepEquals(now, withoutHotSpots(claimed, onlyIn(claimed, model)));
+}
+
+/**
+ * The Model to apply changes to that were made for `claimed`, if they still fit: the Model as it is now, but with the
+ * Hot Spots of Agent Questions as Claude saw them. So the changes can resolve one that was removed since, or add a Hot
+ * Spot with the ID of one that was asked since. `complete` then brings these Hot Spots up to date.
+ */
+export function modelToChange(claimed: Model, state: State): Model {
+    const seen = new Set(claimed.elements.map((e) => e.id));
+    const askedSince = agentHotSpots(state).flatMap(({ id }) => (seen.has(id) ? [] : [id]));
+    const removed = removedHotSpots(state);
+    return withHotSpotsKept(
+        withoutHotSpots(state.model, new Set(askedSince)),
+        claimed.elements.filter((e) => e.kind === "hot_spot" && removed.has(e.id)),
+    );
+}
+
+/** Whether a Hot Spot with this ID is, or was, that of an Agent Question. */
+const isOfAgent = ({ agentQuestions }: State, id: string): boolean => agentQuestions.some((q) => q.hotSpot === id);
+
+/** The Hot Spots of Agent Questions that are in the Model now. */
+const agentHotSpots = (state: State): Element[] =>
+    state.model.elements.filter((e) => e.kind === "hot_spot" && isOfAgent(state, e.id));
+
+/** The IDs of the Hot Spots that Modelers removed with the button. */
+const removedHotSpots = ({ agentQuestions }: State): ReadonlySet<string> =>
+    new Set(agentQuestions.filter((q) => q.removed).map((q) => q.hotSpot));
+
+/**
+ * The State with this question of an agent, after all Statements so far, and with its Hot Spot in the Model. Whether it
+ * may be asked is checked before (`agent-questions.ts`). `attachedTo`: the ID of an Element of the Model.
+ */
+export function askIn(
+    state: State,
+    { agent, text, attachedTo }: { agent: AskingAgent; text: string; attachedTo: string | null },
+): State {
+    const { model, statements, agentQuestions } = state;
+    const number = agentQuestions.length + 1;
+    const hotSpot = freeHotSpotId(state, `agent-question-${number}`);
+    const { id, name } = agent;
+    const question = {
+        number,
+        agent: { id, name },
+        text,
+        hotSpot,
+        statementsBefore: statements.length,
+        removed: false,
+    };
+    return {
+        ...state,
+        model: withHotSpot(model, { id: hotSpot, label: text, attachedTo }),
+        agentQuestions: [...agentQuestions, question],
+    };
+}
+
+/** `wanted`, or an ID like it that nothing has in the Model or in an earlier one, which Undo may bring back. */
+function freeHotSpotId(state: State, wanted: string): string {
+    const models = [state.model, ...state.statements.flatMap((s) => s.modelBefore ?? [])];
+    const isIn = (m: Model, id: string) => m.elements.some((e) => e.id === id) || isDictated(m, id);
+    return firstFree(wanted, (id) => isOfAgent(state, id) || models.some((m) => isIn(m, id)));
+}
+
+/** The State without the Hot Spot of this question, which nothing brings back. If it is gone already, nothing changes. */
+export function removeHotSpotIn(state: State, number: number): State {
+    const question = state.agentQuestions.find((q) => q.number === number);
+    if (!question || !hasHotSpot(state.model, question)) return state;
+    return {
+        ...state,
+        model: withoutHotSpots(state.model, new Set([question.hotSpot])),
+        agentQuestions: state.agentQuestions.map((q) => (q === question ? { ...q, removed: true } : q)),
+    };
+}
+
+/** The questions after the Statement at this index is taken out of the list. */
+const withoutStatementAt = (index: number, agentQuestions: AgentQuestion[]): AgentQuestion[] =>
+    agentQuestions.map((q) => (q.statementsBefore > index ? { ...q, statementsBefore: q.statementsBefore - 1 } : q));
+
+/** What stands in the list of a Model: a Statement, or an Agent Question and whether its Hot Spot is still there. */
+export type HistoryEntry<S = Statement> =
+    | { kind: "statement"; statement: S }
+    | { kind: "agentQuestion"; question: AgentQuestion; hasHotSpot: boolean };
+
+/** The Statements and the Agent Questions of a Model in one list, oldest first. */
+export const historyOf = <S>({
+    model,
+    statements,
+    agentQuestions,
+}: Pick<State, "model" | "agentQuestions"> & { statements: readonly S[] }): HistoryEntry<S>[] => {
+    const askedAfter = (count: number) =>
+        agentQuestions
+            .filter((q) => q.statementsBefore === count)
+            .map((question) => ({
+                kind: "agentQuestion" as const,
+                question,
+                hasHotSpot: hasHotSpot(model, question),
+            }));
+    return [
+        ...askedAfter(0),
+        ...statements.flatMap((statement, i) => [{ kind: "statement" as const, statement }, ...askedAfter(i + 1)]),
+    ];
+};
 
 const isTypedSince = (claimed: Model, now: Model): boolean =>
     !!now.titleTyped && !(claimed.titleTyped && claimed.title === now.title);
@@ -175,8 +312,13 @@ export function retryKeyFailure(state: State): State {
 }
 
 export function remove(state: State, id: string): State {
-    return state.statements.find((s) => s.id === id)?.status === "failed"
-        ? { ...state, statements: state.statements.filter((s) => s.id !== id) }
+    const index = state.statements.findIndex((s) => s.id === id);
+    return state.statements[index]?.status === "failed"
+        ? {
+              ...state,
+              statements: state.statements.filter((s) => s.id !== id),
+              agentQuestions: withoutStatementAt(index, state.agentQuestions),
+          }
         : state;
 }
 
@@ -187,18 +329,24 @@ export function canUndo(state: State): boolean {
 
 /**
  * Takes back the last processed Statement and restores the Model from before it. A Title that was typed stays: no
- * Statement set it, so none takes it back (ADR 0036).
+ * Statement set it, so none takes it back (ADR 0036). So do the Hot Spots of Agent Questions asked since, unless the
+ * Element that they are attached to goes, and those that Modelers removed with the button stay away (ADR 0039).
  */
 export function undo(state: State): State {
     if (!canUndo(state)) return state;
-    const last = state.statements.at(-1)!;
-    const before = last.modelBefore ?? emptyModel();
-    const model = state.model.titleTyped ? withTitle(before, state.model) : before;
-    return { ...state, model, statements: state.statements.slice(0, -1) };
+    const { agentQuestions, statements } = state;
+    const last = statements.at(-1)!;
+    const before = withoutHotSpots(last.modelBefore ?? emptyModel(), removedHotSpots(state));
+    const restored = withHotSpotsKept(before, agentHotSpots(state));
+    return {
+        model: state.model.titleTyped ? withTitle(restored, state.model) : restored,
+        statements: statements.slice(0, -1),
+        agentQuestions: withoutStatementAt(statements.length - 1, agentQuestions),
+    };
 }
 
 /** Texts of the processed Statements, in order. */
-export function processedStatements(state: State): string[] {
+export function processedStatements(state: Pick<State, "statements">): string[] {
     return processedOf(state.statements).map((s) => s.text);
 }
 
@@ -212,6 +360,21 @@ export const processedOf = (statements: readonly (ProcessedStatement & Pick<Stat
     statements
         .filter(isProcessed)
         .map(({ text, modeler, summary }): ProcessedStatement => ({ text, modeler, summary }));
+
+/** What an export lists of a Model: a processed Statement, or an Agent Question with the agent's name. */
+export type ListedEntry =
+    | ({ kind: "statement" } & ProcessedStatement)
+    | { kind: "agentQuestion"; text: string; agent: string };
+
+/** The processed Statements and the Agent Questions of a Model in one list, oldest first. */
+export const listedIn = (
+    model: Parameters<typeof historyOf<ProcessedStatement & Pick<Statement, "status">>>[0],
+): ListedEntry[] =>
+    historyOf(model).flatMap((entry): ListedEntry[] =>
+        entry.kind === "agentQuestion"
+            ? [{ kind: "agentQuestion", text: entry.question.text, agent: entry.question.agent.name }]
+            : processedOf([entry.statement]).map((statement) => ({ kind: "statement", ...statement })),
+    );
 
 export function hasWork(state: State): boolean {
     return state.statements.some((s) => isQueued(s.status));
@@ -237,13 +400,14 @@ export const lastProcessed = (state: State): Statement | null =>
 
 /**
  * The IDs of the Elements that the newest processed Statement changed, in Model order: those it
- * added, and those it changed. Removed Elements are not listed.
+ * added, and those it changed. Removed Elements are not listed, nor are the Hot Spots of Agent Questions asked since.
  */
 export function changedElements(state: State): string[] {
     const last = lastProcessed(state);
     if (!last) return [];
     const modelBefore = last.modelBefore ?? emptyModel();
     const before = new Map(modelBefore.elements.map((e) => [e.id, e]));
+    const isAskedSince = ({ id }: Element) => !before.has(id) && isOfAgent(state, id);
     const isSame = (e: Element) => {
         const old = before.get(e.id);
         return (
@@ -257,7 +421,7 @@ export function changedElements(state: State): string[] {
     const linked = new Set(
         state.model.links.filter((l) => !modelBefore.links.some((b) => sameLink(b, l))).flatMap((l) => [l.from, l.to]),
     );
-    return state.model.elements.filter((e) => linked.has(e.id) || !isSame(e)).map((e) => e.id);
+    return state.model.elements.filter((e) => linked.has(e.id) || !(isSame(e) || isAskedSince(e))).map((e) => e.id);
 }
 
 /**

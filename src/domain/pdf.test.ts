@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { None, type Option, Some } from "ts-results-es";
+import type { AgentQuestion } from "./agent-questions";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import { pdfOf } from "./pdf";
 import type { Drawing, StatementInScript } from "./repositories";
@@ -21,8 +22,12 @@ const said = (text: string, status: StatementInScript["status"] = "done"): State
 const drawn = (of: Model, view: View, more: Partial<Drawing> = {}): Option<Drawing> =>
     Some({ version: 1, hash: drawingSource(of, view).hash, svg: `<svg>${view}</svg>`, error: null, ...more });
 const both = (of: Model) => ({ time: drawn(of, "time"), responsibility: drawn(of, "responsibility") });
-const pdf = (of: Model, drawings = both(of), statements: StatementInScript[] = []) =>
-    pdfOf({ number: 7, model: of, statements }, drawings);
+const pdf = (
+    of: Model,
+    drawings = both(of),
+    statements: StatementInScript[] = [],
+    agentQuestions: AgentQuestion[] = [],
+) => pdfOf({ number: 7, model: of, statements, agentQuestions }, drawings);
 
 describe("what the PDF of a Model has", () => {
     test("both Views, then the Statements, under the Title and in a file called after it", () => {
@@ -34,9 +39,9 @@ describe("what the PDF of a Model has", () => {
                 { view: "time", svg: "<svg>time</svg>" },
                 { view: "responsibility", svg: "<svg>responsibility</svg>" },
             ],
-            statements: [
-                { text: "a", modeler: "Ann", summary: "Did: a" },
-                { text: "b", modeler: "Ann", summary: "Did: b" },
+            entries: [
+                { kind: "statement", text: "a", modeler: "Ann", summary: "Did: a" },
+                { kind: "statement", text: "b", modeler: "Ann", summary: "Did: b" },
             ],
         });
     });
@@ -51,7 +56,27 @@ describe("what the PDF of a Model has", () => {
     test("leaves out Statements that are waiting, being processed or failed", () => {
         const statements = [said("a"), said("failed", "failed"), said("now", "processing"), said("later", "pending")];
         const { content } = pdf(model(EVENT), undefined, statements).unwrap();
-        expect(content.statements.map((s) => s.text)).toEqual(["a"]);
+        expect(content.entries.map((s) => s.text)).toEqual(["a"]);
+    });
+
+    test("lists Agent Questions in their place, also those whose Hot Spot is gone, and without any Statement", () => {
+        const asked = (number: number, statementsBefore: number): AgentQuestion => ({
+            number,
+            agent: { id: "a1", name: "Ann's Claude" },
+            text: `q${number}`,
+            hotSpot: `agent-question-${number}`,
+            statementsBefore,
+            removed: false,
+        });
+        const statements = [said("a"), said("later", "pending")];
+        const { content } = pdf(model(EVENT), undefined, statements, [asked(1, 1), asked(2, 2)]).unwrap();
+        expect(content.entries).toEqual([
+            { kind: "statement", text: "a", modeler: "Ann", summary: "Did: a" },
+            { kind: "agentQuestion", text: "q1", agent: "Ann's Claude" },
+            { kind: "agentQuestion", text: "q2", agent: "Ann's Claude" },
+        ]);
+        const only = pdf(model(EVENT), undefined, [], [asked(1, 0)]).unwrap();
+        expect(only.content.entries.map((e) => e.text)).toEqual(["q1"]);
     });
 
     test("there is none of an empty Model", () => {

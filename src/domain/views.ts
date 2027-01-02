@@ -107,7 +107,7 @@ export const hasDiagram = (model: Model, diagram: Diagram): boolean =>
     isView(diagram) || elementInside(model, diagram) !== undefined;
 
 /** The `.puml` of the diagram, with the processed Statements as comments: what is downloaded. */
-export function diagramPuml(state: State, diagram: Diagram): string {
+export function diagramPuml(state: Pick<State, "model" | "statements">, diagram: Diagram): string {
     return generated(state.model, diagram).puml(state.model, processedStatements(state));
 }
 

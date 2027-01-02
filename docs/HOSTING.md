@@ -125,7 +125,7 @@ Modelers can connect coding agents, such as Claude Code, to a Room ([ADR 0038](a
 
 **Personal data:** for each Modeler who logged in, the database holds the email address, the name, which Rooms they visited, which ones they are invited to and which agents they added, until they delete their login.
 
-**Agents:** the database holds only hashes of the secrets with which they get in. Its last answers to agents that fetched new ones are kept too, encrypted with `LOGIN_SECRET`, until the next agent does. So keep `LOGIN_SECRET` out of the backups of the database.
+**Agents:** the database holds only hashes of the secrets with which they get in. Its last answers to agents that fetched new ones are kept too, encrypted with `LOGIN_SECRET`, until the next agent does. So keep `LOGIN_SECRET` out of the backups of the database. An Agent Question keeps the name of its agent, also after the agent is removed or its Modeler deletes their login, until its Model or Room is erased.
 
 **Backups** keep all that was erased or deleted until they expire. The file `state.json.moved-to-<room>` isn't part of the database: if you erase First Room Ever, delete that file too.
 

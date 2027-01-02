@@ -3,6 +3,7 @@
 
 import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import type { AgentQuestion, QuestionInRoom } from "../../domain/agent-questions";
 import type { Agent } from "../../domain/agents";
 import type { BoundedContext, BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
@@ -68,6 +69,16 @@ interface StatementRow {
     since: Date | null;
 }
 
+interface AgentQuestionRow extends Omit<AgentQuestion, "agent"> {
+    agent: string;
+    agentName: string;
+}
+
+const agentQuestionOf = ({ agent: id, agentName: name, ...question }: AgentQuestionRow): AgentQuestion => ({
+    ...question,
+    agent: { id, name },
+});
+
 /** A Room as `rooms` keeps it: what it shows of its API Key in columns of its own. */
 type RoomRow = Omit<Room, "apiKey"> & RoomApiKey;
 
@@ -91,6 +102,11 @@ export function modelRepository(sql: SQL): ModelRepository {
             SELECT id, text, modeler, inside, status, summary, error, failure, model_before, since
             FROM statements WHERE room = ${row.room} AND model = ${row.number}
             ORDER BY position`;
+        const agentQuestions: AgentQuestionRow[] = await sql`
+            SELECT number, agent, agent_name AS "agentName", text, hot_spot AS "hotSpot",
+                   statements_before AS "statementsBefore", removed
+            FROM agent_questions WHERE room = ${row.room} AND model = ${row.number}
+            ORDER BY number`;
         return {
             room: row.room,
             model: row.number,
@@ -111,6 +127,7 @@ export function modelRepository(sql: SQL): ModelRepository {
                     modelBefore: s.model_before,
                     since: s.since,
                 })),
+                agentQuestions: agentQuestions.map(agentQuestionOf),
             },
         };
     }
@@ -166,6 +183,38 @@ export function modelRepository(sql: SQL): ModelRepository {
                    statements.since)
                 IS DISTINCT FROM (excluded.position, excluded.status, excluded.summary, excluded.error,
                                   excluded.failure, excluded.since)`;
+    }
+
+    /** Writes the Agent Questions. None is ever taken away, and only its place and `removed` change. */
+    async function writeAgentQuestions(ref: ModelRef, questions: AgentQuestion[]): Promise<void> {
+        if (questions.length === 0) return;
+        const rows = questions.map(({ agent, ...q }) => ({
+            number: q.number,
+            agent: agent.id,
+            agent_name: agent.name,
+            text: q.text,
+            hot_spot: q.hotSpot,
+            statements_before: q.statementsBefore,
+            removed: q.removed,
+        }));
+        await sql`
+            INSERT INTO agent_questions (room, model, number, agent, agent_name, text, hot_spot, statements_before,
+                                         removed)
+            SELECT ${ref.room}, ${ref.model}, x.number, x.agent, x.agent_name, x.text, x.hot_spot, x.statements_before,
+                   x.removed
+            FROM jsonb_to_recordset(${rows}::jsonb) AS x(
+                number integer, agent text, agent_name text, text text, hot_spot text, statements_before integer,
+                removed boolean)
+            ON CONFLICT (room, model, number) DO UPDATE SET
+                statements_before = excluded.statements_before, removed = excluded.removed
+            WHERE (agent_questions.statements_before, agent_questions.removed)
+                IS DISTINCT FROM (excluded.statements_before, excluded.removed)`;
+    }
+
+    /** Writes what the State has besides the Model itself. */
+    async function writeHistory(ref: ModelRef, { statements, agentQuestions }: State): Promise<void> {
+        await writeStatements(ref, statements);
+        await writeAgentQuestions(ref, agentQuestions);
     }
 
     return {
@@ -226,7 +275,8 @@ export function modelRepository(sql: SQL): ModelRepository {
         },
 
         withStatements(room, numbers) {
-            const rows: Promise<ModelWithStatements[]> = sql`
+            type Row = Omit<ModelWithStatements, "agentQuestions"> & { agentQuestions: AgentQuestionRow[] };
+            const rows: Promise<Row[]> = sql`
                 SELECT m.number, ${boundedContextOf} AS "boundedContext", m.model,
                        m.taken_off_at IS NOT NULL AS "takenOff",
                        CASE WHEN m.number = ANY (SELECT jsonb_array_elements_text(${numbers}::jsonb)::integer)
@@ -234,9 +284,27 @@ export function modelRepository(sql: SQL): ModelRepository {
                                      'text', s.text, 'modeler', s.modeler, 'status', s.status, 'summary', s.summary,
                                      'modelBefore', s.model_before) ORDER BY s.position), '[]')
                                  FROM statements s WHERE s.room = m.room AND s.model = m.number)
-                           ELSE '[]' END AS statements
+                           ELSE '[]' END AS statements,
+                       CASE WHEN m.number = ANY (SELECT jsonb_array_elements_text(${numbers}::jsonb)::integer)
+                           THEN (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                     'number', q.number, 'agent', q.agent, 'agentName', q.agent_name, 'text', q.text,
+                                     'hotSpot', q.hot_spot, 'statementsBefore', q.statements_before,
+                                     'removed', q.removed) ORDER BY q.number), '[]')
+                                 FROM agent_questions q WHERE q.room = m.room AND q.model = m.number)
+                           ELSE '[]' END AS "agentQuestions"
                 FROM models m JOIN bounded_contexts b ON b.room = m.room AND b.number = m.bounded_context
                 WHERE m.room = ${room} ORDER BY m.number`;
+            return new AsyncResult(
+                rows.then((found) =>
+                    Ok(found.map((m) => ({ ...m, agentQuestions: m.agentQuestions.map(agentQuestionOf) }))),
+                ),
+            );
+        },
+
+        askedBy(room, agent) {
+            const rows: Promise<QuestionInRoom[]> = sql`
+                SELECT model, hot_spot AS "hotSpot", removed FROM agent_questions
+                WHERE room = ${room} AND agent = ${agent} ORDER BY model, number`;
             return new AsyncResult(rows.then((found) => Ok([...found])));
         },
 
@@ -276,7 +344,7 @@ export function modelRepository(sql: SQL): ModelRepository {
                 SELECT ${ref.room}, ${ref.model}, ${wall}, ${boundedContext}, coalesce(max(position), 0) + 1,
                        ${state.model}::jsonb, 1
                 FROM models WHERE room = ${ref.room} AND wall = ${wall}`;
-            await writeStatements(ref, state.statements);
+            await writeHistory(ref, state);
             return { ...ref, wall, boundedContext, state, version: 1 };
         },
 
@@ -289,7 +357,7 @@ export function modelRepository(sql: SQL): ModelRepository {
             return first(rows, (row) => row)
                 .andThen((updated) => updated.toResult({ kind: "versionConflict" as const }))
                 .map(async ({ wall, boundedContext, version }) => {
-                    await writeStatements(ref, state.statements);
+                    await writeHistory(ref, state);
                     return { ...ref, wall, boundedContext, state, version };
                 });
         },

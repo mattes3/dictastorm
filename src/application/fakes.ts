@@ -229,6 +229,9 @@ export function fakeDatabase(
                         statements: numbers.includes(m.number)
                             ? d.models.get(key({ room, model: m.number }))!.state.statements
                             : [],
+                        agentQuestions: numbers.includes(m.number)
+                            ? d.models.get(key({ room, model: m.number }))!.state.agentQuestions
+                            : [],
                     })),
                 ),
         withCounts: (room) =>
@@ -247,6 +250,16 @@ export function fakeDatabase(
                             unprocessed: m.state.statements.length - processed,
                         };
                     }),
+            ).toAsyncResult(),
+        askedBy: (room, agent) =>
+            Ok(
+                [...d.models.values()]
+                    .filter((m) => m.room === room)
+                    .flatMap((m) =>
+                        m.state.agentQuestions
+                            .filter((q) => q.agent.id === agent)
+                            .map(({ hotSpot, removed }) => ({ model: m.model, hotSpot, removed })),
+                    ),
             ).toAsyncResult(),
         findHanging(ref) {
             const m = d.models.get(key(ref));

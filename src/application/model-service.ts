@@ -1,7 +1,16 @@
-// The application service for a Model: dictate, Retry, Remove, Undo, type its Title, read, processing the queued
-// Statements, and drawing the diagrams (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
+// The application service for a Model: dictate, Retry, Remove, Undo, type its Title, ask an Agent Question, read,
+// processing the queued Statements, and drawing the diagrams (SPEC §5.3, §6.2–6.6; ADR 0006, ADR 0007, ADR 0009).
 
 import { AsyncResult, Err, Ok, type Option, type Result } from "ts-results-es";
+import {
+    type AgentQuestionRefused,
+    type AskingAgent,
+    mayAskAnother,
+    mayBeAskedAbout,
+    openQuestions,
+    placeOfQuestion,
+    questionText,
+} from "../domain/agent-questions";
 import type { Failure } from "../domain/failure";
 import { generatePuml } from "../domain/generator";
 import { applyWithNotes, type Change, type Model, ValidationError } from "../domain/model";
@@ -28,7 +37,15 @@ import * as S from "../domain/state";
 import { summaryProblem, withNotes } from "../domain/summary";
 import { type Diagram, diagramsOf, drawingSource, drawsNothing } from "../domain/views";
 import { enter, enterInTurn, type NotOpen, openRoom } from "./open-room";
-import type { ChangeProposer, DiagramRenderer, EventBus, Proposal, RenderError, Transactions } from "./ports";
+import type {
+    ChangeProposer,
+    DiagramRenderer,
+    EventBus,
+    InTransaction,
+    Proposal,
+    RenderError,
+    Transactions,
+} from "./ports";
 
 export type ModelError = NotOpen | VersionConflict;
 
@@ -52,6 +69,20 @@ type InRoom = { number: number; models: RoomModel[] };
 
 /** What processing a Statement writes into the State, given the Room's Models: its completion or its failure. */
 type Outcome = (state: S.State, models: RoomModel[]) => S.State;
+
+/** An Agent Question as it arrives. `element` is the ID of an Element in the Blueprint; null for the whole Model. */
+export interface Asked {
+    agent: AskingAgent;
+    text: string;
+    element: string | null;
+}
+
+/** How a change is made, and how often it was tried. */
+interface Changing {
+    inTurn?: boolean;
+    holding?: boolean;
+    attempt?: number;
+}
 
 /** How often a change is read and decided again after another write came first. */
 const ATTEMPTS = 3;
@@ -90,30 +121,45 @@ export function modelService({
         ref: ModelRef,
         decide: (state: S.State, models: RoomModel[]) => S.State,
         fire: (bus: EventBus, next: S.State, models: RoomModel[]) => Promise<void>,
-        { inTurn = false, holding = false, attempt = 1 } = {},
+        changing: Changing = {},
     ): AsyncResult<StoredModel, ModelError> {
+        return changeIfAllowed(ref, (state, models) => Ok(decide(state, models)).toAsyncResult(), fire, changing);
+    }
+
+    /** The same for a change that may be refused. `decide` also gets the open transaction, to check what it depends on. */
+    function changeIfAllowed<E extends { kind: string }>(
+        ref: ModelRef,
+        decide: (state: S.State, models: RoomModel[], tx: InTransaction) => AsyncResult<S.State, E>,
+        fire: (bus: EventBus, next: S.State, models: RoomModel[]) => Promise<void>,
+        { inTurn = false, holding = false, attempt = 1 }: Changing = {},
+    ): AsyncResult<StoredModel, ModelError | E> {
         return transactions
-            .run(({ models, rooms, eventBus }) =>
-                (inTurn ? enterInTurn : enter)(rooms, ref.room)
+            .run((tx) => {
+                const { models, rooms, eventBus } = tx;
+                return (inTurn ? enterInTurn : enter)(rooms, ref.room)
                     .map(() => (holding ? models.hold(ref) : undefined))
                     .andThen(() => (inTurn ? models.inRoom(ref.room) : Ok<RoomModel[]>([])))
                     .andThen((inRoom) =>
                         models
                             .find(ref)
                             .andThen((found) => found.toResult(NOT_FOUND))
-                            .andThen((found): AsyncResult<StoredModel, VersionConflict> => {
-                                const next = S.recordTimes(found.state, decide(found.state, inRoom), now());
-                                if (next === found.state) return Ok(found).toAsyncResult();
-                                return models.save(ref, next, found.version).map(async (saved) => {
-                                    await fire(eventBus, next, inRoom);
-                                    return saved;
-                                });
-                            }),
-                    ),
-            )
+                            .andThen((found) =>
+                                decide(found.state, inRoom, tx).andThen(
+                                    (decided): AsyncResult<StoredModel, VersionConflict> => {
+                                        const next = S.recordTimes(found.state, decided, now());
+                                        if (next === found.state) return Ok(found).toAsyncResult();
+                                        return models.save(ref, next, found.version).map(async (saved) => {
+                                            await fire(eventBus, next, inRoom);
+                                            return saved;
+                                        });
+                                    },
+                                ),
+                            ),
+                    );
+            })
             .orElse((error) =>
                 error.kind === "versionConflict" && attempt < ATTEMPTS
-                    ? change(ref, decide, fire, { inTurn, holding, attempt: attempt + 1 })
+                    ? changeIfAllowed(ref, decide, fire, { inTurn, holding, attempt: attempt + 1 })
                     : Err(error),
             );
     }
@@ -241,25 +287,26 @@ export function modelService({
      * Writes the outcome for a Statement claimed from `claimed`. It is dropped if the Statement is
      * no longer being processed, e.g. because the Admin closed the Room, which failed it. If the Model changed meanwhile, the Statement is queued again,
      * because Claude's changes were made for the old Model. A Statement dictated meanwhile
-     * changes neither, and a Title typed meanwhile doesn't count: Claude's changes still fit (ADR 0036).
+     * changes neither, and a Title typed meanwhile doesn't count: Claude's changes still fit (ADR 0036). Nor does an
+     * Agent Question asked meanwhile, or the removal of its Hot Spot (ADR 0039).
      */
     function settle(id: string, claimed: Model, outcome: Outcome): Outcome {
         return (state, models) => {
             if (state.statements.find((s) => s.id === id)?.status !== "processing") return state;
-            if (!S.stillFits(claimed, state.model)) return S.requeueInterrupted(state);
+            if (!S.stillFits(claimed, state)) return S.requeueInterrupted(state);
             return outcome(state, models);
         };
     }
 
     /**
      * Completes the Statement with Claude's changes, applied to the Room's Models as they are now: another Model, or the
-     * Title of this one, may have changed while Claude was thinking. If the changes no longer fit, because an original is gone, the
-     * Statement is queued again.
+     * Title or the Agent Questions of this one, may have changed while Claude was thinking. If the changes no longer fit,
+     * because an original is gone, the Statement is queued again.
      */
     const completeWith =
         (ref: ModelRef, id: string, claimed: Model, proposal: Proposal): Outcome =>
         (state, models) => {
-            const applied = apply(state.model, proposal, { number: ref.model, models });
+            const applied = apply(S.modelToChange(claimed, state), proposal, { number: ref.model, models });
             if (applied.isErr()) return S.requeueInterrupted(state);
             return S.complete(state, id, applied.value.model, applied.value.summary, claimed);
         };
@@ -427,6 +474,47 @@ export function modelService({
             return change(
                 ref,
                 (state) => S.typeTitleIn(state, typed),
+                (bus, next, models) => fireChanged(ref, bus, next, models),
+                { inTurn: true },
+            ).andThen(shown);
+        },
+
+        /**
+         * Asks an Agent Question: adds its Hot Spot to the Model, without asking Claude. `mayEnter` checks, in the same
+         * transaction, that the agent may still enter the Room. It runs in the Room's turn, and so does every other change that
+         * opens or closes a question, so an agent never gets more open ones by asking several at the same moment. The Model
+         * is held, so no question is lost to a conflict.
+         */
+        ask<E extends { kind: string }>(
+            ref: ModelRef,
+            { agent, text, element }: Asked,
+            mayEnter: (tx: InTransaction) => AsyncResult<unknown, E>,
+        ): AsyncResult<StoredModel, ModelError | AgentQuestionRefused | E> {
+            return changeIfAllowed(
+                ref,
+                (state, room, tx): AsyncResult<S.State, AgentQuestionRefused | E> => {
+                    const own = room.find((m) => m.number === ref.model)!;
+                    return mayEnter(tx)
+                        .andThen(() => mayBeAskedAbout(own))
+                        .andThen(() => questionText(text))
+                        .andThen(() => placeOfQuestion(element, own))
+                        .andThen((attachedTo) =>
+                            tx.models
+                                .askedBy(ref.room, agent.id)
+                                .andThen((asked) => mayAskAnother(openQuestions(asked, room)))
+                                .map(() => S.askIn(state, { agent, text, attachedTo })),
+                        );
+                },
+                (bus, next, models) => fireChanged(ref, bus, next, models),
+                { inTurn: true, holding: true },
+            ).andThen(shown);
+        },
+
+        /** Removes the Hot Spot of the Agent Question with this number, for a Modeler. The question itself stays. */
+        removeHotSpot(ref: ModelRef, question: number) {
+            return change(
+                ref,
+                (state) => S.removeHotSpotIn(state, question),
                 (bus, next, models) => fireChanged(ref, bus, next, models),
                 { inTurn: true },
             ).andThen(shown);

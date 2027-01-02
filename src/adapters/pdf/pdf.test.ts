@@ -12,11 +12,11 @@ import { pdfWriter } from "./pdf";
 const A4 = [595, 842];
 const TIME = { view: "time" as const, svg: ORDER_TIME };
 const RESPONSIBILITY = { view: "responsibility" as const, svg: ORDER_RESPONSIBILITY };
-const said = (text: string) => ({ text, modeler: "Ann", summary: `Did: ${text}` });
+const said = (text: string) => ({ kind: "statement" as const, text, modeler: "Ann", summary: `Did: ${text}` });
 
 /** The pages of the PDF as a reader shows them, each with its size and its text in one line. */
 async function pages(content: Partial<PdfContent>) {
-    const bytes = (await pdfWriter().write({ title: "Order a Pizza", views: [], statements: [], ...content })).unwrap();
+    const bytes = (await pdfWriter().write({ title: "Order a Pizza", views: [], entries: [], ...content })).unwrap();
     const pdf = await getDocumentProxy(bytes.slice());
     const { text } = await extractText(pdf);
     const { info } = await getMeta(pdf);
@@ -34,11 +34,11 @@ const svg = (inner: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="100px" height="50px" viewBox="0 0 100 50"><g>${inner}</g></svg>`;
 const ofSvg = (inner: string) => pages({ views: [{ view: "time", svg: svg(inner) }] });
 const refused = async (inner: string) =>
-    (await pdfWriter().write({ title: "x", views: [{ view: "time", svg: svg(inner) }], statements: [] })).unwrapErr();
+    (await pdfWriter().write({ title: "x", views: [{ view: "time", svg: svg(inner) }], entries: [] })).unwrapErr();
 
 describe("the pages", () => {
     test("are the Time-based View, the Responsibility-based View, then the Statements under the Title", async () => {
-        const pdf = await pages({ views: [TIME, RESPONSIBILITY], statements: [said("the customer orders a pizza")] });
+        const pdf = await pages({ views: [TIME, RESPONSIBILITY], entries: [said("the customer orders a pizza")] });
         expect(pdf.pages).toHaveLength(3);
         const [time, responsibility, statements] = pdf.pages;
         expect(time!.text).toContain("Place Order");
@@ -46,6 +46,14 @@ describe("the pages", () => {
         expect(statements!.size).toEqual(A4);
         expect(statements!.text).toBe(
             "Order a Pizza 1. the customer orders a pizza (Ann) → Did: the customer orders a pizza",
+        );
+    });
+
+    test("list an Agent Question in its place, marked, with the agent's name", async () => {
+        const question = { kind: "agentQuestion" as const, text: "Who\npays?", agent: "Ann's Claude" };
+        const { pages: all } = await pages({ entries: [said("a"), question, said("b")] });
+        expect(all[0]!.text).toBe(
+            "Order a Pizza 1. a (Ann) → Did: a 2. Agent Question: Who pays? (Ann's Claude) 3. b (Ann) → Did: b",
         );
     });
 
@@ -58,7 +66,7 @@ describe("the pages", () => {
     test("of a View wider than a PDF page may be have a larger unit, so that it still has its size", async () => {
         const wide = '<svg viewBox="0 0 20000 100"><text x="19000" y="50" font-size="12">End</text></svg>';
         const bytes = (
-            await pdfWriter().write({ title: "x", views: [{ view: "time", svg: wide }], statements: [] })
+            await pdfWriter().write({ title: "x", views: [{ view: "time", svg: wide }], entries: [] })
         ).unwrap();
         const page = await (await getDocumentProxy(bytes)).getPage(1);
         expect(page.userUnit).toBe(2);
@@ -67,7 +75,7 @@ describe("the pages", () => {
 
     test("have as many A4 pages as the Statements need, each Statement once and in order", async () => {
         const many = Array.from({ length: 120 }, (_, i) => said(`statement ${i + 1} ${"is a long one ".repeat(12)}`));
-        const { pages: all } = await pages({ statements: many });
+        const { pages: all } = await pages({ entries: many });
         expect(all.length).toBeGreaterThan(5);
         for (const { size } of all) expect(size).toEqual(A4);
         const numbers = [
@@ -85,7 +93,7 @@ describe("the pages", () => {
 
     test("break a word that is longer than a line, and a Statement that is longer than a page", async () => {
         const word = "x".repeat(300);
-        const { pages: all } = await pages({ statements: [said(`${word} ${"and so on ".repeat(1500)}end`)] });
+        const { pages: all } = await pages({ entries: [said(`${word} ${"and so on ".repeat(1500)}end`)] });
         expect(all.length).toBeGreaterThan(2);
         expect(all[0]!.text.replaceAll(" ", "")).toContain(word);
         expect(all.at(-1)!.text).toContain("end");
@@ -96,7 +104,7 @@ describe("the text", () => {
     test("has ↗, umlauts, Polish and Cyrillic letters, and words that can be searched", async () => {
         const statement = said("Größe, Zażółć gęślą jaźń, Заказ принят, see ↗ Menu, find the office file");
         const [time, letters, statements] = (
-            await pages({ views: [TIME, { view: "time", svg: LETTERS }], statements: [statement] })
+            await pages({ views: [TIME, { view: "time", svg: LETTERS }], entries: [statement] })
         ).pages;
         expect(time!.text).toContain("↗");
         for (const word of ["Größe & Maß, Łódź, Привет", "Müller", "Zażółć", "gęślą", "jaźń", "Заказ", "принят"]) {
@@ -106,11 +114,11 @@ describe("the text", () => {
     });
 
     test("can have characters that no font has", async () => {
-        expect((await pages({ statements: [said("订购 披萨 👩‍🍳\u0007 done")] })).pages[0]!.text).toContain("done");
+        expect((await pages({ entries: [said("订购 披萨 👩‍🍳\u0007 done")] })).pages[0]!.text).toContain("done");
     });
 
     test("names nobody and nothing in the metadata but the Title and Dictastorm", async () => {
-        const { info } = await pages({ statements: [said("a")] });
+        const { info } = await pages({ entries: [said("a")] });
         expect(info).toMatchObject({ Title: "Order a Pizza", Creator: "Dictastorm", Producer: "Dictastorm" });
         expect(info.Author).toBeUndefined();
     });

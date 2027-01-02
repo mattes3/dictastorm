@@ -5,6 +5,7 @@ import { degrees, PDFDocument, PDFName, PDFNumber, type PDFPage, rgb, scale } fr
 import { Result } from "ts-results-es";
 import type { PdfNotWritten, PdfWriter } from "../../application/ports";
 import type { PdfContent } from "../../domain/pdf";
+import type { ListedEntry } from "../../domain/state";
 import { VIEW_NAMES } from "../../domain/views";
 import { type Color, type Picture, pictureOf, type Shape, type TextAt } from "./svg";
 import { embedFonts, type Fonts, linesOf, runsOf, widthOf } from "./text";
@@ -42,22 +43,28 @@ const picturesOf = ({ views }: PdfContent): Result<Picture[], PdfNotWritten> =>
     );
 
 async function written(content: PdfContent, pictures: Picture[]): Promise<Uint8Array<ArrayBuffer>> {
-    const { title, statements } = content;
+    const { title, entries } = content;
     const pdf = await PDFDocument.create({ updateMetadata: false });
     pdf.setTitle(title);
     pdf.setCreator("Dictastorm");
     pdf.setProducer("Dictastorm");
     const fonts = await embedFonts(pdf, textIn(content, pictures));
     for (const picture of pictures) drawView(pdf, fonts, picture);
-    if (statements.length > 0) writeStatements(pdf, fonts, title, statements);
+    if (entries.length > 0) writeStatements(pdf, fonts, title, entries);
     return new Uint8Array(await pdf.save());
 }
 
+/** What stands about a Statement or an Agent Question: itself with who said it, and below it what it changed. */
+const linesAbout = (entry: ListedEntry): { said: string; did: string } =>
+    entry.kind === "agentQuestion"
+        ? { said: `Agent Question: ${entry.text} (${entry.agent})`, did: "" }
+        : { said: `${entry.text} (${entry.modeler})`, did: entry.summary ? `→ ${entry.summary}` : "" };
+
 /** All text that will stand in the PDF, to find out which fonts it needs. */
-const textIn = ({ title, statements }: PdfContent, pictures: Picture[]): string =>
+const textIn = ({ title, entries }: PdfContent, pictures: Picture[]): string =>
     [
         title,
-        ...statements.flatMap(({ text, modeler, summary }) => [text, modeler, summary ?? ""]),
+        ...entries.flatMap((entry) => Object.values(linesAbout(entry))),
         ...pictures.flatMap(({ parts }) => parts.map((part) => (part.kind === "text" ? part.text : ""))),
     ].join("");
 
@@ -127,8 +134,11 @@ function drawText(page: PDFPage, fonts: Fonts, at: Omit<TextAt, "kind">): void {
     });
 }
 
-/** Writes the Statements on A4 pages, under the Title. Each has its number left of it, and its summary below. */
-function writeStatements(pdf: PDFDocument, fonts: Fonts, title: string, statements: PdfContent["statements"]): void {
+/**
+ * Writes the Statements and the Agent Questions on A4 pages, under the Title. Each has its number left of it, and a
+ * Statement has its summary below.
+ */
+function writeStatements(pdf: PDFDocument, fonts: Fonts, title: string, entries: ListedEntry[]): void {
     const { margin } = A4;
     const fullHeight = A4.height - 2 * margin;
     const fullWidth = A4.width - 2 * margin;
@@ -155,11 +165,12 @@ function writeStatements(pdf: PDFDocument, fonts: Fonts, title: string, statemen
     for (const line of linesOf(title, fonts.bold, TITLE.size, fullWidth)) {
         write(TITLE, true, TEXT_COLOR, [margin, line]);
     }
-    const left = margin + widthOf(runsOf(`${statements.length}. `, fonts.regular), STATEMENT.size) + 4;
+    const left = margin + widthOf(runsOf(`${entries.length}. `, fonts.regular), STATEMENT.size) + 4;
     const linesIn = (text: string) => linesOf(text, fonts.regular, STATEMENT.size, A4.width - margin - left);
-    for (const [index, { text, modeler, summary }] of statements.entries()) {
-        const said = linesIn(`${text} (${modeler})`);
-        const did = summary ? linesIn(`→ ${summary}`) : [];
+    for (const [index, entry] of entries.entries()) {
+        const about = linesAbout(entry);
+        const said = linesIn(about.said);
+        const did = about.did ? linesIn(about.did) : [];
         // A Statement stays on one page, unless it is longer than that.
         const height = STATEMENT.gap + (said.length + did.length) * STATEMENT.lineHeight;
         if (height <= fullHeight) makeRoom(height);

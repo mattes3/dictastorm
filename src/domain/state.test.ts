@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Failure } from "./failure";
-import { applyChanges, type Element, emptyModel, type Model, typeTitle } from "./model";
+import { applyChanges, type Change, type Element, emptyModel, type Model, typeTitle } from "./model";
 import {
+    askIn,
     canUndo,
     changedElements,
     complete,
@@ -9,17 +10,21 @@ import {
     fail,
     failInterrupted,
     firstFailed,
+    historyOf,
     insideAsHint,
     modelerName,
+    modelToChange,
     nextToProcess,
     processedStatements,
     recordTimes,
     remove,
+    removeHotSpotIn,
     requeueInterrupted,
     retry,
     retryKeyFailure,
     type State,
     startProcessing,
+    stillFits,
     submit,
     typeTitleIn,
     undo,
@@ -492,6 +497,205 @@ describe("a typed Title", () => {
                 expect(done(now).title).toBe("Checkout");
                 expect(done(now).titleTyped).toBeUndefined();
             }
+        });
+    });
+});
+
+describe("an Agent Question", () => {
+    const AGENT = { id: "a1", name: "Anna's Claude" };
+    const ask = (state: State, text: string, attachedTo: string | null = null): State =>
+        askIn(state, { agent: AGENT, text, attachedTo });
+    const hotSpots = (state: State) => state.model.elements.filter((e) => e.kind === "hot_spot").map((e) => e.label);
+    const ids = (state: State) => state.model.elements.map((e) => e.id);
+    const history = (state: State) =>
+        historyOf(state).map((e) => (e.kind === "statement" ? e.statement.text : `${e.question.text} [asked]`));
+    /** Processes the next Statement with these changes. */
+    function process(state: State, text: string, ...changes: Change[]): State {
+        const s = dictate(state, text);
+        const { id } = nextToProcess(s)!;
+        return complete(startProcessing(s, id), id, applyChanges(s.model, changes), "Done");
+    }
+    const event = (id: string): Change => ({ op: "add_element", id, kind: "domain_event", label: id });
+    const one = process(emptyState(), "first", event("A"));
+
+    test("adds a Hot Spot with its text, attached to the Element or to nothing, and is no Statement", () => {
+        const s = ask(ask(one, " Who? ", "A"), "Why?");
+        expect(s.model.elements.slice(1)).toEqual([
+            { id: "agent-question-1", kind: "hot_spot", label: " Who? ", role: null, attachedTo: "A" },
+            { id: "agent-question-2", kind: "hot_spot", label: "Why?", role: null },
+        ]);
+        expect(s.statements).toBe(one.statements);
+        expect(processedStatements(s)).toEqual(["first"]);
+        expect(s.agentQuestions[0]).toEqual({
+            number: 1,
+            agent: AGENT,
+            text: " Who? ",
+            hotSpot: "agent-question-1",
+            statementsBefore: 1,
+            removed: false,
+        });
+    });
+
+    test("keeps nothing of the Agent but its ID and its name", () => {
+        const agent = { ...AGENT, room: "room1", login: "login1", isConnected: true };
+        expect(askIn(one, { agent, text: "q", attachedTo: null }).agentQuestions[0]?.agent).toEqual(AGENT);
+    });
+
+    test("gets an ID that nothing in the Model has or had", () => {
+        const before = process(one, "b", event("agent-question-1"));
+        const s = process(before, "c", { op: "remove_element", id: "agent-question-1" });
+        expect(ids(ask(s, "Who?"))).toEqual(["A", "agent-question-1-2"]);
+    });
+
+    test("stands in its place among the Statements, also when its Hot Spot is gone", () => {
+        let s = ask(emptyState(), "q0");
+        s = ask(process(s, "first", event("A")), "q1", "A");
+        s = ask(process(s, "second", { op: "remove_element", id: "A" }), "q2");
+        expect(hotSpots(s)).toEqual(["q0", "q2"]);
+        expect(history(s)).toEqual(["q0 [asked]", "first", "q1 [asked]", "second", "q2 [asked]"]);
+        expect(historyOf(s).flatMap((e) => (e.kind === "agentQuestion" ? [e.hasHotSpot] : []))).toEqual([
+            true,
+            false,
+            true,
+        ]);
+    });
+
+    test("keeps its place when a Statement before it is removed or undone", () => {
+        const s = dictate(ask(dictate(one, "second"), "q"), "third");
+        const failed = fail(s, s.statements[1]!.id, { kind: "claudeBusy" });
+        expect(history(remove(failed, failed.statements[1]!.id))).toEqual(["first", "q [asked]", "third"]);
+        expect(history(undo(process(ask(one, "q"), "second")))).toEqual(["first", "q [asked]"]);
+        const undone = undo(ask(process(one, "second"), "q"));
+        expect(history(process(undone, "third"))).toEqual(["first", "q [asked]", "third"]);
+    });
+
+    describe("and Undo", () => {
+        test("takes back the last Statement, and the Hot Spots stay, one Undo after another", () => {
+            let s = ask(process(one, "second", event("B")), "q", "A");
+            s = ask(s, "whole");
+            expect(canUndo(s)).toBe(true);
+            s = undo(s);
+            expect(ids(s)).toEqual(["A", "agent-question-1", "agent-question-2"]);
+            expect(s.model.elements[1]?.attachedTo).toBe("A");
+            s = undo(s);
+            expect(ids(s)).toEqual(["agent-question-2"]);
+            expect(s.agentQuestions.map((q) => q.text)).toEqual(["q", "whole"]);
+            expect(canUndo(s)).toBe(false);
+        });
+
+        test("brings back a Hot Spot that the Statement resolved or reworded, as it was", () => {
+            const asked = ask(one, "q", "A");
+            const id = "agent-question-1";
+            expect(undo(process(asked, "x", { op: "remove_element", id })).model).toEqual(asked.model);
+            const reworded = process(asked, "x", { op: "rename_element", id, label: "other" });
+            expect(hotSpots(reworded)).toEqual(["other"]);
+            expect(reworded.agentQuestions[0]?.text).toBe("q");
+            expect(undo(reworded).model).toEqual(asked.model);
+        });
+
+        test("never brings back a Hot Spot that a Modeler removed with the button", () => {
+            const s = removeHotSpotIn(process(ask(one, "q", "A"), "second", event("B")), 1);
+            expect(ids(s)).toEqual(["A", "B"]);
+            expect(ids(undo(s))).toEqual(["A"]);
+            expect(ids(undo(undo(s)))).toEqual([]);
+            expect(history(s)).toEqual(["first", "q [asked]", "second"]);
+        });
+
+        test("is still possible only with a Statement", () => {
+            expect(canUndo(ask(emptyState(), "q"))).toBe(false);
+        });
+
+        test("keeps a typed Title too", () => {
+            const s = undo(ask(typeTitleIn(one, "Order"), "q"));
+            expect(s.model).toMatchObject({ title: "Order", titleTyped: true });
+            expect(hotSpots(s)).toEqual(["q"]);
+        });
+    });
+
+    test("isn't mistaken for a Hot Spot that Claude gives the same ID after its own is gone", () => {
+        const id = "agent-question-1";
+        const again: Change = { op: "add_element", id, kind: "hot_spot", label: "new" };
+        const asked = ask(one, "q");
+        for (const gone of [removeHotSpotIn(asked, 1), process(asked, "x", { op: "remove_element", id })]) {
+            const s = process(gone, "second", again);
+            expect(hotSpots(s)).toEqual(["new"]);
+            expect(historyOf(s).some((e) => e.kind === "agentQuestion" && e.hasHotSpot)).toBe(false);
+            expect(hotSpots(undo(process(s, "third", event("B"))))).toEqual(["new"]);
+        }
+    });
+
+    test("the button removes the Hot Spot only while it is there", () => {
+        const asked = ask(one, "q");
+        expect(removeHotSpotIn(asked, 2)).toBe(asked);
+        const resolved = process(asked, "x", { op: "remove_element", id: "agent-question-1" });
+        expect(removeHotSpotIn(resolved, 1)).toBe(resolved);
+        // So Undo of the Statement that resolved it still brings it back.
+        expect(hotSpots(undo(removeHotSpotIn(resolved, 1)))).toEqual(["q"]);
+    });
+
+    test("doesn't count as a change of the last Statement", () => {
+        expect(changedElements(ask(ask(one, "q", "A"), "whole"))).toEqual(["A"]);
+        const reworded = process(ask(one, "q"), "x", { op: "rename_element", id: "agent-question-1", label: "other" });
+        expect(changedElements(reworded)).toEqual(["agent-question-1"]);
+        expect(changedElements(ask(reworded, "another"))).toEqual(["agent-question-1"]);
+    });
+
+    describe("while a Statement is being processed", () => {
+        const waiting = dictate(ask(one, "before", "A"), "second");
+        const { id } = nextToProcess(waiting)!;
+        const claimed = startProcessing(waiting, id);
+        const completeAfter = (now: State, ...changes: Change[]) => {
+            expect(stillFits(claimed.model, now)).toBe(true);
+            const model = applyChanges(modelToChange(claimed.model, now), changes);
+            return complete(now, id, model, "Done", claimed.model);
+        };
+
+        test("one that is asked doesn't make Claude's changes unfit, and is kept", () => {
+            const s = completeAfter(ask(claimed, "meanwhile", "A"), event("B"));
+            expect(ids(s)).toEqual(["A", "agent-question-1", "B", "agent-question-2"]);
+            expect(history(s)).toEqual(["first", "before [asked]", "second", "meanwhile [asked]"]);
+            expect(ids(undo(s))).toEqual(["A", "agent-question-1", "agent-question-2"]);
+        });
+
+        test("one may get the ID that Claude gives a Hot Spot of its own at the same moment: both are kept", () => {
+            const own: Change = { op: "add_element", id: "agent-question-2", kind: "hot_spot", label: "Claude's" };
+            const s = completeAfter(ask(claimed, "meanwhile"), own);
+            expect(hotSpots(s)).toEqual(["before", "Claude's", "meanwhile"]);
+            expect(new Set(ids(s)).size).toBe(4);
+            expect(hotSpots(removeHotSpotIn(s, 2))).toEqual(["before", "Claude's"]);
+            expect(hotSpots(undo(s))).toEqual(["before", "meanwhile"]);
+        });
+
+        test("one about an Element that the Statement removes loses its Hot Spot, and Undo brings back both", () => {
+            const s = completeAfter(ask(claimed, "meanwhile", "A"), { op: "remove_element", id: "A" });
+            expect(ids(s)).toEqual([]);
+            expect(s.agentQuestions).toHaveLength(2);
+            expect(ids(undo(s))).toEqual(["A", "agent-question-1", "agent-question-2"]);
+        });
+
+        test("a Hot Spot that is removed stays away, also if the Statement changes it or brings it back", () => {
+            const now = removeHotSpotIn(claimed, 1);
+            const hotSpot = "agent-question-1";
+            for (const change of [
+                event("B"),
+                { op: "remove_element", id: hotSpot },
+                { op: "rename_element", id: hotSpot, label: "other" },
+            ] as Change[]) {
+                const s = completeAfter(now, change);
+                expect(hotSpots(s)).toEqual([]);
+                expect(hotSpots(undo(s))).toEqual([]);
+            }
+        });
+
+        test("any other change still makes them unfit, and so does a Hot Spot that no agent asked", () => {
+            const changed = (...changes: Change[]) => ({ ...claimed, model: applyChanges(claimed.model, changes) });
+            expect(stillFits(claimed.model, changed(event("B")))).toBe(false);
+            expect(
+                stillFits(claimed.model, changed({ op: "add_element", id: "h", kind: "hot_spot", label: "Hm?" })),
+            ).toBe(false);
+            expect(
+                stillFits(claimed.model, changed({ op: "rename_element", id: "agent-question-1", label: "other" })),
+            ).toBe(false);
         });
     });
 });

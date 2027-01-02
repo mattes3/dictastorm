@@ -4,11 +4,13 @@ import { applyChanges, type Change, emptyModel } from "../../domain/model";
 import type { Drawing } from "../../domain/repositories";
 import type { Room } from "../../domain/room";
 import {
+    askIn,
     complete,
     emptyState,
     fail,
     nextToProcess,
     submit as queue,
+    removeHotSpotIn,
     type State,
     startProcessing,
 } from "../../domain/state";
@@ -768,6 +770,47 @@ describe("a Statement's status", () => {
                 ),
             );
         }
+    });
+});
+
+describe("an Agent Question", () => {
+    const asked = submit(
+        askIn(oneEvent, { agent: { id: "a1", name: "Ann's <Claude>" }, text: "Who <pays>?", attachedTo: null }),
+        "the customer pays",
+    );
+    const list = (state: State, isReadOnly = false) =>
+        String(
+            <Page
+                {...AT}
+                isReadOnly={isReadOnly}
+                state={state}
+                version={VERSION}
+                open={{ view: "time" }}
+                drawing={SVG}
+                modeler={None}
+            />,
+        ).match(/<ol id="statements"[\s\S]*?<\/ol>/)![0];
+    const button = `hx-post="${BASE}/agent-questions/1/remove"`;
+
+    test("stands in its place in the list of Statements, marked, with the agent's name, escaped", () => {
+        const items = list(asked).split("<li ").slice(1);
+        expect(items).toHaveLength(3);
+        expect(items[1]).toContain("Who &lt;pays&gt;?");
+        expect(items[1]).toContain("Agent Question · Ann&#39;s &lt;Claude&gt;");
+        expect(items[2]).toContain("the customer pays");
+        for (const at of [0, 2]) expect(items[at]).not.toContain("Agent Question");
+    });
+
+    test("can have its Hot Spot removed while that is there, and stays when it is gone", () => {
+        expect(list(asked)).toContain(button);
+        const gone = list(removeHotSpotIn(asked, 1));
+        expect(gone).toContain("Who &lt;pays&gt;?");
+        expect(gone).not.toContain("Remove Hot Spot");
+    });
+
+    test("has no button for a reader", () => {
+        expect(list(asked, true)).toContain("Who &lt;pays&gt;?");
+        expect(list(asked, true)).not.toContain("Remove Hot Spot");
     });
 });
 

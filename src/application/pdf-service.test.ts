@@ -73,8 +73,13 @@ describe("exporting a Model as a PDF", () => {
             { view: "time", svg: expect.stringContaining("<svg>") },
             { view: "responsibility", svg: expect.stringContaining("<svg>") },
         ]);
-        expect(content.statements).toEqual([
-            { text: "the oven is in Kitchen", modeler: "Ann", summary: "Did: the oven is in Kitchen" },
+        expect(content.entries).toEqual([
+            {
+                kind: "statement",
+                text: "the oven is in Kitchen",
+                modeler: "Ann",
+                summary: "Did: the oven is in Kitchen",
+            },
         ]);
     });
 

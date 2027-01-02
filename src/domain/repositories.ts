@@ -2,6 +2,7 @@
 // one and never publish.
 
 import type { AsyncResult, Option } from "ts-results-es";
+import type { AgentQuestion, QuestionInRoom } from "./agent-questions";
 import type { Agent } from "./agents";
 import type { BoundedContext, BoundedContextInRoom } from "./bounded-contexts";
 import type { UnfinishedStatement } from "./failed-and-stuck";
@@ -28,9 +29,10 @@ export interface ModelInRoom extends RoomModel {
 /** What a Script has of a Statement, and the Model as it was before it. */
 export type StatementInScript = Pick<Statement, "text" | "modeler" | "status" | "summary" | "modelBefore">;
 
-/** A Model of a Room with its Statements, in their order. */
+/** A Model of a Room with its Statements and its Agent Questions, in their order. */
 export interface ModelWithStatements extends ModelInRoom {
     statements: StatementInScript[];
+    agentQuestions: AgentQuestion[];
 }
 
 /** A Model of a Room as a list to choose from has it, without the Model itself. */
@@ -119,12 +121,14 @@ export interface ModelRepository {
     /** Every Model of the Room, on a Wall or taken off, in the order of their numbers: what a Model can refer to, or be exported with. */
     inRoom(room: string): AsyncResult<ModelInRoom[], never>;
     /**
-     * The same, and those with one of these numbers come with their Statements; the others have none here. All of it is
+     * The same, and those with one of these numbers come with their Statements and Agent Questions; the others have none here. All of it is
      * read at one moment, so each Model is the one after its last processed Statement.
      */
     withStatements(room: string, numbers: readonly number[]): AsyncResult<ModelWithStatements[], never>;
     /** Every Model of the Room, on a Wall or taken off, in the order of their numbers, with how many Statements it has. */
     withCounts(room: string): AsyncResult<ModelWithCounts[], never>;
+    /** What the agent with this ID has asked about the Models of the Room, on a Wall or taken off. */
+    askedBy(room: string, agent: string): AsyncResult<QuestionInRoom[], never>;
     /** Where the Model hangs, or hung before it was taken off. */
     findHanging(ref: ModelRef): AsyncResult<Option<Hanging>, never>;
     /** The Room's Models, on a Wall or taken off, whose queue a failed Statement stops. */
@@ -142,7 +146,7 @@ export interface ModelRepository {
      * Another write that came first is a conflict.
      */
     save(ref: ModelRef, state: State, seenVersion: number): AsyncResult<StoredModel, VersionConflict>;
-    /** Erases the Model for good, with its Statements and drawings. Its number is not handed out again. */
+    /** Erases the Model for good, with its Statements, Agent Questions and drawings. Its number is not handed out again. */
     erase(ref: ModelRef): Promise<void>;
 }
 

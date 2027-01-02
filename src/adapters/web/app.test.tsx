@@ -1114,6 +1114,21 @@ describe("a failed Statement, Undo and Download", () => {
         expect(db.model(REF)?.state.statements).toEqual([]);
     });
 
+    test("Remove Hot Spot takes that of an Agent Question out of the Model, and the question stays", async () => {
+        const { db, models, post } = await withRoom();
+        const agent = { id: "a1", name: "Ann's Claude" };
+        const mayEnter = () => Ok.EMPTY.toAsyncResult();
+        (await models.ask(REF, { agent, text: "Who pays?", element: null }, mayEnter)).unwrap();
+        for (const question of ["2", "x"]) {
+            expect((await post(`${MODEL_URL}/agent-questions/${question}/remove`)).status).toBe(200);
+            expect(db.model(REF)?.state.model.elements).toHaveLength(1);
+        }
+        const res = await post(`${MODEL_URL}/agent-questions/1/remove`);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain("Who pays?");
+        expect(db.model(REF)?.state.model.elements).toEqual([]);
+    });
+
     test("Download gives the open View's .puml as a file, and inline for Copy", async () => {
         const { app } = await withRoom();
         const res = await app.request(`${MODEL_URL}/download?view=time`);
@@ -1219,7 +1234,7 @@ describe("exporting a Model as a PDF", () => {
         expect(status).toBe(200);
         expect(res.headers.get("Content-Type")).toBe("application/pdf");
         expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="event-storming.pdf"');
-        expect(JSON.parse(text).statements).toHaveLength(1);
+        expect(JSON.parse(text).entries).toHaveLength(1);
         await post(`${MODEL_URL}/take-off`);
         expect((await pdfOf(app)).status).toBe(200);
     });

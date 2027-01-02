@@ -879,6 +879,148 @@ describe("typing a Title", () => {
     });
 });
 
+describe("an Agent Question", () => {
+    const ANNA = { id: "anna", name: "Anna's Claude" };
+    const BEN = { id: "ben", name: "Ben's Claude" };
+    const mayEnter = () => Ok.EMPTY.toAsyncResult();
+    const ordered = event("ordered", "Pizza Ordered");
+    type Models = Awaited<ReturnType<typeof setUp>>["models"];
+    const ask = (models: Models, text: string, { agent = ANNA, element = null as string | null, ref = REF } = {}) =>
+        models.ask(ref, { agent, text, element }, mayEnter);
+    const reasonOf = async (asked: ReturnType<typeof ask>) => {
+        const error = (await asked).unwrapErr();
+        return error.kind === "agentQuestionRefused" ? error.reason : error.kind;
+    };
+    /** Model 1 with a Domain Event, and an empty Model 2. Without an API Key, and Claude would have no answer. */
+    async function withEvent() {
+        const setup = await setUp({ apiKey: null });
+        setup.db.writeBehindTheBack(REF, (s) => ({ ...s, model: applyChanges(s.model, [ordered]) }));
+        const second = (await setup.rooms.newModel({ room: ROOM, wall: 1 })).unwrap();
+        return { ...setup, second };
+    }
+
+    test("adds its Hot Spot without an API Key and without asking Claude, and has the Model drawn", async () => {
+        const { db, models } = await withEvent();
+        const saved = (await ask(models, "Who orders?", { element: "m1/ordered" })).unwrap();
+        expect(saved.state.model.elements.at(-1)).toMatchObject({ label: "Who orders?", attachedTo: "ordered" });
+        expect(state(db).agentQuestions).toMatchObject([{ agent: ANNA, text: "Who orders?" }]);
+        expect(state(db).statements).toEqual([]);
+        expect(db.fired).toEqual([{ name: "fireModelChanged", ref: REF }]);
+    });
+
+    test("that is refused adds nothing and fires nothing", async () => {
+        const { db, models, rooms, second } = await withEvent();
+        const before = state(db);
+        expect(await reasonOf(ask(models, ""))).toContain("1 to 200 characters");
+        expect(await reasonOf(ask(models, "Who?", { element: "m1/gone" }))).toContain("no Element");
+        expect(await reasonOf(ask(models, "Who?", { element: "m2/ordered" }))).toContain("another Model");
+        expect(await reasonOf(ask(models, "Who?", { ref: { room: ROOM, model: 9 } }))).toBe("notFound");
+        (await rooms.takeOff(second)).unwrap();
+        expect(await reasonOf(ask(models, "Who?", { ref: second }))).toContain("taken off its Wall");
+        expect(state(db)).toBe(before);
+        expect(db.model(second)?.state).toEqual(emptyState());
+        expect(db.fired.filter((e) => e.name === "fireModelChanged")).toEqual([]);
+    });
+
+    test("is refused if the agent may no longer enter, which is checked in the transaction that saves it", async () => {
+        const { db, models } = await withEvent();
+        const gone = await models.ask(REF, { agent: ANNA, text: "Who?", element: null }, ({ rooms }) =>
+            rooms.find(ROOM).andThen(() => Err({ kind: "noAgent" as const })),
+        );
+        expect(gone.unwrapErr()).toEqual({ kind: "noAgent" });
+        expect(state(db).agentQuestions).toEqual([]);
+    });
+
+    test("is refused while 5 of the same agent are open in the Room, until one of them isn't", async () => {
+        const { models, rooms, second } = await withEvent();
+        for (const n of [1, 2, 3]) (await ask(models, `q${n}`)).unwrap();
+        for (const n of [4, 5]) (await ask(models, `q${n}`, { ref: second })).unwrap();
+        expect(await reasonOf(ask(models, "sixth"))).toContain("5 Agent Questions are open");
+        expect((await ask(models, "first of Ben", { agent: BEN })).isOk()).toBe(true);
+
+        (await models.removeHotSpot(REF, 1)).unwrap();
+        (await ask(models, "fifth again")).unwrap();
+        expect(await reasonOf(ask(models, "sixth"))).toContain("5 Agent Questions are open");
+
+        // Those of a Model that is taken off don't count, and hanging it back may lead to more than 5.
+        (await rooms.takeOff(second)).unwrap();
+        for (const n of [6, 7]) (await ask(models, `q${n}`)).unwrap();
+        (await rooms.hangBack(second)).unwrap();
+        expect(await reasonOf(ask(models, "eighth"))).toContain("7 Agent Questions are open");
+        expect((await models.read(second)).unwrap().state.model.elements).toHaveLength(2);
+    });
+
+    test("is refused too when Undo brought some back, so that more than 5 are open", async () => {
+        const { db, models } = await withEvent();
+        for (const n of [1, 2, 3, 4, 5]) (await ask(models, `q${n}`)).unwrap();
+        // A Statement resolves two of them.
+        db.writeBehindTheBack(REF, (s) => {
+            const resolved = [1, 2].map((n): Change => ({ op: "remove_element", id: `agent-question-${n}` }));
+            const queued = startProcessing(submit(s, { id: "a", text: "anyone may order", modeler: "Ann" }), "a");
+            return complete(queued, "a", applyChanges(s.model, resolved), "Resolved two Hot Spots");
+        });
+        for (const n of [6, 7]) (await ask(models, `q${n}`)).unwrap();
+        (await models.undo(REF)).unwrap();
+        expect(state(db).model.elements.filter((e) => e.kind === "hot_spot")).toHaveLength(7);
+        expect(await reasonOf(ask(models, "eighth"))).toContain("7 Agent Questions are open");
+    });
+
+    test("loses its Hot Spot by the button, and has the Model drawn; again, it changes nothing", async () => {
+        const { db, models } = await withEvent();
+        await ask(models, "Who?");
+        const removed = (await models.removeHotSpot(REF, 1)).unwrap();
+        expect(removed.state.model.elements.map((e) => e.id)).toEqual(["ordered"]);
+        expect(removed.state.agentQuestions).toHaveLength(1);
+        expect(db.fired).toHaveLength(2);
+        expect((await models.removeHotSpot(REF, 1)).unwrap().version).toBe(removed.version);
+        expect(db.fired).toHaveLength(2);
+    });
+
+    describe("while Claude is thinking", () => {
+        /** Processes a Statement with these changes, while `meanwhile` happens. */
+        async function whileThinking(meanwhile: (models: Models) => Promise<unknown>, ...changes: Change[]) {
+            const inputs: string[][] = [];
+            const holder: { models?: Models } = {};
+            const { db, models } = await setUp({
+                proposer: {
+                    checkApiKey: () => Ok.EMPTY.toAsyncResult(),
+                    propose: (_, { model, earlierStatements }) =>
+                        new AsyncResult(
+                            (async () => {
+                                inputs.push([...model.elements.map((e) => e.label), ...earlierStatements]);
+                                await meanwhile(holder.models!);
+                                return proposal("Added Pizza Ordered", ...changes);
+                            })(),
+                        ),
+                },
+            });
+            holder.models = models;
+            (await ask(models, "before")).unwrap();
+            await models.dictate(REF, "a pizza gets ordered", "Ann");
+            (await models.processModel(REF)).unwrap();
+            return { db, models, inputs, ...state(db) };
+        }
+
+        test("is kept, and Claude is asked only once", async () => {
+            const done = await whileThinking((m) => ask(m, "meanwhile").promise, ordered);
+            // Claude sees the Hot Spot in the Model, and no earlier Statement.
+            expect(done.inputs).toEqual([["before"]]);
+            expect(done.statements).toMatchObject([{ status: "done", summary: "Added Pizza Ordered" }]);
+            expect(done.model.elements.map((e) => e.label)).toEqual(["before", "Pizza Ordered", "meanwhile"]);
+            (await done.models.undo(REF)).unwrap();
+            expect(state(done.db).model.elements.map((e) => e.label)).toEqual(["before", "meanwhile"]);
+        });
+
+        test("its Hot Spot can be removed, also if Claude resolves it", async () => {
+            const resolving: Change = { op: "remove_element", id: "agent-question-1" };
+            const done = await whileThinking((m) => m.removeHotSpot(REF, 1).promise, ordered, resolving);
+            expect(done.inputs).toHaveLength(1);
+            expect(done.statements).toMatchObject([{ status: "done" }]);
+            expect(done.model.elements.map((e) => e.label)).toEqual(["Pizza Ordered"]);
+        });
+    });
+});
+
 describe("a Model that refers to another one of its Room", () => {
     const ORDER: ModelRef = REF;
     const KITCHEN: ModelRef = { room: ROOM, model: 2 };

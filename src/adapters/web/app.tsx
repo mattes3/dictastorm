@@ -805,6 +805,10 @@ export function webApp({
         )
         .post("/statements/:id/retry", (c) => changed(c, models.retry(c.var.ref, c.req.param("id")), "retry"))
         .post("/statements/:id/remove", (c) => changed(c, models.remove(c.var.ref, c.req.param("id")), "remove"))
+        // Removes the Hot Spot of an Agent Question, which stays in the list.
+        .post("/agent-questions/:question/remove", (c) =>
+            changed(c, models.removeHotSpot(c.var.ref, number(c.req.param("question")) ?? 0), "hotSpot"),
+        )
         .post("/undo", (c) => changed(c, models.undo(c.var.ref), "undo"))
         // The Title typed on the page; an empty one takes it away.
         .post("/title", async (c) => {
