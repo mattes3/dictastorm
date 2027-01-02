@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { type AgentQuestion, mayAskAnother, openQuestions, placeOfQuestion, questionText } from "./agent-questions";
+import {
+    type AgentQuestion,
+    mayAskAnother,
+    openQuestions,
+    placeOfQuestion,
+    questionText,
+    subjectOfQuestion,
+} from "./agent-questions";
 import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change, emptyModel, type Model } from "./model";
 import type { RoomModel } from "./references";
@@ -125,4 +132,20 @@ describe("at most 5 open questions of an agent", () => {
         // Undo or hanging back a Model may have brought some back.
         expect(mayAskAnother(7).unwrapErr().reason).toContain("7 Agent Questions are open");
     });
+});
+
+describe("what an Agent Question is about", () => {
+    test("is a Model or an Element of one, by its ID in the Blueprint", () => {
+        expect(subjectOfQuestion("m3").unwrap()).toEqual({ model: 3, element: null });
+        expect(subjectOfQuestion("m3/stock/aggregate").unwrap()).toEqual({ model: 3, element: "m3/stock/aggregate" });
+    });
+
+    test.each(["", "stock", "3", "m0", "m3x", "m03", "m12345678901", " m3", "m3/"])(
+        "is not %p, and the error shows what an ID looks like",
+        (about) => {
+            const { reason } = subjectOfQuestion(about).unwrapErr();
+            expect(reason).toContain(`"${about}"`);
+            for (const example of ['"m3/unregister-agent"', '"m3"']) expect(reason).toContain(example);
+        },
+    );
 });

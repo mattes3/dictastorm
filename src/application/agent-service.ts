@@ -18,7 +18,7 @@ import { NOT_LOGGED_IN, type NotLoggedIn, type RoomRestricted } from "../domain/
 import type { Room, RoomClosed } from "../domain/room";
 import { admit, admitInTurn } from "./invitations";
 import { type NotOpen, openRoom } from "./open-room";
-import type { AgentConnections, ForReading, Transactions } from "./ports";
+import type { AgentConnections, ForReading, InTransaction, Transactions } from "./ports";
 import { randomId } from "./random-id";
 
 /** An agent, as everyone in the Room sees it. */
@@ -130,5 +130,15 @@ export function agentService({
                     .andThen((agent) => roomOf(repositories, agent).map(() => agent)),
             );
         },
+
+        /**
+         * Whether an agent that `check` let in may still enter its Room, for the transaction of a change that it makes.
+         * That has the Room's turn, and so has whoever removes an agent there or restricts the Room, so none of this
+         * happens before the transaction ends.
+         */
+        mayEnter:
+            ({ id }: Pick<Agent, "id">) =>
+            (tx: InTransaction): AsyncResult<Room, NoAgent | RoomClosed | RoomRestricted> =>
+                find(tx, id).andThen((agent) => roomOf(tx, agent)),
     };
 }

@@ -262,7 +262,7 @@ If nobody can get in any more, the Admin can lift the restriction. If login is s
 
 ### Questions of a coding agent
 
-A coding agent that is [connected to the Room](#connect-a-coding-agent) may find something that your Models don't say. Agents can't ask yet, but soon such an agent can ask an **Agent Question**. Its text becomes a Hot Spot in the Model, at the Element it is about or at none. The AI that processes your Statements isn't asked for that, so it costs the Room nothing.
+A coding agent that is [connected to the Room](#connect-a-coding-agent) may find something that your Models don't say. Then it can ask an **Agent Question**. Its text becomes a Hot Spot in the Model, at the Element it is about or at none. The AI that processes your Statements isn't asked for that, so it costs the Room nothing.
 
 - The question stands among the Statements at the right, marked "Agent Question", with the agent's name. It stays there when its Hot Spot is gone.
 - **To answer it,** dictate a Statement that decides the matter, such as "only the Warehouse Clerk reserves stock". The Hot Spot goes away like any other.
@@ -307,7 +307,12 @@ You never see or copy a secret. The Agent address isn't one: only you can allow 
 - **"not connected yet"** marks an agent that nobody has allowed so far, or whose connection has ended. **Copy Agent address** is there for those that you added.
 - An agent may enter the Room only as long as you may. It is removed when the Room is [restricted](#restrict-a-room) and you aren't invited, when you are removed from it, and when you delete your login.
 
-Agents can be connected, but there is nothing yet that they can do in a Room. Reading the Blueprint and [asking questions](#questions-of-a-coding-agent) come next.
+**What a connected agent can do:** two things, and only in this Room. Dictastorm tells it how, so you only have to say what you want, e.g. "Read the Blueprint of the Warehouse as a web application, and ask what you need to know before you build it."
+
+- **Read the [Blueprint](#exporting-a-blueprint)** of one or more Bounded Contexts, as it is at that moment. It is the same that you would export from a Model on a Wall, so nobody has to hand over a file after each change. The agent has to name the archetypes each time, so tell it whether you want a web application, a CLI or both. It gets no strict Blueprint.
+- **Ask [Agent Questions](#questions-of-a-coding-agent)** about an Element or a whole Model. An agent isn't told when you have answered. Ask it to read the Blueprint again.
+
+It can't dictate, change or remove anything, and it doesn't see your Statements. Neither costs the Room anything, because the AI that processes your Statements isn't asked.
 
 ### If the Room is closed
 
@@ -690,7 +695,7 @@ While the open diagram has nothing to draw, or its Component, Policy or System i
 
 A Blueprint is for a coding agent that builds the application. It says what happens, which objects inside the Components and Policies do it, and how calls enter and leave the application. The developer adds only their own rules, such as the programming language, the database and the paths. [`docs/examples/`](docs/examples) shows what one looks like, made from two pizza Models.
 
-To get one, press **Export…** in a Model, choose **Blueprint**, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
+To get one, press **Export…** in a Model, choose **Blueprint**, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice. A coding agent that is [connected to the Room](#connect-a-coding-agent) needs no file: it reads the Blueprint itself.
 
 The Blueprint has each Model as it is after the last finished Statement. It contains the Hot Spots, but not your Statements, your names or the Agent Questions. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/6.json).
 

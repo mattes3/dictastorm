@@ -129,6 +129,26 @@ describe("a call of an agent", () => {
     });
 });
 
+describe("a change that an agent makes", () => {
+    test("is checked in its own transaction: the agent is still there, and may enter the Room", async () => {
+        const { db, rooms, agents, admin, connected } = await setUp();
+        const [anns, eves] = [await connected(ANN, "Anna's"), await connected(EVE, "Eve's")];
+        const [anna, eve] = [
+            (await agents.check(anns, KEY(anns))).unwrap(),
+            (await agents.check(eves, KEY(eves))).unwrap(),
+        ];
+        const refusal = async (agent: typeof anna) => {
+            const entered = await db.transactions.run((tx) => agents.mayEnter(agent)(tx));
+            return entered.isErr() ? entered.error.kind : null;
+        };
+        expect([await refusal(anna), await refusal(eve)]).toEqual([null, null]);
+        (await rooms.restrict(SHOP, ANN)).unwrap();
+        expect([await refusal(anna), await refusal(eve)]).toEqual([null, "noAgent"]);
+        (await admin.closeRoom(1, new Date())).unwrap();
+        expect(await refusal(anna)).toBe("roomClosed");
+    });
+});
+
 describe("an agent may enter only as long as its Modeler may", () => {
     test("restricting the Room removes the agents of Modelers who aren't invited", async () => {
         const { rooms, connected, names, refusal, invite } = await setUp();

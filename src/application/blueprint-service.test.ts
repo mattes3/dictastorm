@@ -288,6 +288,36 @@ describe("exporting a Model as a Blueprint", () => {
         expect((await blueprints.options(REF, none)).unwrap().archetypes).toEqual([]);
     });
 
+    describe("without an open Model, as an agent reads it", () => {
+        test("is the same text that a Modeler exports, in whatever Model they do", async () => {
+            const { blueprints } = await withOthers();
+            for (const contexts of [[1], [2], [2, 1]])
+                for (const archetypes of [["web application"], ["CLI", "web application"]] as const) {
+                    const read = (await blueprints.textOf(ROOM, contexts, [...archetypes])).unwrap();
+                    for (const model of [1, 2]) {
+                        const choice = choose(contexts, false, [...archetypes]);
+                        const exported = await blueprints.exportBoundedContexts({ room: ROOM, model }, choice);
+                        expect(read).toBe(exported.unwrap().text);
+                    }
+                }
+        });
+
+        test("can have each Bounded Context with a Model on a Wall, by its number", async () => {
+            const { blueprints, rooms } = await withOthers();
+            const [order, second] = [
+                { number: 1, name: "Default context", models: ["Order"] },
+                { number: 2, name: "Warehouse", models: ["Model 2"] },
+            ];
+            expect((await blueprints.readable(ROOM)).unwrap()).toEqual([order, second]);
+            (await rooms.takeOff({ room: ROOM, model: 2 })).unwrap();
+            expect((await blueprints.readable(ROOM)).unwrap()).toEqual([order]);
+            const notFound = { kind: "notFound" as const };
+            for (const contexts of [[2], [1, 2], [1, 3], [0], []])
+                expect((await blueprints.textOf(ROOM, contexts, ["CLI"])).unwrapErr()).toEqual(notFound);
+            expect((await blueprints.textOf(ROOM, [1], [])).unwrapErr()).toEqual(notFound);
+        });
+    });
+
     test("isn't stopped by steps that nobody described", async () => {
         const { db, blueprints } = await setUp();
         const changes: Change[] = [

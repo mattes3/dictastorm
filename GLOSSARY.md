@@ -67,7 +67,7 @@ Lets Modelers enter a closed Room again, with every Wall and Model as it was. A 
 _Avoid_: Restore, unlock, reactivate, recover
 
 **Agent**:
-A coding agent, such as Claude Code, that a logged-in Modeler added to a Room. It belongs to that Modeler and to that Room, and has a name that no other agent in the Room has. It works with the Room once it is connected: it opens Dictastorm in the browser, and the Modeler who added it allows it. It stays connected until it is removed, and it may enter only as long as its Modeler may. Whoever may enter the Room may remove it. Has nothing to do with an Actor, or with a System, in the application that is modeled.
+A coding agent, such as Claude Code, that a logged-in Modeler added to a Room. It belongs to that Modeler and to that Room, and has a name that no other agent in the Room has. It works with the Room once it is connected: it opens Dictastorm in the browser, and the Modeler who added it allows it. Then it can read the Blueprint and ask Agent Questions, and nothing else. It stays connected until it is removed, and it may enter only as long as its Modeler may. Whoever may enter the Room may remove it. Has nothing to do with an Actor, or with a System, in the application that is modeled.
 _Avoid_: Bot, assistant, client, integration, app, AI
 
 **Agent address**:
@@ -115,7 +115,7 @@ One View of a Model, or the inside of one Component, Policy or System, as PlantU
 _Avoid_: Rendering, image, cached SVG
 
 **Blueprint**:
-One or more Bounded Contexts of a Room, each as a whole with its Models, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but neither the Statements nor the Agent Questions. A Modeler exports it.
+One or more Bounded Contexts of a Room, each as a whole with its Models, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but neither the Statements nor the Agent Questions. A Modeler exports it, and an Agent can read it as it is now.
 _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 
 **Strict**:
