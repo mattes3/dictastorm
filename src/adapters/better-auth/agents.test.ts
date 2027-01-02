@@ -476,6 +476,36 @@ describe("a connection", () => {
         expect((await refresh(renewed.refresh_token)).status).toBe(200);
     });
 
+    test.each(["grant_type", "refresh_token"])(
+        "loses nothing by a request with an old OAuth token that has its %s twice, nor do the Modeler's other agents",
+        async (field) => {
+            const { laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+            const eve = await aModeler("Eve");
+            const onEves = await connect(eve, await add(eve, await aRoom(eve), "Eve's laptop"));
+            const first = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+            await age(60 * 60);
+            const renewed = (await (await refresh(first.refresh_token)).json()) as Tokens;
+            await age(60 * 60);
+            // Ours would look at the first value, and Better Auth at the last.
+            const before = { grant_type: "authorization_code", refresh_token: onEves.refresh_token }[field] ?? "";
+            const asked = await one.request("/app/connect/token", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams([
+                    [field, before],
+                    ["grant_type", "refresh_token"],
+                    ["client_id", PROGRAM],
+                    ["refresh_token", onLaptop.refresh_token],
+                ]).toString(),
+            });
+            expect([asked.status, ((await asked.json()) as { error: string }).error]).toEqual([400, "invalid_request"]);
+            expect(await call(laptop, renewed.access_token)).toBe(IN);
+            expect(await call(desktop, onDesktop.access_token)).toBe(IN);
+            expect((await refresh(renewed.refresh_token)).status).toBe(200);
+            expect((await refresh(onDesktop.refresh_token)).status).toBe(200);
+        },
+    );
+
     test("ends alone also if the clock of Postgres is ten minutes behind", async () => {
         const { laptop, desktop, onLaptop, onDesktop } = await twoAgents();
         try {

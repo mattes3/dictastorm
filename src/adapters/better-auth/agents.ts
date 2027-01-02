@@ -97,7 +97,13 @@ interface Options {
 /** The hash under which Better Auth keeps an OAuth token. */
 const hashOf = (token: string) => createHash("sha256").update(token).digest("base64url");
 
-type Refusal = "invalid_grant" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type";
+type Refusal =
+    | "invalid_request"
+    | "invalid_grant"
+    | "invalid_client"
+    | "invalid_scope"
+    | "invalid_target"
+    | "unsupported_grant_type";
 
 const refused = (error: Refusal) =>
     Response.json(
@@ -342,6 +348,10 @@ export function agentsOf({
             const form = new URLSearchParams(
                 IN_FORM.flatMap((name) => given.getAll(name).map((value) => [name, value])),
             );
+            // We read the first value of a field and Better Auth the last, so a second one would get past our checks.
+            // Only `resource` may be repeated, and both read all of it.
+            if (IN_FORM.some((name) => name !== "resource" && form.getAll(name).length > 1))
+                return refused("invalid_request");
             const grant = form.get("grant_type");
             if (grant !== "authorization_code" && grant !== "refresh_token") return refused("unsupported_grant_type");
             const client = await pool.query(`SELECT 1 FROM agent_clients WHERE "clientId" = $1`, [
