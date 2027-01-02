@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { AsyncResult, None, Ok } from "ts-results-es";
 import { adminService } from "../../application/admin-service";
+import { agentService } from "../../application/agent-service";
 import { blueprintService } from "../../application/blueprint-service";
 import {
     fakeChangeProposer,
@@ -71,7 +72,17 @@ async function setUp() {
         admin: { service: admin, secret: ADMIN_SECRET, isHttps: false },
         plausibleScriptUrl: PLAUSIBLE,
     };
-    const login = { service: loginService({ logins, mailer: mailer.mailer }) };
+    /** No agent ever gets connected here. */
+    const notHere = (): never => {
+        throw new Error("nobody may get this far");
+    };
+    const login = {
+        service: loginService({ logins, mailer: mailer.mailer }),
+        agents: {
+            service: agentService({ transactions, connections: { isOf: () => Ok(false).toAsyncResult() } }),
+            authorization: { check: notHere, answer: notHere, exchange: notHere },
+        },
+    };
     const app = webApp({ ...deps, login, publicUrl: "https://dictastorm.example.org" });
     /** The same server after a restart without `LOGIN_SECRET`. */
     const appWithoutLogin = webApp({ ...deps, publicUrl: "http://localhost" });
@@ -165,11 +176,15 @@ describe("every URL of a restricted Room", () => {
             // What is below a read-only link has a check of its own, and tests in read-only-room.test.ts.
             .filter((r) => !/^\/app\/(admin|login|read)(\/|$)/.test(r.path))
             .map((r) => `${r.method} ${r.path}`);
-        expect(others.sort()).toEqual([
+        // A route with a check of its own, such as where a form was posted from, is listed twice.
+        expect([...new Set(others)].sort()).toEqual([
             "GET /",
+            "GET /.well-known/oauth-authorization-server/app/connect",
+            "GET /.well-known/oauth-protected-resource/app/agents/:agent",
             "GET /app",
             "GET /app/",
             "GET /app/bounded-contexts.js",
+            "GET /app/connect",
             "GET /app/htmx.min.js",
             "GET /app/invite",
             "GET /app/invite/:secret",
@@ -177,6 +192,9 @@ describe("every URL of a restricted Room", () => {
             "GET /app/room.js",
             "GET /app/schemas/blueprint/:file{[123456]\\.json}",
             "GET /app/wall.js",
+            "POST /app/agents/:agent",
+            "POST /app/connect",
+            "POST /app/connect/token",
             "POST /app/rooms",
             "POST /app/visited-rooms/take-off",
         ]);
@@ -615,5 +633,65 @@ describe("when Postgres is gone", () => {
         expect(logged).not.toContain("secretsecret");
         expect((await app.request(link)).status).toBe(303);
         errors.mockRestore();
+    });
+});
+
+describe("where login is switched off", () => {
+    test("the Room dialog speaks of no agents, and none of their URLs exists", async () => {
+        const { app, appWithoutLogin, browser, loggedIn, rooms } = await setUp();
+        const ann = await loggedIn(ANN);
+        const add = { name: "Anna's laptop" };
+        const added = await (await ann.post(`${SHOP_URL}/agents`, add, { htmx: true })).text();
+        const agent = added.match(/\/app\/agents\/([\w-]+)/)?.[1] ?? "";
+        const urls = [
+            `/app/connect?resource=https://dictastorm.example.org/app/agents/${agent}`,
+            "/.well-known/oauth-authorization-server/app/connect",
+            `/.well-known/oauth-protected-resource/app/agents/${agent}`,
+        ];
+        for (const url of urls) expect([url, (await app.request(url)).status]).not.toEqual([url, 404]);
+
+        const device = browser(appWithoutLogin);
+        for (const url of urls) expect([url, (await device.get(url)).status]).toEqual([url, 404]);
+        for (const url of [`${SHOP_URL}/agents`, "/app/connect", "/app/connect/token", `/app/agents/${agent}`])
+            expect([url, (await device.post(url, add)).status]).toEqual([url, 404]);
+        expect(await (await device.get(DIALOG, { htmx: true })).text()).not.toMatch(/agent/i);
+        expect((await rooms.read(SHOP)).isOk()).toBe(true);
+    });
+});
+
+describe("the agents of a Room", () => {
+    test("are added by a logged-in Modeler only, with a name that is refused beside the field", async () => {
+        const { loggedIn, browser } = await setUp();
+        const ann = await loggedIn(ANN);
+        const add = async (device: TestBrowser, name: string) => {
+            const res = await device.post(`${SHOP_URL}/agents`, { name }, { htmx: true });
+            return [res.status, await res.text()] as const;
+        };
+        const [status, html] = await add(ann, "Anna's laptop");
+        expect(status).toBe(200);
+        expect(html).toMatch(/<code>https:\/\/dictastorm\.example\.org\/app\/agents\/[\w-]{22}<\/code>/);
+        expect(html).toContain('id="room-dialog-access" aria-labelledby="room-dialog-tab-access">');
+        for (const [name, why] of [
+            ["ANNA'S LAPTOP", "Another agent in this Room has this name."],
+            [" ", "Give the agent a name."],
+            ["x".repeat(41), "The name of an agent has at most 40 characters."],
+        ] as const) {
+            const [status, html] = await add(ann, name);
+            expect([status, html.includes(why)]).toEqual([400, true]);
+        }
+        const [refused, page] = await add(browser(), "Somebody's");
+        expect([refused, page.includes("to add an agent")]).toEqual([400, true]);
+        expect(page).not.toContain("Somebody&#39;s");
+    });
+
+    test("are not shown by the read-only link", async () => {
+        const { loggedIn, browser, rooms } = await setUp();
+        const ann = await loggedIn(ANN);
+        await ann.post(`${SHOP_URL}/agents`, { name: "Anna's laptop" }, { htmx: true });
+        (await rooms.createReadOnlyLink(SHOP, None)).unwrap();
+        const secret = (await rooms.access(SHOP, None)).unwrap().readOnlySecret.unwrap();
+        for (const path of ["/walls/1", "/models/1"])
+            expect(await (await browser().get(`/app/read/${secret}${path}`)).text()).not.toMatch(/laptop|\/agents/);
+        expect((await browser().get(`/app/read/${secret}/agents`)).status).toBe(404);
     });
 });

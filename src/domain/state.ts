@@ -219,7 +219,15 @@ export function askIn(
     const { model, statements, agentQuestions } = state;
     const number = agentQuestions.length + 1;
     const hotSpot = freeHotSpotId(state, `agent-question-${number}`);
-    const question = { number, agent, text, hotSpot, statementsBefore: statements.length, removed: false };
+    const { id, name } = agent;
+    const question = {
+        number,
+        agent: { id, name },
+        text,
+        hotSpot,
+        statementsBefore: statements.length,
+        removed: false,
+    };
     return {
         ...state,
         model: withHotSpot(model, { id: hotSpot, label: text, attachedTo }),

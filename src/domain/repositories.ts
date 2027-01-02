@@ -3,6 +3,7 @@
 
 import type { AsyncResult, Option } from "ts-results-es";
 import type { AgentQuestion, QuestionInRoom } from "./agent-questions";
+import type { Agent } from "./agents";
 import type { BoundedContext, BoundedContextInRoom } from "./bounded-contexts";
 import type { UnfinishedStatement } from "./failed-and-stuck";
 import type { Invitation } from "./invitations";
@@ -289,6 +290,23 @@ export interface ReadOnlyLinkRepository {
     /** Gives the Room a read-only link with this secret, in place of the one it has. */
     setSecret(room: string, secret: string): Promise<void>;
     remove(room: string): Promise<void>;
+}
+
+/**
+ * The agents of the Rooms (#172). Whoever adds or removes one has a turn in the Room (`takeTurn`). An agent goes with its
+ * Room, and with the Login of its Modeler.
+ */
+export interface AgentRepository {
+    find(id: string): AsyncResult<Option<Agent>, never>;
+    /** The Room's agents, the one added first coming first. */
+    inRoom(room: string): AsyncResult<Agent[], never>;
+    /** Adds an agent that isn't connected yet. False if the Login is gone. */
+    add(agent: Omit<Agent, "isConnected">, at: Date): AsyncResult<boolean, never>;
+    remove(room: string, id: string): Promise<void>;
+    /** Removes the agents that the Modeler with this Login added to the Room. */
+    removeOfLogin(room: string, login: string): Promise<void>;
+    /** Removes the Room's agents whose Modelers are not invited to it. */
+    removeOfNotInvited(room: string): Promise<void>;
 }
 
 /** What the Admin sees of the Rooms. It knows a Room by its number, and gives no ID (ADR 0020). */

@@ -34,6 +34,7 @@ import { isVisitEntry } from "../../domain/visits";
 import { forLog } from "../for-log";
 import { accessRoutes, inviteRoutes, type Refused, type RoomEnv } from "./access-routes";
 import { type AdminDeps, adminRoutes } from "./admin-routes";
+import { type AgentDeps, agentRoutes, agentsInRoomRoutes, type SayingOfAgents } from "./agent-routes";
 import { BlueprintDialogBody, notDecidedText } from "./blueprint-dialog";
 import BOUNDED_CONTEXTS_SCRIPT from "./bounded-contexts.client.js" with { type: "text" };
 import {
@@ -76,6 +77,8 @@ import { Explained, GapClosed, NothingToSay, WhatCanBeSaid } from "./sentences";
 import {
     APP,
     adminUrl,
+    agentAddress,
+    connectAgentUrl,
     loginUrl,
     modelBy,
     modelsOnWallBy,
@@ -111,7 +114,10 @@ export interface WebDeps {
     /** The admin pages; without them, every URL under /app/admin is not found. */
     admin?: AdminDeps;
     /** Logging in; without it, no page speaks of a login, and every URL under /app/login is not found. */
-    login?: LoginDeps;
+    login?: LoginDeps & {
+        /** The coding agents of Rooms; without them, no page speaks of agents, and none of their URLs exists. */
+        agents?: AgentDeps;
+    };
     /** Where a browser reaches Dictastorm: forms from there may be posted here. */
     publicUrl: string;
     /** Plausible's script for every full page but the admin pages; without it, no page tracks anything. */
@@ -394,6 +400,8 @@ export function webApp({
             accessNotChanged,
             isInviteLinkNew,
             isReadOnlyLinkNew,
+            added,
+            agentRefused,
             changed = false,
         }: {
             tab?: RoomDialogTab;
@@ -403,10 +411,11 @@ export function webApp({
             isInviteLinkNew?: boolean;
             isReadOnlyLinkNew?: boolean;
             changed?: boolean;
-        } = {},
+        } & SayingOfAgents = {},
     ) {
         const found = await rooms.read(id);
         if (found.isErr()) return notOpen(c, found.error);
+        const agents = login?.agents && (await login.agents.service.inRoom(id, await loginOf(c))).unwrap();
         // Last, because it asks again whether they may enter: some answers take a while, such as that to an API Key.
         const access = await rooms.access(id, await loginOf(c));
         if (access.isErr()) return notOpen(c, access.error);
@@ -416,6 +425,11 @@ export function webApp({
                 access={{
                     ...access.value,
                     login: await loginState(c),
+                    agents: agents && {
+                        agents: agents.map((agent) => ({ ...agent, address: agentAddress(publicUrl, agent.id) })),
+                        added,
+                        refused: agentRefused,
+                    },
                 }}
                 accessNotChanged={accessNotChanged}
                 isInviteLinkNew={isInviteLinkNew}
@@ -424,7 +438,7 @@ export function webApp({
                 refused={refused}
                 notKept={notKept}
             />,
-            refused || notKept || accessNotChanged ? 400 : 200,
+            refused || notKept || accessNotChanged || agentRefused ? 400 : 200,
             changed ? ROOM_CHANGED : {},
         );
     }
@@ -936,6 +950,19 @@ export function webApp({
                 notOpen,
             }),
         )
+        // Its agents (#172), from the Room dialog too.
+        .route(
+            "/",
+            login?.agents
+                ? agentsInRoomRoutes({
+                      service: login.agents.service,
+                      loginOf,
+                      publicUrl,
+                      answer: (c, id, saying) => answerFromRoomDialog(c, id, { ...saying, tab: "access" }),
+                      notOpen,
+                  })
+                : new Hono<RoomEnv>(),
+        )
         // Sets the Room's API Key from the Room dialog, once Claude has taken it, and answers with
         // the dialog's body. Neither the answer nor a log line ever holds the key (ADR 0004).
         .post("/api-key", async (c) => {
@@ -1093,6 +1120,7 @@ export function webApp({
             .get("/", (c) => c.redirect(APP, 302))
             .get(`${APP}/`, (c) => c.redirect(APP, 302))
             .route(APP, underApp)
+            .route("/", login?.agents ? agentRoutes({ ...login.agents, loginOf, publicUrl, now }) : new Hono())
             .route(loginUrl(), login ? loginRoutes(login, publicUrl, loggedIn, browserName) : new Hono())
             .route(adminUrl, admin ? adminRoutes(admin, BROKEN) : new Hono())
             .notFound(notFound)
@@ -1102,10 +1130,10 @@ export function webApp({
                 // Bugs and broken infrastructure (ADR 0010). htmx 4 swaps a 5xx response like any other.
                 console.error(`${routeOf(c)} failed:`, forLog(err));
                 if (c.req.header("HX-Request")) return intoStatusLine(c, 500, BROKEN);
-                // Analytics would get the URL of the page, and with it an invite link.
-                const isInvite = c.req.path.startsWith(openInviteUrl);
+                // Analytics would get the URL of the page, and with it an invite link or what an agent asked for.
+                const isUntracked = [openInviteUrl, connectAgentUrl].some((url) => c.req.path.startsWith(url));
                 return c.html(
-                    <ErrorPage message={BROKEN} plausibleScriptUrl={isInvite ? undefined : plausibleScriptUrl} />,
+                    <ErrorPage message={BROKEN} plausibleScriptUrl={isUntracked ? undefined : plausibleScriptUrl} />,
                     500,
                 );
             })

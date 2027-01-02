@@ -1,7 +1,8 @@
-// Agent Questions (#171, ADR 0039): what a coding agent may ask about a Model, and how many of its questions may be open.
+// Agent Questions (#171, ADR 0039): what an Agent may ask about a Model, and how many of its questions may be open.
 // Each adds a Hot Spot to the Model. `state.ts` keeps them in their order among the Statements. Pure.
 
 import { Err, Ok, type Result } from "ts-results-es";
+import type { Agent } from "./agents";
 import { dddElements } from "./ddd";
 import { idFrom, idThere, modelFrom } from "./fields";
 import type { Element, Model } from "./model";
@@ -14,13 +15,10 @@ export const AGENT_QUESTION_MAX = 200;
 /** How many questions of one agent may be open in its Room before it can't ask another one. */
 export const OPEN_QUESTIONS_MAX = 5;
 
-/** The agent that asks. Its ID stays the same when it is connected again. */
-export interface AskingAgent {
-    id: string;
-    name: string;
-}
+/** What a question keeps of the Agent that asks. */
+export type AskingAgent = Pick<Agent, "id" | "name">;
 
-/** A question that a coding agent asked about a Model. It is not a Statement: no Modeler dictated it. */
+/** A question that an Agent asked about a Model. It is not a Statement: no Modeler dictated it. */
 export interface AgentQuestion {
     /** 1 for the first one of its Model. It never changes, and is never used again. */
     number: number;

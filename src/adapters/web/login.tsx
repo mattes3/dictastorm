@@ -151,8 +151,8 @@ export const DeleteLoginPage = ({ email }: { email: string }) => (
             <h1>Delete your login?</h1>
             <p>
                 This erases your email address <strong>{email}</strong>, the name kept with it, the list of the Rooms
-                you visited and your invitations. A restricted Room lets you in again only with an invite link. It logs
-                you out on every device, and can't be undone.
+                you visited, your invitations and your agents in every Room. A restricted Room lets you in again only
+                with an invite link. It logs you out on every device, and can't be undone.
             </p>
             <p>
                 Your Statements stay as they are, with your name, like those dictated without a login. You can log in

@@ -4,12 +4,14 @@
 import { SQL } from "bun";
 import { AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
 import type { AgentQuestion, QuestionInRoom } from "../../domain/agent-questions";
+import type { Agent } from "../../domain/agents";
 import type { BoundedContext, BoundedContextInRoom } from "../../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../../domain/failed-and-stuck";
 import { admitted, type Invitation } from "../../domain/invitations";
 import type { Model } from "../../domain/model";
 import type { Module } from "../../domain/modules";
 import {
+    type AgentRepository,
     type ApiKeyRepository,
     type Drawing,
     type DrawingRepository,
@@ -827,6 +829,54 @@ export function readOnlyLinkRepository(sql: SQL): ReadOnlyLinkRepository {
 
         async remove(room) {
             await sql`DELETE FROM read_only_links WHERE room = ${room}`;
+        },
+    };
+}
+
+export function agentRepository(sql: SQL): AgentRepository {
+    type Row = Omit<Agent, "isConnected"> & { connected: boolean };
+    const agentOf = ({ id, room, login, name, connected }: Row): Agent => ({
+        id,
+        room,
+        login,
+        name,
+        isConnected: connected,
+    });
+    return {
+        find(id) {
+            const rows: Promise<Row[]> = sql`
+                SELECT id, room, login, name, connection IS NOT NULL AS connected FROM agents WHERE id = ${id}`;
+            return first(rows, agentOf);
+        },
+
+        inRoom(room) {
+            const rows: Promise<Row[]> = sql`
+                SELECT id, room, login, name, connection IS NOT NULL AS connected
+                FROM agents WHERE room = ${room} ORDER BY added_at, id`;
+            return new AsyncResult(rows.then((found) => Ok(found.map(agentOf))));
+        },
+
+        add({ id, room, login, name }, at) {
+            // The lock keeps the Login until the agent is stored. Without a Login, there is no row to insert.
+            const added: Promise<unknown[]> = sql`
+                INSERT INTO agents (id, room, login, name, added_at)
+                SELECT ${id}, ${room}, id, ${name}, ${at} FROM logins WHERE id = ${login} FOR KEY SHARE
+                RETURNING 1`;
+            return new AsyncResult(added.then((rows) => Ok(rows.length > 0)));
+        },
+
+        async remove(room, id) {
+            await sql`DELETE FROM agents WHERE room = ${room} AND id = ${id}`;
+        },
+
+        async removeOfLogin(room, login) {
+            await sql`DELETE FROM agents WHERE room = ${room} AND login = ${login}`;
+        },
+
+        async removeOfNotInvited(room) {
+            await sql`
+                DELETE FROM agents a WHERE a.room = ${room}
+                  AND NOT EXISTS (SELECT 1 FROM invitations i WHERE i.room = a.room AND i.login = a.login)`;
         },
     };
 }

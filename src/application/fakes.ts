@@ -2,12 +2,14 @@
 // copy of the data, which replaces the data only when the work returns `Ok`.
 
 import { type AsyncResult, Err, None, Ok, type Option, type Result, Some } from "ts-results-es";
+import type { Agent } from "../domain/agents";
 import type { BoundedContext } from "../domain/bounded-contexts";
 import type { UnfinishedStatement } from "../domain/failed-and-stuck";
 import { admitted, type Invitation } from "../domain/invitations";
 import { mayMailCode } from "../domain/login";
 import type { Module } from "../domain/modules";
 import {
+    type AgentRepository,
     type ApiKeyRepository,
     type BoundedContextRef,
     type Drawing,
@@ -63,6 +65,8 @@ interface Data {
     /** Who is invited to each Room, by its ID, without their names. */
     invitations: Map<string, Omit<Invitation, "name">[]>;
     nextInvitation: number;
+    /** The agents by their ID, in the order they were added. */
+    agents: Map<string, Agent>;
     /** The Room `state.json` was moved into, if it was: null once that is erased. */
     stateFileMovedTo: { room: string | null } | null;
     /** The number the next Room gets on the admin pages. An erased Room's number is never given again. */
@@ -92,6 +96,7 @@ const copy = (data: Data): Data => ({
     readOnlySecrets: new Map(data.readOnlySecrets),
     invitations: new Map(data.invitations),
     nextInvitation: data.nextInvitation,
+    agents: new Map(data.agents),
     stateFileMovedTo: data.stateFileMovedTo,
     nextRoomNumber: data.nextRoomNumber,
 });
@@ -151,6 +156,7 @@ export function fakeDatabase(
         readOnlySecrets: new Map(),
         invitations: new Map(),
         nextInvitation: 1,
+        agents: new Map(),
         stateFileMovedTo: null,
         nextRoomNumber: 1,
     };
@@ -346,6 +352,7 @@ export function fakeDatabase(
             d.inviteSecrets.delete(id);
             d.readOnlySecrets.delete(id);
             d.invitations.delete(id);
+            for (const agent of d.agents.values()) if (agent.room === id) d.agents.delete(agent.id);
             for (const visits of d.visits.values()) visits.delete(id);
             for (const kept of [d.walls, d.boundedContexts, d.models, d.drawings] as Map<string, unknown>[]) {
                 for (const k of [...kept.keys()]) if (k.startsWith(`${id}/`)) kept.delete(k);
@@ -631,6 +638,25 @@ export function fakeDatabase(
         },
     });
 
+    const agentsOf = (d: Data): AgentRepository => {
+        // Without its Login, an agent is gone, as in Postgres.
+        const existing = () => [...d.agents.values()].filter((a) => exists(a.login));
+        const removeWhere = (isRemoved: (agent: Agent) => boolean) => {
+            for (const agent of existing()) if (isRemoved(agent)) d.agents.delete(agent.id);
+        };
+        return {
+            find: (id) => found(existing().find((a) => a.id === id)),
+            inRoom: (room) => Ok(existing().filter((a) => a.room === room)).toAsyncResult(),
+            add(agent) {
+                if (exists(agent.login)) d.agents.set(agent.id, { ...agent, isConnected: false });
+                return Ok(exists(agent.login)).toAsyncResult();
+            },
+            remove: async (room, id) => removeWhere((a) => a.room === room && a.id === id),
+            removeOfLogin: async (room, login) => removeWhere((a) => a.room === room && a.login === login),
+            removeOfNotInvited: async (room) => removeWhere((a) => a.room === room && !isInvited(d, room, a.login)),
+        };
+    };
+
     const transactions: Transactions = {
         run(work) {
             const draft = copy(data);
@@ -661,6 +687,7 @@ export function fakeDatabase(
                 visits: visitsOf(draft),
                 invitations: invitationsOf(draft),
                 readOnlyLinks: readOnlyLinksOf(draft),
+                agents: agentsOf(draft),
                 eventBus,
             })
                 .map((value) => {
@@ -684,12 +711,17 @@ export function fakeDatabase(
                 visits: visitsOf(data),
                 invitations: invitationsOf(data),
                 readOnlyLinks: readOnlyLinksOf(data),
+                agents: agentsOf(data),
             }),
     };
 
     return {
         transactions,
         fired,
+        /** Connects the agent, as the adapter for the connections does behind the service's back. */
+        connect(agent: string) {
+            data.agents.set(agent, { ...data.agents.get(agent)!, isConnected: true });
+        },
         /** Lets the next saves run `hook` first; `null` stops it. */
         beforeEachSave(hook: ((ref: ModelRef) => void) | null) {
             beforeSave = hook;

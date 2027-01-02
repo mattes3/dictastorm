@@ -50,7 +50,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(17);
+        expect(row.n).toBe(18);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {

@@ -536,6 +536,11 @@ describe("an Agent Question", () => {
         });
     });
 
+    test("keeps nothing of the Agent but its ID and its name", () => {
+        const agent = { ...AGENT, room: "room1", login: "login1", isConnected: true };
+        expect(askIn(one, { agent, text: "q", attachedTo: null }).agentQuestions[0]?.agent).toEqual(AGENT);
+    });
+
     test("gets an ID that nothing in the Model has or had", () => {
         const before = process(one, "b", event("agent-question-1"));
         const s = process(before, "c", { op: "remove_element", id: "agent-question-1" });

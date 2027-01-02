@@ -24,8 +24,9 @@ import { postgresTransactions } from "./adapters/postgres/transactions";
 import { smtpMailer } from "./adapters/smtp/smtp";
 import { moveStateFile } from "./adapters/state-file/state-file";
 import { webApp } from "./adapters/web/app";
-import { APP, publicUrl, roomLink } from "./adapters/web/urls";
+import { APP, connectAgentUrl, publicUrl, roomLink } from "./adapters/web/urls";
 import { adminService } from "./application/admin-service";
+import { agentService } from "./application/agent-service";
 import { blueprintService } from "./application/blueprint-service";
 import { loginService } from "./application/login-service";
 import { modelService } from "./application/model-service";
@@ -102,12 +103,19 @@ export async function main(): Promise<void> {
                 }))
                 .unwrapOr(undefined),
             login: settings.value
-                .map(({ secret, smtpUrl, mailFrom }) => ({
-                    service: loginService({
-                        logins: betterAuthLogins({ databaseUrl, secret, publicUrl: url, path: APP }).logins,
-                        mailer: smtpMailer({ url: smtpUrl, from: mailFrom }),
-                    }),
-                }))
+                .map(({ secret, smtpUrl, mailFrom }) => {
+                    const { logins, agents } = betterAuthLogins({
+                        databaseUrl,
+                        secret,
+                        publicUrl: url,
+                        path: APP,
+                        connectPath: connectAgentUrl,
+                    });
+                    return {
+                        service: loginService({ logins, mailer: smtpMailer({ url: smtpUrl, from: mailFrom }) }),
+                        agents: { service: agentService({ transactions, connections: agents }), authorization: agents },
+                    };
+                })
                 .unwrapOr(undefined),
             publicUrl: url,
             plausibleScriptUrl: process.env.PLAUSIBLE_SCRIPT_URL || undefined,

@@ -109,7 +109,7 @@ There is no password, and you need not register. The start page says who is logg
 
 - **Your name belongs to your login.** Change it with **Change your name** on the start page, or with ✎ on a Model page. It then counts for your new Statements on every device where you are logged in. Earlier Statements keep the name they have.
 - **Log out** ends the login on this device only. After that, the name that this browser remembers counts again.
-- **Delete my login** asks first. Then it erases your email address, the name kept with it, the list of the Rooms you visited and your invitations, and logs you out on every device. Your Statements stay as they are, with your name. You can log in again at any time, with a new login. A restricted Room then lets you in only with its invite link.
+- **Delete my login** asks first. Then it erases your email address, the name kept with it, the list of the Rooms you visited, your invitations and your [agents](#connect-a-coding-agent) in every Room, and logs you out on every device. Your Statements stay as they are, with your name, and so do the [questions](#questions-of-a-coding-agent) of your agents. You can log in again at any time, with a new login. A restricted Room then lets you in only with its invite link.
 
 ### Rooms you visited
 
@@ -209,9 +209,9 @@ As soon as the Room has more than one Bounded Context, each Model also shows the
 The **Room dialog** opens with **Room…** on the Wall, or with the Room's name on a Wall or a Model page. It has two tabs:
 
 - **General**: rename the Room, and save or remove the API Key.
-- **Access**: copy the invite link, make a new one, and create a [read-only link](#show-a-room-without-letting-anyone-change-it). If you are logged in, you can also [restrict the Room](#restrict-a-room). The tab lists who is invited.
+- **Access**: copy the invite link, make a new one, and create a [read-only link](#show-a-room-without-letting-anyone-change-it). If you are logged in, you can also [restrict the Room](#restrict-a-room). The tab lists who is invited. If you are logged in, you can also [add an agent](#connect-a-coding-agent).
 
-Anyone in the Room can do all of this, except restrict it without a login.
+Anyone in the Room can do all of this, except restrict it or add an agent without a login.
 
 Dictastorm never shows the API Key again, only its beginning and its end. An API Key unused for 30 days is deleted. A red badge next to the Room's name says "No API Key", or that Claude refused it. Click the badge to paste a new one.
 
@@ -249,9 +249,9 @@ At first, whoever has a link into a Room may enter it and change it. If you want
 Open the **Room dialog** and look on its **Access** tab, under "Invite":
 
 - **Copy invite link** copies the link for the people you want in the Room. Whoever opens it while they are logged in is invited, also while the Room is still open. The dialog lists everyone who is invited, by name and with the date.
-- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. It also replaces the invite link, so nobody can be invited with one they got earlier. Send the new link to whoever should still get in. If the Room has a [read-only link](#show-a-room-without-letting-anyone-change-it), that is removed.
+- **Restrict this Room** lets in only invited Modelers from then on. You are one of them. Before you press it, the dialog says which visitors would lose access. It knows only those who were logged in. It also replaces the invite link, so nobody can be invited with one they got earlier. Send the new link to whoever should still get in. If the Room has a [read-only link](#show-a-room-without-letting-anyone-change-it), that is removed. So are the [agents](#connect-a-coding-agent) of everyone who isn't invited.
 - **New invite link** replaces the link, and the old one stops working. The dialog says so, and **Copy invite link** then copies the new one. Whoever is invited stays invited. Do this if the link got to people you don't want in the Room.
-- **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. The [read-only link](#show-a-room-without-letting-anyone-change-it) is removed too. You can't remove yourself.
+- **Remove** next to a name shuts that person out of a restricted Room at their next action, and makes a new invite link, so that they can't come back with the old one. The [read-only link](#show-a-room-without-letting-anyone-change-it) is removed too, and so are their [agents](#connect-a-coding-agent). You can't remove yourself.
 - **Lift the restriction** opens the Room for everyone who has a link again. The invitations stay, for the next time you restrict it.
 
 Nobody owns a Room: every invited Modeler can do all of this. Statements that were waiting when the Room was restricted are still processed.
@@ -262,7 +262,7 @@ If nobody can get in any more, the Admin can lift the restriction. If login is s
 
 ### Questions of a coding agent
 
-A coding agent that builds from your Models may find something that they don't say. Then it can ask an **Agent Question**. Its text becomes a Hot Spot in the Model, at the Element it is about or at none. The AI that processes your Statements isn't asked for that, so it costs the Room nothing.
+A coding agent that is [connected to the Room](#connect-a-coding-agent) may find something that your Models don't say. Agents can't ask yet, but soon such an agent can ask an **Agent Question**. Its text becomes a Hot Spot in the Model, at the Element it is about or at none. The AI that processes your Statements isn't asked for that, so it costs the Room nothing.
 
 - The question stands among the Statements at the right, marked "Agent Question", with the agent's name. It stays there when its Hot Spot is gone.
 - **To answer it,** dictate a Statement that decides the matter, such as "only the Warehouse Clerk reserves stock". The Hot Spot goes away like any other.
@@ -287,6 +287,27 @@ Keep in mind:
 
 - Give readers only the read-only link. Whoever has another link into an open Room can change it. Only restricting the Room stops that.
 - Readers can pass the link on. You can replace it for everyone, but you can't shut out one reader.
+
+### Connect a coding agent
+
+You can connect your own coding agent, such as Claude Code, to a Room. This needs the [login](#logging-in), so it works only on installations that have it.
+
+1. Open the **Room dialog** and look on its **Access** tab, under "Agents". Type a name, such as "Anna's laptop", and press **Add agent**. Everyone in the Room sees the name, and no other agent there can have it.
+2. The tab shows the **Agent address**. Copy it into your coding agent. In Claude Code, that is `claude mcp add --transport http dictastorm <Agent address>`, and then `claude mcp login dictastorm`.
+3. Your coding agent opens Dictastorm in the browser. Log in if you are asked to. The page names the agent and the Room, and says what the agent will be able to do. Press **Allow**, or **Refuse**. Allow it only if you have just started this yourself.
+
+You never see or copy a secret. The Agent address isn't one: only you can allow your agent.
+
+**Which agents can be connected:** those that say what they are with a document that their maker publishes (a "Client ID Metadata Document"). Claude Code does. So do recent versions of Codex, GitHub Copilot, VS Code, Zed and opencode, but only Claude Code has been tried. If yours asks for a client ID, or its login fails, install its newest version first. In January 2027, we found no such document for Gemini CLI, Cline and Cursor, so they probably can't be connected yet.
+
+- **It stays connected** until somebody removes it, also if you log out.
+- **Several devices:** add an agent for each, with a name of its own. If you connect the same one again, the page says that the earlier connection ends.
+- **Another Room:** add the agent there too. Each Agent address leads to one Room.
+- **Remove** next to a name ends an agent at its next step. Whoever may enter the Room can do that, also without a login. The others keep working, and the name can be used again. Its [questions](#questions-of-a-coding-agent) stay, with its name.
+- **"not connected yet"** marks an agent that nobody has allowed so far, or whose connection has ended. **Copy Agent address** is there for those that you added.
+- An agent may enter the Room only as long as you may. It is removed when the Room is [restricted](#restrict-a-room) and you aren't invited, when you are removed from it, and when you delete your login.
+
+Agents can be connected, but there is nothing yet that they can do in a Room. Reading the Blueprint and [asking questions](#questions-of-a-coding-agent) come next.
 
 ### If the Room is closed
 
