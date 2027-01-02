@@ -1,7 +1,7 @@
 // Connecting agents with everything real but the program's document and the mail service's network (#172): two web apps,
 // each with connections of its own to one Postgres.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import { agentService } from "../../application/agent-service";
@@ -30,6 +30,8 @@ const HOST = "http://localhost";
 let database: Awaited<ReturnType<typeof testDatabase>>;
 let mail: Awaited<ReturnType<typeof testMailService>>;
 const toClose: (() => Promise<void>)[] = [];
+/** What the host of the program's document answers, and the addresses to which its document lets a program go back. */
+let host = { status: 200, redirectUris: ["http://localhost/callback"] };
 /** The addresses of the documents that were loaded. */
 const loaded: string[] = [];
 const logged: string[] = [];
@@ -47,7 +49,10 @@ beforeAll(async () => {
     one = newProcess();
     two = newProcess();
 });
-beforeEach(() => void logged.splice(0));
+beforeEach(() => {
+    logged.splice(0);
+    host = { status: 200, redirectUris: ["http://localhost/callback"] };
+});
 afterAll(async () => {
     for (const close of toClose) await close();
     await mail.stop();
@@ -66,10 +71,11 @@ function newProcess(secret = "correct-horse-battery-staple-0006") {
         fetchDocument: async (input) => {
             const url = input instanceof Request ? input.url : String(input);
             loaded.push(url);
+            if (host.status !== 200) return new Response(null, { status: host.status });
             return Response.json({
                 client_id: url,
                 client_name: "Claude Code",
-                redirect_uris: ["http://localhost/callback"],
+                redirect_uris: host.redirectUris,
                 grant_types: ["authorization_code", "refresh_token"],
                 response_types: ["code"],
                 token_endpoint_auth_method: "none",
@@ -422,6 +428,68 @@ describe("a connection", () => {
         const before = loaded.length;
         expect((await refresh(onLaptop.refresh_token, newProcess())).status).toBe(200);
         expect(loaded.length).toBe(before);
+    });
+
+    test.each([
+        [403, 400],
+        [404, 400],
+        // For a failure that may pass, what is known of the program is good enough.
+        [503, 200],
+    ])(
+        "is renewed also where another Modeler could not connect, as the document gave a %d",
+        async (status, connecting) => {
+            const { onLaptop } = await twoAgents();
+            const elsewhere = newProcess();
+            const ben = await aModeler("Ben", elsewhere);
+            const address = await add(ben, await aRoom(ben), "Ben's laptop");
+            await database.sql`UPDATE agent_clients SET "updatedAt" = now()`;
+            host.status = status;
+            expect((await ben.get(wish(address).url)).status).toBe(connecting);
+            expect((await refresh(onLaptop.refresh_token, elsewhere)).status).toBe(200);
+        },
+    );
+
+    test("doesn't keep the next agent from being connected by the document as it is now, once it was renewed", async () => {
+        const { ann, room, onLaptop } = await twoAgents();
+        const elsewhere = newProcess();
+        expect((await refresh(onLaptop.refresh_token, elsewhere)).status).toBe(200);
+        host.redirectUris = ["http://localhost/callback", "http://localhost/new"];
+        const phone = testBrowser(elsewhere, codeInMail);
+        for (const [name, value] of ann.cookies) phone.cookies.set(name, value);
+        const { url } = wish(await add(ann, room, "Anna's phone"), { redirect_uri: "http://localhost:49152/new" });
+        expect((await phone.get(url)).status).toBe(200);
+    });
+
+    test.each([
+        ["scope", "openid", "invalid_scope"],
+        ["resource", `${HOST}/app/agents/another`, "invalid_target"],
+        ["client_id", "https://other.example/client.json", "invalid_grant"],
+    ])("loses nothing by a request with an old token and a wrong %s", async (field, value, error) => {
+        const { ann, laptop, desktop, onLaptop } = await twoAgents();
+        if (field === "client_id") await allow(ann, wish(desktop, { client_id: value }).url);
+        const renewed = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+        await age(REUSE_SECONDS + 1);
+        const form = { grant_type: "refresh_token", refresh_token: onLaptop.refresh_token, [field]: value };
+        const asked = await fetchToken(one, form);
+        expect([asked.status, ((await asked.json()) as { error: string }).error]).toEqual([400, error]);
+        expect(await call(laptop, renewed.access_token)).toBe(IN);
+        expect((await refresh(renewed.refresh_token)).status).toBe(200);
+    });
+
+    test("ends alone also if the clock of Postgres is ten minutes behind", async () => {
+        const { laptop, desktop, onLaptop, onDesktop } = await twoAgents();
+        try {
+            setSystemTime(new Date(Date.now() + 10 * 60 * 1000));
+            const renewed = (await (await refresh(onLaptop.refresh_token)).json()) as Tokens;
+            setSystemTime(new Date(Date.now() + 5000));
+            const newest = (await (await refresh(renewed.refresh_token)).json()) as Tokens;
+            setSystemTime(new Date(Date.now() + 3 * REUSE_SECONDS * 1000));
+            expect((await refresh(onLaptop.refresh_token)).status).toBe(400);
+            expect(await call(laptop, newest.access_token)).toBe(NOT_CONNECTED);
+            expect(await call(desktop, onDesktop.access_token)).toBe(IN);
+        } finally {
+            setSystemTime();
+        }
     });
 
     test("leaves no answer with tokens in the database, not even an encrypted one, once the next agent was there", async () => {

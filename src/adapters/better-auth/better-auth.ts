@@ -2,11 +2,10 @@
 // agents (#172), which are in `agents.ts`. Its words "user", "account" and "session" stay in this folder. None of its own
 // endpoints is mounted: the routes in `web/login-routes.ts` and `web/agent-routes.ts` come here through interfaces.
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac } from "node:crypto";
-import { cimd } from "@better-auth/cimd";
+import { createCimdClientDiscovery } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
-import { type ClientMetadataResourceFetch, oauthProvider } from "@better-auth/oauth-provider";
+import { type ClientDiscovery, type ClientMetadataResourceFetch, oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -27,9 +26,6 @@ import { ACCESS_SECONDS, agentsOf, REUSE_SECONDS_OF_BETTER_AUTH, UNUSED_SECONDS 
 
 const DAY = 24 * 60 * 60;
 const HOUR = 60 * 60;
-
-/** Set while an agent fetches tokens. Then no document is loaded: only a Modeler who connects an agent has that done. */
-const withoutDocuments = new AsyncLocalStorage<true>();
 
 export interface LoginStore {
     logins: Logins;
@@ -53,8 +49,23 @@ interface Options {
 }
 
 /**
- * Better Auth as Dictastorm uses it. Exported for its CLI, which writes the SQL for a migration from it; how to
- * run that is in migration 012.
+ * What Better Auth knows of programs. One says what it is by the address of a document, which is loaded while a Modeler
+ * connects an agent, and only then. For the tokens of an agent, a program is what the database has of it: no failure to
+ * load the document may keep a connected agent out, and nobody but a Modeler can have one loaded.
+ */
+function programs(given: { documents: ClientMetadataResourceFetch; isForTokens: boolean }): ClientDiscovery {
+    const byDocument = createCimdClientDiscovery({
+        fetchClientMetadataResource: given.documents,
+        metadataProfile: "mcp-2026-07-28",
+        // So long a program is known without its document, if that can't be loaded for now.
+        metadataStaleIfError: "24h",
+    });
+    return given.isForTokens ? { ...byDocument, resolve: (_, _address, known) => known } : byDocument;
+}
+
+/**
+ * Better Auth as Dictastorm uses it, once for the tokens of agents and once for everything else. Exported for its CLI,
+ * which writes the SQL for a migration from it; how to run that is in migration 012.
  */
 export function auth({
     pool,
@@ -63,7 +74,8 @@ export function auth({
     path,
     connectPath,
     fetchDocument = fetchClientMetadataResource,
-}: Omit<Options, "databaseUrl"> & { pool: Pool }) {
+    isForTokens = false,
+}: Omit<Options, "databaseUrl"> & { pool: Pool; isForTokens?: boolean }) {
     const hidden = async (text: string) => hide(secret, text);
     return betterAuth({
         database: pool,
@@ -107,6 +119,7 @@ export function auth({
                 consentPage: connectPath,
                 scopes: [SCOPE],
                 grantTypes: ["authorization_code", "refresh_token"],
+                extensions: [{ clientDiscovery: programs({ documents: fetchDocument, isForTokens }) }],
                 // So tokens are random texts that only the database can check, and one that was deleted counts nowhere.
                 disableJwtPlugin: true,
                 // Any program may ask for any address: the Modeler who added the agent decides.
@@ -124,13 +137,6 @@ export function auth({
                     oauthConsent: { modelName: "agent_consents" },
                     oauthClientAssertion: { modelName: "agent_client_assertions" },
                 },
-            }),
-            // An agent says what it is by the address of a document. With a 503, Better Auth takes what it knows of it.
-            cimd({
-                fetchClientMetadataResource: async (...asked) =>
-                    withoutDocuments.getStore() ? new Response(null, { status: 503 }) : fetchDocument(...asked),
-                metadataProfile: "mcp-2026-07-28",
-                metadataStaleIfError: "24h",
             }),
         ],
     });
@@ -289,7 +295,7 @@ export function betterAuthLogins({ databaseUrl, ...options }: Options): LoginSto
     const agents = agentsOf({
         pool,
         api: better.api,
-        handler: (request) => withoutDocuments.run(true, () => better.handler(request)),
+        handler: auth({ pool, ...options, isForTokens: true }).handler,
         inTransaction,
         baseUrl: new URL(options.connectPath, options.publicUrl).href,
         askPath: options.connectPath,

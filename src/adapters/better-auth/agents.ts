@@ -52,6 +52,18 @@ const PASSED_ON = [
     "code_challenge_method",
 ] as const;
 
+/** What the form of an agent that fetches tokens may say. Better Auth gets nothing else, which it might refuse. */
+const IN_FORM = [
+    "grant_type",
+    "client_id",
+    "code",
+    "code_verifier",
+    "redirect_uri",
+    "refresh_token",
+    "scope",
+    "resource",
+] as const;
+
 /** The parts of Better Auth's API that are used here. */
 interface OAuthApi {
     oauth2Authorize(given: {
@@ -71,7 +83,7 @@ interface OAuthApi {
 interface Options {
     pool: Pool;
     api: OAuthApi;
-    /** Takes a request to one of Better Auth's own endpoints. */
+    /** Takes a request to Better Auth's token endpoint. It loads no document. */
     handler: (request: Request) => Promise<Response>;
     inTransaction: <T>(work: (client: PoolClient) => Promise<T>) => Promise<T>;
     /** Where Better Auth thinks that its endpoints are. */
@@ -83,7 +95,9 @@ interface Options {
 /** The hash under which Better Auth keeps a token. */
 const hashOf = (token: string) => createHash("sha256").update(token).digest("base64url");
 
-const refused = (error: "invalid_grant" | "invalid_client" | "unsupported_grant_type") =>
+type Refusal = "invalid_grant" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type";
+
+const refused = (error: Refusal) =>
     Response.json(
         { error },
         { status: error === "invalid_client" ? 401 : 400, headers: { "Cache-Control": "no-store" } },
@@ -149,13 +163,16 @@ export function agentsOf({
         });
 
     /**
-     * Whether a refresh token may be replaced now. If it was replaced a while ago and no newer one was used since, the
-     * agent never got the answer, e.g. because its laptop went to sleep: then it starts from this token again, and what
-     * it missed is gone. If a newer one was used, somebody may have copied this one: that ends the connection, and the
-     * agent has to be allowed again.
+     * Why a refresh token may not be replaced now, if so. What is wrong with the request itself is found first, because
+     * Better Auth checks it only after this, and such a request must change nothing.
+     *
+     * If the token was replaced a while ago and no newer one was used since, the agent never got the answer, e.g. because
+     * its laptop went to sleep: then it starts from this token again, and what it missed is gone. If a newer one was
+     * used, somebody may have copied this one: that ends the connection, and the agent has to be allowed again.
      */
-    const mayRefresh = (hash: string) =>
+    const mayRefresh = (form: URLSearchParams): Promise<Result<void, Refusal>> =>
         inTransaction(async (client) => {
+            const hash = hashOf(form.get("refresh_token") ?? "");
             // Locked before the token is read, so that who had to wait sees what the one before did to it.
             await client.query(
                 `SELECT 1 FROM agents WHERE id = (SELECT "referenceId" FROM agent_refresh_tokens WHERE token = $1)
@@ -164,23 +181,30 @@ export function agentsOf({
             );
             const found = await client.query<{
                 id: string;
+                program: string;
+                resources: string[];
                 connection: string;
                 isReused: boolean;
                 isNewest: boolean;
                 counts: boolean;
             }>(
-                `SELECT t.id, t."authorizationCodeId" AS connection,
+                `SELECT t.id, t."clientId" AS program, t.resources, t."authorizationCodeId" AS connection,
                         NOT EXISTS (SELECT 1 FROM agent_refresh_tokens o WHERE o.id <> t.id
                             AND o."authorizationCodeId" = t."authorizationCodeId" AND o.revoked >= t.revoked) AS "isNewest",
-                        t.revoked IS NOT NULL AND t.revoked < now() - make_interval(secs => $2) AS "isReused",
+                        t.revoked IS NOT NULL AND t.revoked < $2 AS "isReused",
                         a.connection = t."authorizationCodeId" AS counts
                  FROM agent_refresh_tokens t JOIN agents a ON a.id = t."referenceId"
                  WHERE t.token = $1`,
-                [hash, REUSE_SECONDS],
+                // By our clock, as Better Auth wrote the time by it too. That of Postgres may be another one.
+                [hash, new Date(Date.now() - REUSE_SECONDS * 1000)],
             );
             const [token] = found.rows;
-            if (!token) return false;
-            if (token.counts && !token.isReused) return true;
+            if (!token || token.program !== form.get("client_id")) return Err("invalid_grant");
+            const scopes = form.get("scope")?.split(" ") ?? [];
+            if (!scopes.every((scope) => scope === SCOPE)) return Err("invalid_scope");
+            if (!form.getAll("resource").every((address) => token.resources.includes(address)))
+                return Err("invalid_target");
+            if (token.counts && !token.isReused) return Ok.EMPTY;
             if (token.counts && token.isNewest) {
                 await client.query(`DELETE FROM agent_access_tokens WHERE "authorizationCodeId" = $1`, [
                     token.connection,
@@ -194,11 +218,11 @@ export function agentsOf({
                         "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL WHERE id = $1`,
                     [token.id],
                 );
-                return true;
+                return Ok.EMPTY;
             }
             await endConnection(client, token.connection);
             await client.query("UPDATE agents SET connection = NULL WHERE connection = $1", [token.connection]);
-            return false;
+            return Err("invalid_grant");
         });
 
     /** Forgets what no longer works, of the connection with this refresh token, and whether that one still counts. */
@@ -228,8 +252,9 @@ export function agentsOf({
         pool.query(
             `UPDATE agent_refresh_tokens SET "rotationReplayResponse" = NULL WHERE id IN (
                 SELECT id FROM agent_refresh_tokens
-                WHERE "rotationReplayResponse" IS NOT NULL AND "rotationReplayExpiresAt" < now()
+                WHERE "rotationReplayResponse" IS NOT NULL AND "rotationReplayExpiresAt" < $1
                 FOR UPDATE SKIP LOCKED)`,
+            [new Date()],
         );
 
     /** Better Auth deletes the tokens of a code that comes a second time. Then its connection has ended. */
@@ -311,18 +336,20 @@ export function agentsOf({
         check: (asked) => new AsyncResult(check(asked)),
         answer: (given) => new AsyncResult(answer(given)),
 
-        async exchange(form) {
+        async exchange(given) {
+            const form = new URLSearchParams(
+                IN_FORM.flatMap((name) => given.getAll(name).map((value) => [name, value])),
+            );
             const grant = form.get("grant_type");
             if (grant !== "authorization_code" && grant !== "refresh_token") return refused("unsupported_grant_type");
-            // No document is loaded here (see `better-auth.ts`), so the program has to be known. Better Auth takes what it
-            // knows for a day only. A connection lasts longer than that, so the day starts anew.
-            const client = await pool.query(
-                `UPDATE agent_clients SET "updatedAt" = now() WHERE "clientId" = $1 RETURNING 1`,
-                [form.get("client_id") ?? ""],
-            );
+            const client = await pool.query(`SELECT 1 FROM agent_clients WHERE "clientId" = $1`, [
+                form.get("client_id") ?? "",
+            ]);
             if (client.rows.length === 0) return refused("invalid_client");
-            const given = form.get("refresh_token") ?? "";
-            if (grant === "refresh_token" && !(await mayRefresh(hashOf(given)))) return refused("invalid_grant");
+            if (grant === "refresh_token") {
+                const allowed = await mayRefresh(form);
+                if (allowed.isErr()) return refused(allowed.error);
+            }
 
             const ask = () =>
                 handler(
