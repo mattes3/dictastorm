@@ -498,6 +498,31 @@ export function withTitle(model: Model, { title, titleTyped }: Pick<Model, "titl
     return { ...others, title, ...(titleTyped && { titleTyped }) };
 }
 
+/** The Model with the Hot Spot of an Agent Question, exactly as the agent wrote it (ADR 0039). */
+export const withHotSpot = (
+    model: Model,
+    { id, label, attachedTo }: { id: string; label: string; attachedTo: string | null },
+): Model => ({
+    ...model,
+    elements: [...model.elements, { id, kind: "hot_spot", label, role: null, ...(attachedTo && { attachedTo }) }],
+});
+
+/** The Model without the Hot Spots with these IDs. The Model itself if it has none of them. */
+export function withoutHotSpots(model: Model, ids: ReadonlySet<string>): Model {
+    const elements = model.elements.filter((e) => e.kind !== "hot_spot" || !ids.has(e.id));
+    return elements.length === model.elements.length ? model : { ...model, elements };
+}
+
+/**
+ * The Model with these Hot Spots of another state of it, as far as it doesn't have them and has the Elements that they
+ * are attached to.
+ */
+export function withHotSpotsKept(model: Model, hotSpots: readonly Element[]): Model {
+    const has = (id: string) => model.elements.some((e) => e.id === id);
+    const kept = hotSpots.filter((h) => !has(h.id) && (!h.attachedTo || has(h.attachedTo)));
+    return kept.length === 0 ? model : { ...model, elements: [...model.elements, ...kept] };
+}
+
 /** `applyWithNotes` for a caller that needs only the new Model. */
 export const applyChanges = (model: Model, changes: Change[], options: ApplyOptions = {}): Model =>
     applyWithNotes(model, changes, options).model;
@@ -1809,7 +1834,7 @@ function freeId(m: Model, base: string): string {
 }
 
 /** The ID `base`, or if it is taken, the first one free of `base-2`, `base-3` and so on. */
-function firstFree(base: string, isTaken: (id: string) => boolean): string {
+export function firstFree(base: string, isTaken: (id: string) => boolean): string {
     let id = base;
     for (let n = 2; isTaken(id); n++) id = `${base}-${n}`;
     return id;

@@ -11,8 +11,12 @@ One dictated line the modeler submits; it either adds to the Model or corrects i
 _Avoid_: Prompt, input, command (Command is an Element kind)
 
 **Model**:
-The event storming model of one process, built up from all Statements so far. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source or as a PDF with both Views and its processed Statements, and can be exported as a Blueprint. It belongs to exactly one Bounded Context of its Room.
+The event storming model of one process, built up from all Statements so far. Coding agents may add Hot Spots to it with Agent Questions. It is process-level until it has a Component, and design-level from then on. It is shown as diagrams, can be downloaded as PlantUML source or as a PDF with both Views, its processed Statements and its Agent Questions, and can be exported as a Blueprint. It belongs to exactly one Bounded Context of its Room.
 _Avoid_: Diagram, board
+
+**Agent Question**:
+A question that a coding agent asks about a Model, about one of its Elements or the whole Model. It adds a Hot Spot with the same text, without being dictated. It is not a Statement, but stands among the Statements with the agent's name. It is open while its Hot Spot is in a Model that isn't taken off. It stays in the list when the Hot Spot is gone.
+_Avoid_: Question Statement, comment, agent Statement, prompt
 
 **Room**:
 A shared place where a group of Modelers keep several Models on its Walls and choose one to work on. Whoever has a link into it may enter, unless it is restricted. Whoever has only its read-only link may read it, but not change it. It has a name, which any Modeler may change.
@@ -103,7 +107,7 @@ One View of a Model, or the inside of one Component, Policy or System, as PlantU
 _Avoid_: Rendering, image, cached SVG
 
 **Blueprint**:
-One or more Bounded Contexts of a Room, each as a whole with its Models, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but not the Statements. A Modeler exports it.
+One or more Bounded Contexts of a Room, each as a whole with its Models, in all three Layers, as one JSON file from which a coding agent builds one application. It contains the Hot Spots, but neither the Statements nor the Agent Questions. A Modeler exports it.
 _Avoid_: Export (for the file), Download (that is the `.puml`), dump, spec
 
 **Strict**:
@@ -111,11 +115,11 @@ Said of a Blueprint that is only made when it has no Gap and no Hot Spot. A Blue
 _Avoid_: Complete, valid, final
 
 **Script**:
-One or more Models of a Room as a text to read: every name that ever occurred in them, then the processed Statements of each Model with their Modelers and summaries. It helps whoever transcribes a video of the modeling to spell the names, and tells others how the Models came about. A Modeler exports it.
+One or more Models of a Room as a text to read: every name that ever occurred in them, then the processed Statements of each Model with their Modelers and summaries, and among them its Agent Questions. It helps whoever transcribes a video of the modeling to spell the names, and tells others how the Models came about. A Modeler exports it.
 _Avoid_: Session script, transcript, history, story, log, protocol
 
 **Gap**:
-A place in a Model where the structure is still undecided, such as a field without a type. It is computed, never dictated. A Hot Spot, in contrast, is a question that Modelers put there.
+A place in a Model where the structure is still undecided, such as a field without a type. It is computed, never dictated. A Hot Spot, in contrast, is a question that somebody put there: Modelers, Claude or a coding agent.
 _Avoid_: Error, hole, todo, missing part
 
 ## The notation
@@ -193,7 +197,7 @@ A part of the System under Design that accepts or rejects a Command and produces
 _Avoid_: Aggregate, entity, object, module (all for this Element kind)
 
 **Hot Spot**:
-An open question, conflict or problem attached to the Model (red/magenta).
+An open question, conflict or problem attached to the Model (red/magenta). It comes from a Statement or from an Agent Question.
 _Avoid_: Issue, problem, todo
 
 ### DDD Layer

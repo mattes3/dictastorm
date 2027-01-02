@@ -1,5 +1,5 @@
 // The Script: Models of a Room as one Markdown text to read, with every name that ever occurred in them and their
-// processed Statements. Whoever transcribes a video of the modeling takes the spelling from it. The same Models give
+// processed Statements and Agent Questions. Whoever transcribes a video of the modeling takes the spelling from it. The same Models give
 // the same text. Also what a Modeler can choose from. The choice is never stored.
 
 import { None, type Option, Some } from "ts-results-es";
@@ -10,7 +10,7 @@ import { modelName, resolveReferences } from "./references";
 import type { ModelWithCounts, ModelWithStatements } from "./repositories";
 import { inWallOrder, type Wall } from "./room";
 import { type NameKind, type ShownName, shownNames } from "./shown-names";
-import { isProcessed, type ProcessedStatement, processedOf } from "./state";
+import { isProcessed, type ListedEntry, listedIn, processedOf } from "./state";
 
 /** What each kind of name is called in the Script, in this order. */
 const HEADINGS: Record<NameKind | "modeler", string> = {
@@ -44,6 +44,10 @@ const ABOUT =
     "This file was exported from Dictastorm. It contains Models of a business process and the Statements that people " +
     "dictated to build them, in their order, each with what it changed. The names are all that occurred on the way, also " +
     "those that were changed or removed later. If you transcribe a recording of this work, spell the names as they are here.";
+
+/** Follows `ABOUT` if the Script has an Agent Question. */
+const ABOUT_QUESTIONS =
+    ' What is marked "Agent Question" was asked by a coding agent, whose name follows it. Nobody dictated it.';
 
 /** A Script as a Modeler gets it: its file name and its text. */
 export interface ScriptFile {
@@ -105,14 +109,14 @@ function textOf(models: ModelWithStatements[], room: ModelWithStatements[]): str
     const titles = models.map((m) => modelName(m.number, m.model.title));
     return [
         heading("#", titles.join(", ")),
-        ABOUT,
+        models.some((m) => m.agentQuestions.length > 0) ? ABOUT + ABOUT_QUESTIONS : ABOUT,
         "## Names",
         (Object.keys(HEADINGS) as (keyof typeof HEADINGS)[])
             .map((kind) => ({ kind, its: sorted(names.filter((n) => n.kind === kind).map((n) => oneLine(n.name))) }))
             .filter(({ its }) => its.length > 0)
             .map(({ kind, its }) => `- **${HEADINGS[kind]}:** ${its.map(inline).join(", ")}`)
             .join("\n"),
-        ...models.flatMap((m, i) => [heading("##", titles[i]!), processedOf(m.statements).map(item).join("\n")]),
+        ...models.flatMap((m, i) => [heading("##", titles[i]!), listedIn(m).map(item).join("\n")]),
     ]
         .join("\n\n")
         .concat("\n");
@@ -124,9 +128,13 @@ const alphabetic = new Intl.Collator("en");
 const sorted = (names: string[]): string[] =>
     [...new Set(names)].toSorted((a, b) => alphabetic.compare(a, b) || (a < b ? -1 : 1));
 
-/** "1. the customer books a ticket (Ada)", and its summary below. */
-function item({ text, modeler, summary }: ProcessedStatement, index: number): string {
+/** "1. the customer books a ticket (Ada)", and its summary below; or "2. Agent Question: Who issues it? (Ada's Claude)". */
+function item(entry: ListedEntry, index: number): string {
     const number = `${index + 1}. `;
+    if (entry.kind === "agentQuestion") {
+        return `${number}Agent Question: ${inline(entry.text)} (${inline(entry.agent)})`;
+    }
+    const { text, modeler, summary } = entry;
     const statement = `${number}${atStart(inline(text))} (${inline(modeler)})`;
     return summary ? `${statement}\n${" ".repeat(number.length)}→ ${inline(summary)}` : statement;
 }

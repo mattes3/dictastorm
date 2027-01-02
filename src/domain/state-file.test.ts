@@ -24,6 +24,7 @@ describe("the State from state.json", () => {
                 { ...inFile("a", "done"), modeler: "Unknown", inside: null, failure: null, since: null },
                 { ...inFile("b", "failed"), modeler: "Unknown", inside: null, failure: "statement", since: null },
             ],
+            agentQuestions: [],
         });
     });
 
@@ -40,7 +41,7 @@ describe("the State from state.json", () => {
             beforeNew: { model: emptyModel(), statements: [inFile("old", "done")] },
         };
 
-        expect(stateFromFile(file)).toEqual({ model: PIZZA_SHOP, statements: [] });
+        expect(stateFromFile(file)).toEqual({ model: PIZZA_SHOP, statements: [], agentQuestions: [] });
     });
 
     test("queues a Statement that was being processed again", () => {

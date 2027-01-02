@@ -50,7 +50,7 @@ describe("the migrations", () => {
     test("run again, change nothing", async () => {
         await migrate(sql);
         const [row] = await sql`SELECT count(*)::int AS n FROM schema_migrations`;
-        expect(row.n).toBe(16);
+        expect(row.n).toBe(17);
     });
 
     test("give a Statement that failed before failures had kinds its kind, and the no-API-Key message its new words", async () => {
@@ -746,6 +746,90 @@ describe("two Statements dictated into one Model at the same moment", () => {
     });
 });
 
+describe("Agent Questions", () => {
+    const ANNA = { id: "anna", name: "Anna's Claude" };
+    const BEN = { id: "ben", name: "Ben's Claude" };
+    const quiet = async () => {};
+    const eventBus: EventBus = {
+        fireStatementDictated: quiet,
+        fireStatementRetried: quiet,
+        fireStatementRemoved: quiet,
+        fireModelChanged: quiet,
+        fireOriginalChanged: quiet,
+        fireRoomReopened: quiet,
+        forgetRoom: quiet,
+    };
+    const notAsked = () => new AsyncResult<never, never>(Promise.reject(new Error("not asked")));
+    const service = () =>
+        modelService({
+            transactions: postgresTransactions(sql, () => eventBus),
+            changeProposer: { propose: notAsked, checkApiKey: notAsked },
+            diagramRenderer: { render: notAsked },
+            newStatementId: () => crypto.randomUUID(),
+        });
+    const mayEnter = () => Ok.EMPTY.toAsyncResult();
+
+    test("are stored with their place, and a State without any has none", async () => {
+        const ref = await aRoom();
+        expect((await stored(ref)).state.agentQuestions).toEqual([]);
+        const models = service();
+        (await models.ask(ref, { agent: ANNA, text: " Who? ", element: null }, mayEnter)).unwrap();
+        (await models.dictate(ref, "first", "Ann")).unwrap();
+        (await models.ask(ref, { agent: BEN, text: "Why?", element: null }, mayEnter)).unwrap();
+        (await models.removeHotSpot(ref, 1)).unwrap();
+        const { state } = await stored(ref);
+        const question = { hotSpot: "agent-question-1", statementsBefore: 0, removed: true };
+        expect(state.agentQuestions).toEqual([
+            { ...question, number: 1, agent: ANNA, text: " Who? " },
+            { number: 2, agent: BEN, text: "Why?", hotSpot: "agent-question-2", statementsBefore: 1, removed: false },
+        ]);
+        expect(state.model.elements.map((e) => e.label)).toEqual(["Why?"]);
+        const [withStatements] = (await modelRepository(sql).withStatements(ref.room, [ref.model])).unwrap();
+        expect(withStatements?.agentQuestions).toEqual(state.agentQuestions);
+        const failed = fail(state, state.statements[0]!.id, { kind: "claudeBusy" });
+        (await modelRepository(sql).save(ref, failed, (await stored(ref)).version)).unwrap();
+        (await models.remove(ref, state.statements[0]!.id)).unwrap();
+        expect((await stored(ref)).state.agentQuestions.map((q) => q.statementsBefore)).toEqual([0, 0]);
+    });
+
+    test("that several agents ask about one Model at the same moment are all kept, while Modelers dictate", async () => {
+        const ref = await aRoom();
+        // Two services, as in two processes.
+        const [one, two] = [service(), service()];
+        const results = await Promise.all([
+            ...[1, 2, 3, 4].flatMap((n) => [
+                one.ask(ref, { agent: ANNA, text: `Anna ${n}`, element: null }, mayEnter).promise,
+                two.ask(ref, { agent: BEN, text: `Ben ${n}`, element: null }, mayEnter).promise,
+            ]),
+            one.dictate(ref, "a", "Ann").promise,
+        ]);
+        // Not the Statement: dictating waits for no turn, and may be asked to try again after 3 conflicts.
+        expect(results.slice(0, 8).every((r) => r.isOk())).toBe(true);
+        const { state } = await stored(ref);
+        const texts = [1, 2, 3, 4].flatMap((n) => [`Anna ${n}`, `Ben ${n}`]).sort();
+        expect(state.agentQuestions.map((q) => q.text).sort()).toEqual(texts);
+        expect(state.model.elements.map((e) => e.label).sort()).toEqual(texts);
+    });
+
+    test("never get an agent a sixth open one, also when it asks in several Models at the same moment", async () => {
+        const first = await aRoom();
+        const models = [first];
+        for (const model of [2, 3, 4]) {
+            await modelRepository(sql).create({ ...first, model }, { wall: 1, boundedContext: 1 }, emptyState());
+            models.push({ ...first, model });
+        }
+        const results = await Promise.all(
+            [...models, ...models].map(
+                (ref) => service().ask(ref, { agent: ANNA, text: "Who?", element: null }, mayEnter).promise,
+            ),
+        );
+        expect(results.filter((r) => r.isOk())).toHaveLength(5);
+        for (const r of results) if (r.isErr()) expect(r.error).toMatchObject({ kind: "agentQuestionRefused" });
+        expect((await modelRepository(sql).askedBy(first.room, ANNA.id)).unwrap()).toHaveLength(5);
+        expect((await modelRepository(sql).askedBy(first.room, BEN.id)).unwrap()).toEqual([]);
+    });
+});
+
 describe("two Statements at the same time in two Models that show one Component", () => {
     test("leave every drawing up to date", async () => {
         const { room } = await aRoom();
@@ -1114,8 +1198,9 @@ describe("the Models of a Room", () => {
                     { ...statement, text: "text of b", summary: "Renamed it", modelBefore: titled("Before") },
                     { text: "waits", modeler: "Ben", status: "pending", summary: null, modelBefore: null },
                 ] as never,
+                agentQuestions: [],
             },
-            { ...inRoom[1]!, statements: [] },
+            { ...inRoom[1]!, statements: [], agentQuestions: [] },
         ]);
         expect((await models.withCounts(first.room)).unwrap()).toEqual([
             { number: 1, title: "After", wall: 1, takenOff: false, processed: 2, unprocessed: 1 },

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONTEXT } from "../domain/bounded-contexts";
 import { applyChanges, type Change, emptyModel } from "../domain/model";
 import type { ModelRef } from "../domain/repositories";
-import { complete, startProcessing, submit } from "../domain/state";
+import { askIn, complete, startProcessing, submit } from "../domain/state";
 import { blueprintService, type ExportChoice } from "./blueprint-service";
 import { fakeChangeProposer, fakeDatabase } from "./fakes";
 import { roomService } from "./room-service";
@@ -59,6 +59,22 @@ describe("exporting a Model as a Blueprint", () => {
         for (const kept of ["hungry people", "Added it", "the kitchen bakes", "Ann Miller", "Ben Smith"]) {
             expect(text).not.toContain(kept);
         }
+    });
+
+    test("has the Hot Spot of an Agent Question like any other, and not the question or the agent", async () => {
+        const { db, blueprints } = await setUp();
+        const agent = { id: "agent-7", name: "Ann's Claude" };
+        db.writeBehindTheBack(REF, (state) => {
+            const model = applyChanges(state.model, [{ op: "remove_element", id: "h1" }]);
+            return askIn({ ...state, model }, { agent, text: "Who bakes?", attachedTo: "c1" });
+        });
+        const { text } = (await blueprints.exportBoundedContexts(REF, ONLY(REF))).unwrap();
+        const { hotSpots } = JSON.parse(text).models[0].eventStorming;
+        expect(hotSpots).toContainEqual({ id: "m1/agent-question-1", text: "Who bakes?", attachedTo: "m1/c1" });
+        for (const kept of ["agent-7", "Ann's Claude"]) expect(text).not.toContain(kept);
+
+        const strict = (await blueprints.exportBoundedContexts(REF, { ...ONLY(REF), strict: true })).unwrapErr();
+        expect(JSON.stringify(strict)).toContain("Who bakes?");
     });
 
     test("has the current name of an original in another Model", async () => {

@@ -5,6 +5,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { Option } from "ts-results-es";
+import type { AgentQuestion } from "../../domain/agent-questions";
 import type { BoundedContextInRoom } from "../../domain/bounded-contexts";
 import { type FailureKind, failureForReader } from "../../domain/failure";
 import { KIND_COLORS, SHAPE } from "../../domain/generator";
@@ -18,6 +19,7 @@ import {
     canUndo,
     firstFailed,
     hasWork,
+    historyOf,
     lastProcessed,
     MODELER_NAME_MAX,
     type ModelerNameError,
@@ -435,8 +437,8 @@ export const NameField = ({
     </form>
 );
 
-/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo or a typed Title. */
-export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "title";
+/** The request a fragment answers: a submitted Statement, polling, Retry, Remove, Undo, a typed Title or a removed Hot Spot. */
+export type Answered = "statement" | "polling" | "retry" | "remove" | "undo" | "title" | "hotSpot";
 
 /**
  * The requests after which the last Statement's changes are old news. Undo brings an older Model back.
@@ -648,7 +650,7 @@ const Picture = ({
 };
 
 /**
- * The Statements, oldest first. They poll every second while one is queued or being processed,
+ * The Statements, oldest first, with the Agent Questions in their place. They poll every second while one is queued or being processed,
  * otherwise every 5 s while the page is visible, so that each Modeler sees what the others
  * dictate, and the diagram once it is drawn; and at once after a change in the Room dialog.
  */
@@ -659,9 +661,13 @@ const Statements = ({ base, isReadOnly, state }: Pick<Props, "base" | "isReadOnl
         hx-trigger={`${hasWork(state) ? "every 1s" : "every 5s [document.visibilityState === 'visible']"}, roomChanged from:body`}
         hx-swap="outerMorph"
     >
-        {state.statements.map((s) => (
-            <StatementItem base={base} isReadOnly={isReadOnly} statement={s} />
-        ))}
+        {historyOf(state).map((entry) =>
+            entry.kind === "statement" ? (
+                <StatementItem base={base} isReadOnly={isReadOnly} statement={entry.statement} />
+            ) : (
+                <AgentQuestionItem base={base} isReadOnly={isReadOnly} {...entry} />
+            ),
+        )}
     </ol>
 );
 
@@ -1108,6 +1114,35 @@ const StatementItem = ({
     );
 };
 
+/** An Agent Question. While its Hot Spot is in the Model, a Modeler can remove it; a reader can't. */
+const AgentQuestionItem = ({
+    base,
+    isReadOnly,
+    question: { number, agent, text },
+    hasHotSpot,
+}: Pick<At, "base" | "isReadOnly"> & { question: AgentQuestion; hasHotSpot: boolean }) => (
+    <li class="agent-question" data-agent-question={number}>
+        <span class="status" aria-hidden="true">
+            ?
+        </span>
+        <span class="text">{text}</span>
+        <span class="modeler">Agent Question · {agent.name}</span>
+        {hasHotSpot && !isReadOnly && (
+            <span class="actions">
+                <button
+                    type="button"
+                    hx-post={`${base}/agent-questions/${number}/remove`}
+                    hx-target="#statements"
+                    hx-swap="outerMorph"
+                    title="Removes its Hot Spot from the Model. Undo doesn't bring it back."
+                >
+                    Remove Hot Spot
+                </button>
+            </span>
+        )}
+    </li>
+);
+
 /** At most three grays, one accent (the field's blue) and one danger color; every control shows the same focus ring. */
 const STYLE = `
 :root {
@@ -1220,6 +1255,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #statements .status { display: flex; padding-top: 2px; color: var(--muted); }
 #statements .done .status { color: var(--accent); }
 #statements .failed .status, #statements .failed .detail { color: var(--danger); }
+#statements .agent-question { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+#statements .agent-question .status { justify-content: center; padding-top: 0; font-weight: 600; color: var(--accent); }
+#statements .text { overflow-wrap: anywhere; }
 #statements .modeler { grid-column: 2; font-size: .75rem; color: var(--muted); }
 #statements .detail { grid-column: 2; font-size: .875rem; color: var(--muted); }
 #statements .actions { grid-column: 2; }

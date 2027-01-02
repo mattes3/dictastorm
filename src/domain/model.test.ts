@@ -7,6 +7,9 @@ import {
     SYSTEM_UNDER_DESIGN_LABEL,
     typeTitle,
     ValidationError,
+    withHotSpot,
+    withHotSpotsKept,
+    withoutHotSpots,
 } from "./model";
 
 const apply = (model: Model, changes: Change[], language = "en") => applyChanges(model, changes, { language });
@@ -616,6 +619,30 @@ describe("set title", () => {
         expect(m.title).toBe("Ticket Booking");
         m = apply(m, [{ op: "set_title", title: "  " }]);
         expect(m.title).toBeNull();
+    });
+});
+
+describe("the Hot Spot of an Agent Question", () => {
+    const model = applyChanges(emptyModel(), [{ op: "add_element", id: "e", kind: "domain_event", label: "Ordered" }]);
+    const asked = withHotSpot(model, { id: "q", label: " Who?\n", attachedTo: "e" });
+    const hotSpot = { id: "q", kind: "hot_spot" as const, label: " Who?\n", role: null, attachedTo: "e" };
+
+    test("is added with the text exactly as the agent wrote it", () => {
+        expect(asked.elements).toEqual([...model.elements, hotSpot]);
+        expect(withHotSpot(model, { id: "q", label: "Who?", attachedTo: null }).elements[1]).not.toHaveProperty(
+            "attachedTo",
+        );
+    });
+
+    test("is taken out by its ID, and nothing but a Hot Spot is", () => {
+        expect(withoutHotSpots(asked, new Set(["q"]))).toEqual(model);
+        expect(withoutHotSpots(asked, new Set(["e", "x"]))).toBe(asked);
+    });
+
+    test("is kept in another state of the Model that has its Element and not itself", () => {
+        expect(withHotSpotsKept(model, [hotSpot])).toEqual(asked);
+        expect(withHotSpotsKept(asked, [{ ...hotSpot, label: "other" }])).toBe(asked);
+        expect(withHotSpotsKept(emptyModel(), [hotSpot])).toEqual(emptyModel());
     });
 });
 

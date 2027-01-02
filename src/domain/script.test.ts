@@ -4,7 +4,7 @@ import { DEFAULT_CONTEXT } from "./bounded-contexts";
 import { applyChanges, type Change } from "./model";
 import type { ModelWithStatements } from "./repositories";
 import { scriptOf } from "./script";
-import { complete, emptyState, fail, type State, startProcessing, submit } from "./state";
+import { askIn, complete, emptyState, fail, type State, startProcessing, submit } from "./state";
 
 /** A Statement as dictated, and what Claude made of it. */
 interface Said {
@@ -24,9 +24,17 @@ const after = (said: Said[], from: State = emptyState()): State =>
 
 const inRoom = (
     number: number,
-    { model, statements }: State,
+    { model, statements, agentQuestions }: State,
     more: Partial<ModelWithStatements> = {},
-): ModelWithStatements => ({ number, boundedContext: DEFAULT_CONTEXT, takenOff: false, model, statements, ...more });
+): ModelWithStatements => ({
+    number,
+    boundedContext: DEFAULT_CONTEXT,
+    takenOff: false,
+    model,
+    statements,
+    agentQuestions,
+    ...more,
+});
 
 const textOf = (numbers: number[], room: ModelWithStatements[]): string => scriptOf(numbers, room).unwrap().text;
 
@@ -126,6 +134,23 @@ describe("a Script", () => {
         expect(text).toContain("1. first (Ada)");
         for (const left of ["failing", "waiting", "Eve", "Model 2"]) expect(text).not.toContain(left);
         expect(text).toStartWith("# Model 1\n");
+    });
+
+    test("has each Agent Question in its place, marked, with the agent's name, and says what the mark means", () => {
+        const ask = (state: State, text: string) =>
+            askIn(state, { agent: { id: "a1", name: "Ada's *Claude*" }, text, attachedTo: null });
+        const without = after([{ text: "first" }]);
+        expect(script(without)).not.toContain("Agent Question");
+        const text = script(after([{ text: "second" }], ask(without, "Who\npays?")), ask(emptyState(), "Alone?"));
+        expect(text).toEndWith(
+            "## Model 1\n\n1. first (Ada)\n   → Did it\n2. Agent Question: Who pays? (Ada's \\*Claude\\*)\n" +
+                "3. second (Ada)\n   → Did it\n",
+        );
+        expect(text).toContain("was asked by a coding agent");
+        // A Model with only a question has no processed Statement, so it isn't in the Script.
+        expect(text).not.toContain("Alone?");
+        // Nobody spoke the agent's name.
+        expect(text).toContain("- **Modelers:** Ada\n");
     });
 
     test("has nothing in it that the dictated text could break", () => {

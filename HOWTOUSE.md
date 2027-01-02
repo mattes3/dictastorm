@@ -32,7 +32,7 @@ A few rules follow from this:
 
 - **Statements are processed one at a time**, in the order they arrive. If one fails, its Model's queue stops until someone presses Retry or Remove.
 - **Everyone sees the same thing.** Pages refresh by themselves within a few seconds, so each Modeler sees what the others dictate.
-- **Undo takes back the Model's last Statement**, whoever dictated it. A [Title that somebody typed](#the-title) stays.
+- **Undo takes back the Model's last Statement**, whoever dictated it. A [Title that somebody typed](#the-title) stays, and so do the Hot Spots from the [questions of coding agents](#questions-of-a-coding-agent).
 - **Modelers never erase a Model.** You can take it off its Wall and hang it back. Only the Admin, who runs the installation, can erase a Model for good, and only one that is taken off.
 - **The API Key belongs to the Room.** Every Model in the Room uses it, and its owner pays for the AI.
 
@@ -260,6 +260,16 @@ Whoever is not invited sees only that the Room is restricted and that they need 
 
 If nobody can get in any more, the Admin can lift the restriction. If login is switched off later, a restricted Room stays shut until the Admin does that.
 
+### Questions of a coding agent
+
+A coding agent that builds from your Models may find something that they don't say. Then it can ask an **Agent Question**. Its text becomes a Hot Spot in the Model, at the Element it is about or at none. The AI that processes your Statements isn't asked for that, so it costs the Room nothing.
+
+- The question stands among the Statements at the right, marked "Agent Question", with the agent's name. It stays there when its Hot Spot is gone.
+- **To answer it,** dictate a Statement that decides the matter, such as "only the Warehouse Clerk reserves stock". The Hot Spot goes away like any other.
+- **To drop it without an answer,** press **Remove Hot Spot** at the question. Nothing brings that Hot Spot back, not even Undo.
+- **Undo** takes back the last Statement, also if a question was asked since. The Hot Spot stays, unless the Element it is attached to goes. If the Statement had answered the question, its Hot Spot comes back.
+- An agent can have at most 5 open questions in a Room. It can ask again once one of their Hot Spots is gone. The questions in a Model that is taken off don't count.
+
 ### Show a Room without letting anyone change it
 
 To show your Models to somebody who shouldn't change them, such as a stakeholder, give them a **read-only link**. Open the **Room dialog** and look on its **Access** tab, under "Read-only link":
@@ -269,7 +279,7 @@ To show your Models to somebody who shouldn't change them, such as a stakeholder
 - **New read-only link** replaces it, and the old one stops working, for everyone who has it.
 - **Remove read-only link** takes it away.
 
-Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint, a Script or a PDF. They can't dictate, undo, change the Title, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
+Readers see the Statements with the names of the Modelers, and the diagrams change as you dictate. They can step inside Components, look at fields and Gaps, and export PlantUML, a Blueprint, a Script or a PDF. They can't dictate, undo, change the Title, remove the Hot Spot of an Agent Question, take off or add anything, and they don't see the Room dialog. If they are logged in, the Room is on their list of [Rooms you visited](#rooms-you-visited), and leads back to this link. Without a login, they should bookmark it.
 
 The link also works while the Room is [restricted](#restrict-a-room): anyone who has it can read the Room without being invited. When you restrict an open Room, or remove somebody from a restricted one, the read-only link is removed, because somebody who should stay out may have copied it. The dialog says so before. Create a new one if you still need it.
 
@@ -592,7 +602,7 @@ A Component can take part in several processes: a Stock Item gets new stock when
 
 ## Gaps, and what can I say?
 
-A **Gap** is a place where the structure is still undecided. Dictastorm finds the Gaps by itself. A **Hot Spot**, in contrast, is a question that you or the AI put there. It goes away once a Statement answers it, or if you dictate "remove the Hot Spot".
+A **Gap** is a place where the structure is still undecided. Dictastorm finds the Gaps by itself. A **Hot Spot**, in contrast, is a question that you, the AI or a [coding agent](#questions-of-a-coding-agent) put there. It goes away once a Statement answers it, or if you dictate "remove the Hot Spot".
 
 These are all the Gaps, each with a sentence that closes it:
 
@@ -661,7 +671,7 @@ A Blueprint is for a coding agent that builds the application. It says what happ
 
 To get one, press **Export…** in a Model, choose **Blueprint**, make your choice, then press **Download** or **Copy**. One export is one application. If you want two applications, export twice.
 
-The Blueprint has each Model as it is after the last finished Statement. It contains your Hot Spots, but not your Statements or your names. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/6.json).
+The Blueprint has each Model as it is after the last finished Statement. It contains the Hot Spots, but not your Statements, your names or the Agent Questions. As soon as one of the Models has a Component, it also says what is inside each Component and each Policy, with its services and operations. Its format has a public [JSON Schema](https://dictastorm.de/app/schemas/blueprint/6.json).
 
 - The dialog lists the **Bounded Contexts** of the Room, each with the Titles of its Models below. You tick a whole Bounded Context, never a single Model. The one of the open Model is ticked at first. If your Room has only one, that is the only line.
 - A Bounded Context is exported with its Models on all Walls. A Model that is taken off is left out, unless you open the dialog in it, or it has the Original of a Component that an exported Model shows. The dialog then says so: "also contains Stock (taken off), because Stock Item is described there". A Bounded Context without a Model on a Wall isn't listed.
@@ -677,7 +687,7 @@ The Blueprint has each Model as it is after the last finished Statement. It cont
 - Two things decide what is offered to whom: the Actor who issues a Command, and the Actors a Read Model leads to. A Domain Event goes outside if it is an Outcome or if a Model that isn't exported refers to it. An Actor or a System with the same name in two exported Models counts as one.
 - Where a developer has to choose the technology, such as the database, the Blueprint says "mapping rule needed". If the developer has no rule for it, the coding agent asks. It also asks about sign-in and permissions, about erasing personal data, and about how no Domain Event gets lost or counts twice. None of this is a Gap or stops a strict Blueprint.
 - The dialog counts and lists the Gaps and Hot Spots of the Models in the ticked Bounded Contexts. The Blueprint marks the same ones. What is undecided about the fields and the lookup of an Original in a Model that isn't exported counts too.
-- Tick **Strict** if the coding agent should have nothing to ask about your Models. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it by dictation first. "Steps not described" doesn't stop it.
+- Tick **Strict** if the coding agent should have nothing to ask about your Models. Then you get a Blueprint only if there is no Gap and no Hot Spot. Otherwise the list shows what stopped it. If you want to leave a Hot Spot open, remove it first, by dictation or, if a coding agent asked it, with **Remove Hot Spot**. "Steps not described" doesn't stop it.
 - If a ticked Bounded Context lost its last Model on a Wall, or a new Gap stops a strict Blueprint, after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now. If only one of several Models was taken off or got another Bounded Context, you get the file without it.
 
 ### Exporting a Script
@@ -687,13 +697,13 @@ A Script is a text to read. It helps whoever transcribes a video of your modelin
 To get one, press **Export…** in a Model, choose **Script**, tick the Models, then press **Download** or **Copy**. You get one Markdown file with all ticked Models. It has two parts:
 
 - **The names** come first, once for all ticked Models and grouped by kind. They are all the names that the diagrams and the field panel showed after any of the Statements, also those that you renamed or removed later, and the computed ones such as "Shopping Cart Service". What an ID identifies and the values of a choice are there too.
-- **The Statements** of each Model follow, the oldest Model first. Each has its text, its Modeler and the summary from the side panel.
+- **The Statements** of each Model follow, the oldest Model first. Each has its text, its Modeler and the summary from the side panel. [Agent Questions](#questions-of-a-coding-agent) stand among them, marked, with the agent's name.
 
 Good to know:
 
 - The dialog lists the Models of the Room by Wall, from all Bounded Contexts. The open one is ticked at first. It doesn't remember your choice. A Model that is taken off isn't listed; hang it back to export it.
 - **The file contains the names of the Modelers.** Think of that before you pass it on.
-- Only processed Statements are in it. The dialog says how many Statements of which ticked Model are left out because they are still waiting, are being processed or failed. A Model without any processed Statement is left out too. While no ticked Model has one, Download and Copy are switched off.
+- Only processed Statements are in it. The dialog says how many Statements of which ticked Model are left out because they are still waiting, are being processed or failed. A Model without any processed Statement is left out too, even if it has an Agent Question. While no ticked Model has one, Download and Copy are switched off.
 - Hot Spots, Business Rules and steps aren't listed as names, because they are sentences. What a Statement said about them is in its text.
 - Names from a Statement that you took back with Undo are missing. So is a Title that you typed and replaced before the next Statement. Of Modules, Bounded Contexts and Elements described in another Model, you get only the present name. If you also tick that other Model, the earlier names of such an Element are there too.
 - If a ticked Model was taken off after you opened the dialog, you get no file. The dialog says so and shows the choice as it is now.
@@ -706,7 +716,7 @@ To get one, press **Export…** in a Model, choose **PDF**, then press **Downloa
 
 1. the **Time-based View**,
 2. the **Responsibility-based View**, if the Model has a Component,
-3. the **Statements**, each with its text, its Modeler and the summary from the side panel.
+3. the **Statements**, each with its text, its Modeler and the summary from the side panel. [Agent Questions](#questions-of-a-coding-agent) stand among them, marked, with the agent's name.
 
 Good to know:
 

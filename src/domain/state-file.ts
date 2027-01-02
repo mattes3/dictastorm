@@ -36,5 +36,6 @@ export function stateFromFile(file: StateFile): State {
             failure: s.status === "failed" ? "statement" : null,
             since: null,
         })),
+        agentQuestions: [],
     });
 }

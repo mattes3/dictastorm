@@ -5,7 +5,7 @@ import { Err, Ok, type Option, Result } from "ts-results-es";
 import { fileSlug } from "./file-name";
 import { modelName } from "./references";
 import { type Drawing, type ModelWithStatements, NOT_FOUND, type NotFound } from "./repositories";
-import { type ProcessedStatement, processedOf } from "./state";
+import { type ListedEntry, listedIn } from "./state";
 import { drawingSource, drawsNothing, VIEWS, type View } from "./views";
 
 /** What stands in the PDF, in this order. */
@@ -13,7 +13,8 @@ export interface PdfContent {
     /** The Model's Title, or its number if it has none. */
     title: string;
     views: { view: View; svg: string }[];
-    statements: ProcessedStatement[];
+    /** The processed Statements and the Agent Questions, in their order. */
+    entries: ListedEntry[];
 }
 
 /** Why a View that belongs in the PDF has no drawing of the Model as it is now. */
@@ -28,7 +29,12 @@ export const hasPdf = (model: ModelWithStatements["model"]): boolean => !drawsNo
 
 /** The PDF of the Model, with the drawings of its Views as they are stored, and the name of its file. */
 export function pdfOf(
-    { number, model, statements }: Pick<ModelWithStatements, "number" | "model" | "statements">,
+    {
+        number,
+        model,
+        statements,
+        agentQuestions,
+    }: Pick<ModelWithStatements, "number" | "model" | "statements" | "agentQuestions">,
     drawings: Record<View, Option<Drawing>>,
 ): Result<{ name: string; content: PdfContent }, NotFound | ViewNotDrawn> {
     if (!hasPdf(model)) return Err(NOT_FOUND);
@@ -41,6 +47,10 @@ export function pdfOf(
     );
     return Result.all(views).map((views) => ({
         name: `${fileSlug(model.title)}.pdf`,
-        content: { title: modelName(number, model.title), views, statements: processedOf(statements) },
+        content: {
+            title: modelName(number, model.title),
+            views,
+            entries: listedIn({ model, statements, agentQuestions }),
+        },
     }));
 }
