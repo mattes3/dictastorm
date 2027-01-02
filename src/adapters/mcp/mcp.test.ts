@@ -24,13 +24,13 @@ interface Answer {
 
 /**
  * The Room "Pizza Shop" with the Models 1, "Order", and 2 in the Bounded Context 2, "Warehouse", and the Room "Bank" with
- * the Models 1 to 3 and the Bounded Contexts 1 to 3. Each has an agent. Claude would have no answer.
+ * the Models 1 to 3 and the Bounded Contexts 1 to 3. Each has an agent. Claude answers a Statement with `answers`.
  */
-async function setUp() {
+async function setUp(answers: Parameters<typeof fakeChangeProposer>[0] = []) {
     const modelers = new Map([[ANN, { id: ANN, name: None as Option<string> }]]);
     const db = fakeDatabase(undefined, modelers);
     const { transactions } = db;
-    const claude = fakeChangeProposer([]);
+    const claude = fakeChangeProposer(answers);
     const ids = [SHOP, BANK];
     const rooms = roomService({
         transactions,
@@ -248,6 +248,50 @@ describe("asking an Agent Question", () => {
         expect(await question("m1", "Who?", banks)).toEqual({ isError: true, text: expect.stringContaining("closed") });
         expect([...questionsIn(SHOP, 1), ...questionsIn(BANK, 1)]).toEqual([]);
     });
+
+    test("is refused if its Modeler may not enter the restricted Room, also if the agent is still there", async () => {
+        const { question, questionsIn, db } = await setUp();
+        const restrict = db.transactions.run(({ rooms }) =>
+            Ok.EMPTY.toAsyncResult().map(() => rooms.setRestricted(SHOP, true)),
+        );
+        (await restrict).unwrap();
+        expect(await question("m1", "Who?")).toEqual({ isError: true, text: expect.stringContaining("invite link") });
+        expect(questionsIn(SHOP, 1)).toEqual([]);
+    });
+
+    test("and reading are refused alike once the Room is closed", async () => {
+        const { read, admin } = await setUp();
+        (await admin.closeRoom(1, new Date())).unwrap();
+        for (const args of [{}, { boundedContexts: [1], archetypes: ["CLI"] }])
+            expect(await read(args)).toEqual({ isError: true, text: expect.stringContaining("closed") });
+    });
+});
+
+test("the Blueprint shows an agent that its question was answered by a Statement", async () => {
+    const changes: Change[] = [
+        { op: "add_element", id: "customer", kind: "actor", label: "Customer" },
+        { op: "add_link", from: "customer", to: "place" },
+        { op: "remove_element", id: "agent-question-1" },
+    ];
+    const { question, read, rooms, models } = await setUp([
+        Ok({ summary: "The Customer issues it", language: "en", changes }),
+    ]);
+    const seen = async () => {
+        const { text } = await read({ boundedContexts: [1], archetypes: ["CLI"] });
+        const { commands, hotSpots, actors } = JSON.parse(text).models[0].eventStorming;
+        return {
+            asked: hotSpots.some((h: { id: string }) => h.id === "m1/agent-question-1"),
+            issuedBy: commands[0].issuedBy,
+            actors: actors.map((a: { name: string }) => a.name),
+        };
+    };
+    await question("m1/place", "Who issues this Command?");
+    expect(await seen()).toEqual({ asked: true, issuedBy: [], actors: [] });
+    const ref = { room: SHOP, model: 1 };
+    (await rooms.setApiKey(SHOP, None, API_KEY)).unwrap();
+    (await models.dictate(ref, "the customer places an order", "Ann")).unwrap();
+    (await models.processModel(ref)).unwrap();
+    expect(await seen()).toEqual({ asked: false, issuedBy: ["m1/customer"], actors: ["Customer"] });
 });
 
 describe("an agent gets nothing", () => {

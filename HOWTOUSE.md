@@ -309,7 +309,7 @@ You never see or copy a secret. The Agent address isn't one: only you can allow 
 
 **What a connected agent can do:** two things, and only in this Room. Dictastorm tells it how, so you only have to say what you want, e.g. "Read the Blueprint of the Warehouse as a web application, and ask what you need to know before you build it."
 
-- **Read the [Blueprint](#exporting-a-blueprint)** of one or more Bounded Contexts, as it is at that moment. It is the same that you would export, so nobody has to hand over a file after each change. The agent has to name the archetypes each time, so tell it whether you want a web application, a CLI or both. It gets no strict Blueprint.
+- **Read the [Blueprint](#exporting-a-blueprint)** of one or more Bounded Contexts, as it is at that moment. It is the same that you would export from a Model on a Wall, so nobody has to hand over a file after each change. The agent has to name the archetypes each time, so tell it whether you want a web application, a CLI or both. It gets no strict Blueprint.
 - **Ask [Agent Questions](#questions-of-a-coding-agent)** about an Element or a whole Model. An agent isn't told when you have answered. Ask it to read the Blueprint again.
 
 It can't dictate, change or remove anything, and it doesn't see your Statements. Neither costs the Room anything, because the AI that processes your Statements isn't asked.

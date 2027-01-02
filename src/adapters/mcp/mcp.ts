@@ -3,7 +3,7 @@
 // has the Room's ID: it is the link into the Room.
 
 import { type CallToolResult, createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import type { AsyncResult } from "ts-results-es";
+import { type AsyncResult, Err } from "ts-results-es";
 import { z } from "zod";
 import type { AgentService } from "../../application/agent-service";
 import type { BlueprintService, ReadableContext } from "../../application/blueprint-service";
@@ -28,11 +28,14 @@ export interface AgentToolsDeps {
     agents: Pick<AgentService, "mayEnter">;
 }
 
-/** Why an agent is refused that isn't let into its Room any more, in words for the agent. */
+/** Why an agent is refused that isn't let into its Room any more, and what to do, in words for the agent. */
 export const WHY_NOT_LET_IN: Record<(NoAgent | RoomClosed | RoomRestricted)["kind"], string> = {
-    noAgent: "This agent was removed.",
-    roomClosed: "The Room of this agent is closed.",
-    roomRestricted: "The Modeler of this agent may not enter its Room any more.",
+    noAgent:
+        "This agent was removed from its Room. Ask your Modeler to add it again there and to give you the new Agent address.",
+    roomClosed:
+        "The Room of this agent is closed. Nothing can be read or asked until it is reopened. Tell your Modeler.",
+    roomRestricted:
+        "The Modeler of this agent may not enter its Room any more. They need an invite link from somebody who may.",
 };
 
 /** What an agent knows before its first call. Claude Code cuts off what is longer than 2 KB. */
@@ -89,14 +92,23 @@ export function agentTools({ models, blueprints, agents }: AgentToolsDeps) {
         const { boundedContexts = [], archetypes = [] } = input;
         if (boundedContexts.length > 0 && archetypes.length === 0) return refused(WHICH_ARCHETYPES);
         const text = await (boundedContexts.length > 0
-            ? blueprints.textOf(agent.room, boundedContexts, archetypes)
+            ? blueprints
+                  .textOf(agent.room, boundedContexts, archetypes)
+                  .orElse((error) =>
+                      error.kind === "notFound"
+                          ? blueprints
+                                .readable(agent.room)
+                                .andThen((readable) => Err({ kind: "noSuchContext" as const, readable }))
+                          : Err(error),
+                  )
             : readableText(agent));
         if (text.isOk()) return said(text.value);
         switch (text.error.kind) {
-            case "notFound": {
-                const readable = await blueprints.readable(agent.room);
-                return refused(readable.isOk() ? noSuchContext(readable.value) : WHY_NOT_LET_IN.noAgent);
-            }
+            case "noSuchContext":
+                return refused(noSuchContext(text.error.readable));
+            case "notFound":
+                // An erased Room takes its agents along.
+                return refused(WHY_NOT_LET_IN.noAgent);
             case "roomClosed":
                 return refused(WHY_NOT_LET_IN.roomClosed);
             default:
@@ -139,7 +151,8 @@ export function agentTools({ models, blueprints, agents }: AgentToolsDeps) {
                 description:
                     "Gives the Blueprint of one or more Bounded Contexts as it is now: one JSON document that says what " +
                     "happens in the application, what does it, and how calls enter and leave it. Together, they are one " +
-                    "application. Call it without arguments first, to learn which Bounded Contexts and archetypes there are.",
+                    "application. Call it without arguments first, to learn which Bounded Contexts and archetypes there are. " +
+                    "A Bounded Context without a Model on a Wall has nothing to read, so it isn't listed.",
                 inputSchema: READ_INPUT,
                 annotations: { readOnlyHint: true, openWorldHint: false },
             },
