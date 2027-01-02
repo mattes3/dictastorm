@@ -23,6 +23,15 @@ import { type TestBrowser, testBrowser } from "../web/test-browser";
 import { REUSE_SECONDS } from "./agents";
 import { betterAuthLogins } from "./better-auth";
 
+const NO_EVENTS: EventBus = {
+    fireStatementDictated: async () => {},
+    fireStatementRetried: async () => {},
+    fireStatementRemoved: async () => {},
+    fireModelChanged: async () => {},
+    fireOriginalChanged: async () => {},
+    fireRoomReopened: async () => {},
+    forgetRoom: async () => {},
+};
 const PROGRAM = "https://agent.example/client.json";
 const CALLBACK = "http://localhost:49152/callback";
 const HOST = "http://localhost";
@@ -91,7 +100,7 @@ function newProcess(secret = "correct-horse-battery-staple-0006") {
         },
     });
     toClose.push(store.close, () => sql.close());
-    const transactions = postgresTransactions(sql, () => ({}) as EventBus);
+    const transactions = postgresTransactions(sql, () => NO_EVENTS);
     const changeProposer = fakeChangeProposer([]).proposer;
     return webApp({
         models: modelService({
@@ -191,15 +200,29 @@ async function connect(browser: TestBrowser, address: string, more: Record<strin
     return (await given.json()) as Tokens;
 }
 
-/** The status of a call to the Agent address: 501 means that the agent got in, as it has no tools yet. */
+/** Sends a request of MCP to the Agent address. */
+const send = async (address: string, token: string | undefined, method: string, params: object, app = one) =>
+    app.request(new URL(address).pathname, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            ...(token && { Authorization: `Bearer ${token}` }),
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+
+/** The status of a call to the Agent address: 200 means that the agent got in. */
 const call = async (address: string, token?: string, app = one) =>
-    (
-        await app.request(new URL(address).pathname, {
-            method: "POST",
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        })
-    ).status;
-const [IN, NOT_CONNECTED, CLOSED, GONE] = [501, 401, 403, 404];
+    (await send(address, token, "tools/list", {}, app)).status;
+const [IN, NOT_CONNECTED, CLOSED, GONE] = [200, 401, 403, 404];
+
+/** What a tool answers this agent. */
+async function use(address: string, { access_token }: Tokens, name: string, args: object, app = one) {
+    const answer = await (await send(address, access_token, "tools/call", { name, arguments: args }, app)).text();
+    const { result } = JSON.parse(answer.match(/^data: (.+)$/m)?.[1] ?? "{}");
+    return { isError: result.isError ?? false, text: result.content[0].text as string };
+}
 
 const dialog = async (browser: TestBrowser, room: string) =>
     (await browser.get(`/app/rooms/${room}/dialog`, { htmx: true })).text();
@@ -618,7 +641,7 @@ describe("a connection", () => {
         const given = await Promise.all(wishes.map(({ verifier }, i) => redeem(codes[i]!, verifier, [one, two][i])));
         const tokens = (await Promise.all(given.map((r) => r.json()))) as Tokens[];
         const calls = await Promise.all(tokens.map((t) => call(laptop, t.access_token)));
-        expect(calls.sort()).toEqual([NOT_CONNECTED, IN]);
+        expect(calls.sort()).toEqual([IN, NOT_CONNECTED]);
     });
 
     test("outlives a new LOGIN_SECRET, which ends the logins", async () => {
@@ -711,6 +734,83 @@ describe("an agent is refused at its next call, in the other process too,", () =
         await database.sql`DELETE FROM rooms WHERE id = ${room}`;
         await expectOnly(GONE, GONE);
         expect(await leftOf(address)).toEqual([0, 0, 0, 0]);
+    });
+});
+
+describe("the agents of a Room", () => {
+    /** The agents of Ann and Ben in one Room with one Model, and that Model's page. */
+    async function inOneRoom() {
+        const [ann, ben] = [await aModeler("Ann"), await aModeler("Ben")];
+        const room = await aRoom(ann);
+        await ann.post(`/app/rooms/${room}/walls/1/models`, {});
+        const annas = { at: await add(ann, room, "Anna's Claude"), tokens: {} as Tokens };
+        const bens = { at: await add(ben, room, "Ben's Claude"), tokens: {} as Tokens };
+        annas.tokens = await connect(ann, annas.at);
+        bens.tokens = await connect(ben, bens.at);
+        const url = `/app/rooms/${room}/models/1`;
+        const question = (by: typeof annas, text: string, app = one) =>
+            use(by.at, by.tokens, "ask_agent_question", { about: "m1", text }, app);
+        return { ann, ben, room, url, annas, bens, question };
+    }
+
+    test("read the same Blueprint that a Modeler downloads, in every process", async () => {
+        const { ann, url, annas, question } = await inOneRoom();
+        await question(annas, "Who orders?");
+        const exported = await (await ann.get(`${url}/blueprint?context=1&archetype=CLI`)).text();
+        expect(exported).toContain("Who orders?");
+        for (const app of [one, two]) {
+            const args = { boundedContexts: [1], archetypes: ["CLI"] };
+            const read = await use(annas.at, annas.tokens, "read_blueprint", args, app);
+            expect(read).toEqual({ isError: false, text: exported });
+        }
+    });
+
+    test("may ask at the same moment, and every question is kept, but never a sixth open one", async () => {
+        const { ann, room, url, annas, bens, question } = await inOneRoom();
+        const asked = await Promise.all(
+            [1, 2, 3, 4, 5, 6].flatMap((n) => [
+                question(annas, `Anna asks ${n}`, n % 2 ? one : two),
+                question(bens, `Ben asks ${n}`, n % 2 ? two : one),
+            ]),
+        );
+        const refused = asked.filter((a) => a.isError);
+        expect(asked.length - refused.length).toBe(10);
+        for (const { text } of refused) expect(text).toContain("5 Agent Questions are open");
+        const page = await (await ann.get(url)).text();
+        for (const by of ["Anna", "Ben"]) expect(new Set(page.match(new RegExp(`${by} asks \\d`, "g"))).size).toBe(5);
+
+        // Once one of them is removed, the other one goes on, and the questions of both stay.
+        await ann.post(`/app/rooms/${room}/agents/${idOf(bens.at)}/remove`, {}, { htmx: true });
+        expect(await call(bens.at, bens.tokens.access_token)).toBe(GONE);
+        expect(await call(annas.at, annas.tokens.access_token)).toBe(IN);
+        expect(await (await ann.get(url)).text()).toContain("Ben asks");
+    });
+});
+
+describe("the Agent address", () => {
+    test("takes calls only, and none that a page of another site makes", async () => {
+        const ann = await aModeler("Ann");
+        const address = await add(ann, await aRoom(ann), "Anna's laptop");
+        const { access_token } = await connect(ann, address);
+        const path = new URL(address).pathname;
+        const headers = { Authorization: `Bearer ${access_token}` };
+        for (const method of ["GET", "DELETE"]) {
+            const answer = await one.request(path, { method, headers });
+            expect([answer.status, answer.headers.get("Allow")]).toEqual([405, "POST"]);
+        }
+        const from = (origin: string) =>
+            one.request(path, {
+                method: "POST",
+                headers: {
+                    ...headers,
+                    Origin: origin,
+                    "Content-Type": "application/json",
+                    Accept: "application/json, text/event-stream",
+                },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+            });
+        expect((await from("https://evil.example")).status).toBe(403);
+        expect((await from(HOST)).status).toBe(200);
     });
 });
 

@@ -1,6 +1,6 @@
 // What the routes of the web adapter share: reading a request, and the one 404.
 
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { csrf } from "hono/csrf";
 import { matchedRoutes } from "hono/route";
 
@@ -16,15 +16,27 @@ export function routeOf(c: Context): string {
     return `${c.req.method} ${route?.path ?? "an unknown URL"}`;
 }
 
-/**
- * Lets through only what was posted from a page of Dictastorm: no other site can post a form here with a Modeler's
- * cookies. Most browsers say so themselves. For the others, the page must come from `publicUrl` or from the address
- * that the request came to.
- */
-export function postedFromHere(publicUrl: string) {
+/** Whether a page comes from Dictastorm: from `publicUrl` or from the address that the request came to. */
+function ownOrigin(publicUrl: string) {
     // A setting that is no web address counts for nothing: Dictastorm starts with it, too.
     const ourOrigin = /^https?:/i.test(publicUrl) && URL.canParse(publicUrl) ? new URL(publicUrl).origin : undefined;
-    return csrf({ origin: (origin, c) => origin === ourOrigin || origin === new URL(c.req.url).origin });
+    return (origin: string, c: Context) => origin === ourOrigin || origin === new URL(c.req.url).origin;
+}
+
+/**
+ * Lets through only what was posted from a page of Dictastorm: no other site can post a form here with a Modeler's
+ * cookies. Most browsers say so themselves. For the others, the page must come from Dictastorm.
+ */
+export const postedFromHere = (publicUrl: string) => csrf({ origin: ownOrigin(publicUrl) });
+
+/** Lets nothing through that a page of another site sent, as MCP asks for. What sends no `Origin` is no page. */
+export function notFromElsewhere(publicUrl: string): MiddlewareHandler {
+    const isOwn = ownOrigin(publicUrl);
+    return async (c, next) => {
+        const origin = c.req.header("Origin");
+        if (origin !== undefined && !isOwn(origin, c)) return c.text("Forbidden", 403);
+        await next();
+    };
 }
 
 /** A form field's text; a missing field, or a file, is empty. */

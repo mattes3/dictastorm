@@ -1,6 +1,7 @@
-// The application service for exporting: it reads what a Blueprint needs, and never writes (ADR 0017).
+// The application service for exporting a Blueprint, by a Modeler, or by an agent (#173). It reads what that needs, and
+// never writes (ADR 0017).
 
-import { type AsyncResult, Err, Ok } from "ts-results-es";
+import { type AsyncResult, Err, Ok, type Result } from "ts-results-es";
 import { blueprintFileName, blueprintOf, blueprintText } from "../domain/blueprint";
 import {
     type AlsoExported,
@@ -13,7 +14,7 @@ import {
 } from "../domain/chosen-models";
 import type { Archetype } from "../domain/platform";
 import { contextNumberOf, modelName } from "../domain/references";
-import { type ModelInRoom, type ModelRef, NOT_FOUND } from "../domain/repositories";
+import { type ModelInRoom, type ModelRef, NOT_FOUND, type NotFound } from "../domain/repositories";
 import { type UndecidedPlace, undecidedInExport, undecidedPlaces } from "../domain/undecided";
 import { type NotOpen, openRoom, withOpenModel } from "./open-room";
 import type { Transactions } from "./ports";
@@ -56,6 +57,9 @@ export interface ExportOptions {
     undecided: UndecidedModel[];
 }
 
+/** A Bounded Context that an agent can read, with the names of its Models. */
+export type ReadableContext = Pick<Choice, "number" | "name" | "models">;
+
 /** There is no strict Blueprint, because of these Gaps and Hot Spots. */
 export type NotDecided = { kind: "notDecided"; undecided: UndecidedModel[] };
 
@@ -72,11 +76,27 @@ const contextsIn = ({ boundedContexts, models }: ExportChoice, room: ModelInRoom
 export type BlueprintService = ReturnType<typeof blueprintService>;
 
 export function blueprintService({ transactions }: { transactions: Pick<Transactions, "read"> }) {
-    /** The Room's Models as they are after the last finished Statement, if this one is among them. */
+    /** The Room's Models as they are after the last finished Statement. */
+    const modelsIn = (room: string): AsyncResult<ModelInRoom[], NotOpen> =>
+        transactions.read(({ rooms, models }) => openRoom(rooms, room).andThen(() => models.inRoom(room)));
+
+    /** The same, if this Model is among them. */
     const roomOf = (open: ModelRef): AsyncResult<ModelInRoom[], NotOpen> =>
-        transactions
-            .read(({ rooms, models }) => openRoom(rooms, open.room).andThen(() => models.inRoom(open.room)))
-            .andThen((room) => withOpenModel(open, room));
+        modelsIn(open.room).andThen((room) => withOpenModel(open, room));
+
+    /** The numbers of the Models in a Blueprint of these Bounded Contexts, if there can be one. */
+    const chosenIn = (
+        room: ModelInRoom[],
+        contexts: number[],
+        archetypes: Archetype[],
+        open: number | null,
+    ): Result<number[], NotFound> =>
+        contexts.length > 0 && archetypes.length > 0 && canChoose(contexts, open, room)
+            ? Ok(modelsOf(contexts, open, room))
+            : Err(NOT_FOUND);
+
+    const textFor = (models: number[], room: ModelInRoom[], archetypes: Archetype[]): string =>
+        blueprintText(blueprintOf(choose(models, room), archetypes));
 
     const undecidedAmong = (numbers: number[], room: ModelInRoom[]): UndecidedModel[] => {
         return undecidedInExport(choose(numbers, room))
@@ -122,12 +142,12 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
         exportBoundedContexts(open: ModelRef, choice: ExportChoice): AsyncResult<BlueprintFile, NotOpen | NotDecided> {
             const { archetypes, strict } = choice;
             return roomOf(open)
-                .andThen((room) => {
-                    const contexts = contextsIn(choice, room);
-                    return contexts.length > 0 && archetypes.length > 0 && canChoose(contexts, open.model, room)
-                        ? Ok({ room, models: modelsOf(contexts, open.model, room) })
-                        : Err(NOT_FOUND);
-                })
+                .andThen((room) =>
+                    chosenIn(room, contextsIn(choice, room), archetypes, open.model).map((models) => ({
+                        room,
+                        models,
+                    })),
+                )
                 .andThen(({ room, models }) => {
                     const undecided = strict ? undecidedAmong(models, room) : [];
                     return undecided.length > 0
@@ -136,8 +156,28 @@ export function blueprintService({ transactions }: { transactions: Pick<Transact
                 })
                 .map(({ room, models }) => ({
                     name: blueprintFileName(room.find((m) => m.number === open.model)!.model.title),
-                    text: blueprintText(blueprintOf(choose(models, room), archetypes)),
+                    text: textFor(models, room, archetypes),
                 }));
+        },
+
+        /** The Bounded Contexts that `textOf` can give, for an agent: those with a Model on a Wall. */
+        readable(room: string): AsyncResult<ReadableContext[], NotOpen> {
+            return modelsIn(room).map((models) =>
+                choices(null, [], models).map(({ number, name, models }) => ({ number, name, models })),
+            );
+        },
+
+        /**
+         * The text of one Blueprint of these Bounded Contexts, for an agent, which has no Model open. It is the same that
+         * `exportBoundedContexts` gives a Modeler for them, unless the one they have open is taken off. A Bounded Context
+         * that isn't `readable` is not found, and without one, or without an archetype, there is no Blueprint.
+         */
+        textOf(room: string, boundedContexts: number[], archetypes: Archetype[]): AsyncResult<string, NotOpen> {
+            return modelsIn(room).andThen((models) =>
+                chosenIn(models, boundedContexts, archetypes, null).map((chosen) =>
+                    textFor(chosen, models, archetypes),
+                ),
+            );
         },
     };
 }

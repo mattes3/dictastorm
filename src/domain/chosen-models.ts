@@ -101,23 +101,26 @@ export interface Choice {
     referredToBy: string[];
 }
 
-/** The Models that an export from the Model `open` can have: those on a Wall, and the open one, also if it is taken off. */
-const exportable = (open: number, room: ModelInRoom[]): ModelInRoom[] =>
+/**
+ * The Models that an export from the Model `open` can have: those on a Wall, and the open one, also if it is taken off.
+ * An agent has no Model open, so `open` is null there, as in all functions below.
+ */
+const exportable = (open: number | null, room: ModelInRoom[]): ModelInRoom[] =>
     room.filter((m) => !m.takenOff || m.number === open).toSorted((a, b) => a.number - b.number);
 
 /** Those of them that belong to one of these Bounded Contexts. */
-const exportableIn = (contexts: readonly number[], open: number, room: ModelInRoom[]): ModelInRoom[] =>
+const exportableIn = (contexts: readonly number[], open: number | null, room: ModelInRoom[]): ModelInRoom[] =>
     exportable(open, room).filter((m) => contexts.includes(m.boundedContext.number));
 
 /** Whether each of these Bounded Contexts has a Model that an export from the Model `open` can have. */
-export const canChoose = (contexts: readonly number[], open: number, room: ModelInRoom[]): boolean =>
+export const canChoose = (contexts: readonly number[], open: number | null, room: ModelInRoom[]): boolean =>
     contexts.every((n) => exportableIn([n], open, room).length > 0);
 
 /**
  * The numbers of the Models in an export of these Bounded Contexts, each as a whole. The Model of an original Component
  * is among them also if it was taken off, because the state of the Component would be missing without it.
  */
-export function modelsOf(contexts: readonly number[], open: number, room: ModelInRoom[]): number[] {
+export function modelsOf(contexts: readonly number[], open: number | null, room: ModelInRoom[]): number[] {
     const listed = exportableIn(contexts, open, room);
     return [...listed, ...originalsTakenOff(listed, room)].map((m) => m.number).toSorted((a, b) => a - b);
 }
@@ -167,7 +170,7 @@ function originalsTakenOff(listed: ModelInRoom[], room: ModelInRoom[]): (ModelIn
  * The Bounded Contexts to choose from. The ticked ones, and those that refer to one of them or that one of them refers
  * to, come first; within both parts they are in the order of their names.
  */
-export function choices(open: number, ticked: readonly number[], room: ModelInRoom[]): Choice[] {
+export function choices(open: number | null, ticked: readonly number[], room: ModelInRoom[]): Choice[] {
     const listed = exportable(open, room);
     const contexts = new Map(listed.map(({ boundedContext }) => [boundedContext.number, boundedContext]));
     const all = [...contexts.values()].map(({ number, name }) => {

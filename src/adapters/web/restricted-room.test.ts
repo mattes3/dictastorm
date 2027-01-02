@@ -178,11 +178,13 @@ describe("every URL of a restricted Room", () => {
             .map((r) => `${r.method} ${r.path}`);
         // A route with a check of its own, such as where a form was posted from, is listed twice.
         expect([...new Set(others)].sort()).toEqual([
+            "DELETE /app/agents/:agent",
             "GET /",
             "GET /.well-known/oauth-authorization-server/app/connect",
             "GET /.well-known/oauth-protected-resource/app/agents/:agent",
             "GET /app",
             "GET /app/",
+            "GET /app/agents/:agent",
             "GET /app/bounded-contexts.js",
             "GET /app/connect",
             "GET /app/htmx.min.js",

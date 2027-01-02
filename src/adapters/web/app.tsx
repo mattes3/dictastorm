@@ -32,6 +32,7 @@ import { type ModelerNameError, modelerName } from "../../domain/state";
 import { type Diagram, elementsWithInside, hasDiagram, type View } from "../../domain/views";
 import { isVisitEntry } from "../../domain/visits";
 import { forLog } from "../for-log";
+import { agentTools } from "../mcp/mcp";
 import { accessRoutes, inviteRoutes, type Refused, type RoomEnv } from "./access-routes";
 import { type AdminDeps, adminRoutes } from "./admin-routes";
 import { type AgentDeps, agentRoutes, agentsInRoomRoutes, type SayingOfAgents } from "./agent-routes";
@@ -1120,7 +1121,18 @@ export function webApp({
             .get("/", (c) => c.redirect(APP, 302))
             .get(`${APP}/`, (c) => c.redirect(APP, 302))
             .route(APP, underApp)
-            .route("/", login?.agents ? agentRoutes({ ...login.agents, loginOf, publicUrl, now }) : new Hono())
+            .route(
+                "/",
+                login?.agents
+                    ? agentRoutes({
+                          ...login.agents,
+                          loginOf,
+                          publicUrl,
+                          now,
+                          serve: agentTools({ models, blueprints, agents: login.agents.service }),
+                      })
+                    : new Hono(),
+            )
             .route(loginUrl(), login ? loginRoutes(login, publicUrl, loggedIn, browserName) : new Hono())
             .route(adminUrl, admin ? adminRoutes(admin, BROKEN) : new Hono())
             .notFound(notFound)

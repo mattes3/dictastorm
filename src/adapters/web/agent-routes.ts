@@ -4,11 +4,12 @@
 
 import { type Context, Hono } from "hono";
 import type { AgentService } from "../../application/agent-service";
-import { isAgentId } from "../../domain/agents";
+import { type Agent, isAgentId } from "../../domain/agents";
 import { type AgentAuthorization, SCOPE } from "../agent-authorization";
+import { WHY_NOT_LET_IN } from "../mcp/mcp";
 import type { LoginOf, Refused, RoomEnv } from "./access-routes";
 import { type AgentNotAdded, AllowAgentPage, BrokenRequestPage, NoAgentPage, NotYourAgentPage } from "./agents";
-import { notFound, postedFromHere, textOf } from "./requests";
+import { notFound, notFromElsewhere, postedFromHere, textOf } from "./requests";
 import {
     aboutAgentUrl,
     aboutConnectingUrl,
@@ -77,7 +78,14 @@ export function agentRoutes({
     loginOf,
     publicUrl,
     now,
-}: AgentDeps & { loginOf: LoginOf; publicUrl: string; now: () => Date }) {
+    serve,
+}: AgentDeps & {
+    loginOf: LoginOf;
+    publicUrl: string;
+    now: () => Date;
+    /** Answers a call of an agent that was let in. */
+    serve: (agent: Agent, request: Request) => Promise<Response>;
+}) {
     /** The ID of the agent that a request to connect names by its address, or none of our form. */
     const agentIn = (query: URLSearchParams): string => {
         const address = query.get("resource") ?? "";
@@ -189,16 +197,16 @@ export function agentRoutes({
                     bearer_methods_supported: ["header"],
                 });
             })
-            // The Agent address. Each call is checked here; what an agent can do after that comes with #173.
-            .post(agentUrl(":agent"), async (c) => {
+            // The Agent address. Each call is checked here, and then MCP answers it (#173).
+            .post(agentUrl(":agent"), notFromElsewhere(publicUrl), async (c) => {
                 c.header("Cache-Control", "no-store");
                 const agent = c.req.param("agent") ?? "";
                 if (!isAgentId(agent)) return notFound(c);
                 const checked = await service.check(agent, c.req.header("Authorization") ?? "");
-                if (checked.isOk()) return c.json({ error: "Dictastorm has no tools for agents yet." }, 501);
+                if (checked.isOk()) return serve(checked.value, c.req.raw);
                 switch (checked.error.kind) {
                     case "noAgent":
-                        return c.json({ error: "This agent was removed." }, 404);
+                        return c.json({ error: WHY_NOT_LET_IN.noAgent }, 404);
                     case "notConnected":
                         c.header(
                             "WWW-Authenticate",
@@ -206,12 +214,15 @@ export function agentRoutes({
                         );
                         return c.json({ error: "This agent is not connected." }, 401);
                     case "roomClosed":
-                        return c.json({ error: "The Room of this agent is closed." }, 403);
                     case "roomRestricted":
-                        return c.json({ error: "The Modeler of this agent may not enter its Room any more." }, 403);
+                        return c.json({ error: WHY_NOT_LET_IN[checked.error.kind] }, 403);
                     default:
                         return checked.error satisfies never;
                 }
             })
+            // Programs ask here for a stream with news, or to end a session. There is neither.
+            .on(["GET", "DELETE"], agentUrl(":agent"), (c) =>
+                c.text("This address is for a coding agent.", 405, { Allow: "POST" }),
+            )
     );
 }

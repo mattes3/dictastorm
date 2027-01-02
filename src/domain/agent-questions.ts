@@ -48,6 +48,26 @@ export function questionText(text: string): Result<string, AgentQuestionRefused>
     return Ok(text);
 }
 
+/** The ID of a Model, or of something in one, as it stands in the Blueprint. */
+const SUBJECT = /^m([1-9]\d{0,8})(\/.+)?$/;
+
+/**
+ * What a question is about, by its ID in the Blueprint: the number of the Model, and the ID of the Element; null for the
+ * whole Model. Whether they exist is for `placeOfQuestion` and the Room to say.
+ */
+export function subjectOfQuestion(
+    about: string,
+): Result<{ model: number; element: string | null }, AgentQuestionRefused> {
+    const [, model, inModel] = SUBJECT.exec(about) ?? [];
+    if (model === undefined) {
+        return refused(
+            `"${about}" is no ID of an Element or a Model in the Blueprint. Take the ID of an Element as it stands there, ` +
+                'such as "m3/unregister-agent", or that of a Model, such as "m3", for a question about the whole Model.',
+        );
+    }
+    return Ok({ model: Number(model), element: inModel === undefined ? null : about });
+}
+
 /** A Model that is taken off its Wall takes no question. */
 export const mayBeAskedAbout = ({ takenOff }: Pick<RoomModel, "takenOff">): Result<void, AgentQuestionRefused> =>
     takenOff
